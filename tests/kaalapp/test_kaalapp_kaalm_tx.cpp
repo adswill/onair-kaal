@@ -472,7 +472,7 @@ int main(int argc, char** argv) {
         const KaalmRow* w16 = nullptr;
         const std::vector<KaalmRow> w3 = kaalmRows(3, false);
         for (const auto& r : w3) if (r.kbps == 16) w16 = &r;
-        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 38 kHz - needs about 9 dB", 0) == 0);
+        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 40 kHz - needs about 9 dB", 0) == 0);
         for (int n = 1; n <= kKaalmMaxUiStations; n++)
             for (bool strong : {true, false}) {
                 const auto rows = kaalmRows(n, strong);
