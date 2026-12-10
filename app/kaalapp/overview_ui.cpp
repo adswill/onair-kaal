@@ -197,7 +197,7 @@ Pick drawServiceList(const std::vector<Row>& rows) {
         const Row& r = rows[i];
         if (r.other && !otherHead) { otherHead = true; ImGui::Spacing(); ImGui::TextDisabled("Other stations"); }
         ImGui::PushID((int)i);
-        const float w = ImGui::GetContentRegionAvail().x, h = 2.f * line + 20.f;
+        const float w = ImGui::GetContentRegionAvail().x, h = (r.format.empty() ? 2.f : 3.f) * line + (r.format.empty() ? 20.f : 23.f);
         const ImVec2 p = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##svc", ImVec2(w, h))) { pick.stationId = r.stationId; pick.slot = r.slot; pick.clicked = true; }
         const bool hov = ImGui::IsItemHovered();
@@ -207,6 +207,7 @@ Pick drawServiceList(const std::vector<Row>& rows) {
         if (r.playing) dl->AddRect(p, q, ImGui::GetColorU32(ImGuiCol_PlotHistogram), 8.f);
         text(dl, p.x + 12.f, p.y + 8.f, ImGui::GetColorU32(ImGuiCol_Text), fit(r.name, w - 24.f));
         text(dl, p.x + 12.f, p.y + 11.f + line, ImGui::GetColorU32(ImGuiCol_TextDisabled), fit(!r.live ? std::string("Waiting for it...") : r.now.empty() ? std::string("On air") : r.now, w - 24.f));
+        if (!r.format.empty()) text(dl, p.x + 12.f, p.y + 14.f + 2.f * line, ImGui::GetColorU32(ImGuiCol_TextDisabled), fit(r.format, w - 24.f));   // "32 kbit/s stereo"
         ImGui::PopID();
     }
     return pick;

@@ -415,19 +415,19 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         for (const auto& r : rows) if (!r.other) mine++;
         if (mine > 1) {
             ImGui::TextDisabled("Service:");
-            ImGui::SameLine();
             for (size_t i = 0; i < rows.size(); i++) {
                 const overview::Row& r = rows[i];
                 if (r.other) continue;
                 ImGui::PushID((int)i);
                 char lab[64];
-                std::snprintf(lab, sizeof lab, "%s%s", r.live ? "o  " : "   ", r.name.c_str());
+                std::snprintf(lab, sizeof lab, "%s%s%s%s", r.live ? "o  " : "   ", r.name.c_str(), r.format.empty() ? "" : "  -  ", r.format.c_str());
                 const ImVec4 ac = ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram);
                 if (r.playing) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(ac.x, ac.y, ac.z, 0.45f));
+                ImGui::SameLine();   // a button that does not fit goes to the next line
+                if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(lab).x + ImGui::GetStyle().FramePadding.x * 2) ImGui::NewLine();
                 if (ImGui::Button(lab)) { out.pickStation = r.slot; out.pickStationId = r.stationId; }
                 if (r.playing) ImGui::PopStyleColor();
                 ImGui::PopID();
-                ImGui::SameLine();
             }
             ImGui::NewLine();
         }
@@ -470,12 +470,8 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::TextUnformatted(now.empty() ? name.c_str() : now.c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
-    if (v.guide.valid && v.guide.durationSec > 0) {
-        ImGui::Spacing();
-        ImGui::ProgressBar((float)v.guide.progress(), ImVec2(-1, 6.f), "");
-        ImGui::TextDisabled("%s", (guideClock(v.guide.elapsedSec) + "  /  " + guideClock(v.guide.durationSec)).c_str());
-    }
-    if (v.guide.valid && !v.guide.upcoming.empty()) { ImGui::Spacing(); ImGui::TextDisabled("Next: %s", v.guide.upcoming.front().title.c_str()); }
+    if (!v.format.empty()) ImGui::TextDisabled("%s", v.format.c_str());   // "32 kbit/s stereo"
+    drawGuide(v.guide);   // progress and the list of the next songs
     ImGui::EndGroup();
     ImGui::Spacing();
     ImGui::Spacing();
