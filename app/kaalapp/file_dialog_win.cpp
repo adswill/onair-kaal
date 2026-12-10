@@ -77,6 +77,7 @@ const wchar_t* const kAudio = L"*.wav;*.flac;*.mp3;*.ogg;*.oga;*.opus;*.mka;*.ai
 
 std::string pickAudioFile() { return first(show(Kind::Open, L"Choose an audio file to transmit", L"Audio files", kAudio)); }
 std::vector<std::string> pickAudioFiles() { return show(Kind::OpenMany, L"Choose the songs to add", L"Audio files", kAudio); }
+std::string pickDocument() { return first(show(Kind::Open, L"Choose a document to send", L"Documents", L"*.pdf;*.txt;*.md;*.csv;*.ics;*.jpg;*.jpeg;*.png;*.gif;*.epub")); }
 std::string pickFolder() { return first(show(Kind::Folder, L"Choose a folder with songs", nullptr, nullptr)); }
 std::string pickPlaylistToOpen() { return first(show(Kind::Open, L"Open a playlist", L"Playlists", L"*.m3u8;*.m3u")); }
 std::string pickPlaylistToSave() { return first(show(Kind::Save, L"Save the playlist", L"Playlists", L"*.m3u8")); }

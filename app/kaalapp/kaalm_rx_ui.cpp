@@ -3,6 +3,7 @@
 
 #include "kaalm_rx_ui.h"
 #include "qr.h"
+#include <filesystem>
 #include "rich_text.h"
 #include "update_check.h"
 #include "guide_ui.h"
@@ -257,13 +258,11 @@ void drawLyrics(const Lyrics& l, double sec) {
     }
 }
 
-// Station text with its links: word wrapped, a link is clicked like in a browser. The real address is shown and asked about first,
-// because the name of a link can say anything.
+// Station text, word wrapped; a web address in it is clicked like in a browser.
 void drawRich(const std::string& s, bool dim) {
-    static std::string ask;
     const float left = ImGui::GetCursorPosX(), right = left + ImGui::GetContentRegionAvail().x;
     float x = left;
-    bool first = true, open = false;
+    bool first = true;
     int n = 0;
     for (const RichPart& part : parseRich(s)) {
         for (size_t i = 0; i < part.text.size();) {
@@ -283,24 +282,16 @@ void drawRich(const std::string& s, bool dim) {
                 continue;
             }
             ImGui::PushID(n++);
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram));
+            const ImVec4 blue(0.40f, 0.66f, 1.f, 1.f);
+            ImGui::PushStyleColor(ImGuiCol_Text, blue);
             ImGui::TextUnformatted(word.c_str());
             ImGui::PopStyleColor();
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, b.y), ImGui::GetColorU32(ImGuiCol_PlotHistogram));
-            if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("%s", part.url.c_str()); }
-            if (ImGui::IsItemClicked()) { ask = part.url; open = true; }
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, b.y), ImGui::GetColorU32(blue));
+            if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("Open in your browser"); }
+            if (ImGui::IsItemClicked() && safeWebLink(part.url)) openInBrowser(part.url.c_str());
             ImGui::PopID();
         }
-    }
-    if (open) ImGui::OpenPopup("openlink");
-    if (ImGui::BeginPopup("openlink")) {
-        ImGui::TextUnformatted("Open this link in your browser?");
-        ImGui::TextDisabled("%s", ask.c_str());
-        if (ImGui::Button("Open") && safeWebLink(ask)) { openInBrowser(ask.c_str()); ImGui::CloseCurrentPopup(); }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
     }
 }
 
@@ -371,8 +362,23 @@ void drawStationTab(const AutoView& v) {
     if (!v.broadcastName.empty()) { ImGui::PushFont(nullptr, 24.f); ImGui::TextUnformatted(v.broadcastName.c_str()); ImGui::PopFont(); }
     if (!v.country.empty() || !v.language.empty()) ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
     if (!v.bio.empty()) { ImGui::PushID("about"); drawRich(v.bio, false); ImGui::PopID(); }
-    if (v.info.empty() && v.bio.empty()) ImGui::TextDisabled("This station has not sent any information.");
+    if (v.info.empty() && v.bio.empty() && v.file.data.empty()) ImGui::TextDisabled("This station has not sent any information.");
     else if (!v.info.empty()) { ImGui::Spacing(); drawStationInfo(v.info); }
+    if (!v.file.data.empty()) {   // saved only when asked, never opened by the program
+        static std::string saved;
+        ImGui::SeparatorText("File from the station");
+        ImGui::Text("%s  (%zu KB)", v.file.name.c_str(), (v.file.data.size() + 1023) / 1024);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Save")) {
+            const std::string dir = configDir() + "/downloads";
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            dect2::SaveStream f(dir + "/" + v.file.name, std::ios::trunc | std::ios::binary);
+            if (f) f.write(reinterpret_cast<const char*>(v.file.data.data()), (std::streamsize)v.file.data.size());
+            saved = f ? dir + "/" + v.file.name : "The file could not be saved.";
+        }
+        if (!saved.empty()) ImGui::TextDisabled("%s", saved.c_str());
+    }
     Ui& u = U();
     if (!u.played.empty()) {
         ImGui::SeparatorText("Played so far");

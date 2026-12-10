@@ -7,6 +7,7 @@
 // The sources loop: an end of file continues at its start.
 #pragma once
 #include "audio_source.h"
+#include "send_file.h"
 #include "dect2/kaalm/generator.h"
 #include "dect2/source/source.h"
 #include "dect2/tx/tx_netsink.h"
@@ -166,6 +167,8 @@ public:
     void setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g);
     // The station information card (StationInfo::text()), sent between the pictures; empty: none.
     void setStationInfo(const std::string& text);
+    // A document sent along with the broadcast; empty data: none.
+    void setFile(const KaalmFile& f);
     // Superframes of signal made since the run started: where the next segment continues the metadata and picture carousels.
     uint64_t carouselPosition() const { return carouselSf_.load(); }
     // Start the carousels at superframe n instead of 0 (call before start()).
@@ -199,6 +202,8 @@ private:
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
     std::string info_;
+    dect2::kaalm::Picture file_;   // id 0: none; guarded by mu_
+    uint16_t fileSeq_ = 0;
     std::atomic<bool> sound_{false}, talking_{false};
     uint16_t infoId_ = 0;
     std::vector<dect2::kaalm::Picture> carousel() const;   // the cover pictures, then the pictures with the information card between them; call with mu_ held

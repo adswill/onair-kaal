@@ -5,6 +5,7 @@
 // parallel; the width variants get a receiver only when the cheap detector (width_detect.h) names them. The best lock drives the view; it switches only when another receiver is clearly better for a few seconds (no flip-flopping).
 #pragma once
 #include "lyrics.h"
+#include "send_file.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
 #include <memory>
@@ -45,6 +46,7 @@ struct AutoView {
     std::vector<KaalmPicture> pictures;
     StationInfo info;               // schedule, links, weather, transmitter position
     Lyrics lyrics[8];               // per service
+    KaalmFile file;                 // the newest document received
     uint64_t pictureSeq = 0;
     bool recording = false;
     std::string recordPath;

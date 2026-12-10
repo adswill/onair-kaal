@@ -316,11 +316,24 @@ void KaalmTxController::followSong(int service, const std::string& path, int num
     now = std::move(p);
 }
 
+void KaalmTxController::setFile(const KaalmFile& f) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (f.data == file_.data && f.name == file_.title) return;
+    file_ = dect2::kaalm::Picture();
+    if (f.data.empty()) return;
+    if (!fileSeq_) fileSeq_ = (uint16_t)(std::chrono::system_clock::now().time_since_epoch() / std::chrono::seconds(1));
+    file_.id = (uint16_t)(kFileIdBit | (++fileSeq_ & 0x1FFF));
+    file_.contentType = (uint8_t)kContentFile;
+    file_.title = f.name;
+    file_.data = f.data;
+}
+
 std::vector<dect2::kaalm::Picture> KaalmTxController::carousel() const {
     std::vector<dect2::kaalm::Picture> all;
     for (const auto& w : words_) if (w.id) all.push_back(w);   // first: they are small and wanted at the start of the song
     for (const auto& a : art_) if (a.id) all.push_back(a);
     all.insert(all.end(), pics_.begin(), pics_.end());
+    if (file_.id) all.push_back(file_);
     if (info_.empty()) return all;
     dect2::kaalm::Picture card;
     card.id = (uint16_t)(0x4000 | (infoId_ & 0x3FFF));

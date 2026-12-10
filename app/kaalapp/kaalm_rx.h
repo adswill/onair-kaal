@@ -7,6 +7,7 @@
 #pragma once
 #include "station_info.h"
 #include "lyrics.h"
+#include "send_file.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/profile.h"
@@ -85,6 +86,7 @@ struct KaalmRxView {
     uint64_t pictureSeq = 0;        // grows when the picture list changed
     StationInfo info;               // schedule, links, weather, transmitter position (empty when none is sent)
     Lyrics lyrics[8];               // per service, the newest received (empty when none is sent)
+    KaalmFile file;                 // the newest document received (empty when none is sent)
     bool recording = false;
     std::string recordPath;
 };

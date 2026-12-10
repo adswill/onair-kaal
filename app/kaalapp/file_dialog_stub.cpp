@@ -8,6 +8,7 @@ namespace kaalapp {
 // no native panels on this platform: the typed path fields are used
 std::string pickAudioFile() { return ""; }
 std::vector<std::string> pickAudioFiles() { return {}; }
+std::string pickDocument() { return ""; }
 std::string pickFolder() { return ""; }
 std::string pickPlaylistToOpen() { return ""; }
 std::string pickPlaylistToSave() { return ""; }

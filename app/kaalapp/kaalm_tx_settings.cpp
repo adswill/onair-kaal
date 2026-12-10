@@ -66,7 +66,7 @@ std::string KaalmTxSettings::text() const {
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     std::string sched = schedule;
     for (char& ch : sched) if (ch == '\n') ch = '\t';   // one line in the file
-    o << "website=" << website << "\nemail=" << email << "\nsocial=" << social << "\nweather=" << weather << "\nposition=" << position << "\nschedule=" << sched << "\n";
+    o << "website=" << website << "\nemail=" << email << "\nsocial=" << social << "\nweather=" << weather << "\nposition=" << position << "\nschedule=" << sched << "\nsendfile=" << sendFile << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
@@ -101,6 +101,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "email") s.email = v;
         else if (k == "social") s.social = v;
         else if (k == "weather") s.weather = v;
+        else if (k == "sendfile") s.sendFile = v;
         else if (k == "position") s.position = v;
         else if (k == "schedule") { s.schedule = v; for (char& ch : s.schedule) if (ch == '\t') ch = '\n'; }
         else if (k == "bio") s.bio = v;

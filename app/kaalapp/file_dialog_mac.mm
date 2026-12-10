@@ -39,6 +39,20 @@ std::vector<std::string> pickAudioFiles() {
     return out;
 }
 
+std::string pickDocument() {
+    @autoreleasepool {
+        NSOpenPanel* p = [NSOpenPanel openPanel];
+        p.canChooseFiles = YES;
+        p.canChooseDirectories = NO;
+        p.allowsMultipleSelection = NO;
+        p.message = @"Choose a document to send (48 KB at most)";
+        p.allowedFileTypes = @[ @"pdf", @"txt", @"md", @"csv", @"ics", @"jpg", @"jpeg", @"png", @"gif", @"epub" ];
+        if ([p runModal] != NSModalResponseOK || p.URLs.count == 0) return "";
+        const char* s = p.URLs[0].path.UTF8String;
+        return s ? s : "";
+    }
+}
+
 std::string pickFolder() {
     @autoreleasepool {
         NSOpenPanel* p = [NSOpenPanel openPanel];

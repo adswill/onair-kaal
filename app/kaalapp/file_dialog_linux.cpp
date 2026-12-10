@@ -57,6 +57,7 @@ const char* const kAudio = "*.wav *.flac *.mp3 *.ogg *.oga *.opus *.mka *.aiff *
 
 std::string pickAudioFile() { return first(show(Kind::Open, "Choose an audio file to transmit", kAudio)); }
 std::vector<std::string> pickAudioFiles() { return show(Kind::OpenMany, "Choose the songs to add", kAudio); }
+std::string pickDocument() { return first(show(Kind::Open, "Choose a document to send", "*.pdf *.txt *.md *.csv *.ics *.jpg *.jpeg *.png *.gif *.epub")); }
 std::string pickFolder() { return first(show(Kind::Folder, "Choose a folder with songs", "")); }
 std::string pickPlaylistToOpen() { return first(show(Kind::Open, "Open a playlist", "*.m3u8 *.m3u")); }
 std::string pickPlaylistToSave() { return first(show(Kind::Save, "Save the playlist", "*.m3u8")); }

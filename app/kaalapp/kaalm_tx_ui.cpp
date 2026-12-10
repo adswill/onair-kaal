@@ -43,6 +43,7 @@ int linkTestState();   // ui.cpp: 1 the SimTX link tab found SimTX, 2 it did not
 namespace {
 
 struct Panel {
+    std::string fileChecked, fileError;   // the file last read from disk, and what was wrong with it
     KaalmTxSettings set;
     KaalmTxController ctl;
     PictureSet pics;
@@ -97,6 +98,16 @@ void debugPrint(const KaalmTxConfig& c, int stations) {
 double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
     const LinkConfig& l = s.settings.link;
     return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz());
+}
+
+// reads the chosen file when the choice changes and hands it to the transmitter
+void updateSendFile(Panel& P) {
+    if (P.set.sendFile == P.fileChecked) return;
+    P.fileChecked = P.set.sendFile;
+    P.fileError.clear();
+    KaalmFile f;
+    if (!P.set.sendFile.empty()) readSendFile(P.set.sendFile, f, P.fileError);
+    P.ctl.setFile(f);
 }
 
 void startMusic(AppState& s, Panel& P) {
@@ -164,6 +175,8 @@ void startMusic(AppState& s, Panel& P) {
     debugPrint(c, stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // before the first segment is made
     P.ctl.setStationInfo(k.card().text());
+    P.fileChecked.clear();
+    updateSendFile(P);
     P.ctl.setBroadcastSound(k.broadcastSound);
     c.mic = P.mic;
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
@@ -484,7 +497,7 @@ void drawKaalmTx(AppState& s) {
         char b[1100];
         snprintf(b, sizeof b, "%s", k.bio.c_str());
         ImGui::TextUnformatted("About the station");
-        ImGui::SameLine(); ImGui::TextDisabled("A link: [name](https://...)");
+        ImGui::SameLine(); ImGui::TextDisabled("Web addresses become links");
         ImGui::PushItemFlag(ImGuiItemFlags_AllowDuplicateId, true);   // the multiline box registers its id twice (frame and child)
         if (ImGui::InputTextMultiline("##txbio", b, 1001, ImVec2(420, 56))) k.bio = b;
         ImGui::PopItemFlag();
@@ -509,7 +522,17 @@ void drawKaalmTx(AppState& s) {
         char b[1600];
         snprintf(b, sizeof b, "%s", k.schedule.c_str());
         if (ImGui::InputTextMultiline("##txschedule", b, sizeof b, ImVec2(420, 90))) k.schedule = b;
-                ImGui::SeparatorText("Song information");
+                ImGui::SeparatorText("Send a file");
+            if (ImGui::Button("Choose file...")) { const std::string f = pickDocument(); if (!f.empty()) k.sendFile = f; }
+            ImGui::SameLine();
+            inputStr("##sendfile", k.sendFile, 500, 320);   // typing the path works everywhere
+            if (!k.sendFile.empty()) {
+                ImGui::SameLine();
+                if (ImGui::Button("Remove")) k.sendFile.clear();
+                if (!P.fileError.empty()) ImGui::TextColored(kWarn, "%s", P.fileError.c_str());
+                else ImGui::TextDisabled("Listeners can save it from Station info. It takes a minute or two to arrive.");
+            } else ImGui::TextDisabled("A small document, such as the programme as a PDF (48 KB at most).");
+            ImGui::SeparatorText("Song information");
             ImGui::Checkbox("Service name follows the song title", &s.settings.kaalmSlots[0].useFileName);
             ImGui::BeginDisabled(run);
             drawGuideOptions(k.sendGuide);
@@ -639,6 +662,7 @@ void drawKaalmTx(AppState& s) {
     }
     k.sanitize();
     P.ctl.setStationInfo(k.card().text());
+    updateSendFile(P);
     applyLive(s, P);
     saveTxSettings(P);
 }

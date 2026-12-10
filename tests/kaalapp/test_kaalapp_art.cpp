@@ -63,6 +63,7 @@ int main() {
     c.segmentSuperframes = 4;
     KaalmTxController ctl;
     std::string err;
+    ctl.setFile({"programme.txt", std::vector<uint8_t>(900, 'p')});
     assert(ctl.start(c, err));
     while (ctl.running()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
@@ -75,6 +76,9 @@ int main() {
     for (size_t at = 0; at < x.size(); at += 8192) rx.feed(x.data() + at, std::min<size_t>(8192, x.size() - at));   // in blocks, as live reception does
     { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
     std::vector<KaalmPicture> got;
+    bool gotFile = false;
+    for (const auto& p : rx.pictures()) if (p.contentType == kContentFile) gotFile = p.title == "programme.txt" && p.data == std::vector<uint8_t>(900, 'p');
+    assert(gotFile);
     Lyrics words;
     for (const auto& p : rx.pictures()) if (p.contentType == kContentLyrics) words = unpackLyrics(std::string(p.data.begin(), p.data.end()));
     assert(words.song == 1 && words.lines.size() == 2 && words.lines[1].text == "over the air");

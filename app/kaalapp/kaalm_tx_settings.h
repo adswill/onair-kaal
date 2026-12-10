@@ -27,6 +27,7 @@ struct KaalmTxSettings {
     bool broadcastSound = false;   // loudness processing
     bool sendGuide = true;  // send the song guide (now playing clock, upcoming titles)
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
+    std::string sendFile;                      // a document sent along with the broadcast (path), empty: none
     std::string website, email, social, weather, position, schedule;   // the information card, as typed (schedule: one "HH:MM name" per line)
     StationInfo card() const;
     std::string stationName; // the whole station's name, 32 (each service has its own name too)
