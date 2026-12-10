@@ -88,6 +88,7 @@ int main() {
     Bitmap out;
     assert(decodeImage(got[(size_t)shown].jpeg.data(), got[(size_t)shown].jpeg.size(), out, err));
     printf("cover received: %zu bytes, %d x %d\n", got[(size_t)shown].jpeg.size(), out.w, out.h);
+    f.close();   // Windows does not delete an open file
     fs::remove_all(dir);
     puts("OK");
 }
