@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_rx_ui.h"
+#include "qr.h"
+#include "rich_text.h"
+#include "update_check.h"
 #include "guide_ui.h"
 #include "app_state.h"
 #include "auto_rx.h"
@@ -254,6 +257,66 @@ void drawLyrics(const Lyrics& l, double sec) {
     }
 }
 
+// Station text with its links: word wrapped, a link is clicked like in a browser. The real address is shown and asked about first,
+// because the name of a link can say anything.
+void drawRich(const std::string& s, bool dim) {
+    static std::string ask;
+    const float left = ImGui::GetCursorPosX(), right = left + ImGui::GetContentRegionAvail().x;
+    float x = left;
+    bool first = true, open = false;
+    int n = 0;
+    for (const RichPart& part : parseRich(s)) {
+        for (size_t i = 0; i < part.text.size();) {
+            if (part.text[i] == '\n') { if (first) ImGui::NewLine(); first = true; x = left; i++; continue; }
+            size_t end = part.text.find_first_of(" \n", i);
+            if (end == std::string::npos) end = part.text.size();
+            else if (part.text[end] == ' ') end++;
+            const std::string word = part.text.substr(i, end - i);
+            const float w = ImGui::CalcTextSize(word.c_str()).x;
+            i = end;
+            if (!first && x + w <= right) ImGui::SameLine(0, 0);
+            else x = left;
+            first = false;
+            x += w;
+            if (part.url.empty()) {
+                if (dim) ImGui::TextDisabled("%s", word.c_str()); else ImGui::TextUnformatted(word.c_str());
+                continue;
+            }
+            ImGui::PushID(n++);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram));
+            ImGui::TextUnformatted(word.c_str());
+            ImGui::PopStyleColor();
+            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, b.y), ImGui::GetColorU32(ImGuiCol_PlotHistogram));
+            if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("%s", part.url.c_str()); }
+            if (ImGui::IsItemClicked()) { ask = part.url; open = true; }
+            ImGui::PopID();
+        }
+    }
+    if (open) ImGui::OpenPopup("openlink");
+    if (ImGui::BeginPopup("openlink")) {
+        ImGui::TextUnformatted("Open this link in your browser?");
+        ImGui::TextDisabled("%s", ask.c_str());
+        if (ImGui::Button("Open") && safeWebLink(ask)) { openInBrowser(ask.c_str()); ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+void drawQr(const std::string& text) {
+    const Qr q = makeQr(text);
+    if (!q.size) { ImGui::TextDisabled("Too long for a QR code."); return; }
+    const float m = std::max(3.f, std::floor(220.f / (float)(q.size + 8))), side = m * (float)(q.size + 8);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + side, p.y + side), IM_COL32_WHITE);
+    for (int y = 0; y < q.size; y++)
+        for (int x = 0; x < q.size; x++)
+            if (q.at(x, y)) dl->AddRectFilled(ImVec2(p.x + (float)(x + 4) * m, p.y + (float)(y + 4) * m), ImVec2(p.x + (float)(x + 5) * m, p.y + (float)(y + 5) * m), IM_COL32_BLACK);
+    ImGui::Dummy(ImVec2(side, side));
+}
+
 void drawStationInfo(const StationInfo& i) {
     if (!i.weather.empty()) ImGui::TextWrapped("Weather: %s", i.weather.c_str());
     const std::pair<const char*, const std::string*> links[] = {{"Website", &i.website}, {"Email", &i.email}, {"Social", &i.social}};
@@ -264,6 +327,14 @@ void drawStationInfo(const StationInfo& i) {
         ImGui::Text("%s: %s", l.first, l.second->c_str());
         ImGui::SameLine();
         if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(l.second->c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("QR code")) ImGui::OpenPopup("qr");
+        if (ImGui::BeginPopup("qr")) {   // scan it with a phone; the text stands under it so you see where it leads
+            const bool mail = std::string(l.first) == "Email";
+            drawQr((mail ? "mailto:" : "") + *l.second);
+            ImGui::TextUnformatted(l.second->c_str());
+            ImGui::EndPopup();
+        }
         ImGui::PopID();
     }
     if (i.hasPosition) {
@@ -299,7 +370,7 @@ void drawStationInfo(const StationInfo& i) {
 void drawStationTab(const AutoView& v) {
     if (!v.broadcastName.empty()) { ImGui::PushFont(nullptr, 24.f); ImGui::TextUnformatted(v.broadcastName.c_str()); ImGui::PopFont(); }
     if (!v.country.empty() || !v.language.empty()) ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
-    if (!v.bio.empty()) ImGui::TextWrapped("%s", v.bio.c_str());
+    if (!v.bio.empty()) { ImGui::PushID("about"); drawRich(v.bio, false); ImGui::PopID(); }
     if (v.info.empty() && v.bio.empty()) ImGui::TextDisabled("This station has not sent any information.");
     else if (!v.info.empty()) { ImGui::Spacing(); drawStationInfo(v.info); }
     Ui& u = U();
@@ -404,7 +475,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::Spacing();
     const Lyrics* words = v.selected >= 0 && v.selected < 8 ? &v.lyrics[v.selected] : nullptr;
     if (words && !words->empty() && v.guide.valid && (uint16_t)words->song == v.guide.counter) drawLyrics(*words, v.guide.elapsedSec);
-    else if (!v.bio.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", v.bio.c_str()); ImGui::PopTextWrapPos(); }
+    else if (!v.bio.empty()) drawRich(v.bio, true);
 }
 
 }  // namespace kaalapp
