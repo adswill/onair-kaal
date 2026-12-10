@@ -13,10 +13,6 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      skip_slow_tests:
-        description: 'Leave out the long signal sweeps (quick packaging run)'
-        type: boolean
-        default: false
       draft_release:
         description: 'Also create the draft release (tag v<version> is created when you publish it)'
         type: boolean
@@ -56,135 +52,39 @@ jobs:
         run: |
           for f in build-kaal.sh tools/*.sh; do bash -n "$f" || exit 1; done
 
-  build:
-    name: Package (${{ matrix.name }})
+  macos:
+    name: macOS arm64
     needs: prepare
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS arm64
-            runner: macos-15
-            shell: bash
-          - name: Linux x86_64
-            runner: ubuntu-22.04
-            shell: bash
-          - name: Windows x86_64
-            runner: windows-latest
-            # the MSYS2 that is installed on the runner, UCRT64 environment
-            shell: 'C:\msys64\usr\bin\bash.exe -e -l -o pipefail {0}'
-    defaults:
-      run:
-        shell: ${{ matrix.shell }}
-    env:
-      MSYSTEM: UCRT64
-      CHERE_INVOKING: '1'
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 400M
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/platform.yml
+    with:
+      runner: macos-15
+      shell: bash
+      shards: '[1, 2, 3]'
+      count: 3
 
-      - name: Install tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install glfw pkg-config ninja ccache
-      - name: Install tools (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config ccache patchelf \
-            libglfw3-dev libgl1-mesa-dev libasound2-dev
-      - name: Install tools (MSYS2)
-        if: runner.os == 'Windows'
-        run: |
-          pacman -S --needed --noconfirm git zip make diffutils \
-            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
-            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glfw mingw-w64-ucrt-x86_64-ccache \
-            mingw-w64-ucrt-x86_64-mesa
+  linux:
+    name: Linux x86_64
+    needs: prepare
+    uses: ./.github/workflows/platform.yml
+    with:
+      runner: ubuntu-22.04
+      shell: bash
+      shards: '[1, 2, 3, 4, 5, 6, 7]'
+      count: 7
 
-      - name: Cache the audio-only FFmpeg build
-        id: ffcache
-        uses: actions/cache@v4
-        with:
-          path: build-ffmpeg/install
-          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ffmpeg-audio-only.sh') }}
-      - name: Cache the compiler output (ccache)
-        uses: actions/cache@v4
-        with:
-          path: .ccache
-          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Build FFmpeg (LGPL, audio only, shared)
-        if: steps.ffcache.outputs.cache-hit != 'true'
-        run: |
-          P="$PWD/build-ffmpeg/install"
-          [ "${{ runner.os }}" = Windows ] && P="$(cygpath -m "$P")"
-          tools/ffmpeg-audio-only.sh "$P"
-      - name: Build OnAir KAAL and run the tests
-        # build-kaal.sh --quick builds the program and the fast logic tests and runs ctest -R ^kaalapp_ with a hang guard per test
-        timeout-minutes: 75
-        env:
-          KAAL_TEST_TIMEOUT: '1500'   # the hosted Linux and Windows runners take about four times as long as the macOS one on the receive sweeps
-          KAAL_TEST_EXCLUDE: ${{ inputs.skip_slow_tests && 'kaalapp_(kaalm_tx|rxchannel|offsets|widthswitch|autorx_wide|rowsweep)' || '' }}
-          KAAL_TX_DEBUG: '1'   # the transmit tests then say in ctest.log where a late write spent its time
-        run: |
-          export KAAL_FFMPEG_PREFIX="$PWD/build-ffmpeg/install"
-          export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
-          ccache --zero-stats >/dev/null 2>&1 || true
-          ./build-kaal.sh --quick --clean
-          ccache --show-stats 2>/dev/null || true
-      - name: Package
-        run: |
-          export KAAL_FFMPEG_PREFIX="$PWD/build-ffmpeg/install"
-          tools/package.sh
-      - name: Smoke test the package (--version, KAVA licence files)
-        run: |
-          case "${{ runner.os }}" in
-            macOS)   D="dist-kaal/OnAir KAAL.app/Contents/Resources"; "dist-kaal/OnAir KAAL.app/Contents/MacOS/onair-kaal" --version ;;
-            Linux)   D=$(echo dist-kaal/onair-kaal-*-linux-*/); dist-kaal/onair-kaal-*-linux-*/onair-kaal --version ;;
-            Windows) D=$(echo dist-kaal/onair-kaal-*-windows-*/); dist-kaal/onair-kaal-*-windows-*/onair-kaal.exe --version ;;
-          esac
-          for f in LICENSE-KAVA KAAL-EXCEPTION.md; do [ -s "${D%/}/$f" ] || { echo "the package has no $f"; exit 1; }; echo "package has $f"; done
-      - name: The Windows window opens without a graphics card (this runner has none)
-        if: runner.os == 'Windows'
-        timeout-minutes: 3
-        run: |
-          D=$(echo dist-kaal/onair-kaal-*-windows-*/)
-          export ONAIR_KAAL_CONFIG_DIR="$(cygpath -m "$PWD/shot-config")"
-          "${D%/}/onair-kaal.exe" --hidden --mute --shot shot.png
-          [ -s shot.png ] || { echo "no picture was drawn"; exit 1; }
-      - name: Show the transmit timing when something failed
-        if: failure()
-        run: |
-          grep -E 'sink write of|slow write|ZERO-FILLED|longest gap|starvation|longest hole|^FAIL ' build-kaal/ctest.log | tail -80 || true
-      - name: Keep the logs when something failed
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logs-${{ runner.os }}
-          path: |
-            build-kaal/*.log
-            build-ffmpeg/*.log
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Upload the package
-        uses: actions/upload-artifact@v4
-        with:
-          name: package-${{ runner.os }}
-          path: |
-            dist-kaal/*.zip
-            dist-kaal/*.tar.gz
-          if-no-files-found: error
-          retention-days: 14
+  windows:
+    name: Windows x86_64
+    needs: prepare
+    uses: ./.github/workflows/platform.yml
+    with:
+      runner: windows-latest
+      shell: 'C:\msys64\usr\bin\bash.exe -e -l -o pipefail {0}'
+      shards: '[1, 2, 3, 4, 5, 6, 7]'
+      count: 7
 
   release:
     name: Draft release
-    needs: [prepare, build]
+    needs: [prepare, macos, linux, windows]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.draft_release)
     runs-on: ubuntu-22.04
     timeout-minutes: 15

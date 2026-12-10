@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+#
+# One system of the release: build once, then run the tests split over several machines at the same time.
+name: Platform
+
+on:
+  workflow_call:
+    inputs:
+      runner: { type: string, required: true }
+      shell: { type: string, required: true }
+      shards: { type: string, required: true }   # JSON list 1..N
+      count: { type: number, required: true }    # N
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: ${{ inputs.shell }}
+    env:
+      MSYSTEM: UCRT64
+      CHERE_INVOKING: '1'
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 400M
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install glfw pkg-config ninja ccache
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config ccache patchelf \
+            libglfw3-dev libgl1-mesa-dev libasound2-dev
+      - name: Install tools (MSYS2)
+        if: runner.os == 'Windows'
+        run: |
+          pacman -S --needed --noconfirm git zip make diffutils \
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glfw mingw-w64-ucrt-x86_64-ccache \
+            mingw-w64-ucrt-x86_64-mesa
+
+      - name: Cache the audio-only FFmpeg build
+        id: ffcache
+        uses: actions/cache@v4
+        with:
+          path: build-ffmpeg/install
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ffmpeg-audio-only.sh') }}
+      - name: Cache the compiler output (ccache)
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build FFmpeg (LGPL, audio only, shared)
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: |
+          P="$PWD/build-ffmpeg/install"
+          [ "${{ runner.os }}" = Windows ] && P="$(cygpath -m "$P")"
+          tools/ffmpeg-audio-only.sh "$P"
+      - name: Build OnAir KAAL and the tests
+        timeout-minutes: 45
+        run: |
+          export KAAL_FFMPEG_PREFIX="$PWD/build-ffmpeg/install"
+          export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+          ./build-kaal.sh --quick --clean --no-test
+      - name: Hand the built tests to the test machines
+        run: tar czf testbed.tgz --exclude='*.o' --exclude='*.obj' --exclude='*.a' build-kaal build-ffmpeg/install
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testbed-${{ runner.os }}
+          path: testbed.tgz
+          compression-level: 0
+          retention-days: 1
+      - name: Package
+        run: |
+          export KAAL_FFMPEG_PREFIX="$PWD/build-ffmpeg/install"
+          tools/package.sh
+      - name: Smoke test the package (--version, KAVA licence files)
+        run: |
+          case "${{ runner.os }}" in
+            macOS)   D="dist-kaal/OnAir KAAL.app/Contents/Resources"; "dist-kaal/OnAir KAAL.app/Contents/MacOS/onair-kaal" --version ;;
+            Linux)   D=$(echo dist-kaal/onair-kaal-*-linux-*/); dist-kaal/onair-kaal-*-linux-*/onair-kaal --version ;;
+            Windows) D=$(echo dist-kaal/onair-kaal-*-windows-*/); dist-kaal/onair-kaal-*-windows-*/onair-kaal.exe --version ;;
+          esac
+          for f in LICENSE-KAVA KAAL-EXCEPTION.md; do [ -s "${D%/}/$f" ] || { echo "the package has no $f"; exit 1; }; echo "package has $f"; done
+      - name: The Windows window opens without a graphics card (this runner has none)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: |
+          D=$(echo dist-kaal/onair-kaal-*-windows-*/)
+          export ONAIR_KAAL_CONFIG_DIR="$(cygpath -m "$PWD/shot-config")"
+          "${D%/}/onair-kaal.exe" --hidden --mute --shot shot.png
+          [ -s shot.png ] || { echo "no picture was drawn"; exit 1; }
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ runner.os }}
+          path: |
+            dist-kaal/*.zip
+            dist-kaal/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  test:
+    name: Tests ${{ matrix.shard }}
+    needs: build
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    defaults:
+      run:
+        shell: ${{ inputs.shell }}
+    env:
+      MSYSTEM: UCRT64
+      CHERE_INVOKING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Libraries the tests need (macOS)
+        if: runner.os == 'macOS'
+        run: brew install glfw
+      - name: Libraries the tests need (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake libglfw3 libgl1 libasound2
+      - name: Libraries the tests need (MSYS2)
+        if: runner.os == 'Windows'
+        run: pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-gcc-libs mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-glfw
+      - uses: actions/download-artifact@v4
+        with:
+          name: testbed-${{ runner.os }}
+      - name: Run this machine's share of the tests
+        env:
+          KAAL_TX_DEBUG: '1'
+        run: |
+          tar xzf testbed.tgz
+          P="$PWD/build-ffmpeg/install"
+          export LD_LIBRARY_PATH="$P/lib" PATH="$P/bin:$PATH"
+          ctest --test-dir build-kaal -R '^kaalapp_' -I ${{ matrix.shard }},,${{ inputs.count }} --timeout 1500 --repeat until-pass:3 --output-on-failure -j 2
