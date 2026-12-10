@@ -22,7 +22,6 @@ struct SlotRx {
     MetadataAssembler meta;
     GuideAssembler guide;
     uint32_t lastSf = 0;
-    PictureAssembler pics;
     ControlBlock ctl;
     bool haveCtl = false;
 };
@@ -34,6 +33,7 @@ struct KaalmReceiver::Impl {
     std::unique_ptr<OfdmStream> stream;
     std::vector<std::unique_ptr<SlotRx>> slots;
     KaalmStatus st;
+    PictureAssembler pics;   // one for the channel: every station carries different pieces of the same pictures
     int sel = 0;
     uint64_t lastStart = 0;
     bool haveLast = false;
@@ -111,12 +111,11 @@ struct KaalmReceiver::Impl {
                 ss.callsign = cb.callsign;
             }
         }
-        if (!full) return;
-
-        // pictures: whole records; a record inside a failed level fails its CRC anyway
+        // pictures: whole records, from every station (each carries different pieces); a record inside a failed level fails its CRC anyway
         const SlotPayloadLayout& L = sr.layout;
         for (size_t o : L.pictureRecOff)
-            if (o + kPictureRecordBytes <= payload.size() && okByte[o] && okByte[o + kPictureRecordBytes - 1]) sr.pics.addRecord(&payload[o]);
+            if (o + kPictureRecordBytes <= payload.size() && okByte[o] && okByte[o + kPictureRecordBytes - 1]) pics.addRecord(&payload[o]);
+        if (!full) return;
 
         // audio
         if (p.audioLayers == 0) return;
@@ -250,7 +249,7 @@ std::vector<float> KaalmReceiver::takeAudio(int slot) {
 int KaalmReceiver::audioChannels(int slot) const { return p_->slotAt(slot).channels; }
 StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }
 GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf, 0, profile().superframeSeconds()); }
-std::vector<Picture> KaalmReceiver::pictures(int slot) const { return p_->slotAt(slot).pics.pictures(); }
+std::vector<Picture> KaalmReceiver::pictures(int) const { return p_->pics.pictures(); }
 bool KaalmReceiver::lastControl(ControlBlock& out, int slot) const {
     const SlotRx& s = p_->slotAt(slot);
     if (!s.haveCtl) return false;

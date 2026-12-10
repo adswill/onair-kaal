@@ -14,7 +14,7 @@ namespace kaalapp {
 constexpr int kPicW = 320, kPicH = 240;
 constexpr int kPicChunk = 256, kPicChunkCrc = 2;   // payload bytes per chunk, CRC-16 bytes per chunk
 constexpr int kPicMaxItems = 8;
-constexpr int kPicMinTarget = 3000, kPicMaxTarget = 15000, kPicDefaultTarget = 10000;   // bytes
+constexpr int kPicMinTarget = 3000, kPicMaxTarget = 15000, kPicDefaultTarget = 5000;   // bytes
 constexpr int kPicQMin = 20, kPicQMax = 90;
 
 enum class FitMode { Crop = 0, Letterbox = 1 };

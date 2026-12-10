@@ -180,7 +180,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         const auto recs = pictureRecords(pics_);
         const size_t nrec = st.layout.pictureBytes / kPictureRecordBytes;
         for (size_t i = 0; i < nrec; i++) {
-            const auto& r = recs[((size_t)gsf * nrec + i) % recs.size()];
+            const auto& r = recs[(((size_t)gsf * (size_t)p_.slots + (size_t)slot) * nrec + i) % recs.size()];   // each station sends its own pieces
             std::copy(r.begin(), r.end(), payload.begin() + st.layout.pictureRecOff[i]);
         }
         stats_.pictureRecordsSent += nrec;

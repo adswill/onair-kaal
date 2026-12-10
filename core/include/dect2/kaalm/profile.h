@@ -103,6 +103,10 @@ struct BroadcastProfile {
     int pilotDx = 8, pilotDy = 4;
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }
     size_t controlBytes() const { return autoLayers ? kCompactControlBytes : kControlBytes; }
+    // Picture records (264 bytes) every station's superframe has room for, on top of the audio: about 10% more channel at 16 and 32 kbit/s.
+    // Stations send different pieces, so more stations deliver a picture sooner. Below 8 kbit/s there is no room worth taking.
+    // (It must not depend on the number of stations: the width of a station is planned for one and multiplied.)
+    int pictureRecordsPerSlot() const { return !variantProfile || netKbps < 8 ? 0 : netKbps >= 32 ? 2 : 1; }
     int groupsPerSuperframe() const { return (dataSymbols + 1) * 6 / 5; }   // 50 symbols x 48 ms / 40 ms = 60
     double channelHz() const { return numCarriers * 48000.0 / 2048; }
     double widthHz() const { return channelHz(); }

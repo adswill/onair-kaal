@@ -81,7 +81,7 @@ static void table() {
                 const double edge = (13 + p.numCarriers) * 23.4375;
                 CHECK(p.sampleRate == variantSampleRate(p.numCarriers), "%s sample rate %d", p.name, p.sampleRate);
                 CHECK(edge < p.sampleRate * 0.48 || (p.sampleRate <= 96000 && edge < (p.sampleRate == 48000 ? 20000.0 : 46000.0)), "%s edge %.0f Hz fits %d", p.name, edge, p.sampleRate);
-                if (p.sampleRate > 48000) CHECK(edge >= (p.sampleRate == 96000 ? 20000.0 : 0.48 * p.sampleRate / 2), "%s edge %.0f Hz would fit %d", p.name, edge, p.sampleRate / 2);
+                if (p.sampleRate > 48000) CHECK(edge >= (p.sampleRate == 96000 ? 20000.0 : p.sampleRate == 192000 ? 46000.0 : 0.48 * p.sampleRate / 2), "%s edge %.0f Hz would fit %d", p.name, edge, p.sampleRate / 2);
             }
         }
     }
@@ -251,7 +251,7 @@ int main() {
     loopback(widthProfileId(5, 3, SignalVariant::Weak), 192000);    // 5 x 16 kbit/s, ~54 kHz
     loopback(widthProfileId(6, 1, SignalVariant::Weak), 384000);    // 6 x 32 kbit/s, ~109 kHz
     awgnWide(widthProfileId(1, 0, SignalVariant::Weak), 192000);    // 72 kbit/s, 63.4 kHz
-    awgnWide(widthProfileId(8, 3, SignalVariant::Weak), 192000);    // 8 x 16 kbit/s, 86.4 kHz (upper edge 86.7 kHz < 0.48 x 192 kHz)
+    awgnWide(widthProfileId(8, 3, SignalVariant::Weak), 384000);    // 8 x 16 kbit/s, ~99 kHz (with room for pictures)
     awgnWide(widthProfileId(6, 1, SignalVariant::Weak), 384000);    // 6 x 32 kbit/s, ~110 kHz
     awgnWide(widthProfileId(8, 1, SignalVariant::Weak), 384000);    // 8 x 32 kbit/s, ~146 kHz
     if (std::getenv("KAALM_WIDTHS")) measure();

@@ -105,7 +105,7 @@ double planLevels(BroadcastProfile& p) {
     size_t cells = SIZE_MAX;
     for (int s = 0; s < p.slots; s++) { size_t c = 0; for (uint8_t v : so) c += (v == s); cells = std::min(cells, c); }
     const ProfileInfo pi = profileInfo(codecConfigFor(p, 2));
-    size_t need = kControlBytes;
+    size_t need = kControlBytes + (size_t)p.pictureRecordsPerSlot() * kPictureRecordBytes;
     for (int i = 0; i < p.audioLayers; i++) need += (size_t)pi.layerBytes[i] * (size_t)p.groupsPerSuperframe();
     double best = 1e9;
     p.numLevels = 1;
