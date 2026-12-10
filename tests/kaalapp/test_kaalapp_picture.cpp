@@ -171,7 +171,7 @@ int main() {
         CHECK(savePictureSet(s));
         PictureSet l = loadPictureSet();
         CHECK(l.items.size() == 2);   // a.bmp is gone now
-        CHECK(pictureSetPath() == (dir / "cfg" / "pictures.txt").string());
+        CHECK(fs::path(pictureSetPath()) == dir / "cfg" / "pictures.txt");
     }
     fs::remove_all(dir);
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }

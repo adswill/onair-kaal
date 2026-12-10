@@ -81,8 +81,14 @@ public:
                 setsockopt(sock_, SOL_SOCKET, SO_SNDBUF, (const char*)&want, sizeof want);
                 int got = 0;
                 socklen_t len = sizeof got;
-                // Linux gives no more than net.core.wmem_max (208 KB unless raised): the lead then waits here, and a thread of its own feeds the socket
-                if (getsockopt(sock_, SOL_SOCKET, SO_SNDBUF, (char*)&got, &len) != 0 || got < std::min(8.0 * 1048576, std::max(1048576.0, leadBytes))) {
+                // Linux gives no more than net.core.wmem_max (208 KB unless raised): the lead then waits here, and a thread of its own feeds the socket.
+                // Windows reports the size asked for but holds much less of it in flight, so it always uses the queue.
+#ifdef _WIN32
+                const bool alwaysQueue = true;
+#else
+                const bool alwaysQueue = false;
+#endif
+                if (alwaysQueue || getsockopt(sock_, SOL_SOCKET, SO_SNDBUF, (char*)&got, &len) != 0 || got < std::min(8.0 * 1048576, std::max(1048576.0, leadBytes))) {
                     queueMax_ = (size_t)leadBytes;
                     queued_ = 0; quit_ = false; queueFailed_ = false;
                     feeder_ = std::thread([this] { feed(); });

@@ -148,7 +148,11 @@ protected:
         if (!token_.empty() && !rtlTcpSendToken(sock_, token_)) { err = "rtl_tcp: the connection to " + addr_ + " dropped"; return false; }
         sockRecvTimeout(sock_, kHelloWaitMs);
         unsigned char hdr[12];
-        if (!sockRecvAll(sock_, hdr, sizeof hdr)) { DIAG_ERROR(196786, "The rtl_tcp server %s accepted the connection but sent no greeting, so the source stays closed (another client may have it).", addr_.c_str()); err = "rtl_tcp: " + addr_ + " connected but sent no greeting (another client may have it)"; return false; }
+        // On Windows shutdown() does not wake a blocked recv, so wait for the greeting in short slices and watch for a cancel.
+        bool ready = false;
+        for (int left = kHelloWaitMs; left > 0 && !ready && !openCancelled(); left -= 50) ready = sockWait(sock_, false, 50) != 0;
+        if (openCancelled()) { err = "rtl_tcp: stopped"; return false; }
+        if (!ready || !sockRecvAll(sock_, hdr, sizeof hdr)) { DIAG_ERROR(196786, "The rtl_tcp server %s accepted the connection but sent no greeting, so the source stays closed (another client may have it).", addr_.c_str()); err = "rtl_tcp: " + addr_ + " connected but sent no greeting (another client may have it)"; return false; }
         std::string magic;
         if (!rtlTcpGreeting(hdr, magic, detected_)) { DIAG_ERROR(321423, "The server at %s did not greet like rtl_tcp, so it is not used.", addr_.c_str()); err = "rtl_tcp: " + addr_ + " is not an rtl_tcp server"; openFailure_ = OpenFailure::Final; return false; }
         rtlTcpNoteServer(addr_, detected_);

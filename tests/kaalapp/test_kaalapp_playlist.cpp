@@ -97,7 +97,7 @@ int main() {
     }
     {   // m3u8
         const auto t = parseM3u8("\xEF\xBB\xBF#EXTM3U\r\n#EXTINF:1,x\r\n/music/a.mp3\r\n\r\n  /music/b b.flac  \r\nrel/c.wav\r\n", "/lists");
-        CHECK(t.size() == 3 && t[0] == "/music/a.mp3" && t[1] == "/music/b b.flac" && t[2] == "/lists/rel/c.wav");
+        CHECK(t.size() == 3 && t[0] == "/music/a.mp3" && t[1] == "/music/b b.flac" && t[2] == (std::filesystem::path("/lists") / "rel/c.wav").lexically_normal().string());
         CHECK(parseM3u8("# only a comment\n\n").empty());
         const std::vector<std::string> in = {"/x/1.mp3", "/x/two words.wav"};
         CHECK(parseM3u8(saveM3u8Text(in)) == in);

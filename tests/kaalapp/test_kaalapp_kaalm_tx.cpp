@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <complex>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <thread>
 
@@ -185,7 +186,7 @@ bool readWav(const std::string& p, std::vector<float>& x, int& rate) {
 }  // namespace
 
 int main() {
-    const std::string dir = getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp";
+    const std::string dir = std::filesystem::temp_directory_path().string();
     {   // every profile: a WAV of 5 s, right format, fast enough
         for (const auto& info : kaalmProfileInfos()) {
             KaalmTxConfig c;
