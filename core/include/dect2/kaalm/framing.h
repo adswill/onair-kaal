@@ -67,6 +67,7 @@ struct ControlBlock {
     std::string slotName;         // up to 16 characters: service table entry of this slot
     std::string callsign;         // up to 12
     uint16_t pictureBytes = 0;    // bytes of the slot payload holding picture records
+    uint8_t rate = 0;             // shared audio space (below): this slot's rate index + 1; 0 = every slot has the channel's rate
     MetaChunk meta;               // one metadata chunk per superframe (len 0 = none)
     std::array<uint8_t, kControlBytes> pack() const;                       // with sync word and CRC-16
     static bool unpack(const uint8_t* d, ControlBlock& out);               // false when the sync word or CRC fails
@@ -142,6 +143,23 @@ struct SlotPayloadLayout {
     std::vector<size_t> pictureRecOff;      // payload offset of every whole picture record (each inside one level)
 };
 SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget& b);
+// ---- services with different rates --------------------------------------------------------------------------------------
+// The services of a channel can take different audio rates: their audio then lies in one shared space, made of what every slot has
+// between its control block and its picture records, in slot order. Service 0's audio comes first, then service 1's, and so on.
+// Each slot's control block says the rate of its own service. Only width variants with two or more slots can do this.
+bool canShareRates(const BroadcastProfile& p);
+// Bytes of the shared space inside this slot (it starts at p.controlBytes()); the picture records take the end of the payload.
+size_t sharedAudioBytes(const BroadcastProfile& p, const SlotBudget& b);
+std::vector<size_t> sharedPictureOffsets(const BroadcastProfile& p, const SlotBudget& b);
+// The rate index of an audio rate a shared channel can carry (32, 24, 16, 8, 4, 2, 1 kbit/s), or -1.
+int shareRateIndex(int kbps);
+// The profile whose codec a service of that rate index uses on this channel.
+const BroadcastProfile& rateProfile(const BroadcastProfile& channel, int rateIndex);
+// Audio bytes one superframe of this channel needs for a service of that rate index.
+size_t rateAudioBytes(const BroadcastProfile& channel, int rateIndex);
+// Whether these rates (kbit/s, one per slot) fit the channel together.
+bool ratesFit(const BroadcastProfile& p, const std::vector<int>& kbps);
+
 // Cut a payload into per-level byte vectors (level capacities of the budget) and back.
 std::vector<std::vector<uint8_t>> splitIntoLevels(const std::vector<uint8_t>& payload, const SlotBudget& b);
 std::vector<uint8_t> joinLevels(const std::vector<std::vector<uint8_t>>& levels);

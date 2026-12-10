@@ -40,6 +40,7 @@ struct KaalmSlotStatus {
     uint64_t codewordsOk = 0, codewordsBad = 0;   // totals over all levels
     uint64_t groupsConcealed = 0;           // 40 ms groups without a layer 0 (frame lost or level 0 failed)
     std::string name, callsign;             // service table entry
+    int kbps = 0;                           // this service's own audio rate when the services differ, else 0
 };
 
 struct KaalmStatus {

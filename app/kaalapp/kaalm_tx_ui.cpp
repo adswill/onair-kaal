@@ -6,6 +6,7 @@
 #include "file_dialog.h"
 #include "guide_ui.h"
 #include "kaalm_tx.h"
+#include "dect2/kaalm/framing.h"
 #include "remote.h"
 #include "remote_ui.h"
 #include "dect2/common/u8file.h"
@@ -123,6 +124,7 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
+        c.slot[i].kbps = sc.kbps;
         if (!P.api[i]) P.api[i] = std::make_shared<ApiSong>();
         const std::shared_ptr<ApiSong> api = P.api[i];
         if (P.src[i] == 1) {
@@ -411,7 +413,7 @@ void drawRemoteSettings(AppState& s) {
     ImGui::Text("Password:  %s", g.remoteKey.c_str());
     ImGui::SameLine(); if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(g.remoteKey.c_str());
     ImGui::SameLine(); if (ImGui::SmallButton("New password")) { g.remoteKey = newRemotePassword(); remoteServer().stop(); g.remoteOn = true; std::string e; if (!remoteServer().start(g.remotePort, g.remoteKey, e)) gRemoteError = e; }
-    if (ImGui::Button("Music folder...")) { const std::string d = pickFolder(); if (!d.empty()) g.remoteFolder = d; }
+    if (ImGui::Button("Audio folder...")) { const std::string d = pickFolder(); if (!d.empty()) g.remoteFolder = d; }
     ImGui::SameLine();
     if (g.remoteFolder.empty()) ImGui::TextDisabled("none chosen: songs cannot be added or uploaded remotely");
     else ImGui::TextDisabled("%s", g.remoteFolder.c_str());
@@ -462,7 +464,39 @@ void drawKaalmTx(AppState& s) {
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
             {
                 const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
-                if (pr.stereo) {
+                int& own = s.settings.kaalmSlots[i].kbps;
+                if (dect2::kaalm::canShareRates(pr)) {
+                    ImGui::PushID(i);
+                    ImGui::BeginDisabled(run);
+                    char now[40];
+                    if (own) snprintf(now, sizeof now, "%d kbit/s", own);
+                    else snprintf(now, sizeof now, "%d kbit/s (normal)", pr.netKbps);
+                    ImGui::SetNextItemWidth(190);
+                    if (ImGui::BeginCombo("Bit rate", now)) {
+                        if (ImGui::Selectable("Normal", own == 0)) own = 0;
+                        for (const int r : {32, 24, 16, 8, 4, 2, 1}) {
+                            char t[24];
+                            snprintf(t, sizeof t, "%d kbit/s", r);
+                            if (ImGui::Selectable(t, own == r)) own = r;
+                        }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
+                    std::vector<int> rates;
+                    int used = 0;
+                    for (int j = 0; j < pr.slots; j++) {
+                        const int r = s.settings.kaalmSlots[j].kbps ? s.settings.kaalmSlots[j].kbps : pr.netKbps;
+                        rates.push_back(r);
+                        used += r;
+                    }
+                    const int room = pr.netKbps * pr.slots;
+                    ImGui::SameLine();
+                    if (dect2::kaalm::ratesFit(pr, rates)) ImGui::TextDisabled("All services: %d of %d kbit/s used", used, room);
+                    else ImGui::TextColored(kWarn, "%d kbit/s do not fit in %d. Lower a service, or all go out at %d.", used, room, pr.netKbps);
+                }
+                const int kbpsNow = own && dect2::kaalm::canShareRates(pr) ? own : pr.netKbps;
+                if (kbpsNow >= 16) {
                     ImGui::Checkbox("Mono (clearer sound at low bitrates)", &s.settings.kaalmSlots[i].mono);
                 } else ImGui::TextDisabled("Mono (this bitrate is always mono)");
             }
@@ -585,7 +619,7 @@ void drawKaalmTx(AppState& s) {
     }
             ImGui::SeparatorText("Sound");
     if (ImGui::Checkbox("Broadcast sound (evens out the volume)", &k.broadcastSound)) P.ctl.setBroadcastSound(k.broadcastSound);
-    if (ImGui::Checkbox("Microphone for talking over the music", &P.wantMic)) {
+    if (ImGui::Checkbox("Microphone", &P.wantMic)) {
         if (P.wantMic) {
             auto mic = std::make_shared<LiveAudioSource>();
             std::string err;

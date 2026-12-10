@@ -301,7 +301,7 @@ struct KaalmRx::Impl {
         for (size_t i = 0; i < st.slots.size() && i < v.slotInfo.size(); i++) {
             KaalmSlotView& sv = v.slotInfo[i];
             sv.name = st.slots[i].name; sv.callsign = st.slots[i].callsign; sv.controlOk = st.slots[i].controlOk;
-            const int kbps = eng->profile().netKbps, ch = eng->channels((int)i);
+            const int kbps = st.slots[i].kbps ? st.slots[i].kbps : eng->profile().netKbps, ch = eng->channels((int)i);
             sv.format = kbps > 0 && ch > 0 ? std::to_string(kbps) + (ch > 1 ? " kbit/s stereo" : " kbit/s mono") : std::string();
             const auto m = eng->metadata((int)i);   // every slot's control stream is decoded, so its name, song and guide are known without selecting it
             sv.stationName = m.stationName; sv.nowPlaying = m.nowPlaying; sv.bio = m.bio; sv.country = m.country; sv.language = m.language;

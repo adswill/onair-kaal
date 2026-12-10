@@ -18,6 +18,8 @@ struct Generator::SlotState {
     std::shared_ptr<MultilevelMapper> mapper;
     SlotBudget budget;
     SlotPayloadLayout layout;
+    int rate = 0;        // shared audio space: rate index + 1, else 0
+    int layers = 0;      // audio layers of this slot's codec
 };
 
 Generator::Generator() : p_(profileById(ProfileId::Layered2x24)), in_(2) {}
@@ -107,6 +109,13 @@ void Generator::prepare() {
     const int SF = superframes();
     const int G = SF * p_.groupsPerSuperframe();
     const ProfileBudget b = computeBudget(p_);
+    std::vector<int> kbps;
+    bool shared = false;
+    for (int s = 0; s < p_.slots; s++) {
+        kbps.push_back(in_[(size_t)s].kbps ? in_[(size_t)s].kbps : p_.netKbps);
+        shared = shared || kbps.back() != p_.netKbps;
+    }
+    if (shared && !ratesFit(p_, kbps)) throw std::runtime_error("kaalm: these service rates do not fit the channel together");
     for (int s = 0; s < p_.slots; s++) {
         auto st = std::make_shared<SlotState>();
         st->channels = in_[s].channels;
@@ -114,6 +123,10 @@ void Generator::prepare() {
         st->layout = slotPayloadLayout(p_, st->budget);
         if (!st->layout.fits) throw std::runtime_error("kaalm: audio does not fit the slot payload of this profile");
         st->mapper = std::make_shared<MultilevelMapper>(p_, s);
+        st->rate = shared ? shareRateIndex(kbps[(size_t)s]) + 1 : 0;
+        const BroadcastProfile& cp = shared ? rateProfile(p_, st->rate - 1) : p_;
+        st->layers = cp.audioLayers;
+        if (shared && !cp.stereo) st->channels = 1;
         st_.push_back(st);
     }
     if (p_.audioLayers > 0) {   // the slots' codec encodes are independent: one task per slot
@@ -122,11 +135,15 @@ void Generator::prepare() {
             jobs.push_back(std::async(std::launch::async, [this, s, G] {
                 SlotState& st = *st_[(size_t)s];
                 std::vector<float> pcm = in_[(size_t)s].pcm;
+                if (st.channels == 1 && in_[(size_t)s].channels == 2) {   // a mono rate: send the mid signal
+                    for (size_t t = 0; t < pcm.size() / 2; t++) pcm[t] = 0.5f * (pcm[2 * t] + pcm[2 * t + 1]);
+                    pcm.resize(pcm.size() / 2);
+                }
                 pcm.resize((size_t)G * 1920 * st.channels, 0.f);   // 40 ms = 1920 frames at 48 kHz
-                Encoder enc(codecConfigFor(p_, st.channels));
+                Encoder enc(codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels));
                 st.groups = enc.encode(pcm);
-                st.groups.resize((size_t)G, std::vector<Packet>(p_.audioLayers));
-                for (auto& g : st.groups) g.resize((size_t)p_.audioLayers);
+                st.groups.resize((size_t)G, std::vector<Packet>(st.layers));
+                for (auto& g : st.groups) g.resize((size_t)st.layers);
             }));
         }
         for (auto& j : jobs) j.get();
@@ -143,7 +160,8 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.profile = (uint8_t)p_.id;
     cb.slot = (uint8_t)slot;
     cb.slots = (uint8_t)p_.slots;
-    cb.audioLayers = (uint8_t)p_.audioLayers;
+    cb.audioLayers = (uint8_t)st.layers;
+    cb.rate = (uint8_t)st.rate;
     cb.audioChannels = (uint8_t)st.channels;
     cb.superframe = (uint32_t)gsf;
     cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
@@ -167,7 +185,19 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         const auto ctl = cb.pack();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     }
-    if (p_.audioLayers > 0) {
+    if (st.rate) {   // all services' audio in one space; this slot carries its stretch of it
+        std::vector<uint8_t> pool;
+        size_t before = 0, mine = 0;
+        for (int s = 0; s < p_.slots; s++) {
+            const SlotState& o = *st_[(size_t)s];
+            const std::vector<std::vector<Packet>> slice(o.groups.begin() + (size_t)sf * gps, o.groups.begin() + (size_t)(sf + 1) * gps);
+            const std::vector<uint8_t> a = packAudio(slice, o.layers);
+            pool.insert(pool.end(), a.begin(), a.end());
+            if (s < slot) before += sharedAudioBytes(p_, o.budget);
+            if (s == slot) mine = sharedAudioBytes(p_, o.budget);
+        }
+        if (before < pool.size()) std::copy(pool.begin() + before, pool.begin() + std::min(pool.size(), before + mine), payload.begin() + p_.controlBytes());
+    } else if (p_.audioLayers > 0) {
         const std::vector<std::vector<Packet>> slice(st.groups.begin() + (size_t)sf * gps, st.groups.begin() + (size_t)(sf + 1) * gps);
         const std::vector<uint8_t> a = packAudio(slice, p_.audioLayers);
         size_t src = 0;
@@ -176,12 +206,13 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
             src += st.layout.layerLen[l];
         }
     }
-    if (st.layout.pictureBytes && !pics_.empty()) {
+    const std::vector<size_t> recOff = st.rate ? sharedPictureOffsets(p_, st.budget) : st.layout.pictureRecOff;
+    if (!recOff.empty() && !pics_.empty()) {
         const auto recs = pictureRecords(pics_);
-        const size_t nrec = st.layout.pictureBytes / kPictureRecordBytes;
+        const size_t nrec = recOff.size();
         for (size_t i = 0; i < nrec; i++) {
             const auto& r = recs[(((size_t)gsf * (size_t)p_.slots + (size_t)slot) * nrec + i) % recs.size()];   // each station sends its own pieces
-            std::copy(r.begin(), r.end(), payload.begin() + st.layout.pictureRecOff[i]);
+            std::copy(r.begin(), r.end(), payload.begin() + recOff[i]);
         }
         stats_.pictureRecordsSent += nrec;
     }

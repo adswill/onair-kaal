@@ -89,7 +89,7 @@ const StationMetadata& MetadataAssembler::metadata() const {
 }
 
 // Control block bytes: 0-1 sync "KM", 2 profile, 3 slot, 4 slots, 5 audio layers, 6 channels, 7-10 superframe, 11-14 UTC,
-// 15-16 picture bytes, 17-32 slot name, 33-44 callsign, 45-80 metadata chunk (item, total, offset, len, 32 data), 81-83 zero,
+// 15-16 picture bytes, 17-32 slot name, 33-44 callsign, 45-80 metadata chunk (item, total, offset, len, 32 data), 81 rate, 82-83 zero,
 // 84-85 CRC-16 of bytes 0-83.
 std::array<uint8_t, kControlBytes> ControlBlock::pack() const {
     std::array<uint8_t, kControlBytes> d{};
@@ -98,6 +98,7 @@ std::array<uint8_t, kControlBytes> ControlBlock::pack() const {
     put32(&d[7], superframe);
     put32(&d[11], utcSeconds);
     put16(&d[15], pictureBytes);
+    d[81] = rate;
     putStr(&d[17], slotName, 16);
     putStr(&d[33], callsign, 12);
     d[45] = (uint8_t)meta.item; d[46] = meta.total; d[47] = meta.offset; d[48] = meta.len;
@@ -112,6 +113,7 @@ bool ControlBlock::unpack(const uint8_t* d, ControlBlock& o) {
     o.superframe = get32(&d[7]);
     o.utcSeconds = get32(&d[11]);
     o.pictureBytes = get16(&d[15]);
+    o.rate = d[81];
     o.slotName = getStr(&d[17], 16);
     o.callsign = getStr(&d[33], 12);
     o.meta = MetaChunk();
@@ -324,6 +326,49 @@ SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget&
         for (size_t r = 0; r < l.pictureBytes; r += kPictureRecordBytes) l.pictureRecOff.push_back(l.pictureOff + r);
     }
     return l;
+}
+
+bool canShareRates(const BroadcastProfile& p) { return p.variantProfile && p.slots > 1 && p.numLevels == 1; }
+
+size_t sharedAudioBytes(const BroadcastProfile& p, const SlotBudget& b) {
+    const size_t taken = p.controlBytes() + (size_t)p.pictureRecordsPerSlot() * kPictureRecordBytes;
+    return b.infoBytes > taken ? b.infoBytes - taken : 0;
+}
+
+std::vector<size_t> sharedPictureOffsets(const BroadcastProfile& p, const SlotBudget& b) {
+    std::vector<size_t> off;
+    for (size_t i = (size_t)p.pictureRecordsPerSlot(); i > 0; i--)
+        if (i * kPictureRecordBytes <= b.infoBytes) off.push_back(b.infoBytes - i * kPictureRecordBytes);
+    return off;
+}
+
+int shareRateIndex(int kbps) {
+    for (int i = 1; i < kRate128; i++) if (kWidthRates[i] == kbps) return i;
+    return -1;
+}
+
+const BroadcastProfile& rateProfile(const BroadcastProfile& channel, int rateIndex) {
+    return profileById(widthProfileId(channel.slots, rateIndex, channel.variant));
+}
+
+size_t rateAudioBytes(const BroadcastProfile& channel, int rateIndex) {
+    const BroadcastProfile& r = rateProfile(channel, rateIndex);
+    const ProfileInfo pi = profileInfo(codecConfigFor(r, 2));
+    size_t n = 0;
+    for (int l = 0; l < r.audioLayers; l++) n += (size_t)pi.layerBytes[l];
+    return n * (size_t)channel.groupsPerSuperframe();
+}
+
+bool ratesFit(const BroadcastProfile& p, const std::vector<int>& kbps) {
+    if (!canShareRates(p) || kbps.size() != (size_t)p.slots) return false;
+    size_t need = 0, have = 0;
+    for (int k : kbps) {
+        const int ri = shareRateIndex(k);
+        if (ri < 0) return false;
+        need += rateAudioBytes(p, ri);
+    }
+    for (const SlotBudget& b : computeBudget(p).slots) have += sharedAudioBytes(p, b);
+    return need <= have;
 }
 
 std::vector<std::vector<uint8_t>> splitIntoLevels(const std::vector<uint8_t>& payload, const SlotBudget& b) {

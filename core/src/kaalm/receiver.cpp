@@ -24,6 +24,9 @@ struct SlotRx {
     uint32_t lastSf = 0;
     ControlBlock ctl;
     bool haveCtl = false;
+    int rate = 0, layers = 0;          // what the decoder was built for
+    std::vector<uint8_t> payload;      // of the last superframe
+    std::vector<uint8_t> okByte;       // per payload byte: its level converged
 };
 }  // namespace
 
@@ -64,7 +67,7 @@ struct KaalmReceiver::Impl {
     void concealGroups(int idx, int groups) {
         SlotRx& sr = *slots[idx];
         if (!sr.dec) return;
-        const std::vector<Packet> none(p.audioLayers);
+        const std::vector<Packet> none((size_t)sr.layers);
         for (int g = 0; g < groups; g++) sr.dec->decodeGroup(none, sr.audio);
         st.slots[idx].groupsConcealed += (uint64_t)groups;
     }
@@ -103,6 +106,7 @@ struct KaalmReceiver::Impl {
             sr.ctl = cb;
             sr.haveCtl = true;
             sr.lastSf = cb.superframe;
+            ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kRate128 ? kWidthRates[cb.rate - 1] : 0;
             if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
             if (compact) {
                 const StationMetadata& m = sr.meta.metadata();
@@ -115,40 +119,79 @@ struct KaalmReceiver::Impl {
         }
         // pictures: whole records, from every station (each carries different pieces); a record inside a failed level fails its CRC anyway
         const SlotPayloadLayout& L = sr.layout;
-        for (size_t o : L.pictureRecOff)
+        const bool shared = canShareRates(p) && sr.haveCtl && sr.ctl.rate != 0;
+        for (size_t o : shared ? sharedPictureOffsets(p, sr.budget) : L.pictureRecOff)
             if (o + kPictureRecordBytes <= payload.size() && okByte[o] && okByte[o + kPictureRecordBytes - 1]) pics.addRecord(&payload[o]);
-        if (!full) return;
+        sr.payload = std::move(payload);
+        sr.okByte = std::move(okByte);
+    }
 
-        // audio
+    // The audio of one slot, after every slot of the superframe was decoded (a service's audio may lie in other slots' payloads).
+    void playSlot(int idx) {
+        SlotRx& sr = *slots[idx];
+        KaalmSlotStatus& ss = st.slots[idx];
         if (p.audioLayers == 0) return;
         const int G = p.groupsPerSuperframe();
-        if (ss.controlOk && (cb.audioChannels == 1 || cb.audioChannels == 2) && cb.audioChannels != sr.channels) {
-            sr.channels = cb.audioChannels;
-            sr.dec.reset(new Decoder(codecConfigFor(p, sr.channels)));
-            sr.pi = profileInfo(codecConfigFor(p, sr.channels));
+        const int rate = canShareRates(p) && sr.haveCtl ? sr.ctl.rate : 0;
+        if (rate > kRate128) return;
+        if (sr.haveCtl && (sr.ctl.audioChannels == 1 || sr.ctl.audioChannels == 2) && (sr.ctl.audioChannels != sr.channels || rate != sr.rate)) {
+            sr.channels = sr.ctl.audioChannels;
+            sr.rate = rate;
+            const BroadcastProfile& cp = rate ? rateProfile(p, rate - 1) : p;
+            sr.layers = cp.audioLayers;
+            sr.dec.reset(new Decoder(codecConfigFor(cp, sr.channels)));
+            sr.pi = profileInfo(codecConfigFor(cp, sr.channels));
         }
         if (!sr.dec) return;   // channel layout not known yet: nothing can be decoded
-        std::vector<std::vector<Packet>> groups;
-        std::vector<uint8_t> aud;   // layer-major audio, gathered from the layers' places in the payload
-        for (int l = 0; l < p.audioLayers; l++) {
-            const size_t o = L.layerOff[l];
-            if (o + L.layerLen[l] <= payload.size()) aud.insert(aud.end(), payload.begin() + o, payload.begin() + o + L.layerLen[l]);
-            else aud.insert(aud.end(), L.layerLen[l], 0);
+
+        // layer-major audio, and for every byte of it whether the code block it came in decoded
+        std::vector<uint8_t> aud, good;
+        std::vector<size_t> layerAt((size_t)sr.layers + 1, 0);
+        for (int l = 0; l < sr.layers; l++) layerAt[(size_t)l + 1] = layerAt[(size_t)l] + (size_t)sr.pi.layerBytes[l] * (size_t)G;
+        auto take = [&](const SlotRx& from, size_t o, size_t n) {
+            for (size_t i = o; i < o + n; i++) {
+                const bool there = i < from.payload.size();
+                aud.push_back(there ? from.payload[i] : 0);
+                good.push_back(there ? from.okByte[i] : 0);
+            }
+        };
+        if (!sr.rate) {
+            for (int l = 0; l < sr.layers; l++) take(sr, sr.layout.layerOff[l], sr.layout.layerLen[l]);
+        } else {
+            size_t start = 0;   // where this service begins in the shared space
+            for (int s = 0; s < idx; s++) {
+                const SlotRx& o = *slots[s];
+                if (!o.haveCtl || !o.ctl.rate || o.ctl.rate > kRate128) { concealGroups(idx, G); return; }
+                start += rateAudioBytes(p, o.ctl.rate - 1);
+            }
+            size_t left = layerAt.back(), at = 0;
+            for (int s = 0; s < p.slots && left; s++) {
+                const size_t n = sharedAudioBytes(p, slots[s]->budget);
+                if (start < at + n) {
+                    const size_t o = start > at ? start - at : 0, m = std::min(left, n - o);
+                    take(*slots[s], p.controlBytes() + o, m);
+                    left -= m;
+                }
+                at += n;
+            }
+            aud.resize(layerAt.back(), 0);
+            good.resize(layerAt.back(), 0);
         }
-        unpackAudio(aud.data(), aud.size(), sr.pi, p.audioLayers, G, groups);
-        for (int l = 0; l < p.audioLayers; l++) {
+        std::vector<std::vector<Packet>> groups;
+        unpackAudio(aud.data(), aud.size(), sr.pi, sr.layers, G, groups);
+        for (int l = 0; l < sr.layers; l++) {
             const size_t sz = (size_t)sr.pi.layerBytes[l];
             for (int g = 0; g < G; g++) {
-                // a packet is good when every level covering its bytes converged (levels are contiguous byte ranges)
-                const size_t off = L.layerOff[l] + (size_t)g * sz;
-                const bool ok = off + sz <= payload.size() && okByte[off] && okByte[off + sz - 1];
+                // a packet is good when every code block covering its bytes converged
+                bool ok = true;
+                for (size_t i = layerAt[(size_t)l] + (size_t)g * sz, e = i + sz; i < e; i++) ok = ok && good[i];
                 if (!ok) groups[g][l].clear();
             }
         }
-        int minLayers = p.audioLayers;
+        int minLayers = sr.layers;
         for (int g = 0; g < G; g++) {
             int have = 0;
-            while (have < p.audioLayers && !groups[g][have].empty()) have++;
+            while (have < sr.layers && !groups[g][have].empty()) have++;
             minLayers = std::min(minLayers, have);
             if (have == 0) ss.groupsConcealed++;
             { rxprof::RxStage st(rxprof::Codec); sr.dec->decodeGroup(groups[g], sr.audio); }
@@ -182,6 +225,7 @@ struct KaalmReceiver::Impl {
         }
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
         for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel);
+        playSlot(sel);
         keepPoints(f.frame.eqCells);
     }
 

@@ -23,6 +23,7 @@ struct SlotConfig {
     std::string serviceName;      // up to 16 characters; used when useFileName is off
     bool useFileName = false;     // the service name follows the current track (title tag, else the file name)
     bool mono = false;            // send this station in mono: all of its bitrate goes to one channel
+    int kbps = 0;                 // this service's own audio rate; 0: the one chosen for the whole signal
     std::string callsign;         // station callsign of the slot, up to 12 characters
     std::string nowPlaying;       // follows the current track while playing (up to 64); not saved
     std::vector<std::string> tracks;

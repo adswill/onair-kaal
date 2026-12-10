@@ -24,6 +24,7 @@ struct SlotInput {
     int channels = 2;           // 1 or 2
     std::string name;           // service table name (16)
     std::string callsign;       // (12)
+    int kbps = 0;               // audio rate of this service; 0 = the channel's. Others share the channel (framing.h, ratesFit)
 };
 
 struct RenderStats {

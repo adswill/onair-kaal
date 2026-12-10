@@ -16,7 +16,7 @@ struct StationView {
     int state = 0;             // 1 searching, 2 locked
     bool selected = false;
     std::string name, callsign, grid, text;   // name: "KAAL 144.800 MHz" until the callsign is known, or what setName gave
-    std::string kind;          // what the station carries: "Music", "Voice and data" or "" while unknown (only with the auto receiver per station)
+    std::string kind;          // what the station carries: "Audio", "Voice and data" or "" while unknown (only with the auto receiver per station)
     int logoSerial = 0;        // changes when setLogo is called
     bool warm = false;         // decoding with its audio ready: selecting it is heard at once
     std::vector<AutoStationTab> channels;   // every channel (slot) of this station's signal: name, now playing, guide; filled for warm stations

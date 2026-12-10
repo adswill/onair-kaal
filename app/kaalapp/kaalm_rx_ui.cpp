@@ -199,7 +199,7 @@ std::vector<StationView> kaalmRxDemoStations() {
         const AutoView av = s.rx->view();
         StationView x;
         x.id = id; x.freqHz = hz; x.bwHz = 20000; x.snrDb = av.snrDb; x.state = av.kind == AutoKind::Searching ? 1 : 2; x.selected = selected;
-        x.warm = av.kind != AutoKind::Searching; x.name = av.stationName; x.callsign = av.callsign; x.kind = "Music";
+        x.warm = av.kind != AutoKind::Searching; x.name = av.stationName; x.callsign = av.callsign; x.kind = "Audio";
         if (av.kind != AutoKind::Searching) { x.channels = channelTabs(av); x.slot = av.selected; }
         v.push_back(std::move(x));
     };

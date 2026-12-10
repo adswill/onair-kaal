@@ -457,11 +457,16 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             }
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
+            std::vector<int> rates;
+            for (int i = 0; i < prof.slots; i++) rates.push_back(i < 8 && c.slot[i].kbps ? c.slot[i].kbps : prof.netKbps);
+            const bool mixed = dect2::kaalm::ratesFit(prof, rates);
             std::vector<float> voice;
             if (c.mic && !leadIn) voice = pull(*c.mic, frames, 2);
             for (int i = 0; i < prof.slots && i < 8; i++) {
                 dect2::kaalm::SlotInput in;
-                const int sch = c.slot[i].mono ? 1 : ch;
+                const bool stereoRate = mixed ? rates[(size_t)i] >= 16 : ch == 2;
+                const int sch = c.slot[i].mono || !stereoRate ? 1 : 2;
+                in.kbps = mixed ? rates[(size_t)i] : 0;
                 in.channels = sch;
                 in.callsign = c.slot[i].callsign;
                 if (c.slot[i].source && (i == 0 || c.slotB) && !(leadIn && c.slot[i].source->isLive())) in.pcm = pull(*c.slot[i].source, frames, sch);
