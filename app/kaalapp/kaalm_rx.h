@@ -5,6 +5,7 @@
 // KAAL-M receiver (behind the small Engine adapter in kaalm_rx.cpp, so the receiver can be swapped), plays the selected slot, records it to a WAV file and
 // keeps a snapshot the panel reads without blocking the decode thread. The signal is expected at the tuned centre (the receiver tolerates a carrier offset).
 #pragma once
+#include "station_info.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/profile.h"
@@ -71,6 +72,7 @@ struct KaalmRxView {
     Constellations points;
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;        // grows when the picture list changed
+    StationInfo info;               // schedule, links, weather, transmitter position (empty when none is sent)
     bool recording = false;
     std::string recordPath;
 };

@@ -18,6 +18,8 @@
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+#include "dect2/common/incognito.h"
+#include <fstream>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -226,6 +228,55 @@ void drawSignalLine(const AutoView& v, bool on) {
     if (!v.status.empty()) { ImGui::SameLine(0, 12); ImGui::TextDisabled("%s", v.status.c_str()); }
 }
 
+// The listener's own position, for the distance to the transmitter; kept in a small file of its own.
+std::string& myPosition() {
+    static std::string pos = [] { std::ifstream f(configDir() + "/myposition.txt"); std::string l; std::getline(f, l); return l; }();
+    return pos;
+}
+
+void drawStationInfo(const StationInfo& i) {
+    if (i.empty() || !ImGui::CollapsingHeader("Schedule, links, weather and location", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (!i.weather.empty()) ImGui::TextWrapped("Weather: %s", i.weather.c_str());
+    const std::pair<const char*, const std::string*> links[] = {{"Website", &i.website}, {"Email", &i.email}, {"Social", &i.social}};
+    for (const auto& l : links) {
+        if (l.second->empty()) continue;
+        ImGui::PushID(l.first);
+        // text from the air is only shown and copied, never opened by the program
+        ImGui::Text("%s: %s", l.first, l.second->c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(l.second->c_str());
+        ImGui::PopID();
+    }
+    if (i.hasPosition) {
+        ImGui::Text("Transmitter: %.4f, %.4f", i.lat, i.lon);
+        std::string& mine = myPosition();
+        char b[48];
+        snprintf(b, sizeof b, "%s", mine.c_str());
+        ImGui::SetNextItemWidth(200);
+        if (ImGui::InputTextWithHint("My position", "latitude, longitude", b, sizeof b)) {
+            mine = b;
+            dect2::SaveStream f(configDir() + "/myposition.txt", std::ios::trunc);
+            if (f) f << mine << "\n";
+        }
+        double lat = 0, lon = 0;
+        if (parsePosition(mine, lat, lon)) {
+            static const char* kPoint[8] = {"north", "north east", "east", "south east", "south", "south west", "west", "north west"};
+            const double br = bearingDeg(lat, lon, i.lat, i.lon);
+            ImGui::Text("%.1f km away, to the %s (%.0f degrees)", distanceKm(lat, lon, i.lat, i.lon), kPoint[(int)((br + 22.5) / 45) % 8], br);
+        }
+    }
+    if (!i.schedule.empty()) {
+        const std::time_t t = std::time(nullptr);
+        const std::tm* lt = std::localtime(&t);
+        const int on = showAt(i.schedule, lt ? lt->tm_hour * 60 + lt->tm_min : 0);
+        ImGui::TextDisabled("Schedule");
+        for (size_t n = 0; n < i.schedule.size(); n++) {
+            if ((int)n == on) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "%s   on now", showText(i.schedule[n]).c_str());
+            else ImGui::TextUnformatted(showText(i.schedule[n]).c_str());
+        }
+    }
+}
+
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     Ui& u = U();
     ImFont* big = kaalapp::bigFont();
@@ -351,6 +402,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     }
     ImGui::EndChild();
     ImGui::EndGroup();
+    drawStationInfo(v.info);
     // the progress bar and the up-next list are on the service cards of the right column: not repeated here
     // sound and recording
     ImGui::SetNextItemWidth(160);

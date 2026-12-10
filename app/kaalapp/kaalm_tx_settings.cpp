@@ -18,6 +18,16 @@ std::string oneLine(std::string s) {
 std::string cut(const std::string& s, size_t n) { return s.size() > n ? s.substr(0, n) : s; }
 }  // namespace
 
+StationInfo KaalmTxSettings::card() const {
+    StationInfo s;
+    s.website = website; s.email = email; s.social = social; s.weather = weather;
+    s.hasPosition = parsePosition(position, s.lat, s.lon);
+    std::istringstream in(schedule);
+    std::string line;
+    while (std::getline(in, line)) { Show sh; if (s.schedule.size() < kMaxShows && parseShow(line, sh)) s.schedule.push_back(sh); }
+    return StationInfo::parse(s.text());   // the same cleaning and order the receiver sees
+}
+
 std::string KaalmTxSettings::bioSent() const { return cut(bio, kKaalmBioCarried); }
 
 void KaalmTxSettings::sanitize() {
@@ -30,6 +40,8 @@ void KaalmTxSettings::sanitize() {
     if (kaalmIsVariant(profile)) stations = kaalmStationsOf(profile);   // the variant id is the truth; the stepper moves it with kaalmWithStations
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
     stationName = cut(oneLine(stationName), 32);
+    website = cut(oneLine(website), 100); email = cut(oneLine(email), 100); social = cut(oneLine(social), 100);
+    weather = cut(oneLine(weather), 200); position = cut(oneLine(position), 40); schedule = cut(schedule, 1500);
     nowPlaying = cut(oneLine(nowPlaying), 64);
     bio = cut(oneLine(bio), 1000);
     country = cut(oneLine(country), 2);
@@ -51,6 +63,9 @@ std::string KaalmTxSettings::text() const {
         o << "file_" << p << "=" << slot[i].file << "\nname_" << p << "=" << slot[i].name << "\ncall_" << p << "=" << slot[i].callsign << "\n";
     }
     o << "stationName=" << stationName << "\n";
+    std::string sched = schedule;
+    for (char& ch : sched) if (ch == '\n') ch = '\t';   // one line in the file
+    o << "website=" << website << "\nemail=" << email << "\nsocial=" << social << "\nweather=" << weather << "\nposition=" << position << "\nschedule=" << sched << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
@@ -80,6 +95,12 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "call_b") s.slot[1].callsign = v;
         else if (k == "nowPlaying") s.nowPlaying = v;
         else if (k == "stationName") s.stationName = v;
+        else if (k == "website") s.website = v;
+        else if (k == "email") s.email = v;
+        else if (k == "social") s.social = v;
+        else if (k == "weather") s.weather = v;
+        else if (k == "position") s.position = v;
+        else if (k == "schedule") { s.schedule = v; for (char& ch : s.schedule) if (ch == '\t') ch = '\n'; }
         else if (k == "bio") s.bio = v;
         else if (k == "country") s.country = v;
         else if (k == "language") s.language = v;

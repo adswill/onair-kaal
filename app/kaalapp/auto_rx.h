@@ -42,6 +42,7 @@ struct AutoView {
     dect2::kaalm::GuideView guide;      // the playing station's song guide (valid = false: none is sent)
     Constellations points;              // the constellation of each station (empty while not locked)
     std::vector<KaalmPicture> pictures;
+    StationInfo info;               // schedule, links, weather, transmitter position
     uint64_t pictureSeq = 0;
     bool recording = false;
     std::string recordPath;

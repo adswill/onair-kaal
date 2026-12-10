@@ -35,6 +35,12 @@ In the API the field `station` is the service number.
 
     curl -H "X-Key: PASSWORD" http://localhost:8073/api/do -d action=set -d key=stationname --data-urlencode "value=Radio Kris"
 
+## Weather, links, schedule, location
+
+`action=set` with `key=` one of `weather`, `website`, `email`, `social`, `position` (`latitude, longitude`) or `schedule` (lines of `HH:MM name`).
+
+    curl -H "X-Key: PASSWORD" http://localhost:8073/api/do -d action=set -d key=weather --data-urlencode "value=Sunny, 31 C"
+
 ## State
 
     curl -H "X-Key: PASSWORD" http://localhost:8073/api/state

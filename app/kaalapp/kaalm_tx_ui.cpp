@@ -159,6 +159,7 @@ void startMusic(AppState& s, Panel& P) {
     c.sampleRateHz = linkRateNow(s, k);
     debugPrint(c, stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // before the first segment is made
+    P.ctl.setStationInfo(k.card().text());
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
 
@@ -292,6 +293,12 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
         else {
             needsRestart = false;
             if (c.key == "stationname") k.stationName = c.value;
+            else if (c.key == "website") k.website = c.value;
+            else if (c.key == "email") k.email = c.value;
+            else if (c.key == "social") k.social = c.value;
+            else if (c.key == "weather") k.weather = c.value;
+            else if (c.key == "position") k.position = c.value;
+            else if (c.key == "schedule") k.schedule = c.value;
             else if (c.key == "nowplaying") k.nowPlaying = c.value;
             else if (c.key == "bio") k.bio = c.value;
             else if (c.key == "country") k.country = c.value;
@@ -329,7 +336,7 @@ RemoteState remoteState(AppState& s, Panel& P) {
     const LinkConfig& l = s.settings.link;
     auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
     r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(strong)}, {"level", level},
-                {"guide", flag(k.sendGuide)}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
+                {"guide", flag(k.sendGuide)}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
                 {"language", k.language}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
     return r;
@@ -364,7 +371,7 @@ void remoteTick(AppState& s) {
     const auto commands = srv.takeCommands();
     for (const RemoteCommand& c : commands) runRemote(s, P, c);
     if (P.restart && !P.ctl.running()) { P.restart = false; startMusic(s, P); }
-    if (!commands.empty()) { applyLive(s, P); saveTxSettings(P); }
+    if (!commands.empty()) { P.set.sanitize(); P.ctl.setStationInfo(P.set.card().text()); applyLive(s, P); saveTxSettings(P); }
     if (P.ctl.running() || P.restart) s.live = true;
     static auto last = std::chrono::steady_clock::time_point();
     const auto now = std::chrono::steady_clock::now();
@@ -558,6 +565,20 @@ void drawKaalmTx(AppState& s) {
             ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
     }
     ImGui::Spacing();
+    if (ImGui::CollapsingHeader("Schedule, links, weather and location")) {
+        inputStr("Website", k.website, 100, 420);
+        inputStr("Email", k.email, 100, 420);
+        inputStr("Social media", k.social, 100, 420);
+        inputStr("Weather", k.weather, 200, 420);
+        inputStr("Transmitter position", k.position, 40, 220);
+        ImGui::SameLine(); ImGui::TextDisabled("latitude, longitude");
+        if (!k.position.empty() && !k.card().hasPosition) ImGui::TextColored(kWarn, "Write it like 25.2048, 55.2708");
+        ImGui::TextUnformatted("Show schedule, one per line: 07:00 Morning Show");
+        char b[1600];
+        snprintf(b, sizeof b, "%s", k.schedule.c_str());
+        if (ImGui::InputTextMultiline("##txschedule", b, sizeof b, ImVec2(420, 90))) k.schedule = b;
+    }
+    ImGui::Spacing();
     ImGui::TextUnformatted("Pictures");
     if (drawPictureEditor(P.pics, s.backend, 2000, k.stations)) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // takes effect at the next segment, also while sending
     ImGui::Spacing();
@@ -565,6 +586,7 @@ void drawKaalmTx(AppState& s) {
     drawVoiceData(s);
     ImGui::EndChild();
     k.sanitize();
+    P.ctl.setStationInfo(k.card().text());
     applyLive(s, P);
     saveTxSettings(P);
 }

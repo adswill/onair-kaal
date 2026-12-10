@@ -5,6 +5,7 @@
 // information, the output (SimTX or a WAV file) and the level. Kept in their own small "key=value" file (kaalm_tx.txt in configDir()),
 // apart from settings.txt.
 #pragma once
+#include "station_info.h"
 #include <cstddef>
 #include <string>
 
@@ -25,6 +26,8 @@ struct KaalmTxSettings {
     bool slotB = false;     // legacy: read only to migrate an old profile number
     bool sendGuide = true;  // send the song guide (now playing clock, upcoming titles)
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
+    std::string website, email, social, weather, position, schedule;   // the information card, as typed (schedule: one "HH:MM name" per line)
+    StationInfo card() const;
     std::string stationName; // the whole station's name, 32 (each service has its own name too)
     std::string nowPlaying; // 64
     std::string bio;        // up to 1000 typed, kKaalmBioCarried sent

@@ -159,6 +159,8 @@ public:
     void setText(const KaalmLiveText& t);
     // A fixed song guide for a slot (a single file, or tests); used while the slot has no guideFn. Takes effect at the next segment.
     void setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g);
+    // The station information card (StationInfo::text()), sent between the pictures; empty: none.
+    void setStationInfo(const std::string& text);
     // Superframes of signal made since the run started: where the next segment continues the metadata and picture carousels.
     uint64_t carouselPosition() const { return carouselSf_.load(); }
     // Start the carousels at superframe n instead of 0 (call before start()).
@@ -191,6 +193,9 @@ private:
     mutable std::mutex mu_;
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
+    std::string info_;
+    uint16_t infoId_ = 0;
+    std::vector<dect2::kaalm::Picture> carousel() const;   // the pictures with the information card between them; call with mu_ held
     KaalmLiveText text_;       // guarded by mu_
     bool haveText_ = false;
     dect2::kaalm::GuideSchedule guide_[8];   // one per station (kKaalmMaxUiStations)

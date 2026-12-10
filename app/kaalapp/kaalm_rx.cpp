@@ -326,7 +326,12 @@ struct KaalmRx::Impl {
         if (pics.size() != picCount) {
             picCount = pics.size();
             v.pictures.clear();
-            for (const auto& p : pics) { KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; v.pictures.push_back(std::move(k)); }
+            v.info = StationInfo();
+            for (const auto& p : pics) {
+                if (p.contentType == kContentStationInfo) { v.info = StationInfo::parse(std::string(p.data.begin(), p.data.end())); continue; }
+                if (p.contentType != kContentJpeg) continue;
+                KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; v.pictures.push_back(std::move(k));
+            }
             v.pictureSeq++;
         }
     }

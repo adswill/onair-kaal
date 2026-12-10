@@ -49,6 +49,7 @@ function settings(a,s){const v=s.values,f=el('fieldset');f.appendChild(el('legen
  f.appendChild(el('small','Changing these while on air restarts the broadcast.'));a.appendChild(f);
  const g=el('fieldset');g.appendChild(el('legend','Station information'));const u=el('table');g.appendChild(u);
  row(u,'Station name',text('stationname',v.stationname));
+ [['website','Website'],['email','Email'],['social','Social media'],['weather','Weather'],['position','Position (lat, lon)']].forEach(([k,n])=>row(u,n,text(k,v[k])));
  row(u,'',tick('Song titles as now-playing text',v.titles==='1',x=>set('titles',x)));
  row(u,'Now playing',text('nowplaying',v.nowplaying));row(u,'Country (2 letters)',text('country',v.country));row(u,'Language (2 letters)',text('language',v.language));row(u,'About',text('bio',v.bio));a.appendChild(g);
  const l=el('fieldset');l.appendChild(el('legend','SimTX link'));const w=el('table');l.appendChild(w);

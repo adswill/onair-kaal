@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_tx.h"
+#include "station_info.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
@@ -266,6 +267,27 @@ void KaalmTxController::setPictures(const std::vector<std::vector<uint8_t>>& jpe
     pics_ = std::move(p);
 }
 
+void KaalmTxController::setStationInfo(const std::string& text) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (text == info_) return;
+    info_ = text;
+    // a new id for every change, so a receiver takes the new card; it starts from the clock so a restarted transmitter does not repeat one
+    if (!infoId_) infoId_ = (uint16_t)(std::chrono::system_clock::now().time_since_epoch() / std::chrono::seconds(1));
+    infoId_++;
+}
+
+std::vector<dect2::kaalm::Picture> KaalmTxController::carousel() const {
+    if (info_.empty()) return pics_;
+    dect2::kaalm::Picture card;
+    card.id = (uint16_t)(0x4000 | (infoId_ & 0x3FFF));
+    card.contentType = (uint8_t)kContentStationInfo;
+    card.data.assign(info_.begin(), info_.end());
+    std::vector<dect2::kaalm::Picture> out{card};   // small, so it is repeated after every picture and arrives quickly
+    for (const auto& p : pics_) { out.push_back(p); out.push_back(card); }
+    if (!pics_.empty()) out.pop_back();
+    return out;
+}
+
 void KaalmTxController::fail(const std::string& why) {
     { std::lock_guard<std::mutex> l(mu_); err_ = why; status_ = why; }
     stopReq_ = true;
@@ -406,7 +428,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             g.setCarouselPosition(carouselSf_.load());
             g.setUtcStart(utc0);
             const uint64_t segSf = (uint64_t)g.superframes();
-            { std::lock_guard<std::mutex> l(mu_); g.setPictures(pics_); }
+            { std::lock_guard<std::mutex> l(mu_); g.setPictures(carousel()); }
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
             if (c.toWav) seg.real = g.render();
