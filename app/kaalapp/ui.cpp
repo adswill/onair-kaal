@@ -21,6 +21,8 @@
 #include <fstream>
 #include <sstream>
 
+#include "update_check.h"
+
 namespace kaalapp {
 
 void drawKaalmTx(AppState& s);   // kaalm_tx_ui.cpp
@@ -179,6 +181,7 @@ void linkTab(AppState& s) {
 void settingsTab(AppState& s) {
     ImGui::SetNextItemWidth(200);
     ImGui::SliderInt("Text size (%)", &s.settings.uiScalePercent, 75, 200);
+    ImGui::Checkbox("Tell me when a new version is out", &s.settings.checkUpdates);
     if (s.expandAll) ImGui::SetNextItemOpen(true);
     if (ImGui::CollapsingHeader("Advanced")) ImGui::TextDisabled("Settings file: %s", settingsPath().c_str());
     ImGui::Spacing();
@@ -203,6 +206,11 @@ void drawUi(AppState& s) {
     ImGui::Begin("onair-kaal", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
     if (s.tx.running()) s.live = true;
     auto sel = [&](int i) { return s.startTab == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
+    if (const std::string v = newerRelease(); !v.empty()) {
+        ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.f), "OnAir KAAL %s is out.", v.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Download it")) openInBrowser(kReleasesPage);
+    }
     if (ImGui::BeginTabBar("tabs")) {
         if (ImGui::BeginTabItem("Transmit", nullptr, sel(0))) { drawKaalmTx(s); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("SimTX link", nullptr, sel(1))) { linkTab(s); ImGui::EndTabItem(); }

@@ -11,6 +11,7 @@
 #include "perf_timers.h"
 #include "kaal_style.h"
 #include "gl_fallback.h"
+#include "update_check.h"
 #include "gfx/gfx.h"
 #include "release/about.h"
 #include "imgui.h"
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
     kaalapp::SharedAudio::instance().start();   // the one sound output: opened now, never again (a station or tab switch does not touch it)
     app.backend = gfxb;
     kaalapp::loadSettings(app);
+    if (app.settings.checkUpdates && !hidden) kaalapp::startUpdateCheck(KAAL_APP_VERSION);
     if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
     int frame = 0;
     int scale = 0;

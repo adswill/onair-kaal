@@ -78,7 +78,7 @@ std::string Settings::text() const {
       << "\npower=" << t.powerDbm << "\nbeacon=" << (int)t.beacon << "\nframe=" << t.frame << "\nbitrate=" << t.bitrate << "\nv4profile=" << t.v4Profile
       << "\nv4voice=" << t.v4Voice << "\nv4robust=" << (int)t.v4Robust << "\nsweepmode=" << t.sweepMode << "\naudiosrc=" << t.audioSrc << "\naudiodevice=" << flat(t.audioDevice)
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
-      << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nmatchrate=" << (int)link.matchSignal <<"\nuiscale=" << uiScalePercent
+      << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nmatchrate=" << (int)link.matchSignal <<"\nuiscale=" << uiScalePercent << "\nupdates=" << (int)checkUpdates
       << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\n";
     for (int g = 0; g < 2; g++) for (int i = 0; i < (g ? kKaalmStationSlots : kSlotCount); i++) {
         const SlotConfig& sc = (g ? kaalmSlots : slots)[i];
@@ -121,6 +121,7 @@ Settings Settings::parse(const std::string& src) {
     double d = t.micGain; num("micgain", d); t.micGain = (float)d;
     d = t.level; num("level", d); t.level = (float)d;
     str("host", s.link.host); whole("port", s.link.port); num("rate", s.link.sampleRateHz); whole("uiscale", s.uiScalePercent);
+    flag("updates", s.checkUpdates);
     s.link.matchSignal = kv.find("rate") == kv.end();   // a file that names a rate keeps it (SimTX is set to that number) until 'Match to signal' is ticked
     flag("matchrate", s.link.matchSignal);
     whole("rxds", s.rx.directSampling); num("rxupconv", s.rx.upconverterMhz);

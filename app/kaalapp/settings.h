@@ -54,6 +54,7 @@ struct Settings {
     SlotConfig slots[kSlotCount];   // A (today's KAAL) and B (KAAL-M); the song list of slot A feeds the file source
     SlotConfig kaalmSlots[kKaalmStationSlots];   // the stations of the KAAL-M music panel (up to 8): song list, service name, callsign
     int uiScalePercent = 100;   // 75 .. 200
+    bool checkUpdates = true;   // ask GitHub at the start whether a newer version is out
     void sanitize();
     std::string text() const;
     static Settings parse(const std::string& text);   // unknown keys are ignored, bad values keep the default
