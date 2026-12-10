@@ -2,7 +2,7 @@
 
 Control the broadcast from your own scripts, for example to show what is playing when the music comes in through an audio cable.
 
-Switch it on in the app: **Transmit** page, **Remote control from a web browser**. The app shows the address and the password. Every request
+Switch it on in the app: **Settings** > **Remote control**. The app shows the address and the password. Every request
 sends the password in the `X-Key` header. Use it on your own network; the connection is not encrypted.
 
 ## Now playing

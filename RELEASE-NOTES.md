@@ -1,35 +1,37 @@
-# OnAir KAAL 1.1
+# OnAir KAAL 1.2
 
-**KAAL 1.1 changes the signal. A 1.0 receiver cannot decode a 1.1 broadcast, and the other way round: update both ends.**
+**KAAL 1.2 changes the signal. A 1.1 receiver cannot decode a 1.2 broadcast, and the other way round: update both ends.**
+
+Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **You can spot KAAL on a waterfall.** Two dark stripes near the lower edge and a short beat once per superframe.
-- **Faster lock-on.**
-- **Remote control.** A password-protected web page with full control of the broadcast: names, songs, uploads, pictures, bit rate, start and stop. Settings > Remote control.
-- **Edit while on air.** Change station names and add or remove songs without stopping.
-- **Mono per station.**
-- **The station list shows each station's bit rate and stereo or mono.**
-- **Pictures arrive much sooner.**
-- **Better drums and punch** from an updated KAVA codec.
-- The program tells you when a new version is out.
+- **A new layout**, built around two jobs: Listen and Broadcast.
+- **Album covers** from your song files, and **synced lyrics** from `.lrc` files.
+- **Station information:** station name, about text with clickable links, QR codes, show schedule, weather and transmitter location with distance and direction.
+- **Pictures** for the station and for each service.
+- **Send a small file** (up to 48 KB), such as the programme as a PDF.
+- **A different bit rate for each service**, sharing the same channel.
+- **Better sound at 16, 24 and 32 kbit/s.**
+- **128 kbit/s**, and better sound at 72 kbit/s.
+- **Narrower signal:** about 6 % less width for the same quality.
+- **Broadcast sound** (evens out the volume) and **talk over the music** with a microphone.
+- **Live input on every service.**
+- **Now-playing API** so your own scripts can say what is on.
+- Receiver: sample rate setting, spectrum zoom and constellation view.
 
 ## Fixed
 
-- Windows: the buttons that choose songs, folders and pictures did nothing.
-- Windows: "cannot open a window" on virtual machines and computers without OpenGL.
-- Windows: songs with accented file names.
-- Linux: the file buttons did nothing (needs zenity or kdialog).
-- Live input dropped most of its audio. It now starts with the broadcast, with no separate Start button.
-- Very narrow signals did not lock.
+- Click to tune ran away while the mouse button was held.
+- Receiving uses less processor.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-1.1-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-1.1-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-1.1-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-1.2-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-1.2-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-1.2-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 

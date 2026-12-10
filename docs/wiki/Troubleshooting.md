@@ -1,0 +1,33 @@
+# Troubleshooting
+
+## Listening
+
+**Connect does nothing, or fails.** Check that `rtl_tcp` is running and that the address and port match. Only one program can use it at a time.
+
+**It keeps searching.** Check the frequency. Look at the **Signal** view: you should see a flat-topped block with two dark stripes near its lower edge. If it is off centre, click it. If your radio is badly calibrated, set **ppm**.
+
+**It finds the station but the sound has gaps.** The signal is too weak or fading. Raise the gain (but not so far that everything overloads), improve the antenna, or ask the station to use **Weak signal OK**.
+
+**A 1.1 station does not work.** 1.2 and 1.1 use different signals. Update both ends.
+
+**No cover, lyrics or file yet.** They arrive more slowly than audio. Wait a minute or two.
+
+## Broadcasting
+
+**"SimTX is not connected".** Start SimTX, then use **Test connection** in **Broadcast > Radio**.
+
+**The signal looks cut off.** SimTX's *Bandwidth* must match the link rate the app shows.
+
+**"The link takes the signal slower than it is sent".** The network or computer cannot keep up. Use a wired connection or a lower bit rate.
+
+**No lyrics are sent.** The `.lrc` file must be next to the song, with exactly the same name.
+
+## The program
+
+**macOS says it cannot be opened.** See [Installing](Installing#macos-apple-silicon-macos-11-or-later).
+
+**Windows: "cannot open a window".** Update the graphics driver.
+
+**Text is too small or large.** Change **Text size** in **Settings**.
+
+Still stuck? [Open an issue](https://github.com/adswill/onair-kaal/issues) and say your system, the version, and what you saw.

@@ -2,11 +2,14 @@
 
 OnAir KAAL broadcasts audio over software-defined radio. It sends and receives KAAL, an open modulation for music and speech.
 
-- **Stations from 1 to 72 kbit/s**, each in a strong-signal and a weak-signal variant. Pick a strong variant for a good link and a weak one to reach further.
-- **1 to 8 stations in one signal.** Every station has its own audio, name and song guide.
+- **Audio from 1 to 128 kbit/s**, each in a strong-signal and a weak-signal variant. Pick a strong variant for a good link and a weak one to reach further.
+- **1 to 8 services in one signal.** Each has its own audio, name, song guide and bit rate.
+- **More than audio.** Album covers, synced lyrics, links with QR codes, a show schedule, pictures and small files.
 - **KAVA audio codec.** Audio is coded with KAVA, a closed-source library that comes with the program (see [Licence and credits](#licence-and-credits)).
 - **Transmit** through a SimTX link: the program makes the IQ signal and sends it to a SimTX server.
 - **Receive** through `rtl_tcp`: connect to an RTL-SDR server and the receiver finds the signal and its layout by itself (auto-detecting receiver). The Receive page shows a spectrum and waterfall, every station of the signal, what is playing on each one now, and its song guide.
+
+**Documentation, tutorials and guides: [the wiki](https://github.com/adswill/onair-kaal/wiki).**
 
 ## Download
 
@@ -22,15 +25,15 @@ Get the package for your computer from the Releases page of this repository: `on
 
 **Transmit**
 
-1. Open the **SimTX link** tab and enter the address of your SimTX server. The default, `127.0.0.1:1234`, is a placeholder: use your own.
-2. Open the **Transmit** tab, pick a profile (the bit rate of the stations and how many there are, 1 to 8), and choose the audio of each station: a file or the microphone.
-3. Press **Start**.
+1. Open **Broadcast > Radio** and enter the address of your SimTX server under *Connection to SimTX*. The default, `127.0.0.1:1234`, is a placeholder: use your own.
+2. In **Broadcast > Services**, add songs or tick **Live input**.
+3. Press **Start broadcasting**.
 
 **Receive**
 
 1. Start `rtl_tcp` for your RTL-SDR (for example `rtl_tcp -a 127.0.0.1`), or use a server on your network.
-2. Open the **Receive** tab, enter the server address and the frequency, and press **Connect**.
-3. The receiver detects the signal by itself. The stations of the signal are listed with what each one is playing now and its song guide.
+2. Open the **Listen** tab, enter the server address and the frequency, and press **Connect**.
+3. The receiver detects the signal by itself and lists the services.
 
 Audio files that can be sent: WAV, MP3, FLAC, Ogg (Vorbis and Opus). Sending is never blocked by the program; check what you are allowed to transmit where you are.
 
