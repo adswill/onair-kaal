@@ -19,6 +19,7 @@ struct AutoStationTab {
     std::string name;                   // the tab title: the station's name (service table entry until the metadata arrives)
     bool live = false;                  // the slot's control block is decoded (it has audio)
     std::string callsign, nowPlaying, bio;
+    std::string format;                 // "32 kbit/s stereo"
     dect2::kaalm::GuideView guide;      // this slot's own song guide (valid = false: none is sent)
 };
 
@@ -26,6 +27,7 @@ struct AutoView {
     AutoKind kind = AutoKind::Searching;
     std::string profileText;            // for a tooltip only
     std::string stationName, callsign, nowPlaying, bio, country, language;
+    std::string format;                 // of the station being heard: "32 kbit/s stereo"
     std::string status;                 // while nothing is picked: "Searching..." / "Found signal, syncing..."; picked but silent yet: "Locked, buffering..."
     std::string quality;                // "Mono" / "Stereo" / "Full quality" (music), "Voice and data"
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar

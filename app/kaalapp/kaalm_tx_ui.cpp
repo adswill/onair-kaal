@@ -108,14 +108,14 @@ void startMusic(AppState& s, Panel& P) {
             c.slot[0].source = std::shared_ptr<IAudioSource>(&lv, [](IAudioSource*) {});   // the shared input outlives the run
             continue;
         }
-        if (sc.tracks.empty()) continue;
-        if (s.mute) { P.msg = "Sound is switched off (--mute)."; break; }
+        // every station gets a song list, empty ones too: songs can be added while on air
+        if (s.mute && !sc.tracks.empty()) { P.msg = "Sound is switched off (--mute)."; break; }
         auto pl = std::make_shared<PlaylistSource>(sc);
         pl->pull(nullptr, 0);   // opens the first track now: the name and the now-playing text start right
         P.pl[i] = pl;
         c.slot[i].source = pl;
         c.slot[i].guideFn = [pl] { return pl->guideSchedule(8); };
-        c.slot[i].nameFn = [pl, sc] { const PlaylistStatus st = pl->status(); return serviceNameFor(sc, st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
+        c.slot[i].nameFn = [pl] { const PlaylistStatus st = pl->status(); return serviceNameFor(pl->config(), st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
         if (k.titlesAsNowPlaying) c.slot[i].nowPlayingFn = [pl] { const PlaylistStatus st = pl->status(); return nowPlayingFor(st.cur.path, st.cur.title); };
         if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
     }
@@ -127,6 +127,7 @@ void startMusic(AppState& s, Panel& P) {
     c.meta.country = k.country;
     c.meta.language = k.language;
     c.level = k.level;
+    c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / dect2::kaalm::profileById(c.profile).superframeSeconds()));   // short segments: edits are on air in seconds
     c.sendGuide = k.sendGuide;
     c.toWav = k.toWav;
     c.wavPath = k.wavPath;
@@ -252,22 +253,20 @@ void drawKaalmTx(AppState& s) {
             snprintf(tab, sizeof tab, "Station %d", i + 1);
             if (!ImGui::BeginTabItem(tab)) continue;
             ImGui::BeginChild("##stationBox", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 8.2f));
-            ImGui::BeginDisabled(run);
-            drawStationFields(s.settings.kaalmSlots[i], 2 + i);
+            drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
             if (i == 0) {
+                ImGui::BeginDisabled(run);
                 bool liveOn = P.src[0] == 1;
                 if (ImGui::Checkbox("Live input instead of songs", &liveOn) && !liveOn) stopLiveInput();   // back to songs: the microphone is closed
                 P.src[0] = liveOn ? 1 : 0;
+                ImGui::EndDisabled();
             }
             if (i == 0 && P.src[0] == 1) {
-                ImGui::EndDisabled();   // gain, gate and monitor can be changed while sending
                 drawLiveInput(s);
-                ImGui::BeginDisabled(run);
             } else {
                 const PlaylistStatus st = liveStatus(i);
                 drawSongs(s.settings.kaalmSlots[i], 2 + i, live(i) ? &st : nullptr, false, 3.f);
             }
-            ImGui::EndDisabled();
             ImGui::EndChild();
             ImGui::EndTabItem();
         }
@@ -279,8 +278,10 @@ void drawKaalmTx(AppState& s) {
     ImGui::BeginDisabled(run);
     ImGui::SetNextItemWidth(200);
     ImGui::SliderFloat("Level", &k.level, 0.05f, 1.f, "%.2f");
+    ImGui::EndDisabled();   // from here on, texts can be changed while on air
     ImGui::SameLine(0, 24);
     ImGui::Checkbox("Station name follows the song title", &s.settings.kaalmSlots[0].useFileName);
+    ImGui::BeginDisabled(run);
     ImGui::Checkbox("Save to a WAV file instead of sending", &k.toWav);
     if (k.toWav) {
         inputStr("WAV file", k.wavPath, 500, 420);
@@ -289,6 +290,7 @@ void drawKaalmTx(AppState& s) {
     }
     drawGuideOptions(k.sendGuide);
     ImGui::Checkbox("Use song titles as the station's now-playing text", &k.titlesAsNowPlaying);
+    ImGui::EndDisabled();
     if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
     inputStr("Country (2 letters)", k.country, 2, 40);
     ImGui::SameLine(0, 24);
@@ -303,7 +305,6 @@ void drawKaalmTx(AppState& s) {
         if (k.bio.size() > kKaalmBioCarried)
             ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
     }
-    ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::TextUnformatted("Pictures");
     if (drawPictureEditor(P.pics, s.backend, 2000)) P.ctl.setPictures(P.pics.jpegs());   // takes effect at the next segment, also while sending
@@ -312,6 +313,27 @@ void drawKaalmTx(AppState& s) {
     drawVoiceData(s);
     ImGui::EndChild();
     k.sanitize();
+    if (run) {   // hand edits to the running broadcast
+        KaalmLiveText t;
+        for (int i = 0; i < kKaalmStationSlots; i++) {
+            const SlotConfig& sc = s.settings.kaalmSlots[i];
+            t.name[i] = sc.serviceName;
+            t.callsign[i] = sc.callsign;
+            if (!P.pl[i]) continue;
+            const SlotConfig had = P.pl[i]->config();
+            SlotConfig want = sc;
+            want.sanitize();
+            if (want.tracks != had.tracks || want.serviceName != had.serviceName || want.callsign != had.callsign || want.useFileName != had.useFileName ||
+                want.shuffle != had.shuffle || want.repeat != had.repeat) P.pl[i]->update(want);
+        }
+        t.meta.stationName = t.name[0];
+        t.meta.callsign = t.callsign[0];
+        t.meta.nowPlaying = k.nowPlaying;
+        t.meta.bio = k.bioSent();
+        t.meta.country = k.country;
+        t.meta.language = k.language;
+        P.ctl.setText(t);
+    }
 
     const std::string now = k.text();
     if (now != P.saved) {

@@ -128,8 +128,62 @@ std::string readTitleTag(const std::string& path) {
 
 PlaylistSource::PlaylistSource(const SlotConfig& c, int rate) : cfg_(c), rate_(rate), bad_(c.tracks.size(), 0) {
     cfg_.sanitize();
+    latest_ = cfg_;
     bad_.assign(cfg_.tracks.size(), 0);
     cur_ = PlaylistCursor(cfg_.tracks.size(), cfg_.shuffle, cfg_.seed, cfg_.repeat, [this](size_t i) { return !bad_[i] && trackExists(cfg_.tracks[i]); });
+}
+
+void PlaylistSource::update(const SlotConfig& c) {
+    std::lock_guard<std::mutex> l(mu_);
+    latest_ = c;
+    latest_.sanitize();
+    edited_ = true;
+}
+
+SlotConfig PlaylistSource::config() const {
+    std::lock_guard<std::mutex> l(mu_);
+    return latest_;
+}
+
+int PlaylistSource::applyEdit() {
+    SlotConfig next;
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        if (!edited_) return -2;
+        edited_ = false;
+        next = latest_;
+    }
+    const bool sameList = next.tracks == cfg_.tracks && next.shuffle == cfg_.shuffle && next.repeat == cfg_.repeat;
+    const int was = st_.cur.index;
+    const std::string playing = dec_ && was >= 0 ? cfg_.tracks[(size_t)was] : std::string();
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        cfg_ = next;
+    }
+    if (sameList) return -2;   // only names changed
+    bad_.assign(cfg_.tracks.size(), 0);
+    cur_ = PlaylistCursor(cfg_.tracks.size(), cfg_.shuffle, cfg_.seed, cfg_.repeat, [this](size_t i) { return !bad_[i] && trackExists(cfg_.tracks[i]); });
+    const int first = cur_.start();
+    if (!playing.empty()) {
+        size_t at = cfg_.tracks.size();
+        if ((size_t)was < cfg_.tracks.size() && cfg_.tracks[(size_t)was] == playing) at = (size_t)was;
+        else for (size_t i = 0; i < cfg_.tracks.size() && at == cfg_.tracks.size(); i++) if (cfg_.tracks[i] == playing) at = i;
+        if (at < cfg_.tracks.size()) {   // still there: it carries on
+            cur_.jumpTo(at);
+            std::lock_guard<std::mutex> l(mu_);
+            st_.cur.index = (int)at;
+            st_.next = TrackInfo();
+            const int nx = cur_.peekNext();
+            if (nx >= 0) { st_.next.index = nx; st_.next.path = cfg_.tracks[(size_t)nx]; st_.next.label = fileStem(st_.next.path); }
+            return -2;
+        }
+        if (!cfg_.tracks.empty()) {   // it was removed: the song now in its place
+            const size_t take = std::min((size_t)was, cfg_.tracks.size() - 1);
+            cur_.jumpTo(take);
+            return (int)take;
+        }
+    }
+    return first;   // nothing was playing (an empty or finished list) or the list is now empty
 }
 
 // opens track idx; on failure marks it bad and returns false
@@ -171,9 +225,10 @@ int PlaylistSource::pull(float* stereo, int n) {
         blockSec_ = (double)n / (rate_ > 0 ? rate_ : 1);
         if (st_.cur.index >= 0 && dec_) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, -framesDone_ / (rate_ > 0 ? rate_ : 1)});
     }
-    // a request from the buttons, or the very first track
-    int want = -2;   // -2 nothing to do, -1 finish, else the track to open
-    if (!started_) { started_ = true; want = cur_.start(); }
+    // an edit of the list, a request from the buttons, or the very first track
+    int want = started_ ? applyEdit() : -2;   // -2 nothing to do, -1 finish, else the track to open
+    if (!started_) { applyEdit(); started_ = true; want = cur_.start(); }
+    else if (want != -2) {}
     else if (skipReq_.exchange(false)) { want = cur_.next(true); }
     else if (prevReq_.exchange(false)) { want = cur_.prev(); }
     while (true) {

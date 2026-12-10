@@ -102,6 +102,11 @@ int PlaylistCursor::land(long pos, int dir) {
 
 int PlaylistCursor::start() { finished_ = false; round_ = 0; order_ = playOrder(n_, shuffle_, seed_, 0); return land(0, 1); }
 
+void PlaylistCursor::jumpTo(size_t idx) {
+    for (size_t p = 0; p < order_.size(); p++)
+        if (order_[p] == idx) { pos_ = (long)p; cur_ = (int)idx; finished_ = false; return; }
+}
+
 int PlaylistCursor::next(bool manual) {
     if (finished_ || pos_ < 0) return -1;
     if (repeat_ == RepeatMode::One && !manual) return cur_;

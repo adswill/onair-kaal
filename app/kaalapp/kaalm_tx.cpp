@@ -302,7 +302,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.widthHz();
     rate_ = linkRate;
-    { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; }
+    { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
     prod_ = std::thread([this, c] { produce(c); });
     cons_ = std::thread([this, c] { consume(c); });
     return true;
@@ -313,6 +313,12 @@ void KaalmTxController::stop() {
     cv_.notify_all();
     if (prod_.joinable()) prod_.join();
     if (cons_.joinable()) cons_.join();
+}
+
+void KaalmTxController::setText(const KaalmLiveText& t) {
+    std::lock_guard<std::mutex> l(mu_);
+    text_ = t;
+    haveText_ = true;
 }
 
 void KaalmTxController::produce(KaalmTxConfig c) {
@@ -356,6 +362,13 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (stopReq_) break;
             }
             if (c.beforeSegment) c.beforeSegment(elapsed);
+            {
+                std::lock_guard<std::mutex> l(mu_);
+                if (haveText_) {
+                    for (int i = 0; i < 8; i++) { c.slot[i].name = text_.name[i]; c.slot[i].callsign = text_.callsign[i]; }
+                    c.meta = text_.meta;
+                }
+            }
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
             for (int i = 0; i < prof.slots && i < 8; i++) {

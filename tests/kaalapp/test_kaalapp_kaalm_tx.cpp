@@ -96,18 +96,29 @@ void fftInPlace(std::vector<std::complex<double>>& a) {
     }
 }
 
-// Mean power per bin of the signal between two baseband frequencies (Welch average, Hann window)
+// Mean power per bin of the signal between two baseband frequencies (Welch average, Hann window). The spectrum of a capture is computed once and
+// kept: the link check reads hundreds of slices from the same capture.
 double bandPower(const std::vector<dect2::cf32>& x, double rate, double f0, double f1) {
     const size_t M = 4096;
-    std::vector<double> psd(M, 0.0);
-    std::vector<std::complex<double>> b(M);
-    for (size_t o = 0; o + M <= x.size(); o += M / 2) {
-        for (size_t i = 0; i < M; i++) b[i] = std::complex<double>(x[o + i].real(), x[o + i].imag()) * (0.5 - 0.5 * std::cos(2 * M_PI * ((double)i + 0.5) / (double)M));
-        fftInPlace(b);
-        for (size_t k = 0; k < M; k++) psd[k] += std::norm(b[k]);
+    struct Spectrum { const dect2::cf32* data; size_t size; dect2::cf32 mid; std::vector<double> psd; };
+    static std::vector<Spectrum> kept;
+    const dect2::cf32 mid = x.empty() ? dect2::cf32() : x[x.size() / 2];
+    const std::vector<double>* have = nullptr;
+    for (const auto& k : kept) if (k.data == x.data() && k.size == x.size() && k.mid == mid) have = &k.psd;
+    if (!have) {
+        std::vector<double> psd(M, 0.0);
+        std::vector<std::complex<double>> b(M);
+        for (size_t o = 0; o + M <= x.size(); o += M / 2) {
+            for (size_t i = 0; i < M; i++) b[i] = std::complex<double>(x[o + i].real(), x[o + i].imag()) * (0.5 - 0.5 * std::cos(2 * M_PI * ((double)i + 0.5) / (double)M));
+            fftInPlace(b);
+            for (size_t k = 0; k < M; k++) psd[k] += std::norm(b[k]);
+        }
+        if (kept.size() >= 4) kept.erase(kept.begin());
+        kept.push_back({x.data(), x.size(), mid, std::move(psd)});
+        have = &kept.back().psd;
     }
     double sum = 0; int n = 0;
-    for (double f = f0; f < f1; f += rate / (double)M, n++) sum += psd[(size_t)(((long)std::llround(f * (double)M / rate) + (long)M) % (long)M)];
+    for (double f = f0; f < f1; f += rate / (double)M, n++) sum += (*have)[(size_t)(((long)std::llround(f * (double)M / rate) + (long)M) % (long)M)];
     return n ? sum / n : 0;
 }
 
@@ -128,7 +139,7 @@ LinkCost linkCost(const std::vector<dect2::cf32>& ref, const std::vector<dect2::
     for (double f = -rate / 2 + 500; f < rate / 2 - 500; f += 1000) {
         const double a = slicePsd(ref, 768000, f) / bandRef, b = slicePsd(out, rate, f) / bandOut;
         if (std::fabs(f) <= widthHz / 2 - 500) c.droopDb = std::max(c.droopDb, 10 * std::log10(a / std::max(b, 1e-30)));
-        else if (std::fabs(f) >= widthHz / 2 + 500) c.aliasDb = std::max(c.aliasDb, 10 * std::log10(std::max(b - a, 1e-30)));
+        else if (std::fabs(f) >= widthHz / 2 + 1500) c.aliasDb = std::max(c.aliasDb, 10 * std::log10(std::max(b - a, 1e-30)));   // not the slice touching the edge: it holds the signal's own skirt
     }
     return c;
 }
@@ -185,9 +196,11 @@ bool readWav(const std::string& p, std::vector<float>& x, int& rate) {
 }
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    // one part per run ("wav", "clicks", "net", "variants", "link", "rows", "rx", "lag"), so ctest can run them side by side; no argument: all
+    auto part = [&](const char* n) { return argc < 2 || std::string(argv[1]) == n; };
     const std::string dir = std::filesystem::temp_directory_path().string();
-    {   // every profile: a WAV of 5 s, right format, fast enough
+    if (part("wav")) {   // every profile: a WAV of 5 s, right format, fast enough
         for (const auto& info : kaalmProfileInfos()) {
             KaalmTxConfig c;
             c.profile = info.id;
@@ -213,7 +226,7 @@ int main() {
             CHECK(ctl.lastError().empty());
         }
     }
-    {   // no clicks: the symbol joins of the transmitted signal are smooth, so next to the channel (1 to 3.5 kHz above its edge, where the
+    if (part("clicks")) {   // no clicks: the symbol joins of the transmitted signal are smooth, so next to the channel (1 to 3.5 kHz above its edge, where the
         // receiver sees the signal's skirt) the power stays far below the in-band level. Rectangular symbol joins gave about -34 dB there.
         for (const auto& info : kaalmProfileInfos()) {
             std::vector<dect2::cf32> cap;
@@ -239,7 +252,7 @@ int main() {
             CHECK(db < -45.0);
         }
     }
-    {   // the network path through a stand-in sink, at 48 kHz and at 96 kHz
+    if (part("net")) {   // the network path through a stand-in sink, at 48 kHz and at 96 kHz
         for (double rate : {48000.0, 96000.0}) {
             FakeSink* fs = nullptr;
             KaalmTxConfig c;
@@ -257,7 +270,7 @@ int main() {
             CHECK(ctl.underruns() == 0 && ctl.lastError().empty());
         }
     }
-    {   // width variants: the generator runs at the profile's own rate (WAV at that rate, link rate at least that), one variant of every OFDM rate
+    if (part("variants")) {   // width variants: the generator runs at the profile's own rate (WAV at that rate, link rate at least that), one variant of every OFDM rate
         bool seen[3] = {false, false, false};
         for (int st = 1; st <= 2; st++)
             for (ProfileId id : dect2::kaalm::profileList(st)) {
@@ -304,7 +317,7 @@ int main() {
             }
         CHECK(seen[0] && seen[1]);
     }
-    {   // the link fit: the IQ stream is centred on the signal, so the band needs |f| < rate / 2. The rule is checked against what the sink path
+    if (part("link")) {   // the link fit: the IQ stream is centred on the signal, so the band needs |f| < rate / 2. The rule is checked against what the sink path
         // really delivers (generator -> resample to the link rate): a rate the rule says fits costs under 1 dB in the channel and folds nothing back
         // (under -50 dB); a rate it says is too narrow does cut or fold.
         using dect2::kaalm::SignalVariant;
@@ -334,7 +347,7 @@ int main() {
             else CHECK(lc.droopDb >= 1.0 || lc.aliasDb >= -50.0);
         }
     }
-    {   // the name and the now-playing text are asked once per segment (they follow the current track)
+    if (part("rx")) {   // the name and the now-playing text are asked once per segment (they follow the current track)
         std::atomic<int> names{0}, nows{0};
         KaalmTxConfig c;
         c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
@@ -347,13 +360,13 @@ int main() {
         CHECK(wait(ctl));
         CHECK(names.load() >= 2 && names.load() == nows.load());
     }
-    {   // refusals in plain words
+    if (part("rx")) {   // refusals in plain words
         KaalmTxController ctl;
         std::string err;
         KaalmTxConfig c;
         CHECK(!ctl.start(c, err) && !err.empty());
     }
-    {   // WAV -> KaalmReceiver, base layer at high SNR: the station name arrives
+    if (part("rx")) {   // WAV -> KaalmReceiver, base layer at high SNR: the station name arrives
         KaalmTxConfig c;
         c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
         c.slot[0].name = "Round Trip"; c.slot[0].callsign = "RT1";
@@ -374,7 +387,7 @@ int main() {
         if (!ok) printf("note: receiver round trip not decoded (locked %d, frames %llu, lost %llu, name '%s', decoded %llu): skipped\n", (int)st.locked, (unsigned long long)st.superframes, (unsigned long long)st.lostSuperframes, st.slots.empty() ? "" : st.slots[0].name.c_str(), st.slots.empty() ? 0ull : (unsigned long long)st.slots[0].superframesDecoded);
         else printf("receiver round trip: %llu superframes decoded, name '%s'\n", (unsigned long long)st.slots[0].superframesDecoded, st.slots[0].name.c_str());
     }
-    {   // the song guide of the controller reaches a receiver: clock, track N of M, the next titles, over several segments (the carousel continues)
+    if (part("rx")) {   // the song guide of the controller reaches a receiver: clock, track N of M, the next titles, over several segments (the carousel continues)
         KaalmTxConfig c;
         c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
         c.slot[0].name = "Guide Loop"; c.slot[0].callsign = "GL1";
@@ -408,7 +421,7 @@ int main() {
         }
         printf("guide loop: track %d of %d, %.0f / %d s, %zu upcoming\n", gv.trackIndex, gv.trackCount, gv.elapsedSec, gv.durationSec, gv.upcoming.size());
     }
-    {   // settings round trip, clamping and the visible bio cut
+    if (part("rows")) {   // settings round trip, clamping and the visible bio cut
         KaalmTxSettings s;
         s.profile = (int)dect2::kaalm::widthProfileId(3, 2, dect2::kaalm::SignalVariant::Strong); s.stations = 3; s.slotB = false; s.slot[0].file = "/tmp/a b.wav"; s.slot[0].name = "Name"; s.slot[1].callsign = "XY1";
         s.nowPlaying = "song"; s.bio = std::string(500, 'x'); s.country = "AE"; s.language = "en"; s.toWav = true; s.wavPath = "/tmp/o.wav"; s.wavSeconds = 12; s.level = 0.5f;
@@ -430,7 +443,7 @@ int main() {
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
         CHECK(e.profile == (int)dect2::kaalm::migrateProfileId(0) && e.stations == 2 && std::fabs(e.level - 0.3f) < 1e-6);
     }
-    {   // the rate list is the width-variant table: rows for N stations, strong / weak, greyed rows over the width cap
+    if (part("rows")) {   // the rate list is the width-variant table: rows for N stations, strong / weak, greyed rows over the width cap
         using namespace dect2::kaalm;
         const std::vector<KaalmRow> r3 = kaalmRows(3, true);
         CHECK(!r3.empty() && r3.size() == profileList(3).size() / 2);   // one variant per list, every rate listed
@@ -442,7 +455,7 @@ int main() {
         const KaalmRow* w16 = nullptr;
         const std::vector<KaalmRow> w3 = kaalmRows(3, false);
         for (const auto& r : w3) if (r.kbps == 16) w16 = &r;
-        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 37 kHz - needs about 9 dB", 0) == 0);
+        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 38 kHz - needs about 9 dB", 0) == 0);
         for (int n = 1; n <= kKaalmMaxUiStations; n++)
             for (bool strong : {true, false}) {
                 const auto rows = kaalmRows(n, strong);
@@ -495,7 +508,7 @@ int main() {
         KaalmTxConfig cfg;
         CHECK(sizeof(cfg.slot) / sizeof(cfg.slot[0]) >= (size_t)kKaalmMaxUiStations);
     }
-    {   // lag spikes of the producer (2 s and 4 s) in a 30 s real-time run: the finished-segment buffer keeps the output going, no silent block, no gap
+    if (part("lag")) {   // lag spikes of the producer (2 s and 4 s) in a 30 s real-time run: the finished-segment buffer keeps the output going, no silent block, no gap
         KaalmTxConfig c;
         c.profile = ProfileId::Layered2x24;
         c.slot[0].source = std::make_shared<NoiseSource>();

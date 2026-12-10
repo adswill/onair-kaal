@@ -68,7 +68,7 @@ std::vector<Row> buildRows(const std::vector<Group>& groups, size_t max) {
             r.stationId = g.stationId; r.slot = (int)i; r.where = g.where;
             r.name = t.name.empty() ? "Station " + std::to_string(i + 1) : t.name;
             r.callsign = t.callsign == r.name ? "" : t.callsign;
-            r.now = t.nowPlaying; r.bio = t.bio;
+            r.now = t.nowPlaying; r.bio = t.bio; r.format = t.format;
             r.live = t.live;
             r.other = anySelected && !g.selected;
             r.playing = g.selected && (int)i == g.playingSlot;

@@ -57,7 +57,14 @@ foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx 
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
   endif()
   target_link_libraries(test_kaalapp_${t} PRIVATE kaal_lean)
-  add_test(NAME kaalapp_${t} COMMAND test_kaalapp_${t})
+  if(t STREQUAL "kaalm_tx")   # the slowest test: its parts run side by side
+    foreach(part wav clicks net variants link rows rx lag)
+      add_test(NAME kaalapp_kaalm_tx_${part} COMMAND test_kaalapp_kaalm_tx ${part})
+    endforeach()
+    set_tests_properties(kaalapp_kaalm_tx_lag PROPERTIES RUN_SERIAL TRUE)
+  else()
+    add_test(NAME kaalapp_${t} COMMAND test_kaalapp_${t})
+  endif()
 endforeach()
 # these two measure real-time pacing (the far end must not run dry for 50 ms): alone on the machine, not beside the other tests
 set_tests_properties(kaalapp_txstall kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)

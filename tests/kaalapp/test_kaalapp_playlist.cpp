@@ -196,6 +196,36 @@ int main() {
             PlaylistSource j(junk);
             CHECK(drain(j, 1, 10)[0] == 1);   // an unreadable file is skipped
         }
+        {   // edited while on air
+            const std::string d = (dir / "d.wav").string();
+            wav(d, 48000, 700, 4000);
+            SlotConfig sc;
+            sc.tracks = {a, b};
+            PlaylistSource src(sc);
+            drain(src, 1, 100);
+            SlotConfig e = sc;
+            e.tracks = {d, a, b};   // a song added in front: the one playing carries on where it was
+            e.serviceName = "New name";
+            src.update(e);
+            const auto v = drain(src, 1, 950);
+            CHECK(v[0] == 1 && v[899] == 1 && v[900] == 2);
+            CHECK(src.config().serviceName == "New name" && src.status().cur.index == 2);
+            e.tracks = {d, a};      // the playing song removed: the one now in its place starts at once
+            src.update(e);
+            CHECK(drain(src, 1, 10)[0] == 1 && src.status().cur.index == 1);
+            e.tracks.clear();       // everything removed: silence
+            src.update(e);
+            CHECK(drain(src, 1, 10)[0] == 0 && src.status().finished);
+            e.tracks = {d};         // and a song added to the empty list starts
+            src.update(e);
+            CHECK(drain(src, 1, 10)[0] == 4);
+            SlotConfig none;        // a station that went on air empty
+            PlaylistSource q(none);
+            CHECK(drain(q, 1, 10)[0] == 0);
+            none.tracks = {b};
+            q.update(none);
+            CHECK(drain(q, 1, 10)[0] == 2);
+        }
         {   // resampling: a 24 kHz file plays twice as many frames at 48 kHz
             wav(c, 24000, 500, 3000);
             SlotConfig sc;

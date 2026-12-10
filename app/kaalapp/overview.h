@@ -19,6 +19,7 @@ struct Row {
     int stationId = -1;          // the multi-station receiver's id (-1 with the single receiver)
     int slot = 0;                // the channel inside that station's signal
     std::string name, callsign;
+    std::string format;          // "32 kbit/s stereo" (empty until known)
     std::string where;           // "145.200 MHz" when several stations are tuned, else empty
     std::string now, next, bio;  // what is playing, the next song, the short description (each may be empty)
     bool live = false;           // decoded: it can be played at once

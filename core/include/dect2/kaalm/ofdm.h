@@ -54,6 +54,9 @@ struct OfdmConfig {
     int taperHead = 0, taperTail = 0;
     float outRms = 0.2f;        // RMS of the transmitted audio
     double maxCfoHz = 5000;     // receiver carrier offset search range (tuner clock errors reach kHz at VHF: 30 ppm at 150 MHz is 4.5 kHz)
+    // How KAAL is told apart on a waterfall (both ends must agree):
+    float preambleBoost = 1.f;  // preamble amplitude relative to unit-power data: above 1 it shows as a bright line once per frame, and is easier to find
+    bool stripes = false;       // two groups of carriers near the lower edge stay empty (8 wide and 3 wide): two dark lines. Bands of 400 carriers (9.4 kHz) up.
 };
 
 // Presets for the occupied bandwidths of the KAAL-M profiles: 4.5, 9.5 and 18 kHz (spacing 93.75 Hz, N = 512, 2.0 ms cyclic prefix).
@@ -72,7 +75,9 @@ public:
     // data symbol s (0..nSymbols-1), carrier k: is it a pilot, and its value
     bool isPilot(int s, int k) const;
     cf pilotValue(int s, int k) const;                              // boosted BPSK
-    cf preambleValue(int k) const;                                  // unit BPSK
+    cf preambleValue(int k) const;                                  // BPSK times preambleBoost; 0 on an empty carrier
+    // an empty carrier of the two stripes
+    bool isEmpty(int k) const { return c_.stripes && c_.numCarriers >= 400 && ((k >= 24 && k < 32) || (k >= 44 && k < 47)); }
     int dataCellsInSymbol(int s) const { return (int)dataCarriers_[s].size(); }
     size_t dataCellsPerFrame() const { return cells_.size(); }
     size_t bitsPerFrame() const { return cells_.size() * c_.bitsPerCell; }

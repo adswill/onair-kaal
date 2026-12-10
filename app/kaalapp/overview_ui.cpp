@@ -82,7 +82,7 @@ Pick drawOverview(const std::vector<Row>& rows, float height) {
             const float xB = x0 + wA + 10.f, xC = p.x + w - pad - wC;
             const float wB = std::max(60.f, xC - xB - 12.f);
             const float y1 = p.y + pad, y2 = y1 + line + 3.f;
-            const std::string cs = r.callsign.empty() ? "" : "  " + r.callsign;
+            const std::string cs = (r.callsign.empty() ? "" : "  " + r.callsign) + (r.format.empty() ? "" : "  " + r.format);
             const std::string nm = fit(r.name, wA - (cs.empty() ? 0.f : ImGui::CalcTextSize(cs.c_str()).x));
             text(dl, x0, y1, cText, nm);
             if (!cs.empty()) text(dl, x0 + ImGui::CalcTextSize(nm.c_str()).x, y1, cDim, cs);
@@ -96,7 +96,7 @@ Pick drawOverview(const std::vector<Row>& rows, float height) {
             const float wT = p.x + w - pad - x0;
             float y = p.y + pad;
             const ImVec2 ts = ImGui::CalcTextSize(tag);
-            const std::string cs = (r.callsign.empty() ? "" : "  " + r.callsign) + (r.where.empty() ? "" : "  " + r.where);
+            const std::string cs = (r.callsign.empty() ? "" : "  " + r.callsign) + (r.format.empty() ? "" : "  " + r.format) + (r.where.empty() ? "" : "  " + r.where);
             const std::string nm = fit(r.name, wT - ts.x - 12.f - (cs.empty() ? 0.f : ImGui::CalcTextSize(cs.c_str()).x));
             text(dl, x0, y, cText, nm);
             if (!cs.empty()) text(dl, x0 + ImGui::CalcTextSize(nm.c_str()).x, y, cDim, cs);
@@ -132,7 +132,7 @@ static float layoutCard(const Row& r, bool draw, ImDrawList* dl, ImVec2 p, float
         const char* tag = r.playing ? "Listening" : r.live ? "Click to listen" : "Waiting for it...";
         if (draw) {
             const ImVec2 ts = ImGui::CalcTextSize(tag);
-            const std::string cs = (r.callsign.empty() ? "" : "  " + r.callsign) + (r.where.empty() ? "" : "  " + r.where);
+            const std::string cs = (r.callsign.empty() ? "" : "  " + r.callsign) + (r.format.empty() ? "" : "  " + r.format) + (r.where.empty() ? "" : "  " + r.where);
             const std::string nm = fit(r.name, wT - ts.x - 12.f - (cs.empty() ? 0.f : ImGui::CalcTextSize(cs.c_str()).x));
             text(dl, x, y, cText, nm);
             if (!cs.empty()) text(dl, x + ImGui::CalcTextSize(nm.c_str()).x, y, cDim, fit(cs, wT - ImGui::CalcTextSize(nm.c_str()).x - ts.x - 12.f));

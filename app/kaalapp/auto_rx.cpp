@@ -285,11 +285,12 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.quality = qualityText(k);
         v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
+        if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) v.format = k.slotInfo[(size_t)k.selected].format;
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) {
             const KaalmSlotView& sv = k.slotInfo[(size_t)i];
             AutoStationTab t;
             t.name = sv.name; t.live = sv.controlOk;
-            t.callsign = sv.callsign; t.nowPlaying = sv.nowPlaying; t.bio = sv.bio; t.guide = sv.guide;
+            t.callsign = sv.callsign; t.nowPlaying = sv.nowPlaying; t.bio = sv.bio; t.guide = sv.guide; t.format = sv.format;
             if (!sv.stationName.empty()) t.name = sv.stationName;
             v.stations.push_back(std::move(t));
         }
@@ -411,7 +412,7 @@ std::vector<AutoStationTab> channelTabs(const AutoView& v) {
     AutoStationTab t;
     t.name = !v.stationName.empty() ? v.stationName : v.callsign;
     t.live = v.kind != AutoKind::Searching;
-    t.callsign = v.callsign; t.nowPlaying = v.nowPlaying; t.bio = v.bio; t.guide = v.guide;
+    t.callsign = v.callsign; t.nowPlaying = v.nowPlaying; t.bio = v.bio; t.guide = v.guide; t.format = v.format;
     return {t};
 }
 

@@ -53,6 +53,10 @@ public:
     size_t read(float* interleaved, size_t frames) override { return (size_t)pull(interleaved, (int)frames); }
     int sampleRate() const override { return rate_; }
     int channels() const override { return 2; }
+    // The station was edited while on air (songs added, removed or moved, names changed). Takes effect at the next pull(): the song that is
+    // playing carries on if it is still in the list, else the one that took its place starts.
+    void update(const SlotConfig& c);
+    SlotConfig config() const;   // the newest one given to the constructor or update()
     void skip() { skipReq_ = true; }
     void previous() { prevReq_ = true; }
     PlaylistStatus status() const;
@@ -63,6 +67,9 @@ public:
     dect2::kaalm::GuideSchedule guideSchedule(size_t maxUpcoming = 8);
 private:
     bool openCurrent(int idx);
+    int applyEdit();   // transmit thread; returns the track to open now, or -2 to carry on
+    SlotConfig latest_;   // guarded by mu_
+    bool edited_ = false;  // guarded by mu_
     void change(int idx, double atSec);
     SlotConfig cfg_;
     int rate_;

@@ -63,6 +63,12 @@ struct KaalmTxConfig {
     std::function<void(double)> beforeSegment;   // tests: runs in the producer thread before each segment is made (argument: seconds produced so far); a sleep here is a lag spike
 };
 
+// The texts of a broadcast that can be changed while it runs (KaalmTxController::setText)
+struct KaalmLiveText {
+    std::string name[8], callsign[8];
+    dect2::kaalm::StationMetadata meta;
+};
+
 // What the panel shows next to a profile
 struct KaalmProfileInfo {
     dect2::kaalm::ProfileId id;
@@ -147,6 +153,8 @@ public:
     std::string status() const;
     // Forwarded to the generator's picture carousel (JPEG bytes, one entry per picture); takes effect at the next segment.
     void setPictures(const std::vector<std::vector<uint8_t>>& jpegs);
+    // New station names, callsigns and station texts; takes effect at the next segment.
+    void setText(const KaalmLiveText& t);
     // A fixed song guide for a slot (a single file, or tests); used while the slot has no guideFn. Takes effect at the next segment.
     void setSlotGuide(int slot, const dect2::kaalm::GuideSchedule& g);
     // Superframes of signal made since the run started: where the next segment continues the metadata and picture carousels.
@@ -181,6 +189,8 @@ private:
     mutable std::mutex mu_;
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
+    KaalmLiveText text_;       // guarded by mu_
+    bool haveText_ = false;
     dect2::kaalm::GuideSchedule guide_[8];   // one per station (kKaalmMaxUiStations)
     std::atomic<uint64_t> carouselSf_{0}, startSf_{0};
     std::vector<Segment> queue_;   // at most 2 finished segments waiting, and the sender does not start before both are there

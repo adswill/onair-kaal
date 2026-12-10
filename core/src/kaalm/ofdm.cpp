@@ -142,7 +142,7 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     size_t maxD = 0;
     for (int s = 0; s < c_.nSymbols; s++) {
         for (int k = 0; k < K; k++)
-            if (!isPilot(s, k)) dataCarriers_[s].push_back(k);
+            if (!isPilot(s, k) && !isEmpty(k)) dataCarriers_[s].push_back(k);
         const int D = (int)dataCarriers_[s].size();
         maxD = std::max<size_t>(maxD, D);
         int a = (int)std::lround(D * 0.6180339887) + (s % 7);
@@ -156,6 +156,7 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
 }
 
 bool OfdmLayout::isPilot(int s, int k) const {
+    if (isEmpty(k)) return false;
     if (contMask_[k]) return true;
     return k % c_.pilotDx == (s % c_.pilotDy) * (c_.pilotDx / c_.pilotDy);
 }
@@ -167,7 +168,8 @@ cf OfdmLayout::pilotValue(int s, int k) const {
 }
 
 cf OfdmLayout::preambleValue(int k) const {
-    return cf((hash32(c_.seed ^ 2u, (uint32_t)k, 3u) & 1) ? -1.f : 1.f, 0.f);
+    if (isEmpty(k)) return cf(0.f, 0.f);
+    return cf((hash32(c_.seed ^ 2u, (uint32_t)k, 3u) & 1) ? -c_.preambleBoost : c_.preambleBoost, 0.f);
 }
 
 // ---- modulator --------------------------------------------------------------------------------------------------------
@@ -208,14 +210,16 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
             for (int it = 0; it < c.clipIterations; it++) {
                 double e = 0;
                 for (const cf& v : body) e += std::norm(v);
-                const float amp = (float)std::sqrt(e / N) * std::pow(10.f, c.clipRatioDb / 20.f);
+                // the boosted preamble is clipped harder, so its peaks stay near those of the data
+                const float ratioDb = t == 0 && c.preambleBoost > 1.f ? c.clipRatioDb - 2.f : c.clipRatioDb;
+                const float amp = (float)std::sqrt(e / N) * std::pow(10.f, ratioDb / 20.f);
                 for (cf& v : body) {
                     const float m = std::abs(v);
                     if (m > amp) v *= amp / m;
                 }
                 fft(body, false);
                 for (int b = 0; b < N; b++)
-                    if (b < L_.firstBin() || b >= L_.firstBin() + K) body[b] = cf(0, 0); else body[b] /= (float)N;
+                    if (b < L_.firstBin() || b >= L_.firstBin() + K || L_.isEmpty(b - L_.firstBin())) body[b] = cf(0, 0); else body[b] /= (float)N;
                 fft(body, true);
             }
         }
@@ -298,7 +302,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     std::vector<float> ws((size_t)std::max(0, K - 1));
     {
         std::vector<float> sg((size_t)K);
-        for (int k = 0; k < K; k++) sg[(size_t)k] = L_.preambleValue(k).real();
+        for (int k = 0; k < K; k++) { const float v = L_.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
         for (int k = 0; k + 1 < K; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
     }
     const int nsh = 2 * Smax + 1, nb = K + 2 * Smax;
@@ -370,7 +374,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         for (int t = 0; t <= T; t++) Y[t] = symbolBins(z, start + t * P, cfoHz);
         // pilot estimates
         std::vector<cf> pre(K);
-        for (int k = 0; k < K; k++) pre[k] = Y[0][k] / L_.preambleValue(k);
+        for (int k = 0; k < K; k++) pre[k] = L_.isEmpty(k) ? cf(0, 0) : Y[0][k] / L_.preambleValue(k);
         std::complex<double> sl = 0;
         for (int k = 0; k + 1 < K; k++) sl += std::complex<double>(pre[k + 1]) * std::conj(std::complex<double>(pre[k]));
         theta = std::arg(sl);
@@ -378,7 +382,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         // knots per carrier in time: (t, value, boost)
         struct Knot { int t; cf h; float b; };
         std::vector<std::vector<Knot>> kn(K);
-        for (int k = 0; k < K; k++) kn[k].push_back({0, unslope(pre[k], k), 1.f});
+        for (int k = 0; k < K; k++) if (!L_.isEmpty(k)) kn[k].push_back({0, unslope(pre[k], k), c.preambleBoost});
         for (int s = 0; s < T; s++)
             for (int k = 0; k < K; k++)
                 if (L_.isPilot(s, k)) {

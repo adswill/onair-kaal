@@ -75,6 +75,7 @@ struct Engine {
     void feedBaseband(const std::complex<float>* iq, size_t n) { rx->feedBaseband(iq, n); }
     std::vector<float> audio() { return rx->takeAudio(); }
     int channels() const { return rx->audioChannels(); }
+    int channels(int slot) const { return rx->audioChannels(slot); }
     const dect2::kaalm::KaalmStatus& status() const { return rx->status(); }
     dect2::kaalm::StationMetadata metadata() const { return rx->metadata(); }
     dect2::kaalm::StationMetadata metadata(int slot) const { return rx->metadata(slot); }
@@ -297,6 +298,8 @@ struct KaalmRx::Impl {
         for (size_t i = 0; i < st.slots.size() && i < v.slotInfo.size(); i++) {
             KaalmSlotView& sv = v.slotInfo[i];
             sv.name = st.slots[i].name; sv.callsign = st.slots[i].callsign; sv.controlOk = st.slots[i].controlOk;
+            const int kbps = eng->profile().netKbps, ch = eng->channels((int)i);
+            sv.format = kbps > 0 && ch > 0 ? std::to_string(kbps) + (ch > 1 ? " kbit/s stereo" : " kbit/s mono") : std::string();
             const auto m = eng->metadata((int)i);   // every slot's control stream is decoded, so its name, song and guide are known without selecting it
             sv.stationName = m.stationName; sv.nowPlaying = m.nowPlaying; sv.bio = m.bio; sv.country = m.country; sv.language = m.language;
             dect2::kaalm::GuideView g = st.locked ? eng->guide((int)i) : dect2::kaalm::GuideView();

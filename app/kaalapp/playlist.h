@@ -53,6 +53,7 @@ public:
     PlaylistCursor() = default;
     PlaylistCursor(size_t n, bool shuffle, uint32_t seed, RepeatMode repeat, std::function<bool(size_t)> usable = nullptr);
     int start();                       // the first usable track in play order
+    void jumpTo(size_t idx);           // make track idx the current one (the list was edited while it plays)
     int current() const { return cur_; }
     int next(bool manual = false);     // the track that follows; manual (the Skip button) leaves Repeat one
     int prev();

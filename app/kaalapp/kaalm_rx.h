@@ -18,6 +18,7 @@ namespace kaalapp {
 struct KaalmSlotView {
     std::string name, callsign;     // service table entry
     bool controlOk = false;
+    std::string format;             // "32 kbit/s stereo", empty until known
     // What this slot's own metadata says: every slot of the signal is decoded for it, not only the one that is playing.
     std::string stationName, nowPlaying, bio, country, language;
     dect2::kaalm::GuideView guide;  // this slot's song guide (valid = false when none is sent); elapsed time runs on between updates
