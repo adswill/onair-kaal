@@ -3,14 +3,14 @@
 // strong N=7..8, 24 kbit/s weak N=3..8, 16 kbit/s weak N=4..8); other N take the single station row of the same rate and variant.
 // Thresholds are the SNR the receiver reports (AWGN); fading is the extra dB moderate fading needs. 1 kbit/s strong at its narrowest grid (0.45 kHz)
 // shows no fading figure (no pass up to 44 dB).
-{12, 18, 18, 7},   // 72 kbit/s, strong signal, N=1
-{13, 6, 6, 6},   // 72 kbit/s, weak signal, N=1
-{14, 17, 17, 7},   // 32 kbit/s, strong signal, N=1
-{15, 10, 10, 5},   // 32 kbit/s, weak signal, N=1
-{16, 18, 18, 7},   // 24 kbit/s, strong signal, N=1
-{17, 10, 10, 5},   // 24 kbit/s, weak signal, N=1
-{18, 18, 18, 7},   // 16 kbit/s, strong signal, N=1
-{19, 9, 9, 4},   // 16 kbit/s, weak signal, N=1
+{12, 17, 17, 14},   // 72 kbit/s, strong signal, N=1
+{13, 6, 6, 8},   // 72 kbit/s, weak signal, N=1
+{14, 17, 17, 12},   // 32 kbit/s, strong signal, N=1
+{15, 10, 10, 4},   // 32 kbit/s, weak signal, N=1
+{16, 17, 17, 12},   // 24 kbit/s, strong signal, N=1
+{17, 10, 10, 4},   // 24 kbit/s, weak signal, N=1
+{18, 17, 17, 12},   // 16 kbit/s, strong signal, N=1
+{19, 9, 9, 5},   // 16 kbit/s, weak signal, N=1
 {20, 18, 18, 7},   // 8 kbit/s, strong signal, N=1
 {21, 10, 10, 4},   // 8 kbit/s, weak signal, N=1
 {22, 18, 18, 7},   // 4 kbit/s, strong signal, N=1
