@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // onair-kaal station picture preparation, see picture_prep.h. stb_image / stb_image_write (public domain) are compiled in here, file-local.
+#include "dect2/common/u8file.h"
 #include "picture_prep.h"
 #include <algorithm>
 #include <atomic>
@@ -65,7 +66,7 @@ bool decodeImage(const uint8_t* data, size_t n, Bitmap& out, std::string& err) {
 
 bool loadImage(const std::string& path, Bitmap& out, std::string& err) {
     out = Bitmap();
-    FILE* f = fopen(path.c_str(), "rb");
+    FILE* f = dect2::u8fopen(path, "rb");
     if (!f) { err = "The picture file cannot be opened."; return false; }
     std::vector<uint8_t> buf;
     uint8_t tmp[65536];

@@ -121,7 +121,23 @@ windows)
     for l in $(libs_of "$f"); do b=$(basename "$l"); [ -f "$D/$b" ] || { cp -L "$l" "$D/$b"; todo+=("$D/$b"); }; done
   done
   ls "$D" | grep -qi '^avcodec' || { echo "package: avcodec DLL was not bundled"; exit 1; }
+  # Software graphics for computers without OpenGL 3 (virtual machines, remote desktop): a copy of the program with Mesa's opengl32.dll beside
+  # it, so the normal program keeps using the real graphics card. The program starts the copy by itself (app/kaalapp/gl_fallback.cpp).
+  MESA=/ucrt64/bin/opengl32.dll
+  [ -f "$MESA" ] || { echo "package: Mesa is not installed (pacman -S mingw-w64-ucrt-x86_64-mesa)"; exit 1; }
+  S="$D/software-graphics"; mkdir -p "$S"
+  cp "$D"/*.exe "$D"/*.dll "$S/"
+  cp "$MESA" "$S/"
+  todo=("$S/opengl32.dll")
+  for g in /ucrt64/bin/libgallium_wgl.dll; do [ -f "$g" ] && { cp "$g" "$S/"; todo+=("$S/$(basename "$g")"); }; done
+  while [ ${#todo[@]} -gt 0 ]; do
+    f="${todo[0]}"; todo=("${todo[@]:1}")
+    for l in $(libs_of "$f"); do b=$(basename "$l"); [ -f "$S/$b" ] || { cp -L "$l" "$S/$b"; todo+=("$S/$b"); }; done
+  done
   notices "$D"
+  for n in mesa llvm llvm-libs; do   # the licences of the software graphics
+    [ -d "/ucrt64/share/licenses/$n" ] && { mkdir -p "$D/licenses/$n"; cp -R "/ucrt64/share/licenses/$n/." "$D/licenses/$n/"; }
+  done
   if ls "$D" | grep -qi '^libwinpthread'; then   # the MinGW-w64 winpthreads licence travels with its DLL
     for c in /ucrt64/share/licenses/*winpthreads* /ucrt64/share/licenses/mingw-w64-libraries; do
       [ -e "$c" ] && { mkdir -p "$D/licenses/winpthreads"; cp -R "$c"/. "$D/licenses/winpthreads/" 2>/dev/null || cp "$c" "$D/licenses/winpthreads/"; }

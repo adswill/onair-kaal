@@ -10,6 +10,7 @@
 #include "rx_panel.h"
 #include "perf_timers.h"
 #include "kaal_style.h"
+#include "gl_fallback.h"
 #include "gfx/gfx.h"
 #include "release/about.h"
 #include "imgui.h"
@@ -45,7 +46,13 @@ int main(int argc, char** argv) {
         if (hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
         window = glfwCreateWindow(winW, winH, "OnAir KAAL", nullptr, nullptr);
     }
-    if (!window) { fprintf(stderr, "onair-kaal: cannot open a window\n"); glfwTerminate(); return 1; }
+    if (!window) {
+        glfwTerminate();
+        const int code = kaalapp::runWithSoftwareGraphics();
+        if (code >= 0) return code;
+        kaalapp::showStartError("Cannot open a window: this computer's graphics driver does not provide OpenGL 3.0. Update the graphics driver.");
+        return 1;
+    }
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     gfx::Backend* gfxb = gfx::create(window);

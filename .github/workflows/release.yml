@@ -103,7 +103,8 @@ jobs:
         run: |
           pacman -S --needed --noconfirm git zip make diffutils \
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
-            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glfw mingw-w64-ucrt-x86_64-ccache
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glfw mingw-w64-ucrt-x86_64-ccache \
+            mingw-w64-ucrt-x86_64-mesa
 
       - name: Cache the audio-only FFmpeg build
         id: ffcache
@@ -149,6 +150,14 @@ jobs:
             Windows) D=$(echo dist-kaal/onair-kaal-*-windows-*/); dist-kaal/onair-kaal-*-windows-*/onair-kaal.exe --version ;;
           esac
           for f in LICENSE-KAVA KAAL-EXCEPTION.md; do [ -s "${D%/}/$f" ] || { echo "the package has no $f"; exit 1; }; echo "package has $f"; done
+      - name: The Windows window opens without a graphics card (this runner has none)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: |
+          D=$(echo dist-kaal/onair-kaal-*-windows-*/)
+          export ONAIR_KAAL_CONFIG_DIR="$(cygpath -m "$PWD/shot-config")"
+          "${D%/}/onair-kaal.exe" --hidden --mute --shot shot.png
+          [ -s shot.png ] || { echo "no picture was drawn"; exit 1; }
       - name: Show the transmit timing when something failed
         if: failure()
         run: |

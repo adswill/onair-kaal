@@ -6,12 +6,19 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include "dect2/common/u8file.h"
 #include <fstream>
 #include <sstream>
 
 namespace kaalapp {
 
 namespace fs = std::filesystem;
+
+namespace {
+// Paths are UTF-8 everywhere in the program; Windows would read them in the local code page and lose any name with accents.
+fs::path u8(const std::string& s) { return dect2::u8file(s); }
+std::string str(const fs::path& p) { const std::u8string s = p.u8string(); return std::string(s.begin(), s.end()); }
+}  // namespace
 
 std::string cutText(std::string s, size_t n) {
     for (char& c : s) if (c == '\n' || c == '\r' || c == '\t') c = ' ';
@@ -138,7 +145,7 @@ std::vector<std::string> parseM3u8(const std::string& text, const std::string& b
         line.erase(0, a);
         if (line.empty() || line[0] == '#') continue;
         const bool absolute = line[0] == '/' || (line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/'));
-        out.push_back(absolute || baseDir.empty() ? line : (fs::path(baseDir) / line).lexically_normal().string());
+        out.push_back(absolute || baseDir.empty() ? line : str((u8(baseDir) / u8(line)).lexically_normal()));
         if (out.size() >= kMaxTracks) break;
     }
     return out;
@@ -151,11 +158,11 @@ std::string saveM3u8Text(const std::vector<std::string>& tracks) {
 }
 
 bool loadM3u8File(const std::string& file, std::vector<std::string>& tracks, std::string& err) {
-    std::ifstream f(file, std::ios::binary);
+    std::ifstream f(u8(file), std::ios::binary);
     if (!f) { err = "cannot read " + file; return false; }
     std::stringstream b;
     b << f.rdbuf();
-    tracks = parseM3u8(b.str(), fs::path(file).parent_path().string());
+    tracks = parseM3u8(b.str(), str(u8(file).parent_path()));
     return true;
 }
 
@@ -168,7 +175,7 @@ bool saveM3u8File(const std::string& file, const std::vector<std::string>& track
 }
 
 bool isAudioFile(const std::string& path) {
-    std::string e = fs::path(path).extension().string();
+    std::string e = str(u8(path).extension());
     for (char& c : e) c = (char)std::tolower((unsigned char)c);
     return e == ".wav" || e == ".flac" || e == ".mp3" || e == ".ogg" || e == ".oga" || e == ".opus" || e == ".mka" || e == ".aiff" || e == ".aif";
 }
@@ -176,12 +183,12 @@ bool isAudioFile(const std::string& path) {
 std::vector<std::string> listAudioFolder(const std::string& dir) {
     std::vector<std::string> out;
     std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->is_regular_file(ec) && isAudioFile(it->path().string())) out.push_back(it->path().string());
+    for (fs::directory_iterator it(u8(dir), ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->is_regular_file(ec) && isAudioFile(str(it->path()))) out.push_back(str(it->path()));
     }
     auto low = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; };
     std::sort(out.begin(), out.end(), [&](const std::string& a, const std::string& b) {
-        const std::string la = low(fs::path(a).filename().string()), lb = low(fs::path(b).filename().string());
+        const std::string la = low(str(u8(a).filename())), lb = low(str(u8(b).filename()));
         return la != lb ? la < lb : a < b;
     });
     if (out.size() > kMaxTracks) out.resize(kMaxTracks);
@@ -190,7 +197,7 @@ std::vector<std::string> listAudioFolder(const std::string& dir) {
 
 bool trackExists(const std::string& path) {
     std::error_code ec;
-    return fs::is_regular_file(path, ec);
+    return fs::is_regular_file(u8(path), ec);
 }
 
 }  // namespace kaalapp
