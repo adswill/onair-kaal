@@ -63,6 +63,7 @@ struct RateSpec {
     int hi0 = 0, hi1 = 0;                // top band of the first and second layer (0 = the codec's own)
     int bandLimit = 0;
     bool longBlocks = false;
+    int baseTotalBytes = 0;              // > 0 (and no layers): the codec's layered table, 28 B base layer + this many bytes per 40 ms in all
 };
 // Layer sizes and bands were chosen by scoring decoded music against the original, left and right separately (2026-12-10). A width variant
 // carries all its layers in one code level, so they are lost or received together: a mono rate uses a single layer (splitting it only costs
@@ -71,8 +72,8 @@ struct RateSpec {
 const RateSpec kRates[kNumWidthRates] = {
     {72, true, 32000, kaalm::Profile::Hi, {240, 120}, 44, 48},
     {32, true, 32000, kaalm::Profile::Std, {120, 40}, 32, 44, 0, true},
-    {24, true, 24000, kaalm::Profile::Std, {80, 40}, 32, 40},
-    {16, true, 24000, kaalm::Profile::Std, {60, 20}, 28, 28, 0, true},
+    {24, true, 32000, kaalm::Profile::Std, {100, 20}, 40, 44, 0, true},   // chosen by ear (a 24 kHz internal rate sounded muffled)
+    {16, true, 32000, kaalm::Profile::Std, {64, 16}, 20, 24, 0, true},   // chosen by ear; the codec has its own tuning for this
     {8, false, 24000, kaalm::Profile::Std, {40}, 16, 0, 0, true},
     {4, false, 8000, kaalm::Profile::Std, {20}, 16, 0, 0, true},
     {2, false, 6000, kaalm::Profile::Std, {10}, 10, 0, 0, true},
@@ -144,7 +145,7 @@ BroadcastProfile variantSkeleton(int stations, int ri, SignalVariant v, int carr
     // sent twice as often would take too much of the channel
     p.cpLen = kShortCp;
     p.dataSymbols = r.kbps >= 16 ? kFastDataSymbols : kSlowDataSymbols;
-    p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps;
+    p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps; p.baseTotalBytes = r.baseTotalBytes;
     p.layerHiBand[0] = r.hi0; p.layerHiBand[1] = r.hi1; p.bandLimit = r.bandLimit; p.longBlocks = r.longBlocks;
     p.sampleRate = variantSampleRate(p.numCarriers);
     if (r.layers.size()) {
