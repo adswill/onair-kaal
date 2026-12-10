@@ -45,8 +45,7 @@ static double arrival(int stations, int rateIndex, double limit, SignalVariant v
 int main() {
     struct Case { int stations, rateIndex; double within; const char* what; SignalVariant v = SignalVariant::Strong; };
     // rate indices: 1 = 32, 2 = 24, 3 = 16, 4 = 8 kbit/s
-    const Case cases[] = {{1, 1, 18, "1 x 32"}, {4, 1, 8, "4 x 32"}, {1, 2, 30, "1 x 24"}, {1, 3, 30, "1 x 16"}, {5, 3, 10, "5 x 16"}, {1, 4, 70, "1 x 8", SignalVariant::Weak}   // the strong 8 kbit/s mode does not decode at all yet (a separate fault)
-   };
+    const Case cases[] = {{1, 1, 18, "1 x 32"}, {4, 1, 8, "4 x 32"}, {1, 2, 30, "1 x 24"}, {1, 3, 30, "1 x 16"}, {5, 3, 10, "5 x 16"}, {1, 4, 70, "1 x 8"}};
     for (const Case& c : cases) {
         const double t = arrival(c.stations, c.rateIndex, c.within, c.v);
         printf("%s kbit/s: 5 kB picture after %.1f s (limit %.0f s)\n", c.what, t, c.within);

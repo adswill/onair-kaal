@@ -327,9 +327,13 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
             double* xi = ai.data();
             for (int i = 0; i < nsh; i++) { xr[i] += w * pr[i]; xi[i] += w * pi[i]; }
         }
+        double nrmMax = 0;
+        for (int i = 0; i < nsh; i++) nrmMax = std::max(nrmMax, pa[(size_t)(i + K - 1)] - pa[(size_t)i]);
         for (int sh = -Smax; sh <= Smax; sh++) {
             const int i = sh + Smax;
             const double nrm = (pa[(size_t)(i + K - 1)] - pa[(size_t)i]) + 1e-20;
+            // The rank below ignores level, so the faint spill beside a narrow band can out-rank the preamble itself: a shift must hold signal.
+            if (nrm < 0.1 * nrmMax) continue;
             const double acc = std::hypot(ar[(size_t)i], ai[(size_t)i]);
             const double mt = acc / nrm;
             // The metric alone is 1 for a shift whose window holds a single strong pair (the edge of the band: one product has nothing to disagree with), which a wide

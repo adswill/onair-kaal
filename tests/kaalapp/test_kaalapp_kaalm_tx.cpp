@@ -437,12 +437,12 @@ int main() {
         const KaalmRow* k16 = nullptr;
         for (const auto& r : r3) if (r.kbps == 16) k16 = &r;
         CHECK(k16 && k16->ok && k16->reason.empty() && k16->stations == 3 && k16->id == widthProfileId(3, 3, SignalVariant::Strong));
-        CHECK(k16 && (k16->text.rfind("16 kbit/s x 3 stations - 14 kHz - needs about 18 dB", 0) == 0 || k16->text.rfind("16 kbit/s x 3 stations - 15 kHz - needs about 18 dB", 0) == 0));   // the table without the width cap: 14.5 kHz
+        CHECK(k16 && k16->text.rfind("16 kbit/s x 3 stations - 17 kHz - needs about 18 dB", 0) == 0);   // 16.7 kHz, picture room included
         CHECK(k16 && k16->needDb == 18);   // the table's measured threshold, no estimate
         const KaalmRow* w16 = nullptr;
         const std::vector<KaalmRow> w3 = kaalmRows(3, false);
         for (const auto& r : w3) if (r.kbps == 16) w16 = &r;
-        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 34 kHz - needs about 9 dB", 0) == 0);
+        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 37 kHz - needs about 9 dB", 0) == 0);
         for (int n = 1; n <= kKaalmMaxUiStations; n++)
             for (bool strong : {true, false}) {
                 const auto rows = kaalmRows(n, strong);
