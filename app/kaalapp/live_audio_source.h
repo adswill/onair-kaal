@@ -97,6 +97,9 @@ public:
     size_t read(float* interleaved, size_t frames) override;
     int sampleRate() const override { return 48000; }
     int channels() const override { return 2; }
+    bool isLive() const override { return true; }
+    double readySeconds() const override { return bufferSeconds(); }
+    void beginLive() override;
 
     // ---- the device side. push() takes stereo frames at the input rate (a fake device in tests, the capture thread in the app).
     void setInputRate(int hz) { inRate_.store(hz > 0 ? hz : 48000); rsDirty_.store(true); }
@@ -118,8 +121,8 @@ public:
     uint64_t silenceFrames() const { return silence_.load(); }
     uint64_t overruns() const { return overruns_.load(); }            // frames the ring had no room for
     double bufferSeconds() const { return (double)ring_.size() / inRate_.load(); }
-    // Capture to air: what waits in the ring plus the transmit chain's segment (segmentSuperframes x 2.4 s; the next segment is made while one is sent).
-    double liveDelaySeconds(int segmentSuperframes = 12) const { return bufferSeconds() + segmentSuperframes * 2.4; }
+    // Capture to air: what waits in the ring, the segment being gathered and the head start the transmitter keeps (kKaalmLiveSegmentSeconds).
+    double liveDelaySeconds() const { return bufferSeconds() + kKaalmLiveSegmentSeconds + 1.2; }
     void resetCounters() { underruns_ = 0; silence_ = 0; overruns_ = 0; }
 
 private:

@@ -96,7 +96,7 @@ void drawLiveInput(AppState& s) {
         ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "CLIP");
         if (ImGui::IsItemClicked()) src.clearClip();
     } else ImGui::TextDisabled("no clip");
-    ImGui::TextDisabled("Delay from input to air about %.1f s (the transmit chain buffers superframes of 2.4 s), %llu underruns, %llu dropped frames.",
+    ImGui::TextDisabled("Delay from input to air about %.1f s (the transmitter gathers a few seconds before sending), %llu underruns, %llu dropped frames.",
                         src.liveDelaySeconds(), (unsigned long long)src.underruns(), (unsigned long long)src.overruns());
     if (!u.msg.empty()) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "%s", u.msg.c_str());
 

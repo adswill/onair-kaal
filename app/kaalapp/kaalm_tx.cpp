@@ -329,7 +329,15 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         std::vector<dect2::cf32> resampled;
         const auto& prof = dect2::kaalm::profileById(c.profile);
         const size_t sfFrames = (size_t)std::llround(prof.superframeSeconds() * 48000);
-        const size_t frames = sfFrames * (size_t)std::max(1, c.segmentSuperframes);
+        // A live input: short segments, each made only when its audio has arrived. The first one is silence, one superframe longer than the
+        // others, and gives the sender its head start.
+        IAudioSource* liveSrc = nullptr;
+        for (int i = 0; i < prof.slots && i < 8; i++)
+            if (c.slot[i].source && (i == 0 || c.slotB) && c.slot[i].source->isLive()) liveSrc = c.slot[i].source.get();
+        const size_t liveSfs = (size_t)std::max(1L, std::lround(kKaalmLiveSegmentSeconds / prof.superframeSeconds()));
+        const size_t segSfCount = liveSrc ? liveSfs : (size_t)std::max(1, c.segmentSuperframes);
+        if (liveSrc) liveSrc->beginLive();
+        bool leadIn = liveSrc != nullptr;
         const int ch = prof.variantProfile ? (prof.stereo ? 2 : 1) : (c.profile == ProfileId::Stereo1x72 ? 2 : 1);   // the old ids keep their layout
         double elapsed = 0;
         const uint32_t utc0 = (uint32_t)std::time(nullptr);
@@ -339,6 +347,14 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
                 if (stopReq_) break;
             }
+            const size_t frames = sfFrames * (segSfCount + (leadIn ? 1 : 0));
+            if (liveSrc && !leadIn) {   // wait for the audio; a device that stopped delivering is given 2 s extra, then silence goes out
+                const double want = (double)frames / 48000 + 0.15;
+                const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(want + 2);
+                while (!stopReq_ && liveSrc->readySeconds() < want && std::chrono::steady_clock::now() < until)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                if (stopReq_) break;
+            }
             if (c.beforeSegment) c.beforeSegment(elapsed);
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
@@ -346,7 +362,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 dect2::kaalm::SlotInput in;
                 in.channels = ch;
                 in.callsign = c.slot[i].callsign;
-                if (c.slot[i].source && (i == 0 || c.slotB)) in.pcm = pull(*c.slot[i].source, frames, ch);
+                if (c.slot[i].source && (i == 0 || c.slotB) && !(leadIn && c.slot[i].source->isLive())) in.pcm = pull(*c.slot[i].source, frames, ch);
                 else in.pcm.assign(frames * ch, 0.f);
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
                 g.setSlot(i, in);
@@ -391,6 +407,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                     x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));   // saturate, never wrap
                 }
             }
+            leadIn = false;
             elapsed += sec;
             produced_ = elapsed;
             carouselSf_ += segSf;

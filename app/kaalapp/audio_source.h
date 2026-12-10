@@ -14,6 +14,10 @@ public:
     virtual size_t read(float* interleaved, size_t frames) = 0;
     virtual int sampleRate() const = 0;
     virtual int channels() const = 0;
+    // A live input delivers audio only as fast as it happens: the transmitter waits for it and works in short segments.
+    virtual bool isLive() const { return false; }
+    virtual double readySeconds() const { return 1e9; }   // audio that read() can deliver now
+    virtual void beginLive() {}                           // a broadcast starts: forget what was buffered before it
 };
 
 }  // namespace kaalapp

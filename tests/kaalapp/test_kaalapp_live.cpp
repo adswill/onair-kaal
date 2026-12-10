@@ -111,10 +111,12 @@ int main() {
         float o[2 * 16];
         s.read(o, 16);
         CHECK(std::fabs(o[0] - 0.2f) < 1e-6f && std::fabs(o[1] - 0.2f) < 1e-6f);
-        std::vector<float> huge(2 * 200000, 0.f);
-        const size_t acc = s.push(huge.data(), 200000);
-        CHECK(acc < 200000 && s.overruns() == 200000 - acc);
-        CHECK(s.liveDelaySeconds() > 28.8);                            // the 12-superframe chain alone is 28.8 s
+        std::vector<float> huge(2 * 600000, 0.f);
+        const size_t acc = s.push(huge.data(), 600000);                 // more than the 10.9 s the ring holds
+        CHECK(acc < 600000 && s.overruns() == 600000 - acc);
+        CHECK(s.liveDelaySeconds() > s.bufferSeconds() + kKaalmLiveSegmentSeconds);
+        s.beginLive();                                                 // a broadcast starts with nothing old in the buffer
+        CHECK(s.bufferSeconds() == 0 && s.overruns() == 0);
     }
     // a different input rate keeps its length: 44.1 kHz in -> about 48/44.1 frames out per frame in
     {

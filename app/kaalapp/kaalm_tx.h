@@ -59,7 +59,7 @@ struct KaalmTxConfig {
     dect2::TxNetConfig net;                  // used when no sinkFactory
     double sampleRateHz = 48000;             // the sink's rate (SimTX's Bandwidth setting)
     std::function<std::unique_ptr<dect2::TxSink>()> sinkFactory;   // tests: a stand-in for the network sink
-    int segmentSuperframes = 12;             // 2.4 s each
+    int segmentSuperframes = 12;             // superframes per segment (a live input ignores this: kKaalmLiveSegmentSeconds)
     std::function<void(double)> beforeSegment;   // tests: runs in the producer thread before each segment is made (argument: seconds produced so far); a sleep here is a lag spike
 };
 
@@ -77,6 +77,7 @@ double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p);   // the measured b
 
 // ---- the rate list of the Transmit page: the width-variant profile table, for 1..8 stations ---------------------------------
 constexpr int kKaalmMaxUiStations = 8;
+constexpr double kKaalmLiveSegmentSeconds = 4.8;   // a live input is gathered and sent in pieces of this length
 struct KaalmRow {
     dect2::kaalm::ProfileId id = dect2::kaalm::ProfileId::Layered2x24;   // what Start sends
     int kbps = 0, stations = 1;

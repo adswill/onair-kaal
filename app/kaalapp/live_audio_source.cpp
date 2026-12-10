@@ -49,7 +49,7 @@ LiveSettings LiveSettings::parse(const std::string& text) {
 // ---- the source -----------------------------------------------------------------------------------------------------------
 struct LiveAudioSource::Mon { dect2::AudioOut out; bool on = false; };
 
-LiveAudioSource::LiveAudioSource() : ring_(1 << 17) {}
+LiveAudioSource::LiveAudioSource() : ring_(1 << 19) {}   // 10.9 s: a whole live segment and room to spare
 LiveAudioSource::~LiveAudioSource() { stopCapture(); if (mon_) mon_->out.stop(); }
 
 bool LiveAudioSource::startCapture(const std::string& deviceId, std::string& err) {
@@ -75,6 +75,14 @@ void LiveAudioSource::stopCapture() {
     stopReq_ = true;
     if (cap_.joinable()) cap_.join();
     capturing_ = false;
+}
+
+void LiveAudioSource::beginLive() {
+    float f[2];
+    for (size_t n = ring_.size(); n > 0; n--) ring_.pop(f, 1);
+    primed_ = false;
+    rs_.reset();
+    resetCounters();
 }
 
 void LiveAudioSource::process(float* st, size_t frames) {
