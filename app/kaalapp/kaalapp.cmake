@@ -68,6 +68,9 @@ foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx 
   else()
     add_test(NAME kaalapp_${t} COMMAND test_kaalapp_${t})
   endif()
+  if(t STREQUAL "txstall")   # it times the transmitter to the millisecond: nothing else may run beside it
+    set_tests_properties(kaalapp_txstall PROPERTIES RUN_SERIAL TRUE)
+  endif()
 endforeach()
 # these two measure real-time pacing (the far end must not run dry for 50 ms): alone on the machine, not beside the other tests
 set_tests_properties(kaalapp_txstall kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)
