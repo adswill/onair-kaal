@@ -6,6 +6,11 @@
 #include "file_dialog.h"
 #include "guide_ui.h"
 #include "kaalm_tx.h"
+#include "remote.h"
+#include "remote_ui.h"
+#include "dect2/common/u8file.h"
+#include <chrono>
+#include <filesystem>
 #include "perf_timers.h"
 #include "picture_ui.h"
 #include "playlist_source.h"
@@ -43,6 +48,7 @@ struct Panel {
     std::shared_ptr<PlaylistSource> pl[kKaalmStationSlots];   // the song lists of the run in progress (kept for Previous / Skip and the track display)
     std::string msg, saved;
     bool loaded = false;
+    bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input (station A only)
 };
 
@@ -140,10 +146,8 @@ void startMusic(AppState& s, Panel& P) {
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
 
-}  // namespace
-
-void drawKaalmTx(AppState& s) {
-    KAAL_PERF("tx panel (all)");
+// the page's state, loaded on first use
+Panel& panel(AppState& s) {
     static Panel P;
     KaalmTxSettings& k = P.set;
     if (!P.loaded) {
@@ -155,6 +159,222 @@ void drawKaalmTx(AppState& s) {
         for (int i = 0; i < 2; i++)   // a single file chosen before the song lists existed becomes a one-song list
             if (!k.slot[i].file.empty() && s.settings.kaalmSlots[i].tracks.empty()) { s.settings.kaalmSlots[i].tracks.push_back(k.slot[i].file); k.slot[i].file.clear(); }
     }
+    return P;
+}
+
+void saveTxSettings(Panel& P) {
+    P.set.sanitize();
+    const std::string now = P.set.text();
+    if (now != P.saved) {
+        dect2::SaveStream(path()) << now;
+        P.saved = now;
+    }
+}
+
+// hands edits to the running broadcast
+void applyLive(AppState& s, Panel& P) {
+    if (!P.ctl.running()) return;
+    const KaalmTxSettings& k = P.set;
+    KaalmLiveText t;
+    for (int i = 0; i < kKaalmStationSlots; i++) {
+        const SlotConfig& sc = s.settings.kaalmSlots[i];
+        t.name[i] = sc.serviceName;
+        t.callsign[i] = sc.callsign;
+        t.mono[i] = sc.mono;
+        if (!P.pl[i]) continue;
+        const SlotConfig had = P.pl[i]->config();
+        SlotConfig want = sc;
+        want.sanitize();
+        if (want.tracks != had.tracks || want.serviceName != had.serviceName || want.callsign != had.callsign || want.useFileName != had.useFileName ||
+            want.shuffle != had.shuffle || want.repeat != had.repeat) P.pl[i]->update(want);
+    }
+    t.meta.stationName = t.name[0];
+    t.meta.callsign = t.callsign[0];
+    t.meta.nowPlaying = k.nowPlaying;
+    t.meta.bio = k.bioSent();
+    t.meta.country = k.country;
+    t.meta.language = k.language;
+    P.ctl.setText(t);
+}
+
+std::string fileName(const std::string& path) {
+    const size_t cut = path.find_last_of("/\\");
+    return cut == std::string::npos ? path : path.substr(cut + 1);
+}
+
+std::vector<std::string> imagesIn(const std::string& dir) {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dect2::u8file(dir), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::u8string n = it->path().filename().u8string();
+        const std::string name(n.begin(), n.end());
+        std::string e = name.size() > 4 ? name.substr(name.rfind('.') + 1) : "";
+        for (char& c : e) c = (char)std::tolower((unsigned char)c);
+        if (e == "jpg" || e == "jpeg" || e == "png" || e == "bmp" || e == "gif") out.push_back(name);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
+    KaalmTxSettings& k = P.set;
+    const bool run = P.ctl.running();
+    const int i = c.station >= 0 && c.station < kKaalmStationSlots ? c.station : 0;
+    SlotConfig& sc = s.settings.kaalmSlots[i];
+    const int n = (int)sc.tracks.size();
+    const bool has = c.song >= 0 && c.song < n;
+    const bool on = c.value == "1";
+    const std::string& dir = s.settings.remoteFolder;
+    if (c.action == "start") { if (!run) { startMusic(s, P); } }
+    else if (c.action == "stop") { P.restart = false; P.ctl.stopAsync(); }
+    else if (c.action == "next") { if (run && P.pl[i]) P.pl[i]->skip(); }
+    else if (c.action == "previous") { if (run && P.pl[i]) P.pl[i]->previous(); }
+    else if (c.action == "name") sc.serviceName = c.value;
+    else if (c.action == "callsign") sc.callsign = c.value;
+    else if (c.action == "mono") sc.mono = on;
+    else if (c.action == "follow") sc.useFileName = on;
+    else if (c.action == "shuffle") sc.shuffle = on;
+    else if (c.action == "repeat") sc.repeat = c.value == "1" ? RepeatMode::One : c.value == "2" ? RepeatMode::Once : RepeatMode::List;
+    else if (c.action == "remove" && has) sc.tracks.erase(sc.tracks.begin() + c.song);
+    else if (c.action == "up" && has && c.song > 0) std::swap(sc.tracks[(size_t)c.song], sc.tracks[(size_t)c.song - 1]);
+    else if (c.action == "down" && has && c.song + 1 < n) std::swap(sc.tracks[(size_t)c.song], sc.tracks[(size_t)c.song + 1]);
+    else if ((c.action == "add" || c.action == "picadd") && !dir.empty()) {
+        // only a file that is really in the chosen folder
+        if (c.action == "add") {
+            for (const std::string& f : listAudioFolder(dir)) if (fileName(f) == c.value) { sc.tracks.push_back(f); break; }
+        } else {
+            for (const std::string& f : imagesIn(dir)) if (f == c.value) {
+                std::string err;
+                if (P.pics.add(dir + "/" + f, err)) P.ctl.setPictures(P.pics.jpegs()); else P.msg = err;
+                break;
+            }
+        }
+    } else if (c.action == "picremove" && c.song >= 0 && c.song < (int)P.pics.items.size()) {
+        P.pics.remove(c.song);
+        P.ctl.setPictures(P.pics.jpegs());
+    } else if (c.action == "set") {
+        const int num = atoi(c.value.c_str());
+        LinkConfig& l = s.settings.link;
+        bool needsRestart = true;
+        if (c.key == "stations") { k.stations = std::max(1, std::min(kKaalmMaxUiStations, num)); k.profile = (int)kaalmWithStations(k.profile, k.stations); }
+        else if (c.key == "profile") { for (const bool strong : {true, false}) for (const KaalmRow& r : kaalmRows(k.stations, strong)) if ((int)r.id == num) k.profile = num; }
+        else if (c.key == "strong") {
+            const int kbps = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).netKbps;
+            for (const KaalmRow& r : kaalmRows(k.stations, on)) if (r.kbps == kbps) k.profile = (int)r.id;
+        } else if (c.key == "level") k.level = (float)atof(c.value.c_str());
+        else if (c.key == "guide") k.sendGuide = on;
+        else if (c.key == "titles") k.titlesAsNowPlaying = on;
+        else if (c.key == "host") l.host = c.value;
+        else if (c.key == "port") l.port = num;
+        else if (c.key == "linkrate") { l.sampleRateHz = atof(c.value.c_str()); l.matchSignal = false; }
+        else if (c.key == "match") l.matchSignal = on;
+        else {
+            needsRestart = false;
+            if (c.key == "nowplaying") k.nowPlaying = c.value;
+            else if (c.key == "bio") k.bio = c.value;
+            else if (c.key == "country") k.country = c.value;
+            else if (c.key == "language") k.language = c.value;
+        }
+        if (needsRestart && run) { P.restart = true; P.ctl.stopAsync(); }
+    }
+    s.settings.sanitize();
+    k.sanitize();
+}
+
+RemoteState remoteState(AppState& s, Panel& P) {
+    const KaalmTxSettings& k = P.set;
+    RemoteState r;
+    r.onAir = P.ctl.running() || P.restart;
+    r.message = r.onAir ? "" : P.msg;
+    for (int i = 0; i < k.stations && i < kKaalmStationSlots; i++) {
+        const SlotConfig& sc = s.settings.kaalmSlots[i];
+        RemoteStation t;
+        t.name = sc.serviceName; t.callsign = sc.callsign; t.mono = sc.mono; t.follow = sc.useFileName; t.shuffle = sc.shuffle; t.repeat = (int)sc.repeat;
+        for (const std::string& f : sc.tracks) t.songs.push_back(fileStem(f));
+        if (P.ctl.running() && P.pl[i]) t.playing = P.pl[i]->status().cur.index;
+        r.stations.push_back(std::move(t));
+    }
+    if (!s.settings.remoteFolder.empty()) {
+        for (const std::string& f : listAudioFolder(s.settings.remoteFolder)) r.folder.push_back(fileName(f));
+        r.images = imagesIn(s.settings.remoteFolder);
+    }
+    for (const auto& p : P.pics.items) r.pictures.push_back(fileName(p.source));
+    const bool variant = kaalmIsVariant(k.profile);
+    const bool strong = !variant || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
+    for (const KaalmRow& row : kaalmRows(k.stations, strong)) r.rates.push_back({(int)row.id, row.text});
+    char level[16];
+    snprintf(level, sizeof level, "%.2f", k.level);
+    const LinkConfig& l = s.settings.link;
+    auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
+    r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(strong)}, {"level", level},
+                {"guide", flag(k.sendGuide)}, {"titles", flag(k.titlesAsNowPlaying)}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
+                {"language", k.language}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
+                {"linkrate", std::to_string((long)linkRateNow(s, k))}};
+    return r;
+}
+
+RemoteServer& remoteServer() {
+    static RemoteServer r;
+    return r;
+}
+std::string gRemoteError;
+
+}  // namespace
+
+void remoteTick(AppState& s) {
+    Settings& g = s.settings;
+    RemoteServer& srv = remoteServer();
+    static int triedPort = 0;
+    if (!g.remoteOn) {
+        if (srv.running()) srv.stop();
+        triedPort = 0;
+        gRemoteError.clear();
+        return;
+    }
+    if (g.remoteKey.empty()) g.remoteKey = newRemotePassword();
+    if (triedPort != g.remotePort) {
+        triedPort = g.remotePort;
+        gRemoteError.clear();
+        if (!srv.start(g.remotePort, g.remoteKey, gRemoteError)) return;
+    }
+    if (!srv.running()) return;
+    Panel& P = panel(s);
+    const auto commands = srv.takeCommands();
+    for (const RemoteCommand& c : commands) runRemote(s, P, c);
+    if (P.restart && !P.ctl.running()) { P.restart = false; startMusic(s, P); }
+    if (!commands.empty()) { applyLive(s, P); saveTxSettings(P); }
+    if (P.ctl.running() || P.restart) s.live = true;
+    static auto last = std::chrono::steady_clock::time_point();
+    const auto now = std::chrono::steady_clock::now();
+    if (commands.empty() && now - last < std::chrono::milliseconds(500)) return;
+    last = now;
+    srv.setFolder(g.remoteFolder);
+    srv.publish(remoteState(s, P));
+}
+
+void drawRemoteSettings(AppState& s) {
+    Settings& g = s.settings;
+    ImGui::Checkbox("Remote control from a web browser", &g.remoteOn);
+    if (!g.remoteOn) return;
+    ImGui::Indent();
+    if (!gRemoteError.empty()) ImGui::TextColored(kWarn, "%s", gRemoteError.c_str());
+    static const std::string address = localAddress();
+    ImGui::Text("Open  http://%s:%d  on another device on your network", address.c_str(), g.remotePort);
+    ImGui::Text("Password:  %s", g.remoteKey.c_str());
+    ImGui::SameLine(); if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(g.remoteKey.c_str());
+    ImGui::SameLine(); if (ImGui::SmallButton("New password")) { g.remoteKey = newRemotePassword(); remoteServer().stop(); g.remoteOn = true; std::string e; if (!remoteServer().start(g.remotePort, g.remoteKey, e)) gRemoteError = e; }
+    if (ImGui::Button("Music folder...")) { const std::string d = pickFolder(); if (!d.empty()) g.remoteFolder = d; }
+    ImGui::SameLine();
+    if (g.remoteFolder.empty()) ImGui::TextDisabled("none chosen: songs cannot be added or uploaded remotely");
+    else ImGui::TextDisabled("%s", g.remoteFolder.c_str());
+    ImGui::TextDisabled("Anyone with the password has full control of the broadcast. The connection is not encrypted: use it on your own network.");
+    ImGui::Unindent();
+}
+
+void drawKaalmTx(AppState& s) {
+    KAAL_PERF("tx panel (all)");
+    Panel& P = panel(s);
+    KaalmTxSettings& k = P.set;
     static bool perfStarted = false;
     if (!perfStarted && perf::on() && getenv("KAAL_PERF_TX")) { perfStarted = true; P.src[0] = 1; startMusic(s, P); }   // developer: KAAL_PERF=1 KAAL_PERF_TX=1 starts the broadcast (live input, silent with --mute) at once
     const bool run = P.ctl.running();
@@ -320,34 +540,8 @@ void drawKaalmTx(AppState& s) {
     drawVoiceData(s);
     ImGui::EndChild();
     k.sanitize();
-    if (run) {   // hand edits to the running broadcast
-        KaalmLiveText t;
-        for (int i = 0; i < kKaalmStationSlots; i++) {
-            const SlotConfig& sc = s.settings.kaalmSlots[i];
-            t.name[i] = sc.serviceName;
-            t.callsign[i] = sc.callsign;
-            t.mono[i] = sc.mono;
-            if (!P.pl[i]) continue;
-            const SlotConfig had = P.pl[i]->config();
-            SlotConfig want = sc;
-            want.sanitize();
-            if (want.tracks != had.tracks || want.serviceName != had.serviceName || want.callsign != had.callsign || want.useFileName != had.useFileName ||
-                want.shuffle != had.shuffle || want.repeat != had.repeat) P.pl[i]->update(want);
-        }
-        t.meta.stationName = t.name[0];
-        t.meta.callsign = t.callsign[0];
-        t.meta.nowPlaying = k.nowPlaying;
-        t.meta.bio = k.bioSent();
-        t.meta.country = k.country;
-        t.meta.language = k.language;
-        P.ctl.setText(t);
-    }
-
-    const std::string now = k.text();
-    if (now != P.saved) {
-        dect2::SaveStream(path()) << now;
-        P.saved = now;
-    }
+    applyLive(s, P);
+    saveTxSettings(P);
 }
 
 }  // namespace kaalapp
