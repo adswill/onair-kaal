@@ -343,12 +343,13 @@ std::vector<size_t> sharedPictureOffsets(const BroadcastProfile& p, const SlotBu
 }
 
 int shareRateIndex(int kbps) {
-    for (int i = 1; i < kRate128; i++) if (kWidthRates[i] == kbps) return i;
+    for (int i = 0; i < kNumWidthRates; i++) if (kWidthRates[i] == kbps) return i;
     return -1;
 }
 
 const BroadcastProfile& rateProfile(const BroadcastProfile& channel, int rateIndex) {
-    return profileById(widthProfileId(channel.slots, rateIndex, channel.variant));
+    // the codec settings of a rate do not depend on the number of services: the one-service row has them for every rate
+    return profileById(widthProfileId(1, rateIndex, channel.variant));
 }
 
 size_t rateAudioBytes(const BroadcastProfile& channel, int rateIndex) {

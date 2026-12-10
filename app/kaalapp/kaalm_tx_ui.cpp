@@ -474,7 +474,7 @@ void drawKaalmTx(AppState& s) {
                     ImGui::SetNextItemWidth(190);
                     if (ImGui::BeginCombo("Bit rate", now)) {
                         if (ImGui::Selectable("Normal", own == 0)) own = 0;
-                        for (const int r : {32, 24, 16, 8, 4, 2, 1}) {
+                        for (const int r : {128, 72, 32, 24, 16, 8, 4, 2, 1}) {
                             char t[24];
                             snprintf(t, sizeof t, "%d kbit/s", r);
                             if (ImGui::Selectable(t, own == r)) own = r;
@@ -493,7 +493,24 @@ void drawKaalmTx(AppState& s) {
                     const int room = pr.netKbps * pr.slots;
                     ImGui::SameLine();
                     if (dect2::kaalm::ratesFit(pr, rates)) ImGui::TextDisabled("All services: %d of %d kbit/s used", used, room);
-                    else ImGui::TextColored(kWarn, "%d kbit/s do not fit in %d. Lower a service, or all go out at %d.", used, room, pr.netKbps);
+                    else {
+                        ImGui::TextColored(kWarn, "%d kbit/s do not fit in %d. Lower a service, or all go out at %d.", used, room, pr.netKbps);
+                        // the narrowest signal for this many services that holds the chosen rates
+                        const dect2::kaalm::BroadcastProfile* bigger = nullptr;
+                        for (const auto id : dect2::kaalm::profileList(pr.slots)) {
+                            const auto& o = dect2::kaalm::profileById(id);
+                            if (o.variant == pr.variant && dect2::kaalm::ratesFit(o, rates) && (!bigger || o.widthHz() < bigger->widthHz())) bigger = &o;
+                        }
+                        if (bigger && !run) {
+                            char t[64];
+                            snprintf(t, sizeof t, "Use a wider signal (%.0f kHz)", bigger->widthHz() / 1000);
+                            if (ImGui::Button(t)) {
+                                for (int j = 0; j < pr.slots; j++) s.settings.kaalmSlots[j].kbps = rates[(size_t)j];   // every service keeps its rate
+                                k.profile = (int)bigger->id;
+                                k.sanitize();
+                            }
+                        }
+                    }
                 }
                 const int kbpsNow = own && dect2::kaalm::canShareRates(pr) ? own : pr.netKbps;
                 if (kbpsNow >= 16) {

@@ -185,7 +185,7 @@ const std::vector<BroadcastProfile>& table() {
         for (int st = 1; st <= kMaxVariantStations; st++)
             for (int i = -1; i < kRate128; i++) {   // highest rate first: 128, then in index order
                 const int ri = i < 0 ? kRate128 : i;
-                if (st > 1 && (ri == 0 || ri == kRate128)) continue;   // 128 and 72 kbit/s: one station only
+                if (st > kMaxHighRateStations && (ri == 0 || ri == kRate128)) continue;
                 for (int vv = 0; vv < 2; vv++) v.push_back(makeVariant(st, ri, (SignalVariant)vv));
             }
         return v;

@@ -62,14 +62,14 @@ static void table() {
             rows++;
             if (p.available) avail++; else off++;
         }
-        CHECK(rows == (n == 1 ? 18 : 14), "%d stations: %d rows", n, rows);   // 128 and 72 kbit/s are for one station only
+        CHECK(rows == (n <= kMaxHighRateStations ? 18 : 14), "%d stations: %d rows", n, rows);   // 128 and 72 kbit/s go up to 4 stations
     }
     // width spec: a single station is as narrow as the planner needs for the target SNR (strong 18 dB, weak 10 dB), N stations are N times as wide
     for (int ri = 0; ri < kNumWidthRates; ri++) {
         const double sw = variantCarriers(ri, SignalVariant::Strong) * 23.4375, ww = variantCarriers(ri, SignalVariant::Weak) * 23.4375;
         CHECK(sw < ww, "rate %d: strong %.0f Hz not narrower than weak %.0f Hz", kWidthRates[ri], sw, ww);
         for (int n = 1; n <= kMaxVariantStations; n++) {
-            if (n > 1 && (ri == 0 || ri == kRate128)) continue;
+            if (n > kMaxHighRateStations && (ri == 0 || ri == kRate128)) continue;
             for (int v = 0; v < 2; v++) {
                 const BroadcastProfile& p = profileById(widthProfileId(n, ri, (SignalVariant)v));
                 const double want = n * (v ? ww : sw);
@@ -87,6 +87,8 @@ static void table() {
     }
     CHECK(widthProfileId(1, 0, SignalVariant::Strong) == (ProfileId)12 && widthProfileId(8, 7, SignalVariant::Weak) == (ProfileId)125, "id range");
     CHECK(widthProfileId(1, kRate128, SignalVariant::Strong) == (ProfileId)126 && widthProfileId(1, kRate128, SignalVariant::Weak) == (ProfileId)127, "128 kbit/s ids");
+    CHECK(widthProfileId(2, 0, SignalVariant::Strong) == (ProfileId)240 && widthProfileId(4, kRate128, SignalVariant::Weak) == (ProfileId)251 &&
+          !isMultiSlotId((ProfileId)240) && !isMultiSlotId((ProfileId)251), "72 / 128 kbit/s multi-station ids");
     CHECK(migrateProfileId(4) == widthProfileId(1, 3, SignalVariant::Weak) && migrateProfileId(1) == widthProfileId(2, 2, SignalVariant::Strong), "legacy ids migrate");
     // no width cap: the widest rows are listed, available and accepted by the generator and the receiver
     const BroadcastProfile& wide = profileById(widthProfileId(8, 1, SignalVariant::Weak));   // 8 x 32 kbit/s weak, ~146 kHz

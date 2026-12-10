@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
         CHECK(kaalapp::WidthDetector::match(ps.widthHz(), none).empty(), "no class found, no candidate");
         for (ProfileId c : kaalapp::WidthDetector::match(ps.widthHz(), only48)) CHECK(profileById(c).sampleRate == 48000, "class filter");
         CHECK(kaalapp::WidthDetector::match(0, all).empty(), "no width, no candidate");
-        CHECK(kaalapp::WidthDetector::match(300000, all).empty(), "an absurd width matches nothing");
+        CHECK(kaalapp::WidthDetector::match(2000000, all).empty(), "an absurd width matches nothing");
     }
     // noise only: no candidate, no variant receiver
     {

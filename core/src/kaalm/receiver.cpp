@@ -106,7 +106,7 @@ struct KaalmReceiver::Impl {
             sr.ctl = cb;
             sr.haveCtl = true;
             sr.lastSf = cb.superframe;
-            ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kRate128 ? kWidthRates[cb.rate - 1] : 0;
+            ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kNumWidthRates ? kWidthRates[cb.rate - 1] : 0;
             if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
             if (compact) {
                 const StationMetadata& m = sr.meta.metadata();
@@ -133,7 +133,7 @@ struct KaalmReceiver::Impl {
         if (p.audioLayers == 0) return;
         const int G = p.groupsPerSuperframe();
         const int rate = canShareRates(p) && sr.haveCtl ? sr.ctl.rate : 0;
-        if (rate > kRate128) return;
+        if (rate > kNumWidthRates) return;
         if (sr.haveCtl && (sr.ctl.audioChannels == 1 || sr.ctl.audioChannels == 2) && (sr.ctl.audioChannels != sr.channels || rate != sr.rate)) {
             sr.channels = sr.ctl.audioChannels;
             sr.rate = rate;
@@ -161,7 +161,7 @@ struct KaalmReceiver::Impl {
             size_t start = 0;   // where this service begins in the shared space
             for (int s = 0; s < idx; s++) {
                 const SlotRx& o = *slots[s];
-                if (!o.haveCtl || !o.ctl.rate || o.ctl.rate > kRate128) { concealGroups(idx, G); return; }
+                if (!o.haveCtl || !o.ctl.rate || o.ctl.rate > kNumWidthRates) { concealGroups(idx, G); return; }
                 start += rateAudioBytes(p, o.ctl.rate - 1);
             }
             size_t left = layerAt.back(), at = 0;

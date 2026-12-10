@@ -73,6 +73,10 @@ int main() {
     run(2, {32, 16});
     run(2, {16, 32});
     run(3, {24, 16, 8});
+    run(0, {72, 32, 32});      // a high-rate service beside normal ones
+    run(0, {32, 72});
+    run(kRate128, {128, 32});
+    run(1, {72, 8, 8});        // 72 fits a 3 x 32 channel when the others are small
     const BroadcastProfile& p = profileById(widthProfileId(2, 2, SignalVariant::Strong));
     CHECK(!ratesFit(p, {32, 24}), "32 + 24 must not fit 2 x 24");
     CHECK(!ratesFit(p, {24}) && !ratesFit(p, {24, 7}), "wrong lists must not fit");
