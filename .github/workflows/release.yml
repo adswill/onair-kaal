@@ -13,6 +13,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
+      skip_slow_tests:
+        description: 'Leave out the long signal sweeps (quick packaging run)'
+        type: boolean
+        default: false
       draft_release:
         description: 'Also create the draft release (tag v<version> is created when you publish it)'
         type: boolean
@@ -125,6 +129,7 @@ jobs:
         timeout-minutes: 75
         env:
           KAAL_TEST_TIMEOUT: '1500'   # the hosted Linux and Windows runners take about four times as long as the macOS one on the receive sweeps
+          KAAL_TEST_EXCLUDE: ${{ inputs.skip_slow_tests && 'kaalapp_(kaalm_tx|rxchannel|offsets|widthswitch|autorx_wide|rowsweep)' || '' }}
           KAAL_TX_DEBUG: '1'   # the transmit tests then say in ctest.log where a late write spent its time
         run: |
           export KAAL_FFMPEG_PREFIX="$PWD/build-ffmpeg/install"

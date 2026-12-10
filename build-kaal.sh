@@ -89,6 +89,7 @@ EXE="$BUILD/onair-kaal"; [ "$OS" = win ] && EXE="$BUILD/onair-kaal.exe"
 if [ "$TEST" = 1 ]; then
   echo "== tests"
   CT=(); [ "$QUICK" = 1 ] && CT=(-R "^kaalapp_" --timeout "${KAAL_TEST_TIMEOUT:-300}")   # a guard against a hung test; a slow machine sets a longer one
+  [ -n "${KAAL_TEST_EXCLUDE:-}" ] && CT+=(-E "$KAAL_TEST_EXCLUDE")
   ctest --test-dir "$BUILD" --output-on-failure --repeat until-pass:3 -j "$JOBS" ${CT[@]+"${CT[@]}"} > "$BUILD/ctest.log" 2>&1; rc=$?
   tail -8 "$BUILD/ctest.log"
   [ "$rc" = 0 ] || { grep -A8 "Failed" "$BUILD/ctest.log" | head -80; echo "tests failed"; exit 1; }
