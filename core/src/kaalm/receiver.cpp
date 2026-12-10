@@ -246,7 +246,12 @@ std::vector<float> KaalmReceiver::takeAudio(int slot) {
     out.swap(s.audio);
     return out;
 }
-int KaalmReceiver::audioChannels(int slot) const { return p_->slotAt(slot).channels; }
+int KaalmReceiver::audioChannels(int slot) const {
+    const auto& s = p_->slotAt(slot);
+    if (s.channels) return s.channels;
+    // a station that is not being played: its control block says it all the same
+    return s.haveCtl && (s.ctl.audioChannels == 1 || s.ctl.audioChannels == 2) ? s.ctl.audioChannels : 0;
+}
 StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }
 GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf, 0, profile().superframeSeconds()); }
 std::vector<Picture> KaalmReceiver::pictures(int) const { return p_->pics.pictures(); }

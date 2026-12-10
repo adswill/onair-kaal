@@ -357,7 +357,7 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     c.pilotDy = p.pilotDy;
     c.contSpacing = 0;
     c.clipRatioDb = 6.5f;
-    c.preambleBoost = 2.0f;   // +6 dB: the heartbeat line on a waterfall
+    c.preambleBoost = 1.5f;   // +3.5 dB: the heartbeat line on a waterfall (more stops a wide signal locking beside a strong neighbour)
     c.stripes = p.variantProfile;   // the fixed-width old profiles have no carriers to spare
     c.taperHead = c.cpLen * 3 / 16;   // 48 of the 64 samples before the receiver's window
     c.taperTail = c.cpLen * 5 / 8;    // 160 of the 192 samples after it

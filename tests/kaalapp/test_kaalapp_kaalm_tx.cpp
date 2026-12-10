@@ -392,6 +392,7 @@ int main(int argc, char** argv) {
         c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
         c.slot[1].source = std::make_shared<SineSource>(660, 48000, 2);
         c.slot[0].mono = true;
+        c.profile = dect2::kaalm::widthProfileId(2, 1, dect2::kaalm::SignalVariant::Strong);   // 2 x 32 kbit/s
         c.toWav = true; c.wavPath = dir + "/kaalm_tx_mono.wav"; c.seconds = 9.6; c.segmentSuperframes = 4;
         KaalmTxController ctl;
         std::string err;
@@ -399,9 +400,9 @@ int main(int argc, char** argv) {
         CHECK(wait(ctl));
         std::vector<float> x; int rate = 0;
         CHECK(readWav(c.wavPath, x, rate));
-        dect2::kaalm::KaalmReceiver rx(ProfileId::Layered2x24);
-        rx.feed(x.data(), x.size());
-        { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
+        dect2::kaalm::KaalmReceiver rx(c.profile);
+        x.insert(x.end(), 48000 * 5, 0.f);
+        for (size_t at = 0; at < x.size(); at += 8192) rx.feed(x.data() + at, std::min<size_t>(8192, x.size() - at));   // in blocks, as live reception does
         CHECK(rx.audioChannels(0) == 1 && rx.audioChannels(1) == 2);
     }
     if (part("rx")) {   // the song guide of the controller reaches a receiver: clock, track N of M, the next titles, over several segments (the carousel continues)
