@@ -20,9 +20,10 @@ static void budgets() {
         const OfdmLayout lay(ofdmConfigFor(p));
         CHECK(b.dataCells == lay.dataCellsPerFrame(), "%s data cells", p.name);
         CHECK(b.dataCells + b.pilotCells == (size_t)p.dataSymbols * p.numCarriers, "%s cells + pilots", p.name);
-        CHECK(b.frameSamples == (size_t)(p.dataSymbols + 1) * 2304 * p.sampleRate / 48000, "%s frame samples (profile rate %d)", p.name, p.sampleRate);
+        CHECK(b.frameSamples == (size_t)(p.dataSymbols + 1) * (2048 + p.cpLen) * p.sampleRate / 48000, "%s frame samples (profile rate %d)", p.name, p.sampleRate);
         const bool fast = p.variantProfile && p.netKbps >= 16;
-        CHECK(std::fabs(p.superframeSeconds() - (fast ? 1.2 : 2.4)) < 1e-9 && p.groupsPerSuperframe() == (fast ? 30 : 60), "%s superframe is 1.2 s from 16 kbit/s up, else 2.4 s", p.name);
+        CHECK(std::fabs(p.superframeSeconds() - (!p.variantProfile ? 2.4 : fast ? 1.36 : 2.72)) < 1e-9 && p.groupsPerSuperframe() == (!p.variantProfile ? 60 : fast ? 34 : 68),
+              "%s superframe: width variants 1.36 s from 16 kbit/s up, else 2.72 s", p.name);
         // the named rate and the measured thresholds are part of the profile (the app shows them as they are)
         if ((int)p.id <= (int)ProfileId::Narrow1x16) CHECK(p.netKbps > 0 && p.baseThresholdDb > 0 && p.baseThresholdDb < p.fullThresholdDb && p.fullThresholdDb <= 20, "%s thresholds %d / %d", p.name, p.baseThresholdDb, p.fullThresholdDb);
         if (p.variantProfile) {   // width variants: the measured table (profile_measured.inc) gives the thresholds; one level, base == full
@@ -30,7 +31,7 @@ static void budgets() {
             CHECK(p.numLevels == 1 && p.netKbps > 0, "%s one level, rate %d", p.name, p.netKbps);
             CHECK(p.sampleRate >= 48000 && p.sampleRate <= 1536000 && p.sampleRate % 48000 == 0 && ((p.sampleRate / 48000) & (p.sampleRate / 48000 - 1)) == 0 && p.sampleRate == variantSampleRate(p.numCarriers), "%s sample rate %d", p.name, p.sampleRate);
             CHECK((13 + p.numCarriers) * 23.4375 < p.sampleRate * 0.48, "%s fits its sample rate", p.name);
-            CHECK(ofdmConfigFor(p).fs / ofdmConfigFor(p).fftSize == 48000.0 / 2048 && ofdmConfigFor(p).cpLen * 8 == ofdmConfigFor(p).fftSize, "%s numerology scales with the rate", p.name);
+            CHECK(ofdmConfigFor(p).fs / ofdmConfigFor(p).fftSize == 48000.0 / 2048 && ofdmConfigFor(p).cpLen * 16 == ofdmConfigFor(p).fftSize, "%s numerology scales with the rate", p.name);
         }
         if (p.layerCount > 0) {   // the own audio layer table adds up to the rate in the name (per 40 ms group)
             int bytes = 0;

@@ -141,7 +141,8 @@ BroadcastProfile variantSkeleton(int stations, int ri, SignalVariant v, int carr
     p.numCarriers = carriers;
     // 16 kbit/s and up use 1.2 s superframes, so a receiver locks in half the time; the slow rates keep 2.4 s, where the control block
     // sent twice as often would take too much of the channel
-    if (r.kbps >= 16) p.dataSymbols = kFastDataSymbols;
+    p.cpLen = kShortCp;
+    p.dataSymbols = r.kbps >= 16 ? kFastDataSymbols : kSlowDataSymbols;
     p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps;
     p.layerHiBand[0] = r.hi0; p.layerHiBand[1] = r.hi1; p.bandLimit = r.bandLimit; p.longBlocks = r.longBlocks;
     p.sampleRate = variantSampleRate(p.numCarriers);
@@ -354,7 +355,7 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     OfdmConfig c;
     c.fs = p.sampleRate;
     c.fftSize = 2048 * (p.sampleRate / 48000);   // the rate is a power-of-two multiple of 48 kHz (2048 * 1.536 MHz would overflow an int)
-    c.cpLen = 256 * (p.sampleRate / 48000);
+    c.cpLen = p.cpLen * (p.sampleRate / 48000);
     c.numCarriers = p.numCarriers;
     const double df = c.fs / c.fftSize;
     c.centerHz = (13 + 0.5 * p.numCarriers) * df;

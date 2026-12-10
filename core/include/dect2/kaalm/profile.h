@@ -39,7 +39,11 @@ constexpr int kNumProfiles = 11;
 constexpr size_t kControlBytes = 86;          // control block of the music profiles
 constexpr size_t kCompactControlBytes = 18;   // control block of the narrow audio ladder (framing.h)
 constexpr int kMaxLevels = 3;
-constexpr int kFastDataSymbols = 24;          // data symbols of a 1.2 s superframe (the normal one has 49: 2.4 s)
+// A width variant has a 2.7 ms guard (cyclic prefix) instead of 5.3 ms: echoes on VHF are microseconds, and the shorter guard gives 6 % more data
+// in the same width at the same SNR. The symbol counts make a superframe a whole number of 40 ms codec groups (30 x 2176 samples = 34 groups).
+constexpr int kShortCp = 128;                 // cyclic prefix samples at 48 kHz
+constexpr int kFastDataSymbols = 29;          // data symbols of a 1.36 s superframe
+constexpr int kSlowDataSymbols = 59;          // data symbols of a 2.72 s superframe
 
 // Width variants: every music rate in a STRONG signal (narrowest channel that works at kStrongTargetDb, full audio) and a WEAK signal
 // OK (wider channel that works at kWeakTargetDb) variant, for 1..kMaxVariantStations stations sharing one channel. Net audio rates per
@@ -101,6 +105,7 @@ struct BroadcastProfile {
     SignalVariant variant = SignalVariant::Strong;
     bool stereo = true;         // the audio of a slot is stereo (rates of 16 kbit/s and up)
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
+    int cpLen = 256;            // cyclic prefix samples at 48 kHz
     int pilotDx = 8, pilotDy = 4;
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }
     size_t controlBytes() const { return autoLayers ? kCompactControlBytes : kControlBytes; }
@@ -108,10 +113,10 @@ struct BroadcastProfile {
     // Stations send different pieces, so more stations deliver a picture sooner. Below 8 kbit/s there is no room worth taking.
     // (It must not depend on the number of stations: the width of a station is planned for one and multiplied.)
     int pictureRecordsPerSlot() const { return !variantProfile || netKbps < 8 ? 0 : netKbps >= 32 ? 2 : 1; }
-    int groupsPerSuperframe() const { return (dataSymbols + 1) * 6 / 5; }   // 50 symbols x 48 ms / 40 ms = 60
+    int groupsPerSuperframe() const { return (dataSymbols + 1) * (2048 + cpLen) / 1920; }   // a codec group is 1920 samples (40 ms)
     double channelHz() const { return numCarriers * 48000.0 / 2048; }
     double widthHz() const { return channelHz(); }
-    double superframeSeconds() const { return (dataSymbols + 1) * 2304.0 / 48000; }
+    double superframeSeconds() const { return (dataSymbols + 1) * (double)(2048 + cpLen) / 48000; }
 };
 
 // Ids with bit 7 set are runtime many-station profiles (multiSlotId): built on demand, thrown for when the combination does not fit.

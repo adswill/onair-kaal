@@ -38,10 +38,10 @@ static void numerology() {
         p.sampleRate = fs; p.numCarriers = K;
         const OfdmConfig oc = ofdmConfigFor(p);
         const OfdmLayout lay(oc);
-        CHECK(oc.fftSize == 2048 * (fs / 48000) && oc.cpLen == 256 * (fs / 48000) && (oc.fftSize & (oc.fftSize - 1)) == 0, "%d: N %d cp %d", fs, oc.fftSize, oc.cpLen);
+        CHECK(oc.fftSize == 2048 * (fs / 48000) && oc.cpLen == p.cpLen * (fs / 48000) && p.cpLen == kShortCp && (oc.fftSize & (oc.fftSize - 1)) == 0, "%d: N %d cp %d", fs, oc.fftSize, oc.cpLen);
         CHECK(std::fabs(lay.spacingHz() - 23.4375) < 1e-9, "%d: spacing %.4f", fs, lay.spacingHz());
         CHECK(std::fabs((double)lay.frameSamples() / fs - p.superframeSeconds()) < 1e-9, "%d: superframe %.6f s", fs, (double)lay.frameSamples() / fs);
-        CHECK(std::fabs(lay.symbolLen() / (double)fs - 0.048) < 1e-9, "%d: symbol %.6f s", fs, lay.symbolLen() / (double)fs);
+        CHECK(std::fabs(lay.symbolLen() / (double)fs - (2048 + kShortCp) / 48000.0) < 1e-9, "%d: symbol %.6f s", fs, lay.symbolLen() / (double)fs);
         CHECK(lay.firstBin() + K < oc.fftSize / 2 && oc.centerHz + 0.5 * K * lay.spacingHz() < fs / 2.0, "%d: band edge inside fs/2", fs);
         printf("class %7d Hz: N %6d, cp %5d, widest channel K %6d = %.1f kHz (upper edge %.1f kHz), %.1f cells per superframe (k)\n", fs, oc.fftSize, oc.cpLen, K, K * 23.4375 / 1000, edgeMax / 1000,
                (double)lay.dataCellsPerFrame() / 1000);

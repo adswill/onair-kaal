@@ -167,7 +167,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < first.size(); i++) {
             const double w = profileById(c.segs[i].id).widthHz();
             printf("%s: segment %zu (%.1f kHz): locked after %.1f s, detector width %.1f kHz\n", c.name, i, w / 1e3, first[i], wseen[i] / 1e3);
-            CHECK(first[i] >= 0 && first[i] <= 8.0, "%s segment %zu: lock after %.1f s (limit 8 s)", c.name, i, first[i]);
+            CHECK(first[i] >= 0 && first[i] <= 9.0, "%s segment %zu: lock after %.1f s (limit 9 s)", c.name, i, first[i]);
             CHECK(wseen[i] > 0.5 * w && wseen[i] < 2.0 * w, "%s segment %zu: detector width %.0f Hz for a %.0f Hz signal", c.name, i, wseen[i], w);
         }
     }

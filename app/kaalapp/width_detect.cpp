@@ -48,7 +48,7 @@ void fft(std::vector<cf32>& a) {
 
 // Cyclic-prefix correlation at one class rate: |sum over the CP window of x[n] conj(x[n-N])| / energy, folded modulo the symbol length.
 struct CpStage {
-    int fs = 48000, N = 2048, L = 256, T = 2304;
+    int fs = 48000, N = 2048, L = dect2::kaalm::kShortCp, T = N + L;
     bool on = false;
     dect2::RationalResampler rs;
     std::vector<cf32> x;                 // resampled samples, the last N + L of the previous call kept in front
@@ -60,7 +60,7 @@ struct CpStage {
     double E = 0;
 
     void init(int rate, double inRate) {
-        fs = rate; N = (int)(2048LL * rate / 48000); L = (int)(256LL * rate / 48000); T = N + L;
+        fs = rate; N = (int)(2048LL * rate / 48000); L = (int)((long long)dect2::kaalm::kShortCp * rate / 48000); T = N + L;
         on = (inRate >= rate * 0.999 || rate <= 400000) && rs.configure(inRate, (double)rate);   // a class above the input rate (up to 384 kHz) is tested on the up-sampled signal: a signal clipped by a narrow radio still shows its cyclic prefix
         rs.reset();
         x.assign((size_t)(N + L), cf32(0, 0));
