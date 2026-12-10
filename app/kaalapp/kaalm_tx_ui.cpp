@@ -30,6 +30,7 @@ void drawKaalmTx(AppState& s);
 void drawVoiceData(AppState& s);   // ui.cpp
 LiveAudioSource& liveInput();      // live_audio_ui.cpp
 void drawLiveInput(AppState& s);
+void stopLiveInput();
 std::string liveInputDevice();
 int linkTestState();   // ui.cpp: 1 the SimTX link tab found SimTX, 2 it did not, 0 not tested
 
@@ -255,11 +256,11 @@ void drawKaalmTx(AppState& s) {
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);
             if (i == 0) {
                 bool liveOn = P.src[0] == 1;
-                ImGui::Checkbox("Live input instead of songs", &liveOn);
+                if (ImGui::Checkbox("Live input instead of songs", &liveOn) && !liveOn) stopLiveInput();   // back to songs: the microphone is closed
                 P.src[0] = liveOn ? 1 : 0;
             }
             if (i == 0 && P.src[0] == 1) {
-                ImGui::EndDisabled();   // the live input has its own Start and Stop and works while sending
+                ImGui::EndDisabled();   // gain, gate and monitor can be changed while sending
                 drawLiveInput(s);
                 ImGui::BeginDisabled(run);
             } else {

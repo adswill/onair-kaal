@@ -420,6 +420,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
     } catch (const std::exception& e) {
         fail(std::string("the music encoder stopped: ") + e.what());
     }
+    for (auto& s : c.slot) if (s.source) s.source->endLive();
     prodDone_ = true;
     prodAlive_ = false;
     cv_.notify_all();

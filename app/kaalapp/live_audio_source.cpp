@@ -63,8 +63,10 @@ bool LiveAudioSource::startCapture(const std::string& deviceId, std::string& err
         std::vector<float> b(2 * 1024);
         while (!stopReq_.load()) {
             const int n = in->readAvailable(b.data(), 1024);
-            if (n > 0) push(b.data(), (size_t)n);
-            else std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (n > 0) {
+                meter(b.data(), (size_t)n, dbToGain(gainDb_.load()));   // the level shows whether or not we are on air
+                if (onAir_.load()) push(b.data(), (size_t)n);
+            } else std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         in->stop();
     });
@@ -83,6 +85,21 @@ void LiveAudioSource::beginLive() {
     primed_ = false;
     rs_.reset();
     resetCounters();
+    onAir_ = true;
+}
+
+void LiveAudioSource::meter(const float* st, size_t frames, float gain) {
+    double sq = 0;
+    float pk = 0;
+    for (size_t i = 0; i < frames * 2; i++) {
+        const float v = std::fabs(st[i] * gain);
+        if (v >= 1.f) clip_.store(true);
+        pk = std::max(pk, std::min(v, 1.f));
+        sq += (double)v * v;
+    }
+    const float old = peakDb_.load(), db = linToDb(pk);
+    peakDb_.store(db > old ? db : std::max(db, old - 1.5f));   // peak hold with a slow fall
+    rmsDb_.store(linToDb(frames ? (float)std::sqrt(sq / (frames * 2)) : 0.f));
 }
 
 void LiveAudioSource::process(float* st, size_t frames) {
@@ -108,6 +125,7 @@ void LiveAudioSource::process(float* st, size_t frames) {
         pk = std::max(pk, std::max(std::fabs(l), std::fabs(r)));
         sq += (double)l * l + (double)r * r;
     }
+    if (capturing_.load()) return;   // the capture thread meters the device as it arrives
     const float rms = frames ? (float)std::sqrt(sq / (frames * 2)) : 0.f;
     const float oldPk = peakDb_.load(), pkDb = linToDb(pk);
     peakDb_.store(pkDb > oldPk ? pkDb : std::max(pkDb, oldPk - 1.5f));   // peak hold with a slow fall

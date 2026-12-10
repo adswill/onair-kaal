@@ -22,7 +22,8 @@ struct LiveUi {
     LiveSettings set;
     LiveAudioSource src;
     std::vector<dect2::AudioInputDevice> devs;
-    std::string msg, saved;
+    std::string msg, saved, tried;   // tried: the device the last automatic start was for
+    bool started = false;
     bool loaded = false;
 };
 LiveUi& U() { static LiveUi u; return u; }
@@ -31,6 +32,8 @@ std::string path() { return configDir() + "/kaalm_live.txt"; }
 
 LiveAudioSource& liveInput() { return U().src; }
 std::string liveInputDevice() { return U().set.device; }
+
+void stopLiveInput() { U().src.stopCapture(); U().started = false; }
 
 void drawLiveInput(AppState& s) {
     LiveUi& u = U();
@@ -43,8 +46,6 @@ void drawLiveInput(AppState& s) {
         u.saved = k.text();
         if (!s.mute) u.devs = dect2::listAudioInputs();   // the list needs no microphone permission; nothing is opened here
     }
-    const bool on = src.capturing();
-    ImGui::BeginDisabled(on);
     std::string cur = "Default input";
     for (const auto& d : u.devs) if (d.id == k.device && !d.name.empty()) cur = d.name;
     ImGui::SetNextItemWidth(320);
@@ -57,8 +58,7 @@ void drawLiveInput(AppState& s) {
         ImGui::EndCombo();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Refresh") && !s.mute) u.devs = dect2::listAudioInputs();
-    ImGui::EndDisabled();
+    if (ImGui::Button("Refresh") && !s.mute) { u.devs = dect2::listAudioInputs(); u.started = false; }   // also tries the input again
 
     ImGui::SetNextItemWidth(220);
     ImGui::SliderFloat("Gain (dB)", &k.gainDb, -20.f, 20.f, "%+.1f");
@@ -78,14 +78,14 @@ void drawLiveInput(AppState& s) {
     src.setMonitor(k.monitor);
     src.setGate(k.gate, k.gateDb);
 
-    if (!on) {
-        if (ImGui::Button("Start live")) {
-            u.msg.clear();
-            if (s.mute) u.msg = "the audio input is off (--mute)";
-            else src.startCapture(k.device, u.msg);
-            src.resetCounters();
-        }
-    } else if (ImGui::Button("Stop live")) src.stopCapture();
+    // The input runs while this panel shows (and goes on air with "Start broadcasting"). It is opened again when another device is chosen.
+    if (!s.mute && (!u.started || u.tried != k.device)) {
+        u.started = true;
+        u.tried = k.device;
+        u.msg.clear();
+        src.startCapture(k.device, u.msg);
+    }
+    if (s.mute) u.msg = "the audio input is off (--mute)";
 
     const LiveLevel lv = src.level();
     char t[64];

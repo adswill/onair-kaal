@@ -100,6 +100,7 @@ public:
     bool isLive() const override { return true; }
     double readySeconds() const override { return bufferSeconds(); }
     void beginLive() override;
+    void endLive() override { onAir_.store(false); }
 
     // ---- the device side. push() takes stereo frames at the input rate (a fake device in tests, the capture thread in the app).
     void setInputRate(int hz) { inRate_.store(hz > 0 ? hz : 48000); rsDirty_.store(true); }
@@ -127,6 +128,8 @@ public:
 
 private:
     void process(float* st, size_t frames);
+    void meter(const float* st, size_t frames, float gain);
+    std::atomic<bool> onAir_{false};   // the capture thread fills the ring only while a broadcast reads it
     StereoRing ring_;
     StreamResampler rs_;
     std::atomic<int> inRate_{48000};

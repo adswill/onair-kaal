@@ -18,6 +18,7 @@ public:
     virtual bool isLive() const { return false; }
     virtual double readySeconds() const { return 1e9; }   // audio that read() can deliver now
     virtual void beginLive() {}                           // a broadcast starts: forget what was buffered before it
+    virtual void endLive() {}                             // it ended: nobody reads any more
 };
 
 }  // namespace kaalapp
