@@ -365,7 +365,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             {
                 std::lock_guard<std::mutex> l(mu_);
                 if (haveText_) {
-                    for (int i = 0; i < 8; i++) { c.slot[i].name = text_.name[i]; c.slot[i].callsign = text_.callsign[i]; }
+                    for (int i = 0; i < 8; i++) { c.slot[i].name = text_.name[i]; c.slot[i].callsign = text_.callsign[i]; c.slot[i].mono = text_.mono[i]; }
                     c.meta = text_.meta;
                 }
             }
@@ -373,10 +373,11 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             g.setProfile(c.profile);
             for (int i = 0; i < prof.slots && i < 8; i++) {
                 dect2::kaalm::SlotInput in;
-                in.channels = ch;
+                const int sch = c.slot[i].mono ? 1 : ch;
+                in.channels = sch;
                 in.callsign = c.slot[i].callsign;
-                if (c.slot[i].source && (i == 0 || c.slotB) && !(leadIn && c.slot[i].source->isLive())) in.pcm = pull(*c.slot[i].source, frames, ch);
-                else in.pcm.assign(frames * ch, 0.f);
+                if (c.slot[i].source && (i == 0 || c.slotB) && !(leadIn && c.slot[i].source->isLive())) in.pcm = pull(*c.slot[i].source, frames, sch);
+                else in.pcm.assign(frames * sch, 0.f);
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
                 g.setSlot(i, in);
             }

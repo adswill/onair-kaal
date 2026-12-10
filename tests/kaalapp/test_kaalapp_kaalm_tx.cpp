@@ -387,6 +387,23 @@ int main(int argc, char** argv) {
         if (!ok) printf("note: receiver round trip not decoded (locked %d, frames %llu, lost %llu, name '%s', decoded %llu): skipped\n", (int)st.locked, (unsigned long long)st.superframes, (unsigned long long)st.lostSuperframes, st.slots.empty() ? "" : st.slots[0].name.c_str(), st.slots.empty() ? 0ull : (unsigned long long)st.slots[0].superframesDecoded);
         else printf("receiver round trip: %llu superframes decoded, name '%s'\n", (unsigned long long)st.slots[0].superframesDecoded, st.slots[0].name.c_str());
     }
+    if (part("rx")) {   // one station in mono, the other in stereo: the receiver gets each as sent
+        KaalmTxConfig c;
+        c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+        c.slot[1].source = std::make_shared<SineSource>(660, 48000, 2);
+        c.slot[0].mono = true;
+        c.toWav = true; c.wavPath = dir + "/kaalm_tx_mono.wav"; c.seconds = 9.6; c.segmentSuperframes = 4;
+        KaalmTxController ctl;
+        std::string err;
+        CHECK(ctl.start(c, err));
+        CHECK(wait(ctl));
+        std::vector<float> x; int rate = 0;
+        CHECK(readWav(c.wavPath, x, rate));
+        dect2::kaalm::KaalmReceiver rx(ProfileId::Layered2x24);
+        rx.feed(x.data(), x.size());
+        { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
+        CHECK(rx.audioChannels(0) == 1 && rx.audioChannels(1) == 2);
+    }
     if (part("rx")) {   // the song guide of the controller reaches a receiver: clock, track N of M, the next titles, over several segments (the carousel continues)
         KaalmTxConfig c;
         c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);

@@ -101,6 +101,7 @@ void startMusic(AppState& s, Panel& P) {
         const SlotConfig sc = s.settings.kaalmSlots[i];
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
+        c.slot[i].mono = sc.mono;
         if (i == 0 && P.src[0] == 1) {
             LiveAudioSource& lv = liveInput();
             std::string err;
@@ -254,6 +255,12 @@ void drawKaalmTx(AppState& s) {
             if (!ImGui::BeginTabItem(tab)) continue;
             ImGui::BeginChild("##stationBox", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 8.2f));
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
+            {
+                const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
+                if (pr.stereo) {
+                    ImGui::Checkbox("Mono (clearer sound at low bitrates)", &s.settings.kaalmSlots[i].mono);
+                } else ImGui::TextDisabled("Mono (this bitrate is always mono)");
+            }
             if (i == 0) {
                 ImGui::BeginDisabled(run);
                 bool liveOn = P.src[0] == 1;
@@ -319,6 +326,7 @@ void drawKaalmTx(AppState& s) {
             const SlotConfig& sc = s.settings.kaalmSlots[i];
             t.name[i] = sc.serviceName;
             t.callsign[i] = sc.callsign;
+            t.mono[i] = sc.mono;
             if (!P.pl[i]) continue;
             const SlotConfig had = P.pl[i]->config();
             SlotConfig want = sc;

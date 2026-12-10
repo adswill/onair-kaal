@@ -39,6 +39,7 @@ private:
 struct KaalmSlotConfig {
     std::shared_ptr<IAudioSource> source;   // null: the slot is silent
     std::string name, callsign;
+    bool mono = false;                      // this station in mono (the narrow rates always are)
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> nameFn;   // when set, asked once per segment for the service name (it follows the current track); else `name`
     std::function<dect2::kaalm::GuideSchedule()> guideFn;   // when set, asked once per segment right after the pull for this slot's song guide (PlaylistSource::guideSchedule)
@@ -66,6 +67,7 @@ struct KaalmTxConfig {
 // The texts of a broadcast that can be changed while it runs (KaalmTxController::setText)
 struct KaalmLiveText {
     std::string name[8], callsign[8];
+    bool mono[8] = {};
     dect2::kaalm::StationMetadata meta;
 };
 
