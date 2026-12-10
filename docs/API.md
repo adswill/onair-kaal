@@ -28,6 +28,13 @@ Listeners see a new title within a few seconds; the list of upcoming songs can t
 
 Same address, `action=` one of: `start`, `stop`, `next`, `previous`, `name` (with `value=`), `callsign`, `mono` (`value=1` or `0`).
 
+## Names
+
+`action=set` with `key=stationname` changes the name of the whole station; `action=name` (with `station=0`, the first service) changes a service name.
+In the API the field `station` is the service number.
+
+    curl -H "X-Key: PASSWORD" http://localhost:8073/api/do -d action=set -d key=stationname --data-urlencode "value=Radio Kris"
+
 ## State
 
     curl -H "X-Key: PASSWORD" http://localhost:8073/api/state

@@ -41,7 +41,9 @@ struct Ui {
     std::unique_ptr<gfx::Image> pic;
     int picW = 0, picH = 0;
     uint64_t picSeq = ~0ull;
-    int picIndex = 0;
+    int picIndex = -1;
+    std::unique_ptr<gfx::Image> stationPic;   // small, next to the station name, when the large one is a service's own
+    int stationPicW = 0, stationPicH = 0;
     float volume = 0.8f;
     bool muted = false;
     std::string histKey;                                       // the station the played list belongs to
@@ -55,6 +57,18 @@ void uploadPicture(const KaalmPicture& k) {
     if (!px) { setPicture(nullptr, 0, 0); return; }
     setPicture(px, w, h);
     stbi_image_free(px);
+}
+
+void uploadStationPicture(const KaalmPicture& k) {
+    Ui& u = U();
+    int w = 0, h = 0, n = 0;
+    unsigned char* px = stbi_load_from_memory(k.jpeg.data(), (int)k.jpeg.size(), &w, &h, &n, 4);
+    if (px && h > 0 && u.backend) {
+        u.stationPic.reset(u.backend->createImage(w, h, 0xff000000u));
+        u.stationPicW = w; u.stationPicH = h;
+        if (u.stationPic) u.stationPic->update(0, 0, w, h, reinterpret_cast<const uint32_t*>(px));
+    }
+    if (px) stbi_image_free(px);
 }
 
 // ---- the demo: a synthetic two-station broadcast with metadata, a song guide and a picture, fed in a loop by a thread (screenshots, no radio) ----
@@ -248,7 +262,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         size_t mine = 0;
         for (const auto& r : rows) if (!r.other) mine++;
         if (mine > 1) {
-            ImGui::TextDisabled("Station of this signal:");
+            ImGui::TextDisabled("Service:");
             ImGui::SameLine();
             for (size_t i = 0; i < rows.size(); i++) {
                 const overview::Row& r = rows[i];
@@ -268,10 +282,15 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     }
     // picture
     KAAL_PERF("rx on-air picture+text");
-    if (v.pictureSeq != u.picSeq) {
+    const int shown = pictureFor(v.pictures, v.selected);
+    if (v.pictureSeq != u.picSeq || shown != u.picIndex) {
         u.picSeq = v.pictureSeq;
-        u.picIndex = std::min(u.picIndex, std::max(0, (int)v.pictures.size() - 1));
-        if (!v.pictures.empty()) uploadPicture(v.pictures[(size_t)u.picIndex]); else setPicture(nullptr, 0, 0);
+        u.picIndex = shown;
+        if (shown >= 0) uploadPicture(v.pictures[(size_t)shown]); else setPicture(nullptr, 0, 0);
+        u.stationPic.reset();
+        if (shown >= 0 && v.pictures[(size_t)shown].owner != 0)
+            for (const KaalmPicture& k : v.pictures)
+                if (k.owner == 0) { uploadStationPicture(k); break; }
     }
     const float side = std::max(96.f, std::min(230.f, ImGui::GetContentRegionAvail().y - 40.f));
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -297,6 +316,8 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     const float colW = std::max(200.f, ImGui::GetContentRegionAvail().x);
     const float top = ImGui::GetCursorScreenPos().y;
     const std::string name = !v.stationName.empty() ? v.stationName : !v.callsign.empty() ? v.callsign : "On air";
+    if (u.stationPic) { ImGui::Image(u.stationPic->texture(), ImVec2(32.f * u.stationPicW / u.stationPicH, 32.f)); ImGui::SameLine(0, 8); }
+    if (!v.broadcastName.empty()) ImGui::TextDisabled("%s", v.broadcastName.c_str()); else if (u.stationPic) ImGui::NewLine();
     if (big) ImGui::PushFont(big, 24.f);
     ImGui::TextUnformatted(name.c_str());
     if (big) ImGui::PopFont();

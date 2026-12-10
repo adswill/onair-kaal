@@ -25,6 +25,7 @@ struct KaalmTxSettings {
     bool slotB = false;     // legacy: read only to migrate an old profile number
     bool sendGuide = true;  // send the song guide (now playing clock, upcoming titles)
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
+    std::string stationName; // the whole station's name, 32 (each service has its own name too)
     std::string nowPlaying; // 64
     std::string bio;        // up to 1000 typed, kKaalmBioCarried sent
     std::string country, language;   // 2 letters each

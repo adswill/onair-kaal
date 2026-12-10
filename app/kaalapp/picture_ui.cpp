@@ -54,7 +54,7 @@ std::string basename(const std::string& p) {
 
 }  // namespace
 
-bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec) {
+bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec, int services) {
     static std::string msg;
     bool changed = false;
     freeRetired();
@@ -90,7 +90,7 @@ bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec
 
     int del = -1, up = -1, down = -1, logo = -2;
     for (int i = 0; i < int(set.items.size()); i++) {
-        const PreparedPicture& p = set.items[i];
+        PreparedPicture& p = set.items[i];
         ImGui::PushID(p.id);
         ImGui::Separator();
         ImTextureID tex = thumbFor(backend, p);
@@ -100,6 +100,13 @@ bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec
         ImGui::Text("%s%s", basename(p.source).c_str(), i == set.logoIndex ? "  (logo)" : "");
         ImGui::TextDisabled("%.1f kB, quality %d, %.0f s on air", p.jpeg.size() / 1000.0, p.quality, p.seconds(bitsPerSec));
         if (p.overTarget) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "Larger than the target even at the lowest quality.");
+        const auto ownerName = [](int o) { return o == 0 ? std::string("Whole station") : "Service " + std::to_string(o); };
+        ImGui::SetNextItemWidth(150);
+        if (ImGui::BeginCombo("Shown for", ownerName(p.owner).c_str())) {
+            for (int o = 0; o <= services; o++)
+                if (ImGui::Selectable(ownerName(o).c_str(), o == p.owner)) { p.owner = o; changed = true; }
+            ImGui::EndCombo();
+        }
         bool isLogo = i == set.logoIndex;
         if (ImGui::Checkbox("Logo", &isLogo)) logo = isLogo ? i : -1;
         ImGui::SameLine(); if (ImGui::SmallButton("Up") && i > 0) up = i;

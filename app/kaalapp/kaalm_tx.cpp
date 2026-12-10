@@ -105,7 +105,7 @@ std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
         }
         char b[160], need[40];
         if (r.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", r.needDb); else snprintf(need, sizeof need, "needs: not measured yet");
-        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "station" : "stations", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);
+        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "service" : "services", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);
         r.text = b;
         rows.push_back(r);
     }
@@ -253,12 +253,13 @@ LinkThroughputWatch::State KaalmTxController::linkThroughput() { return watch_.s
 std::string KaalmTxController::status() const { std::lock_guard<std::mutex> l(mu_); return status_; }
 std::string KaalmTxController::lastError() const { std::lock_guard<std::mutex> l(mu_); return err_; }
 
-void KaalmTxController::setPictures(const std::vector<std::vector<uint8_t>>& jpegs) {
+void KaalmTxController::setPictures(const std::vector<std::vector<uint8_t>>& jpegs, const std::vector<int>& owners) {
     std::vector<dect2::kaalm::Picture> p;
     for (size_t i = 0; i < jpegs.size() && i < 64; i++) {
         dect2::kaalm::Picture pic;
         pic.id = (uint16_t)(i + 1);
         pic.data = jpegs[i];
+        pic.owner = i < owners.size() ? (uint8_t)owners[i] : 0;
         p.push_back(std::move(pic));
     }
     std::lock_guard<std::mutex> l(mu_);

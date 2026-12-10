@@ -60,6 +60,7 @@ Encoded encodeToTarget(const Bitmap& fitted, int targetBytes);
 struct PreparedPicture {
     int id = 0;               // unique per picture in a run (keys the preview texture)
     std::string source;       // the path the user picked
+    int owner = 0;            // shown for: 0 the whole station, 1..8 that service
     std::vector<uint8_t> jpeg;
     int quality = 0;
     bool overTarget = false;
@@ -87,6 +88,7 @@ struct PictureSet {
     void reprepare();
     // The JPEGs for the KAAL-M carousel: the logo first, then the others in list order.
     const std::vector<std::vector<uint8_t>>& jpegs() const;
+    std::vector<int> owners() const;                // who each of jpegs() is for, in the same order
     double totalSeconds(double bitsPerSec) const;   // one full carousel turn
     size_t totalBytes() const;
 private:

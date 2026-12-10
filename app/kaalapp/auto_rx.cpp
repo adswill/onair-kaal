@@ -280,7 +280,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     AutoView v;
     if (m.active > 0 && m.lostFor <= kHoldLost) {
         const KaalmRxView k = m.music[(size_t)m.active - 1].rx->view();
-        v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
+        v.kind = AutoKind::Music; v.broadcastName = k.broadcastName; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
         v.quality = qualityText(k);
         v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;

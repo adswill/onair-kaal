@@ -32,7 +32,15 @@ struct KaalmPicture {
     uint16_t id = 0;
     std::string title;
     std::vector<uint8_t> jpeg;
+    int owner = 0;   // 0 the whole station, 1.. that service
 };
+
+// The picture to show for a service (0-based): its own, else the station's. -1: none.
+inline int pictureFor(const std::vector<KaalmPicture>& p, int service) {
+    for (size_t i = 0; i < p.size(); i++) if (p[i].owner == service + 1) return (int)i;
+    for (size_t i = 0; i < p.size(); i++) if (p[i].owner == 0) return (int)i;
+    return -1;
+}
 
 struct KaalmRxView {
     bool locked = false, searching = false;   // locked: synchronised AND the control block of a slot decodes
@@ -53,6 +61,7 @@ struct KaalmRxView {
     std::string quality;            // "No audio" / "Mono base only" / "Stereo" / "Full"
     int audioChannels = 0;
     // selected slot metadata
+    std::string broadcastName;   // the whole station; stationName is the selected service
     std::string stationName, callsign, nowPlaying, bio, country, language;
     uint64_t superframes = 0, lostSuperframes = 0, groupsConcealed = 0, frameErrors = 0;
     uint64_t decodeDrops = 0;       // async mode: frames dropped because the decode thread lagged by more than the queue limit

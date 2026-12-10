@@ -154,7 +154,7 @@ public:
     void stopAsync();
     std::string status() const;
     // Forwarded to the generator's picture carousel (JPEG bytes, one entry per picture); takes effect at the next segment.
-    void setPictures(const std::vector<std::vector<uint8_t>>& jpegs);
+    void setPictures(const std::vector<std::vector<uint8_t>>& jpegs, const std::vector<int>& owners = {});   // owners: 0 station, 1.. service
     // New station names, callsigns and station texts; takes effect at the next segment.
     void setText(const KaalmLiveText& t);
     // A fixed song guide for a slot (a single file, or tests); used while the slot has no guideFn. Takes effect at the next segment.

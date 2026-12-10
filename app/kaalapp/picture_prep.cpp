@@ -240,10 +240,10 @@ void PictureSet::reprepare() {
     for (auto& it : items) {
         Bitmap b; std::string err;
         if (!loadImage(it.source, b, err)) continue;
-        int id = it.id;
+        const int id = it.id, owner = it.owner;
         std::string src = it.source;
         it = preparePicture(b, fit, targetBytes);
-        it.id = id; it.source = src;
+        it.id = id; it.source = src; it.owner = owner;
     }
 }
 
@@ -252,6 +252,13 @@ const std::vector<std::vector<uint8_t>>& PictureSet::jpegs() const {
     if (logoIndex >= 0 && logoIndex < int(items.size())) cache_.push_back(items[logoIndex].jpeg);
     for (int i = 0; i < int(items.size()); i++) if (i != logoIndex) cache_.push_back(items[i].jpeg);
     return cache_;
+}
+
+std::vector<int> PictureSet::owners() const {
+    std::vector<int> o;
+    if (logoIndex >= 0 && logoIndex < int(items.size())) o.push_back(items[logoIndex].owner);
+    for (int i = 0; i < int(items.size()); i++) if (i != logoIndex) o.push_back(items[i].owner);
+    return o;
 }
 
 size_t PictureSet::totalBytes() const {

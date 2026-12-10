@@ -139,7 +139,7 @@ int drawConstellations(const std::vector<std::vector<std::complex<float>>>& poin
         }
         if ((int)i == selected && points.size() > 1) dl->AddRect(p, ImVec2(p.x + side, p.y + side), IM_COL32(110, 170, 255, 255), 4.f, 0, 2.f);
         if (points.size() > 1) {
-            const std::string label = i < names.size() && !names[i].empty() ? names[i] : "Station " + std::to_string(i + 1);
+            const std::string label = i < names.size() && !names[i].empty() ? names[i] : "Service " + std::to_string(i + 1);
             dl->AddText(ImVec2(p.x + 5, p.y + 3), IM_COL32(220, 225, 235, 255), label.c_str());
         }
         ImGui::EndGroup();

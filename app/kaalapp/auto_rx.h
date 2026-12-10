@@ -26,6 +26,7 @@ struct AutoStationTab {
 struct AutoView {
     AutoKind kind = AutoKind::Searching;
     std::string profileText;            // for a tooltip only
+    std::string broadcastName;   // the whole station; stationName is the selected service
     std::string stationName, callsign, nowPlaying, bio, country, language;
     std::string format;                 // of the station being heard: "32 kbit/s stereo"
     std::string status;                 // while nothing is picked: "Searching..." / "Found signal, syncing..."; picked but silent yet: "Locked, buffering..."

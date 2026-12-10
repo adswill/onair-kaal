@@ -86,7 +86,7 @@ static void framing() {
     c.profile = 2; c.slot = 1; c.slots = 2; c.audioLayers = 3; c.audioChannels = 2; c.superframe = 123456; c.utcSeconds = 1780000000;
     c.slotName = "Radio One"; c.callsign = "ABC123"; c.pictureBytes = 528;
     StationMetadata md;
-    md.stationName = "Radio One"; md.callsign = "ABC123"; md.nowPlaying = "An Artist - A Rather Long Title That Needs Two Chunks Ok";
+    md.broadcastName = "The Whole Station Of Kris"; md.stationName = "Radio One"; md.callsign = "ABC123"; md.nowPlaying = "An Artist - A Rather Long Title That Needs Two Chunks Ok";
     md.bio = std::string(200, 'b'); md.country = "AE"; md.language = "en"; md.alternateFrequenciesHz = {6090000, 7300000};
     const auto chunks = metadataChunks(md);
     MetadataAssembler as;
@@ -100,12 +100,12 @@ static void framing() {
         if (sf == 0) { auto bad = d; bad[20] ^= 1; ControlBlock x; CHECK(!ControlBlock::unpack(bad.data(), x), "corrupt control block rejected"); }
     }
     const StationMetadata& m = as.metadata();
-    CHECK(m.stationName == md.stationName && m.callsign == md.callsign && m.nowPlaying == md.nowPlaying && m.bio == md.bio &&
+    CHECK(m.broadcastName == md.broadcastName && m.stationName == md.stationName && m.callsign == md.callsign && m.nowPlaying == md.nowPlaying && m.bio == md.bio &&
               m.country == "AE" && m.language == "en" && m.alternateFrequenciesHz == md.alternateFrequenciesHz,
           "metadata reassembled over 60 superframes");
 
     Picture pic;
-    pic.id = 7; pic.title = "cover"; pic.linkText = "example"; pic.data.resize(700);
+    pic.id = 7; pic.owner = 2; pic.title = "cover"; pic.linkText = "example"; pic.data.resize(700);
     for (size_t i = 0; i < pic.data.size(); i++) pic.data[i] = (uint8_t)(i * 7);
     const auto recs = pictureRecords({pic});
     CHECK(recs.size() == 1 + 3, "picture records %zu", recs.size());
@@ -117,6 +117,11 @@ static void framing() {
     }
     got.resize(700);
     CHECK(got == pic.data, "picture bytes reassembled");
+    {
+        PictureAssembler pa;
+        for (const auto& r : recs) pa.addRecord(r.data());
+        CHECK(pa.pictures().size() == 1 && pa.pictures()[0].owner == 2, "the picture says which service it is for");
+    }
     auto bad = recs[1];
     bad[10] ^= 1;
     PictureRecord pr;

@@ -4,6 +4,7 @@
 // onair-kaal KAAL-M transmit controller: every profile for a few seconds from a sine source (WAV output and a stand-in sink), speed margin,
 // output format, a WAV round trip through KaalmReceiver, and the settings file round trip. No GUI, no sound, no network.
 #include <atomic>
+#include "kaalm_rx.h"
 #include "kaalm_tx.h"
 #include "kaalm_tx_settings.h"
 #include "dect2/kaalm/receiver.h"
@@ -501,12 +502,12 @@ int main(int argc, char** argv) {
         const KaalmRow* k16 = nullptr;
         for (const auto& r : r3) if (r.kbps == 16) k16 = &r;
         CHECK(k16 && k16->ok && k16->reason.empty() && k16->stations == 3 && k16->id == widthProfileId(3, 3, SignalVariant::Strong));
-        CHECK(k16 && k16->text.rfind("16 kbit/s x 3 stations - 15 kHz - needs about 18 dB", 0) == 0);   // 15.4 kHz, picture room included
+        CHECK(k16 && k16->text.rfind("16 kbit/s x 3 services - 15 kHz - needs about 18 dB", 0) == 0);   // 15.4 kHz, picture room included
         CHECK(k16 && k16->needDb == 18);   // the table's measured threshold, no estimate
         const KaalmRow* w16 = nullptr;
         const std::vector<KaalmRow> w3 = kaalmRows(3, false);
         for (const auto& r : w3) if (r.kbps == 16) w16 = &r;
-        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 stations - 37 kHz - needs about 9 dB", 0) == 0);
+        CHECK(w16 && w16->text.rfind("16 kbit/s x 3 services - 37 kHz - needs about 9 dB", 0) == 0);
         for (int n = 1; n <= kKaalmMaxUiStations; n++)
             for (bool strong : {true, false}) {
                 const auto rows = kaalmRows(n, strong);
@@ -517,6 +518,13 @@ int main(int argc, char** argv) {
                 }
             }
         for (const auto& r : kaalmRows(8, false)) CHECK(r.ok && r.reason.empty());   // no width cap: 8 stations in a weak signal (up to 146 kHz) are all usable
+        {   // pictures: a service's own, else the station's
+            std::vector<kaalapp::KaalmPicture> p(3);
+            p[1].owner = 2;
+            CHECK(kaalapp::pictureFor(p, 1) == 1 && kaalapp::pictureFor(p, 0) == 0);
+            p.resize(2); p[0].owner = 3;
+            CHECK(kaalapp::pictureFor(p, 0) == -1 && kaalapp::pictureFor({}, 0) == -1);
+        }
         CHECK(kaalmRows(1, true).size() == 9 && kaalmRows(2, true).size() == 7);   // 128 and 72 kbit/s are one station
         {   // the link rate: rows the link cannot carry say so (still usable); the one amber line says what is cut and the real minimum rate
             ProfileId widest = ProfileId::Layered2x24;

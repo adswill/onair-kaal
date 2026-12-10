@@ -49,6 +49,7 @@ std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkByte
     std::vector<MetaChunk> out;
     addItem(out, MetaItem::StationName, bytesOf(m.stationName, 16), ck);
     addItem(out, MetaItem::Callsign, bytesOf(m.callsign, 12), ck);
+    addItem(out, MetaItem::BroadcastName, bytesOf(m.broadcastName, 32), ck);
     addItem(out, MetaItem::NowPlaying, bytesOf(m.nowPlaying, 64), ck);
     addItem(out, MetaItem::Bio, bytesOf(m.bio, 200), ck);
     std::vector<uint8_t> cl(4, ' ');
@@ -66,13 +67,14 @@ std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkByte
 
 void MetadataAssembler::add(const MetaChunk& c) {
     const int i = (int)c.item;
-    if (i < 1 || i > 6 || c.len == 0 || (size_t)c.offset + c.len > c.total) return;
+    if (i > 6 || c.len == 0 || (size_t)c.offset + c.len > c.total) return;
     if (buf_[i].size() != c.total) buf_[i].assign(c.total, '\0');
     std::memcpy(&buf_[i][c.offset], c.data, c.len);
 }
 
 const StationMetadata& MetadataAssembler::metadata() const {
     md_ = StationMetadata();
+    md_.broadcastName = getStr((const uint8_t*)buf_[0].data(), buf_[0].size());
     md_.stationName = getStr((const uint8_t*)buf_[1].data(), buf_[1].size());
     md_.callsign = getStr((const uint8_t*)buf_[2].data(), buf_[2].size());
     md_.nowPlaying = getStr((const uint8_t*)buf_[3].data(), buf_[3].size());
@@ -146,7 +148,7 @@ void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t sf, Con
     }
     std::vector<const MetaChunk*> pri, np, other;
     for (const auto& c : all)
-        (c.item == MetaItem::NowPlaying ? np : (c.item == MetaItem::StationName || c.item == MetaItem::Callsign || c.item == MetaItem::CountryLanguage) ? pri : other).push_back(&c);
+        (c.item == MetaItem::NowPlaying ? np : (c.item == MetaItem::BroadcastName || c.item == MetaItem::StationName || c.item == MetaItem::Callsign || c.item == MetaItem::CountryLanguage) ? pri : other).push_back(&c);
     cb.meta = MetaChunk();
     const uint32_t q = sf / 4;
     const std::vector<const MetaChunk*>* order[3];
@@ -190,6 +192,7 @@ std::vector<std::array<uint8_t, kPictureRecordBytes>> pictureRecords(const std::
         r[134] = pic.contentType;
         r[135] = pic.displaySeconds & 15;
         put32(&r[136], (uint32_t)pic.data.size());
+        r[140] = pic.owner;
         finish(r);
         for (size_t i = 0; i < count; i++) {
             std::array<uint8_t, kPictureRecordBytes> d{};
@@ -241,6 +244,7 @@ bool PictureAssembler::addRecord(const uint8_t* rec) {
         e.pic.linkText = getStr(&rec[70], 64);
         e.pic.contentType = rec[134];
         e.pic.displaySeconds = rec[135] & 15;
+        e.pic.owner = rec[140];
     } else if (r.index < r.count && !e.have[r.index]) {
         e.chunks[r.index] = r.data;
         e.have[r.index] = 1;

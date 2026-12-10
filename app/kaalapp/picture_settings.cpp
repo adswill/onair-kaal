@@ -17,13 +17,17 @@ std::string pictureSetText(const PictureSet& s) {
     o << "target=" << s.targetBytes << "\n";
     o << "fit=" << (s.fit == FitMode::Letterbox ? "letterbox" : "crop") << "\n";
     o << "logo=" << s.logoIndex << "\n";
-    for (auto& it : s.items) o << "pic=" << it.source << "\n";
+    for (auto& it : s.items) {
+        o << "pic=" << it.source << "\n";
+        if (it.owner) o << "for=" << it.owner << "\n";   // belongs to the picture above
+    }
     return o.str();
 }
 
 PictureSet parsePictureSet(const std::string& text, std::vector<std::string>* missing) {
     PictureSet s;
     std::vector<std::string> paths;
+    std::vector<int> owners;
     int logo = 0;
     std::istringstream in(text);
     std::string line;
@@ -35,14 +39,15 @@ PictureSet parsePictureSet(const std::string& text, std::vector<std::string>* mi
         if (k == "target") { char* e; long n = strtol(v.c_str(), &e, 10); if (e != v.c_str()) s.targetBytes = int(n); }
         else if (k == "fit") s.fit = v == "letterbox" ? FitMode::Letterbox : FitMode::Crop;
         else if (k == "logo") { char* e; long n = strtol(v.c_str(), &e, 10); if (e != v.c_str()) logo = int(n); }
-        else if (k == "pic" && !v.empty()) paths.push_back(v);
+        else if (k == "pic" && !v.empty()) { paths.push_back(v); owners.push_back(0); }
+        else if (k == "for" && !owners.empty()) { const long n = strtol(v.c_str(), nullptr, 10); if (n >= 0 && n <= 8) owners.back() = int(n); }
     }
     s.sanitize();
     s.logoIndex = -1;   // add() sets 0; the saved index is applied once the readable pictures are known
     int keptLogo = -1;
     for (size_t i = 0; i < paths.size(); i++) {
         std::string err;
-        if (s.add(paths[i], err)) { if (int(i) == logo) keptLogo = int(s.items.size()) - 1; }
+        if (s.add(paths[i], err)) { s.items.back().owner = owners[i]; if (int(i) == logo) keptLogo = int(s.items.size()) - 1; }
         else if (missing) missing->push_back(paths[i]);
     }
     s.logoIndex = keptLogo >= 0 ? keptLogo : (logo < 0 ? -1 : (s.items.empty() ? -1 : 0));

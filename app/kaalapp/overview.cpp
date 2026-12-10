@@ -66,7 +66,7 @@ std::vector<Row> buildRows(const std::vector<Group>& groups, size_t max) {
             const AutoStationTab& t = g.tabs[i];
             Row r;
             r.stationId = g.stationId; r.slot = (int)i; r.where = g.where;
-            r.name = t.name.empty() ? "Station " + std::to_string(i + 1) : t.name;
+            r.name = t.name.empty() ? "Service " + std::to_string(i + 1) : t.name;
             r.callsign = t.callsign == r.name ? "" : t.callsign;
             r.now = t.nowPlaying; r.bio = t.bio; r.format = t.format;
             r.live = t.live;

@@ -11,6 +11,7 @@ namespace kaalapp {
 
 // Draws the editor: Add picture..., the list (thumbnail, size / time, logo, up, down, remove), the target size slider, the fit choice and the carousel
 // total. bitsPerSec is the picture budget of the slot (about 2000). backend makes the thumbnails (null: no thumbnails). Returns true when the set changed.
-bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec);
+// services: how many services the station has; each picture can be for the whole station or for one of them.
+bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec, int services = 1);
 
 }  // namespace kaalapp

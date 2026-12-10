@@ -41,13 +41,14 @@ function key_(){return key}
 function row(t,label,node){const r=t.insertRow();r.insertCell().textContent=label;r.insertCell().appendChild(node)}
 function text(k,v){const n=el('input');n.value=v;n.onchange=()=>{n.blur();set(k,n.value)};return n}
 function settings(a,s){const v=s.values,f=el('fieldset');f.appendChild(el('legend','Broadcast'));const t=el('table');f.appendChild(t);
- row(t,'Stations',pick([1,2,3,4,5,6,7,8].map(n=>[n,n]),v.stations,x=>set('stations',x)));
+ row(t,'Services',pick([1,2,3,4,5,6,7,8].map(n=>[n,n]),v.stations,x=>set('stations',x)));
  row(t,'Signal',pick([['1','Strong (narrower)'],['0','Weak OK (wider)']],v.strong,x=>set('strong',x)));
  row(t,'Bitrate',pick(s.rates,v.profile,x=>set('profile',x)));
  row(t,'Level (0.05 to 1)',text('level',v.level));
  row(t,'',tick('Send the song guide',v.guide==='1',x=>set('guide',x)));
  f.appendChild(el('small','Changing these while on air restarts the broadcast.'));a.appendChild(f);
  const g=el('fieldset');g.appendChild(el('legend','Station information'));const u=el('table');g.appendChild(u);
+ row(u,'Station name',text('stationname',v.stationname));
  row(u,'',tick('Song titles as now-playing text',v.titles==='1',x=>set('titles',x)));
  row(u,'Now playing',text('nowplaying',v.nowplaying));row(u,'Country (2 letters)',text('country',v.country));row(u,'Language (2 letters)',text('language',v.language));row(u,'About',text('bio',v.bio));a.appendChild(g);
  const l=el('fieldset');l.appendChild(el('legend','SimTX link'));const w=el('table');l.appendChild(w);
@@ -59,7 +60,7 @@ async function upload(files){for(const f of files){$('msg').textContent='Uploadi
 function draw(s){const a=$('app');a.textContent='';
  a.appendChild(el('p',s.onAir?'On air':'Stopped'));
  const b=el('button',s.onAir?'Stop broadcasting':'Start broadcasting',()=>send(s.onAir?'stop':'start'));b.className=s.onAir?'stop':'go';a.appendChild(b);
- s.stations.forEach((st,i)=>{const f=el('fieldset');f.appendChild(el('legend','Station '+(i+1)));
+ s.stations.forEach((st,i)=>{const f=el('fieldset');f.appendChild(el('legend','Service '+(i+1)));
   f.appendChild(field('Name',st.name,i,'name'));f.appendChild(el('br'));f.appendChild(field('Callsign',st.callsign,i,'callsign'));f.appendChild(el('br'));
   f.appendChild(tick('Mono',st.mono,x=>send('mono',i,x)));f.appendChild(tick('Name follows the song',st.follow,x=>send('follow',i,x)));f.appendChild(tick('Shuffle',st.shuffle,x=>send('shuffle',i,x)));
   f.appendChild(pick([['0','Repeat the list'],['1','Repeat one song'],['2','Play once']],st.repeat,x=>send('repeat',i,x)));

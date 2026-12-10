@@ -322,11 +322,11 @@ struct KaalmRx::Impl {
             if (!g.valid) v.guide = g;
             else if (!v.guide.valid || g.superframe != v.guide.superframe || g.counter != v.guide.counter) { v.guide = g; guideAt = std::chrono::steady_clock::now(); }
         }
-        v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
+        v.broadcastName = md.broadcastName; v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
         if (pics.size() != picCount) {
             picCount = pics.size();
             v.pictures.clear();
-            for (const auto& p : pics) { KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; v.pictures.push_back(std::move(k)); }
+            for (const auto& p : pics) { KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; v.pictures.push_back(std::move(k)); }
             v.pictureSeq++;
         }
     }

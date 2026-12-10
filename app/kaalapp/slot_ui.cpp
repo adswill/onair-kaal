@@ -52,7 +52,7 @@ void addTracks(SlotConfig& c, const std::vector<std::string>& add) {
 // idx keys the per-box state (selection, missing-file cache, note): 0 the song list of the voice and data mode, 2 and 3 the stations A and B.
 void drawStationFields(SlotConfig& c, int idx) {
     ImGui::PushID(idx);
-    inputText("Station name", c.serviceName, kServiceNameMax, 190);
+    inputText("Service name", c.serviceName, kServiceNameMax, 190);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Up to %zu characters. Shown on the receiver.", kServiceNameMax);
     ImGui::SameLine(0, 24);
     inputText("Callsign", c.callsign, kSlotCallsignMax, 130, ImGuiInputTextFlags_CharsUppercase);

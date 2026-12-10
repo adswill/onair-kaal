@@ -100,7 +100,7 @@ double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
-    if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to station A first."; return; }
+    if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
     KaalmTxConfig c;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
     const int stations = k.stations;
@@ -144,6 +144,7 @@ void startMusic(AppState& s, Panel& P) {
     c.slotB = stations > 1;
     c.meta.stationName = c.slot[0].name;   // the station name stays the chosen one; only the service table name follows the song
     c.meta.callsign = c.slot[0].callsign;
+    c.meta.broadcastName = k.stationName;
     c.meta.nowPlaying = k.nowPlaying;
     c.meta.bio = k.bioSent();
     c.meta.country = k.country;
@@ -157,7 +158,7 @@ void startMusic(AppState& s, Panel& P) {
     c.net = s.settings.link.net();
     c.sampleRateHz = linkRateNow(s, k);
     debugPrint(c, stations);
-    if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs());   // before the first segment is made
+    if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // before the first segment is made
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
 
@@ -205,6 +206,7 @@ void applyLive(AppState& s, Panel& P) {
     }
     t.meta.stationName = t.name[0];
     t.meta.callsign = t.callsign[0];
+    t.meta.broadcastName = k.stationName;
     t.meta.nowPlaying = k.nowPlaying;
     t.meta.bio = k.bioSent();
     t.meta.country = k.country;
@@ -264,13 +266,13 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
         } else {
             for (const std::string& f : imagesIn(dir)) if (f == c.value) {
                 std::string err;
-                if (P.pics.add(dir + "/" + f, err)) P.ctl.setPictures(P.pics.jpegs()); else P.msg = err;
+                if (P.pics.add(dir + "/" + f, err)) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners()); else P.msg = err;
                 break;
             }
         }
     } else if (c.action == "picremove" && c.song >= 0 && c.song < (int)P.pics.items.size()) {
         P.pics.remove(c.song);
-        P.ctl.setPictures(P.pics.jpegs());
+        P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());
     } else if (c.action == "set") {
         const int num = atoi(c.value.c_str());
         LinkConfig& l = s.settings.link;
@@ -289,7 +291,8 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
         else if (c.key == "match") l.matchSignal = on;
         else {
             needsRestart = false;
-            if (c.key == "nowplaying") k.nowPlaying = c.value;
+            if (c.key == "stationname") k.stationName = c.value;
+            else if (c.key == "nowplaying") k.nowPlaying = c.value;
             else if (c.key == "bio") k.bio = c.value;
             else if (c.key == "country") k.country = c.value;
             else if (c.key == "language") k.language = c.value;
@@ -326,7 +329,7 @@ RemoteState remoteState(AppState& s, Panel& P) {
     const LinkConfig& l = s.settings.link;
     auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
     r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(strong)}, {"level", level},
-                {"guide", flag(k.sendGuide)}, {"titles", flag(k.titlesAsNowPlaying)}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
+                {"guide", flag(k.sendGuide)}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
                 {"language", k.language}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
     return r;
@@ -406,12 +409,12 @@ void drawKaalmTx(AppState& s) {
     }
 
     // A. The rate list (the width-variant table for this number of stations; every row stays visible, a row over the width cap is greyed with its reason)
-    ImGui::TextUnformatted("Choose a rate and the number of stations");
+    ImGui::TextUnformatted("Choose a rate and the number of services");
     const bool strong = !kaalmIsVariant(k.profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
     {
         ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
-        if (ImGui::InputInt("Stations", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.profile = (int)kaalmWithStations(k.profile, k.stations); k.sanitize(); }
+        if (ImGui::InputInt("Services", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.profile = (int)kaalmWithStations(k.profile, k.stations); k.sanitize(); }
         ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations);
         int pick = strong ? 0 : 1;
         const bool changed = ImGui::RadioButton("Strong signal (narrower, needs about 18 dB or more)", &pick, 0);
@@ -486,11 +489,12 @@ void drawKaalmTx(AppState& s) {
     ImGui::BeginChild("##txpage", ImVec2(0, 0), false);
 
     // C. One tab per station (Station 1 .. N): name, callsign, songs (station 1 may use the live input)
-    ImGui::SeparatorText(k.stations > 1 ? "Stations" : "Station");
+    inputStr("Station name", k.stationName, 32, 420);
+    ImGui::SeparatorText(k.stations > 1 ? "Services" : "Service");
     if (ImGui::BeginTabBar("##stationTabs")) {
         for (int i = 0; i < k.stations; i++) {
             char tab[24];
-            snprintf(tab, sizeof tab, "Station %d", i + 1);
+            snprintf(tab, sizeof tab, "Service %d", i + 1);
             if (!ImGui::BeginTabItem(tab)) continue;
             ImGui::BeginChild("##stationBox", ImVec2(0, ImGui::GetFrameHeightWithSpacing() * 8.2f));
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
@@ -528,7 +532,7 @@ void drawKaalmTx(AppState& s) {
     ImGui::SliderFloat("Level", &k.level, 0.05f, 1.f, "%.2f");
     ImGui::EndDisabled();   // from here on, texts can be changed while on air
     ImGui::SameLine(0, 24);
-    ImGui::Checkbox("Station name follows the song title", &s.settings.kaalmSlots[0].useFileName);
+    ImGui::Checkbox("Service name follows the song title", &s.settings.kaalmSlots[0].useFileName);
     ImGui::BeginDisabled(run);
     ImGui::Checkbox("Save to a WAV file instead of sending", &k.toWav);
     if (k.toWav) {
@@ -537,7 +541,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::InputInt("Seconds", &k.wavSeconds);
     }
     drawGuideOptions(k.sendGuide);
-    ImGui::Checkbox("Use song titles as the station's now-playing text", &k.titlesAsNowPlaying);
+    ImGui::Checkbox("Use song titles as the now-playing text", &k.titlesAsNowPlaying);
     ImGui::EndDisabled();
     if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
     inputStr("Country (2 letters)", k.country, 2, 40);
@@ -555,7 +559,7 @@ void drawKaalmTx(AppState& s) {
     }
     ImGui::Spacing();
     ImGui::TextUnformatted("Pictures");
-    if (drawPictureEditor(P.pics, s.backend, 2000)) P.ctl.setPictures(P.pics.jpegs());   // takes effect at the next segment, also while sending
+    if (drawPictureEditor(P.pics, s.backend, 2000, k.stations)) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // takes effect at the next segment, also while sending
     ImGui::Spacing();
     ImGui::TextUnformatted("Sweep ID and voice and data mode");
     drawVoiceData(s);

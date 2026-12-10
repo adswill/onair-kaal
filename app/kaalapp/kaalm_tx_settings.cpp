@@ -29,6 +29,7 @@ void KaalmTxSettings::sanitize() {
     stations = std::max(1, std::min(kKaalmMaxUiStations, stations));
     if (kaalmIsVariant(profile)) stations = kaalmStationsOf(profile);   // the variant id is the truth; the stepper moves it with kaalmWithStations
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
+    stationName = cut(oneLine(stationName), 32);
     nowPlaying = cut(oneLine(nowPlaying), 64);
     bio = cut(oneLine(bio), 1000);
     country = cut(oneLine(country), 2);
@@ -49,6 +50,7 @@ std::string KaalmTxSettings::text() const {
         const char p = (char)('a' + i);
         o << "file_" << p << "=" << slot[i].file << "\nname_" << p << "=" << slot[i].name << "\ncall_" << p << "=" << slot[i].callsign << "\n";
     }
+    o << "stationName=" << stationName << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
@@ -77,6 +79,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "call_a") s.slot[0].callsign = v;
         else if (k == "call_b") s.slot[1].callsign = v;
         else if (k == "nowPlaying") s.nowPlaying = v;
+        else if (k == "stationName") s.stationName = v;
         else if (k == "bio") s.bio = v;
         else if (k == "country") s.country = v;
         else if (k == "language") s.language = v;

@@ -28,7 +28,8 @@ constexpr uint16_t kPictureInfoIndex = 0xFFFF;   // record index carrying the pi
 
 // ---- metadata ----------------------------------------------------------------------------------------------------
 struct StationMetadata {
-    std::string stationName;   // up to 16 characters
+    std::string broadcastName; // the whole station, up to 32 characters (the same on every service)
+    std::string stationName;   // the service name, up to 16 characters
     std::string callsign;      // up to 12
     std::string nowPlaying;    // up to 64
     std::string bio;           // up to 200
@@ -36,7 +37,7 @@ struct StationMetadata {
     std::string language;      // 2 letters
     std::vector<uint32_t> alternateFrequenciesHz;   // up to 8, sent as kHz in 24 bits
 };
-enum class MetaItem : uint8_t { StationName = 1, Callsign = 2, NowPlaying = 3, Bio = 4, CountryLanguage = 5, AltFreq = 6 };
+enum class MetaItem : uint8_t { BroadcastName = 0, StationName = 1, Callsign = 2, NowPlaying = 3, Bio = 4, CountryLanguage = 5, AltFreq = 6 };
 struct MetaChunk {
     MetaItem item = MetaItem::StationName;
     uint8_t total = 0, offset = 0, len = 0;     // bytes of the item, offset of this chunk, bytes in this chunk (<= 32)
@@ -91,6 +92,7 @@ struct Picture {
     uint8_t contentType = 0;    // 0 = JPEG
     uint8_t displaySeconds = 0; // display time (4 bits used)
     std::vector<uint8_t> data;  // JPEG bytes
+    uint8_t owner = 0;          // 0 = the whole station, 1 .. = that service
 };
 // Carousel records of all pictures in repeat order: per picture one info record then ceil(size / 256) data records.
 std::vector<std::array<uint8_t, kPictureRecordBytes>> pictureRecords(const std::vector<Picture>& pics);
@@ -99,8 +101,8 @@ bool parsePictureRecord(const uint8_t* d, PictureRecord& out);   // false on CRC
 // Record layout (264 bytes, big endian): [0-1] picture id, [2-3] record index, [4-5] chunk count of the picture, [6-261] 256 data
 // bytes, [262-263] CRC-16/CCITT-FALSE of bytes 0-261. Data records have index 0..count-1 (the last one zero padded to 256 bytes).
 // The picture info record has index 0xFFFF (kPictureInfoIndex) and, in its data area: [6-69] title (zero padded, 64), [70-133] link
-// text (64), [134] content type (0 = JPEG), [135] display seconds (4 bits), [136-139] size of the picture in bytes (32 bit); the
-// rest is zero. The carousel repeats info, chunk 0 .. count-1 per picture, the generator rotating through them over superframes.
+// text (64), [134] content type (0 = JPEG), [135] display seconds (4 bits), [136-139] size of the picture in bytes (32 bit), [140]
+// owner (0 = station, 1.. = service); the rest is zero. The carousel repeats info, chunk 0 .. count-1 per picture, the generator rotating through them over superframes.
 // Receiver-side accumulator: feed raw 264-byte records (those failing the CRC are ignored), read back complete pictures. A change of
 // chunk count or size for a known id restarts that picture.
 class PictureAssembler {
