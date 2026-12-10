@@ -4,6 +4,7 @@
 // The real receive path of onair-kaal against a stand-in for an RTL-SDR behind rtl_tcp: every music profile is generated, taken to the 250 kHz tuner rate,
 // shifted by a carrier offset, mixed with noise at an in-band SNR and quantised to 8 bits using part of the range, then fed in blocks to the AutoReceiver
 // (the decoder of the Receive tab). Each profile must lock and show its metadata; the audio layers are reported. ARG: "explore" prints a table over SNR.
+#include "shard.h"
 #include "auto_rx.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/generator.h"
@@ -80,10 +81,12 @@ static Result run(ProfileId id, double snrDb, double cfoHz, double ppm, int supe
 }
 
 int main(int argc, char** argv) {
+    Shard shard(argc, argv);
     const bool explore = argc > 1 && !std::strcmp(argv[1], "explore");
     struct P { ProfileId id; const char* n; double snr; };
     const P ps[] = {{ProfileId::Layered2x24, "2x24", 18}, {ProfileId::Strong2x32, "2x32", 18}, {ProfileId::Stereo1x72, "1x72", 24}, {ProfileId::Narrow1x32, "1x32", 18}, {ProfileId::Narrow1x16, "1x16", 18}};
     for (const P& p : ps) {
+        if (!shard.mine()) continue;
         if (explore && getenv("ONLY") && std::strcmp(getenv("ONLY"), p.n)) continue;   // ONLY=1x72 explores one profile, SNRS=24,21,18 picks the SNR points
         if (explore) {
             std::vector<double> snrs = getenv("HI") ? std::vector<double>{60.0, 45.0, 38.0, 34.0} : std::vector<double>{30.0, 25.0, 20.0, 17.0, 14.0, 11.0};

@@ -6,6 +6,7 @@
 // quantised to 8 bits. The detector must name the profile, the AutoReceiver must lock on it with audio, and never run the whole variant list.
 // The detector's width/class matching is checked without a signal. A signal wider than the input rate must show the plain-words "wider than this radio can show" status.
 // ARGS: "explore" prints the detector and lock state over SNR for the two variants; "full=1" runs every many-station case (the default runs two of them).
+#include "shard.h"
 #include "auto_rx.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/generator.h"
@@ -164,6 +165,7 @@ static void txPath(ProfileId id, const char* n) {
 static double needFor(ProfileId id) { return kaalapp::kaalmNeedDb(profileById(id)); }
 
 int main(int argc, char** argv) {
+    Shard shard(argc, argv);
     bool explore = false, full = false;
     for (int i = 1; i < argc; i++) { explore = explore || !std::strcmp(argv[i], "explore"); full = full || !std::strcmp(argv[i], "full=1"); }
     const ProfileId strong = widthProfileId(1, 0, SignalVariant::Strong), weak = widthProfileId(1, 0, SignalVariant::Weak);
@@ -199,6 +201,7 @@ int main(int argc, char** argv) {
         CHECK(rx.view().kind == kaalapp::AutoKind::Searching, "noise: still searching");
     }
     for (ProfileId id : {strong, weak}) {
+        if (!shard.mine()) continue;
         const char* n = id == strong ? "72 strong" : "72 weak";
         if (!profileById(id).available) { printf("%s: not available (%s), skipped\n", n, profileById(id).unavailableReason); continue; }
         if (explore) {
@@ -222,7 +225,7 @@ int main(int argc, char** argv) {
         std::snprintf(rt, sizeof rt, "%d kHz rate", profileById(id).sampleRate / 1000);
         CHECK(r.profile.find(rt) != std::string::npos && r.profile.find("kHz wide") != std::string::npos, "%s: profile text '%s'", n, r.profile.c_str());
     }
-    if (!explore) { txPath(strong, "72 strong"); if (pw.available) txPath(weak, "72 weak"); }
+    if (!explore) { if (shard.mine()) txPath(strong, "72 strong"); if (shard.mine() && pw.available) txPath(weak, "72 weak"); }
     // a signal wider than the input rate: the 72 kbit/s weak signal (63 kHz) seen by a radio that shows only 48 kHz fills the span, no candidate fits, the status says so in plain words
     if (!explore) {
         const double narrow = 32000;   // half of the signal (at 48 kHz this strong code now still plays audio)

@@ -7,6 +7,7 @@
 // (kaalm_testsig.h, as test_kaalapp_rowsweep). Without arguments a compact set runs as the ctest check; arguments (key=value) run the full table:
 //   rows=1x1,4x1,8x2,16x2,16x5,24x3,32x4  (rate kbit/s x stations, strong), weak=16x3,32x3 (weak variants), wide=72x1,
 //   from=-4000 to=4000 step=500 (Hz), ppm=30 (comma list, e.g. 30,-30), mode=kx|auto|both, sf=12, margin=4, neighbour=<offset Hz>:<dB stronger> (a second signal, the narrow row).
+#include "shard.h"
 #include "auto_rx.h"
 #include "dect2/dsp/resampler.h"
 #include "kaalm_rx.h"
@@ -109,6 +110,7 @@ void addNeighbour(std::vector<cf32>& q, int sf, double nbOff, double nbDb) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    Shard shard(argc, argv);
     std::vector<RowSpec> rows;
     std::string mode = "kx";
     std::vector<double> ppms = {30};
@@ -136,6 +138,7 @@ int main(int argc, char** argv) {
     // the width detector sees both signals inside its 80 kHz window: the AutoReceiver must still name and lock the wanted one
     if (pass == 2) { mode = "auto"; from = -1500; to = 1500; step = 3000; nbOff = -25000; nbDb = 10; rows = parseRows("1x1,8x2,16x2", true); printf("AutoReceiver with a neighbour 25 kHz below, 10 dB stronger:\n"); }
     for (const RowSpec& r : rows) {
+        if (!shard.mine()) continue;
         ProfileId id;
         if (!findRow(r, id)) { printf("row %dx%d %s: not in the table\n", r.kbps, r.n, r.strong ? "strong" : "weak"); CHECK(false, "row %dx%d missing", r.kbps, r.n); continue; }
         const BroadcastProfile& p = profileById(id);

@@ -5,6 +5,7 @@
 // signal off-centre by +-1.5 kHz (negative offsets do not acquire even before this change: noted, not fixed here), and a stronger narrow neighbour 60 kHz away that is not ours to lock. The width detector looks over an 80 kHz window around the
 // tuned centre, never inside a narrow box, so after every change the AutoReceiver must name and lock the new profile within 8 s and the measured width follows.
 // ARG "quick" runs the first case only.
+#include "shard.h"
 #include "auto_rx.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/generator.h"
@@ -147,6 +148,7 @@ static void sweepWidths() {
 }
 
 int main(int argc, char** argv) {
+    Shard shard(argc, argv);
     const bool quick = argc > 1 && !std::strcmp(argv[1], "quick");
     const ProfileId wide = pickWidth(47000), mid = pickWidth(10000), narrow = pickWidth(3000);
     printf("wide %.1f kHz, mid %.1f kHz, narrow %.1f kHz\n", profileById(wide).widthHz() / 1e3, profileById(mid).widthHz() / 1e3, profileById(narrow).widthHz() / 1e3);
@@ -160,8 +162,9 @@ int main(int argc, char** argv) {
         {"wide and mid, strong neighbour", {{wide, -1500}, {mid, 1500}}, true},
     };
     if (quick) cases.resize(1);
-    sweepWidths();
+    if (shard.mine()) sweepWidths();
     for (const Case& c : cases) {
+        if (!shard.mine()) continue;
         std::vector<double> first, wseen;
         runSegments(c.segs, 16.8, c.neighbour, first, wseen);
         for (size_t i = 0; i < first.size(); i++) {
