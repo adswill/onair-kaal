@@ -24,6 +24,7 @@ struct KaalmTxSettings {
     int stations = 2;       // 1 .. 8; follows the variant id (sanitize); for an old narrow id it is the stepper value
     KaalmSlotSettings slot[2];
     bool slotB = false;     // legacy: read only to migrate an old profile number
+    bool broadcastSound = false;   // loudness processing
     bool sendGuide = true;  // send the song guide (now playing clock, upcoming titles)
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
     std::string website, email, social, weather, position, schedule;   // the information card, as typed (schedule: one "HH:MM name" per line)

@@ -52,6 +52,8 @@ struct Panel {
     bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
     std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
+    std::shared_ptr<LiveAudioSource> mic;   // the presenter's microphone, when switched on
+    bool wantMic = false;
 };
 
 std::string path() { return configDir() + "/kaalm_tx.txt"; }
@@ -160,6 +162,8 @@ void startMusic(AppState& s, Panel& P) {
     debugPrint(c, stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // before the first segment is made
     P.ctl.setStationInfo(k.card().text());
+    P.ctl.setBroadcastSound(k.broadcastSound);
+    c.mic = P.mic;
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
 
@@ -564,6 +568,23 @@ void drawKaalmTx(AppState& s) {
         if (k.bio.size() > kKaalmBioCarried)
             ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
     }
+    ImGui::Spacing();
+    if (ImGui::Checkbox("Broadcast sound (evens out the volume)", &k.broadcastSound)) P.ctl.setBroadcastSound(k.broadcastSound);
+    if (ImGui::Checkbox("Microphone for talking over the music", &P.wantMic)) {
+        if (P.wantMic) {
+            auto mic = std::make_shared<LiveAudioSource>();
+            std::string err;
+            if (mic->startCapture("", err)) P.mic = mic; else { P.wantMic = false; P.msg = "Microphone: " + err; }
+        } else P.mic.reset();   // a run in progress keeps its own reference
+        if (P.ctl.running()) P.msg = "Stop and start the broadcast to use the microphone change.";
+    }
+    if (P.mic) {
+        ImGui::Button("Hold to talk", ImVec2(260, 40));
+        const bool held = ImGui::IsItemActive();
+        P.ctl.setTalking(held);
+        if (held) { ImGui::SameLine(); ImGui::TextColored(kWarn, "You are on air"); }
+        ImGui::TextDisabled("Your voice goes out a few seconds after you speak. Use headphones.");
+    } else P.ctl.setTalking(false);
     ImGui::Spacing();
     if (ImGui::CollapsingHeader("Schedule, links, weather and location")) {
         inputStr("Website", k.website, 100, 420);

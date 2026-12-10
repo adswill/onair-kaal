@@ -52,6 +52,7 @@ struct KaalmTxConfig {
     dect2::kaalm::StationMetadata meta;
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for the now-playing text; else meta.nowPlaying
     float level = 0.8f;                      // times the signal, 0 .. 1
+    std::shared_ptr<IAudioSource> mic;       // the presenter's microphone (stereo, 48 kHz, live), mixed in while setTalking(true); null: none
     bool sendGuide = true;                   // the song guide (now playing clock, upcoming titles) in the metadata cells; off: none is sent
     // output: a WAV file (toWav) or the network sink
     bool toWav = false;
@@ -148,6 +149,8 @@ public:
     ~KaalmTxController() { stop(); }
     bool start(const KaalmTxConfig& c, std::string& err);   // false: nothing started, err in plain words
     void stop();
+    void setBroadcastSound(bool on) { sound_ = on; }   // loudness processing of every service, also while sending
+    void setTalking(bool on) { talking_ = on; }        // the microphone is open and the music dips
     // true from start() until both threads are done: after stopAsync() it stays true while the producer finishes the segment it is making
     bool running() const { return running_.load() || prodAlive_.load(); }
     // Ends the run without waiting for anything (the window thread's Stop): the sender leaves a stalled link at once, the producer ends after its segment.
@@ -194,6 +197,7 @@ private:
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
     std::string info_;
+    std::atomic<bool> sound_{false}, talking_{false};
     uint16_t infoId_ = 0;
     std::vector<dect2::kaalm::Picture> carousel() const;   // the pictures with the information card between them; call with mu_ held
     KaalmLiveText text_;       // guarded by mu_

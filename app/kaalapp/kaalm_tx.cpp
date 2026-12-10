@@ -3,6 +3,7 @@
 
 #include "kaalm_tx.h"
 #include "station_info.h"
+#include "broadcast_sound.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
@@ -363,7 +364,10 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         std::vector<IAudioSource*> lives;   // every station may have its own input
         for (int i = 0; i < prof.slots && i < 8; i++)
             if (c.slot[i].source && (i == 0 || c.slotB) && c.slot[i].source->isLive()) lives.push_back(c.slot[i].source.get());
+        if (c.mic) lives.push_back(c.mic.get());   // the voice must go out soon after it is spoken: the whole broadcast works in short segments
         const bool liveSrc = !lives.empty();
+        std::vector<BroadcastSound> sound(8);
+        std::vector<TalkOver> talk(8);
         const size_t liveSfs = (size_t)std::max(1L, std::lround(kKaalmLiveSegmentSeconds / prof.superframeSeconds()));
         const size_t segSfCount = liveSrc ? liveSfs : (size_t)std::max(1, c.segmentSuperframes);
         for (IAudioSource* a : lives) a->beginLive();
@@ -396,6 +400,8 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             }
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
+            std::vector<float> voice;
+            if (c.mic && !leadIn) voice = pull(*c.mic, frames, 2);
             for (int i = 0; i < prof.slots && i < 8; i++) {
                 dect2::kaalm::SlotInput in;
                 const int sch = c.slot[i].mono ? 1 : ch;
@@ -403,6 +409,8 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 in.callsign = c.slot[i].callsign;
                 if (c.slot[i].source && (i == 0 || c.slotB) && !(leadIn && c.slot[i].source->isLive())) in.pcm = pull(*c.slot[i].source, frames, sch);
                 else in.pcm.assign(frames * sch, 0.f);
+                if (sound_) sound[(size_t)i].process(in.pcm.data(), in.pcm.size() / (size_t)sch, sch);
+                if (voice.size() >= in.pcm.size() / (size_t)sch * 2) talk[(size_t)i].mix(in.pcm.data(), voice.data(), in.pcm.size() / (size_t)sch, sch, talking_);
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
                 g.setSlot(i, in);
             }
