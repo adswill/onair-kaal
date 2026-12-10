@@ -18,6 +18,7 @@
 #include "kaalm_tx_settings.h"
 #include "live_audio_source.h"
 #include "dect2/common/incognito.h"
+#include "api_song.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
@@ -50,6 +51,7 @@ struct Panel {
     bool loaded = false;
     bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
+    std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
 };
 
 std::string path() { return configDir() + "/kaalm_tx.txt"; }
@@ -108,7 +110,13 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
+        if (!P.api[i]) P.api[i] = std::make_shared<ApiSong>();
+        const std::shared_ptr<ApiSong> api = P.api[i];
         if (P.src[i] == 1) {
+            c.slot[i].guideFn = [api] { return api->schedule(); };
+            const std::string typed = i == 0 ? k.nowPlaying : std::string();
+            c.slot[i].nowPlayingFn = [api, typed] { return api->active() ? api->title() : typed; };
+            if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
             LiveAudioSource& lv = liveInput(i);
             std::string err;
             if (!lv.capturing() && !s.mute && !lv.startCapture(liveInputDevice(i), err)) { P.msg = "Live input: " + err; break; }
@@ -121,9 +129,16 @@ void startMusic(AppState& s, Panel& P) {
         pl->pull(nullptr, 0);   // opens the first track now: the name and the now-playing text start right
         P.pl[i] = pl;
         c.slot[i].source = pl;
-        c.slot[i].guideFn = [pl] { return pl->guideSchedule(8); };
+        c.slot[i].guideFn = [pl, api] { return api->active() ? api->schedule() : pl->guideSchedule(8); };
         c.slot[i].nameFn = [pl] { const PlaylistStatus st = pl->status(); return serviceNameFor(pl->config(), st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
-        if (k.titlesAsNowPlaying) c.slot[i].nowPlayingFn = [pl] { const PlaylistStatus st = pl->status(); return nowPlayingFor(st.cur.path, st.cur.title); };
+        const bool titles = k.titlesAsNowPlaying;
+        const std::string typed = i == 0 ? k.nowPlaying : std::string();
+        c.slot[i].nowPlayingFn = [pl, api, titles, typed] {
+            if (api->active()) return api->title();
+            if (!titles) return typed;
+            const PlaylistStatus st = pl->status();
+            return nowPlayingFor(st.cur.path, st.cur.title);
+        };
         if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
     }
     c.slotB = stations > 1;
@@ -229,6 +244,10 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
     else if (c.action == "stop") { P.restart = false; P.ctl.stopAsync(); }
     else if (c.action == "next") { if (run && P.pl[i]) P.pl[i]->skip(); }
     else if (c.action == "previous") { if (run && P.pl[i]) P.pl[i]->previous(); }
+    else if (c.action == "nowplaying") {
+        if (!P.api[i]) P.api[i] = std::make_shared<ApiSong>();
+        P.api[i]->set(c.value.substr(0, 120), c.duration, c.elapsed, c.next);
+    }
     else if (c.action == "name") sc.serviceName = c.value;
     else if (c.action == "callsign") sc.callsign = c.value;
     else if (c.action == "mono") sc.mono = on;

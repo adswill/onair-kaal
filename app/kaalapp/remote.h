@@ -28,10 +28,12 @@ struct RemoteState {
     std::vector<std::pair<int, std::string>> rates;                // profile id, its line in the rate list
     std::vector<std::pair<std::string, std::string>> values;       // every setting of the broadcast: key, value (the keys "set" takes)
 };
-// action: start stop next previous name callsign mono follow shuffle repeat add remove up down set picadd picremove
+// action: start stop next previous name callsign mono follow shuffle repeat add remove up down set picadd picremove nowplaying (docs/API.md)
 struct RemoteCommand {
     std::string action, key, value;
     int station = 0, song = -1;
+    int duration = 0, elapsed = 0;        // nowplaying: seconds (0 unknown)
+    std::vector<std::string> next;        // nowplaying: upcoming titles, in play order
 };
 
 std::string remoteStateJson(const RemoteState& s);

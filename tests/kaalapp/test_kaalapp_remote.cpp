@@ -3,6 +3,7 @@
 
 // onair-kaal remote control over a real local connection: the page, the password, the state and the commands.
 #include "remote.h"
+#include "api_song.h"
 #include "net/tcp_client.h"
 #include <cstdio>
 #include <filesystem>
@@ -27,6 +28,19 @@ static std::string ask(int port, const std::string& request) {
 }
 
 int main() {
+    {   // the now-playing API: title, times and upcoming songs from a script
+        kaalapp::RemoteCommand c;
+        CHECK(kaalapp::parseRemoteCommand("action=nowplaying&station=1&title=Blue+Monday&duration=449&elapsed=12&next=One&next=Two+Words", c));
+        CHECK(c.station == 1 && c.value == "Blue Monday" && c.duration == 449 && c.elapsed == 12 && c.next.size() == 2 && c.next[1] == "Two Words");
+        kaalapp::ApiSong a;
+        CHECK(!a.active() && a.schedule().tracks.empty());
+        a.set(c.value, c.duration, c.elapsed, c.next);
+        const auto g = a.schedule();
+        CHECK(a.active() && a.title() == "Blue Monday" && g.tracks.size() == 3 && g.tracks[0].durationSec == 449 && g.tracks[0].startSec <= -12 && g.tracks[0].startSec > -14);
+        CHECK(g.tracks[1].counter == g.tracks[0].counter + 1 && g.tracks[1].startSec > 400);
+        a.set("", 0, 0, {});
+        CHECK(!a.active());
+    }
     using namespace kaalapp;
     RemoteCommand cmd;
     CHECK(parseRemoteCommand("action=name&station=2&value=My+r%C3%A1dio+%26+more&song=-1", cmd) && cmd.station == 2 && cmd.value == "My r\xC3\xA1" "dio & more");

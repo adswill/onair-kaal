@@ -517,7 +517,7 @@ int main(int argc, char** argv) {
                 }
             }
         for (const auto& r : kaalmRows(8, false)) CHECK(r.ok && r.reason.empty());   // no width cap: 8 stations in a weak signal (up to 146 kHz) are all usable
-        CHECK(kaalmRows(1, true).size() == 8 && kaalmRows(2, true).size() == 7);   // 72 kbit/s is one station
+        CHECK(kaalmRows(1, true).size() == 9 && kaalmRows(2, true).size() == 7);   // 128 and 72 kbit/s are one station
         {   // the link rate: rows the link cannot carry say so (still usable); the one amber line says what is cut and the real minimum rate
             ProfileId widest = ProfileId::Layered2x24;
             for (const auto& r : kaalmRows(8, false)) if (r.widthHz > profileById(widest).widthHz()) widest = r.id;

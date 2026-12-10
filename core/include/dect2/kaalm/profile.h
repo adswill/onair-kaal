@@ -47,19 +47,20 @@ constexpr int kSlowDataSymbols = 59;          // data symbols of a 2.72 s superf
 
 // Width variants: every music rate in a STRONG signal (narrowest channel that works at kStrongTargetDb, full audio) and a WEAK signal
 // OK (wider channel that works at kWeakTargetDb) variant, for 1..kMaxVariantStations stations sharing one channel. Net audio rates per
-// station (kbit/s): 72 (one station only) 32 24 16 8 4 2 1. The single station width is derived by the planner from the target SNR
+// station (kbit/s): 128 and 72 (one station only) 32 24 16 8 4 2 1. The single station width is derived by the planner from the target SNR
 // (variantCarriers); N stations are N times as wide. There is no width cap: every row is available, the OFDM sample rate class
 // (variantSampleRate) is the smallest of 48 / 96 / 192 / 384 / 768 / 1536 kHz (and doubling beyond) that holds the upper band edge.
-// Ids: N = 1: 12 + rateIndex * 2 + variant (12..27); N >= 2: 28 + ((N - 2) * 7 + rateIndex - 1) * 2 + variant (28..125); the ids from 128
+// Ids: N = 1: 12 + rateIndex * 2 + variant (12..27); N >= 2: 28 + ((N - 2) * 7 + rateIndex - 1) * 2 + variant (28..125); 128 kbit/s: 126 + variant; the ids from 128
 // are the runtime many-station profiles (multiSlotId).
 enum class SignalVariant : uint8_t { Strong = 0, Weak = 1 };
-constexpr int kNumWidthRates = 8;
-constexpr int kWidthRates[kNumWidthRates] = {72, 32, 24, 16, 8, 4, 2, 1};
+constexpr int kNumWidthRates = 9;
+constexpr int kWidthRates[kNumWidthRates] = {72, 32, 24, 16, 8, 4, 2, 1, 128};   // the index is part of the id: new rates go at the end
+constexpr int kRate128 = 8;                 // one station only, like 72
 constexpr int kMaxVariantStations = 8;
 constexpr double kStrongTargetDb = 18.0;    // receiver-reported SNR a strong signal variant needs (full audio), as narrow as that allows
 constexpr double kWeakTargetDb = 10.0;      // receiver-reported SNR a weak signal variant needs (wider)
 constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v) {
-    return (ProfileId)(stations == 1 ? 12 + rateIndex * 2 + (int)v : 28 + ((stations - 2) * 7 + rateIndex - 1) * 2 + (int)v);
+    return (ProfileId)(rateIndex == kRate128 ? 126 + (int)v : stations == 1 ? 12 + rateIndex * 2 + (int)v : 28 + ((stations - 2) * 7 + rateIndex - 1) * 2 + (int)v);
 }
 struct LevelSpec {
     int axisBits = 1;   // QAM label bit levels (per axis) carried by this level

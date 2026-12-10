@@ -162,8 +162,12 @@ bool parseRemoteCommand(const std::string& form, RemoteCommand& out) {
         else if (k == "key") out.key = v;
         else if (k == "station") out.station = std::atoi(v.c_str());
         else if (k == "song") out.song = std::atoi(v.c_str());
+        else if (k == "title") out.value = v;
+        else if (k == "duration") out.duration = std::max(0, std::min(65535, std::atoi(v.c_str())));
+        else if (k == "elapsed") out.elapsed = std::max(0, std::min(65535, std::atoi(v.c_str())));
+        else if (k == "next" && !v.empty() && out.next.size() < 8) out.next.push_back(v);
     }
-    for (const char* a : {"start", "stop", "next", "previous", "name", "callsign", "mono", "follow", "shuffle", "repeat", "add", "remove", "up", "down", "set", "picadd", "picremove"})
+    for (const char* a : {"start", "stop", "next", "previous", "name", "callsign", "mono", "follow", "shuffle", "repeat", "add", "remove", "up", "down", "set", "picadd", "picremove", "nowplaying"})
         if (out.action == a) return true;
     return false;
 }

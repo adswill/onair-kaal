@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// What a script says is playing on a station (the API's "nowplaying", docs/API.md): for music that comes in through an audio cable, where
+// the program cannot know the songs itself. Set by the window thread, read by the transmitter's producer thread.
+#pragma once
+#include "dect2/kaalm/guide.h"
+#include <chrono>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace kaalapp {
+
+class ApiSong {
+public:
+    // An empty title clears it: the station goes back to its song list (or to no song information).
+    void set(const std::string& title, int durationSec, int elapsedSec, const std::vector<std::string>& next) {
+        std::lock_guard<std::mutex> l(mu_);
+        if (title != title_) counter_++;
+        title_ = title; duration_ = durationSec; next_ = next;
+        start_ = Clock::now() - std::chrono::seconds(elapsedSec);
+    }
+    bool active() const { std::lock_guard<std::mutex> l(mu_); return !title_.empty(); }
+    std::string title() const { std::lock_guard<std::mutex> l(mu_); return title_; }
+    dect2::kaalm::GuideSchedule schedule() const {
+        std::lock_guard<std::mutex> l(mu_);
+        dect2::kaalm::GuideSchedule g;
+        if (title_.empty()) return g;
+        dect2::kaalm::GuideTrack now;
+        now.counter = counter_; now.title = title_; now.durationSec = (uint16_t)duration_;
+        now.startSec = -std::chrono::duration<double>(Clock::now() - start_).count();
+        g.tracks.push_back(now);
+        double at = now.startSec + duration_;
+        for (size_t i = 0; i < next_.size(); i++) {
+            dect2::kaalm::GuideTrack t;
+            t.counter = (uint16_t)(counter_ + 1 + i); t.title = next_[i];
+            t.startSec = at > 0 ? at : 1e6;   // length unknown: it has not started
+            if (i > 0) t.startSec = 1e6 + (double)i;
+            g.tracks.push_back(t);
+        }
+        return g;
+    }
+private:
+    using Clock = std::chrono::steady_clock;
+    mutable std::mutex mu_;
+    std::string title_;
+    int duration_ = 0;
+    uint16_t counter_ = 0;
+    std::vector<std::string> next_;
+    Clock::time_point start_{};
+};
+
+}  // namespace kaalapp
