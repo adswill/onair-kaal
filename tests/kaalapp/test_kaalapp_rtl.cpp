@@ -194,7 +194,7 @@ int main() {
 
     std::vector<float> sp;
     uint64_t seq = 0;
-    CHECK(in.spectrum(sp, seq) && sp.size() == 1024 && seq > 0, "spectrum of 1024 bins");
+    CHECK(in.spectrum(sp, seq) && sp.size() == 8192 && seq > 0, "spectrum of 8192 bins");
 
     in.disconnect();
     CHECK(!in.connected(), "disconnected");

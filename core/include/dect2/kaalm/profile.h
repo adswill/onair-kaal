@@ -84,7 +84,8 @@ struct BroadcastProfile {
     int layerBytes[kMaxLayers] = {};
     bool autoLayers = false;    // layer sizes derive from the level capacities (narrow audio ladder, mono only)
     int bandLimit = 0;          // codec band limit (bands of 24 kHz internal rate; 0 = all)
-    int layerHiBand[3] = {};    // with autoLayers: top band of each audio layer
+    int layerHiBand[3] = {};    // with autoLayers, or a width variant: top band of each audio layer (0 = the codec's own)
+    bool longBlocks = false;    // codec long transform: better for steady sounds, part of the stream format
     int internalRate = 32000;   // codec internal rate (32 kHz for 30 kHz channels, 24 kHz below)
     // Measured receive thresholds (AWGN, 8-bit tuner, 30 ppm, 1.2 kHz offset) in the SNR the receiver reports (about 3.5 dB below the
     // input SNR): the lowest at which the base layer / every layer decodes. 0 = not measured. fadingDb: extra dB a fading channel needs (0 = not measured).

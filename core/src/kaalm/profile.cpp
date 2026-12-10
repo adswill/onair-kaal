@@ -59,18 +59,24 @@ struct RateSpec {
     bool stereo;
     int sampleInternal;          // codec internal rate
     kaalm::Profile codec;
-    std::initializer_list<int> layers;   // empty = the codec's own table
-    int baseTotalBytes = 0;              // > 0 (and no layers): layered table, 28 B base layer + this many bytes per 40 ms in all (24 kbit/s = 120)
+    std::initializer_list<int> layers;   // bytes per 40 ms; empty = the codec's own table
+    int hi0 = 0, hi1 = 0;                // top band of the first and second layer (0 = the codec's own)
+    int bandLimit = 0;
+    bool longBlocks = false;
 };
+// Layer sizes and bands were chosen by scoring decoded music against the original, left and right separately (2026-12-10). A width variant
+// carries all its layers in one code level, so they are lost or received together: a mono rate uses a single layer (splitting it only costs
+// bytes), a stereo rate two (the second carries the stereo part). The very low rates run the codec on a narrow band: spread over the whole
+// spectrum their few bytes turn music into noise.
 const RateSpec kRates[kNumWidthRates] = {
     {72, true, 32000, kaalm::Profile::Hi, {}},
-    {32, true, 32000, kaalm::Profile::Std, {}},
-    {24, true, 32000, kaalm::Profile::Std, {}, 120},
-    {16, true, 24000, kaalm::Profile::Std, {25, 15, 20, 20}},
-    {8, false, 24000, kaalm::Profile::Std, {16, 12, 12}},
-    {4, false, 24000, kaalm::Profile::Std, {12, 8}},
-    {2, false, 24000, kaalm::Profile::Std, {10}},
-    {1, false, 24000, kaalm::Profile::Std, {5}},
+    {32, true, 32000, kaalm::Profile::Std, {120, 40}, 32, 44, 0, true},
+    {24, true, 24000, kaalm::Profile::Std, {80, 40}, 32, 40},
+    {16, true, 24000, kaalm::Profile::Std, {60, 20}, 28, 28, 0, true},
+    {8, false, 24000, kaalm::Profile::Std, {40}, 16, 0, 0, true},
+    {4, false, 8000, kaalm::Profile::Std, {20}, 16, 0, 0, true},
+    {2, false, 6000, kaalm::Profile::Std, {10}, 10, 0, 0, true},
+    {1, false, 24000, kaalm::Profile::Std, {5}, 4, 0, 16},
 };
 
 struct LevelCap { int Z = 0, codewords = 0; size_t infoBytes = 0; };
@@ -136,7 +142,8 @@ BroadcastProfile variantSkeleton(int stations, int ri, SignalVariant v, int carr
     // 16 kbit/s and up use 1.2 s superframes, so a receiver locks in half the time; the slow rates keep 2.4 s, where the control block
     // sent twice as often would take too much of the channel
     if (r.kbps >= 16) p.dataSymbols = kFastDataSymbols;
-    p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps; p.baseTotalBytes = r.baseTotalBytes;
+    p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps;
+    p.layerHiBand[0] = r.hi0; p.layerHiBand[1] = r.hi1; p.bandLimit = r.bandLimit; p.longBlocks = r.longBlocks;
     p.sampleRate = variantSampleRate(p.numCarriers);
     if (r.layers.size()) {
         p.layerCount = (int)r.layers.size();
@@ -370,10 +377,12 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
     c.channels = channels;
     c.internalRate = p.internalRate;
     c.ioRate = 48000;
+    c.longBlocks = p.longBlocks;
+    if (p.variantProfile) c.bandLimit = p.bandLimit;
     if (p.baseTotalBytes > 0) applyLayeredBase28(c, p.baseTotalBytes);
     if (p.layerCount > 0) {
         c.numLayersOverride = p.layerCount;
-        for (int i = 0; i < p.layerCount; i++) { c.layerBytesOverride[i] = p.layerBytes[i]; c.layerHiBandOverride[i] = 0; }
+        for (int i = 0; i < p.layerCount; i++) { c.layerBytesOverride[i] = p.layerBytes[i]; c.layerHiBandOverride[i] = p.variantProfile && i < 3 ? p.layerHiBand[i] : 0; }
     }
     if (p.autoLayers) {
         // layer l sized to fill level l of the slot (layer 0 shares level 0 with the control block), whole bytes per 40 ms group
