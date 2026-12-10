@@ -81,8 +81,9 @@ PL
   MINOS=$(for f in "$FW"/*.dylib "$BIN"; do otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b && /minos/{print $2; b=0}'; done | sort -t. -k1,1n -k2,2n | tail -1)
   if [ -n "$MINOS" ]; then plutil -replace LSMinimumSystemVersion -string "$MINOS" "$APP/Contents/Info.plist"; echo "package: minimum macOS $MINOS"; fi
   for f in "$FW"/*.dylib "$BIN"; do codesign --force --sign - "$f" >/dev/null; done
-  codesign --force --sign - "$APP" >/dev/null   # ad hoc, hardened runtime off
   notices "$APP/Contents/Resources"
+  codesign --force --sign - "$APP" >/dev/null   # ad hoc, hardened runtime off; last, so the signature covers every file
+  codesign --verify --deep --strict "$APP"
   cat > "$DIST/READ ME FIRST.txt" <<'TXT'
 OnAir KAAL (macOS)
 
