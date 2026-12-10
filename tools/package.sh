@@ -17,6 +17,7 @@ VER=$(sed -n 's/.*project(onair-kaal VERSION \([0-9.]*\).*/\1/p' "$HERE/CMakeLis
 case "$(uname -s)" in Darwin) OS=macos ;; Linux) OS=linux ;; MINGW*|MSYS*|CYGWIN*) OS=windows ;; *) echo "unsupported system"; exit 2 ;; esac
 ARCH=$(uname -m); [ "$ARCH" = aarch64 ] && ARCH=arm64; [ "$OS" = linux ] && [ "$ARCH" = arm64 ] && ARCH=aarch64; [ "$OS" = windows ] && ARCH=x86_64
 EXE="$BUILD/onair-kaal"; [ "$OS" = windows ] && EXE="$BUILD/onair-kaal.exe"
+if [ "$OS" = windows ]; then export PATH="$FF/bin:$PATH"; fi   # ldd looks the DLLs up on PATH
 [ -f "$EXE" ] || { echo "no program at $EXE: build first (./build-kaal.sh)"; exit 1; }
 NAME="onair-kaal-$VER-$OS-$ARCH"
 rm -rf "$DIST"; mkdir -p "$DIST"
