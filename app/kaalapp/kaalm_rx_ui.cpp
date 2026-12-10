@@ -234,6 +234,18 @@ std::string& myPosition() {
     return pos;
 }
 
+// The lines around the one being sung, which stands out.
+void drawLyrics(const Lyrics& l, double sec) {
+    ImGui::TextDisabled("Lyrics");
+    const int now = l.lineAt(sec);
+    ImGui::PushTextWrapPos(0);
+    for (int i = std::max(0, now - 1); i < (int)l.lines.size() && i < std::max(0, now - 1) + 6; i++) {
+        if (i == now) ImGui::TextUnformatted(l.lines[(size_t)i].text.c_str());
+        else ImGui::TextDisabled("%s", l.lines[(size_t)i].text.c_str());
+    }
+    ImGui::PopTextWrapPos();
+}
+
 void drawStationInfo(const StationInfo& i) {
     if (i.empty() || !ImGui::CollapsingHeader("Schedule, links, weather and location", ImGuiTreeNodeFlags_DefaultOpen)) return;
     if (!i.weather.empty()) ImGui::TextWrapped("Weather: %s", i.weather.c_str());
@@ -386,10 +398,14 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     const float boxH = std::max(60.f, side - (ImGui::GetCursorScreenPos().y - top) - 8.f);
     const float bioW = std::max(120.f, colW * 0.6f - 4.f);
     ImGui::BeginChild("##bio", ImVec2(bioW, boxH), ImGuiChildFlags_Borders);
-    ImGui::TextDisabled("About");
-    ImGui::PushTextWrapPos(0);
-    if (v.bio.empty()) ImGui::TextDisabled("No description sent."); else ImGui::TextUnformatted(v.bio.c_str());
-    ImGui::PopTextWrapPos();
+    const Lyrics* words = v.selected >= 0 && v.selected < 8 ? &v.lyrics[v.selected] : nullptr;
+    if (words && !words->empty() && v.guide.valid && (uint16_t)words->song == v.guide.counter) drawLyrics(*words, v.guide.elapsedSec);
+    else {
+        ImGui::TextDisabled("About");
+        ImGui::PushTextWrapPos(0);
+        if (v.bio.empty()) ImGui::TextDisabled("No description sent."); else ImGui::TextUnformatted(v.bio.c_str());
+        ImGui::PopTextWrapPos();
+    }
     ImGui::EndChild();
     ImGui::SameLine();
     ImGui::BeginChild("##played", ImVec2(0, boxH), ImGuiChildFlags_Borders);

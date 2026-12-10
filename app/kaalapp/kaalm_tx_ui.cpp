@@ -131,6 +131,8 @@ void startMusic(AppState& s, Panel& P) {
         pl->pull(nullptr, 0);   // opens the first track now: the name and the now-playing text start right
         P.pl[i] = pl;
         c.slot[i].source = pl;
+        c.slot[i].songFn = [pl, api] { return api->active() ? std::string() : pl->status().cur.path; };
+        c.slot[i].songNumberFn = [pl] { return (int)(uint16_t)pl->changeCount(); };
         c.slot[i].guideFn = [pl, api] { return api->active() ? api->schedule() : pl->guideSchedule(8); };
         c.slot[i].nameFn = [pl] { const PlaylistStatus st = pl->status(); return serviceNameFor(pl->config(), st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
         const bool titles = k.titlesAsNowPlaying;

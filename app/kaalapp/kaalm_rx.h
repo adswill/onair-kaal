@@ -6,6 +6,7 @@
 // keeps a snapshot the panel reads without blocking the decode thread. The signal is expected at the tuned centre (the receiver tolerates a carrier offset).
 #pragma once
 #include "station_info.h"
+#include "lyrics.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/profile.h"
@@ -35,6 +36,16 @@ struct KaalmPicture {
     std::vector<uint8_t> jpeg;
     int owner = 0;   // 0 the whole station, 1.. that service
 };
+
+// Adds a received picture to the list. A song cover goes first (so it is the one shown for its service) and replaces the one of the song
+// before; "no cover" only removes it. Call in the order the pictures arrived.
+inline void addPicture(std::vector<KaalmPicture>& list, const KaalmPicture& k, int contentType) {
+    if ((k.id & kLyricsIdBits) == kCoverIdBit) {
+        for (size_t i = list.size(); i-- > 0;)
+            if ((list[i].id & kLyricsIdBits) == kCoverIdBit && list[i].owner == k.owner) list.erase(list.begin() + (long)i);
+        if (contentType == kContentJpeg) list.insert(list.begin(), k);
+    } else if (contentType == kContentJpeg) list.push_back(k);
+}
 
 // The picture to show for a service (0-based): its own, else the station's. -1: none.
 inline int pictureFor(const std::vector<KaalmPicture>& p, int service) {
@@ -73,6 +84,7 @@ struct KaalmRxView {
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;        // grows when the picture list changed
     StationInfo info;               // schedule, links, weather, transmitter position (empty when none is sent)
+    Lyrics lyrics[8];               // per service, the newest received (empty when none is sent)
     bool recording = false;
     std::string recordPath;
 };

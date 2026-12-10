@@ -296,6 +296,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         }
         v.guide = k.guide;
         v.info = k.info;
+        for (int i = 0; i < 8; i++) v.lyrics[i] = k.lyrics[i];
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;
         v.recording = k.recording; v.recordPath = k.recordPath;
     } else if (m.active == 0 && m.lostFor <= kHoldLost) {

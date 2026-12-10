@@ -10,6 +10,11 @@
 namespace kaalapp {
 
 constexpr int kContentJpeg = 0, kContentStationInfo = 1;
+constexpr int kContentNoCover = 2;        // this service's current song has no cover
+constexpr int kContentLyrics = 3;         // the synced lyrics of a service's current song (lyrics.h)
+constexpr int kCoverIdBit = 0x8000;       // picture ids 0x8000 .. 0xBFFF are song covers: the newest one of a service counts
+constexpr int kLyricsIdBits = 0xC000;     // picture ids from 0xC000 are lyrics
+constexpr int kCoverTargetBytes = 6000;   // small, so it arrives early in the song
 constexpr size_t kMaxShows = 24;
 
 struct Show {

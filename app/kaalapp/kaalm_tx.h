@@ -42,6 +42,8 @@ struct KaalmSlotConfig {
     bool mono = false;                      // this station in mono (the narrow rates always are)
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> nameFn;   // when set, asked once per segment for the service name (it follows the current track); else `name`
+    std::function<std::string()> songFn;   // when set, the file of the current song: its cover picture and lyrics are sent for this service
+    std::function<int()> songNumberFn;     // the song guide's play counter of that song; without it no lyrics are sent
     std::function<dect2::kaalm::GuideSchedule()> guideFn;   // when set, asked once per segment right after the pull for this slot's song guide (PlaylistSource::guideSchedule)
 };
 
@@ -199,7 +201,12 @@ private:
     std::string info_;
     std::atomic<bool> sound_{false}, talking_{false};
     uint16_t infoId_ = 0;
-    std::vector<dect2::kaalm::Picture> carousel() const;   // the pictures with the information card between them; call with mu_ held
+    std::vector<dect2::kaalm::Picture> carousel() const;   // the cover pictures, then the pictures with the information card between them; call with mu_ held
+    void followSong(int service, const std::string& path, int number);   // producer thread: a new song brings its cover and lyrics
+    dect2::kaalm::Picture words_[8];   // the lyrics on air for each service, id 0: none; guarded by mu_
+    dect2::kaalm::Picture art_[8];   // the cover on air for each service, id 0: none yet; guarded by mu_
+    std::string artSong_[8];         // producer thread only
+    uint16_t artSeq_ = 0;            // producer thread only
     KaalmLiveText text_;       // guarded by mu_
     bool haveText_ = false;
     dect2::kaalm::GuideSchedule guide_[8];   // one per station (kKaalmMaxUiStations)

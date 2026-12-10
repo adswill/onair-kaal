@@ -3,6 +3,9 @@
 
 #include "kaalm_tx.h"
 #include "station_info.h"
+#include "cover_art.h"
+#include "lyrics.h"
+#include "picture_prep.h"
 #include "broadcast_sound.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
@@ -277,15 +280,55 @@ void KaalmTxController::setStationInfo(const std::string& text) {
     infoId_++;
 }
 
+void KaalmTxController::followSong(int service, const std::string& path, int number) {
+    const std::string key = path + "#" + std::to_string(number);
+    if (key == artSong_[service]) return;
+    artSong_[service] = key;
+    if (!artSeq_) artSeq_ = (uint16_t)(std::chrono::system_clock::now().time_since_epoch() / std::chrono::seconds(1));
+    Lyrics lyr;
+    lyr.song = number;
+    if (number > 0 && !path.empty()) lyr.lines = lyricsFor(path);
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        words_[service] = dect2::kaalm::Picture();
+        if (!lyr.empty()) {
+            const std::string packed = packLyrics(lyr);
+            words_[service].id = (uint16_t)(kLyricsIdBits | (++artSeq_ & 0x3FFF));
+            words_[service].owner = (uint8_t)(service + 1);
+            words_[service].contentType = (uint8_t)kContentLyrics;
+            words_[service].data.assign(packed.begin(), packed.end());
+        }
+    }
+    std::vector<uint8_t> jpeg;
+    const std::vector<uint8_t> cover = path.empty() ? std::vector<uint8_t>() : coverFor(path);
+    Bitmap bmp;
+    std::string err;
+    if (!cover.empty() && decodeImage(cover.data(), cover.size(), bmp, err)) jpeg = preparePicture(bmp, FitMode::Letterbox, kCoverTargetBytes).jpeg;
+    dect2::kaalm::Picture p;
+    p.owner = (uint8_t)(service + 1);
+    p.contentType = (uint8_t)(jpeg.empty() ? kContentNoCover : kContentJpeg);
+    p.data = jpeg.empty() ? std::vector<uint8_t>{0} : std::move(jpeg);   // "no cover" takes the one of the song before off the screen
+    std::lock_guard<std::mutex> l(mu_);
+    dect2::kaalm::Picture& now = art_[service];
+    if (!now.id && p.contentType == kContentNoCover) return;              // nothing to take off
+    if (now.id && now.contentType == p.contentType && now.data == p.data) return;   // same album: it is already on its way
+    p.id = (uint16_t)(kCoverIdBit | (++artSeq_ & 0x3FFF));
+    now = std::move(p);
+}
+
 std::vector<dect2::kaalm::Picture> KaalmTxController::carousel() const {
-    if (info_.empty()) return pics_;
+    std::vector<dect2::kaalm::Picture> all;
+    for (const auto& w : words_) if (w.id) all.push_back(w);   // first: they are small and wanted at the start of the song
+    for (const auto& a : art_) if (a.id) all.push_back(a);
+    all.insert(all.end(), pics_.begin(), pics_.end());
+    if (info_.empty()) return all;
     dect2::kaalm::Picture card;
     card.id = (uint16_t)(0x4000 | (infoId_ & 0x3FFF));
     card.contentType = (uint8_t)kContentStationInfo;
     card.data.assign(info_.begin(), info_.end());
     std::vector<dect2::kaalm::Picture> out{card};   // small, so it is repeated after every picture and arrives quickly
-    for (const auto& p : pics_) { out.push_back(p); out.push_back(card); }
-    if (!pics_.empty()) out.pop_back();
+    for (const auto& p : all) { out.push_back(p); out.push_back(card); }
+    if (!all.empty()) out.pop_back();
     return out;
 }
 
@@ -368,6 +411,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const bool liveSrc = !lives.empty();
         std::vector<BroadcastSound> sound(8);
         std::vector<TalkOver> talk(8);
+        for (int i = 0; i < 8; i++) { artSong_[i].clear(); std::lock_guard<std::mutex> l(mu_); art_[i] = words_[i] = dect2::kaalm::Picture(); }
         const size_t liveSfs = (size_t)std::max(1L, std::lround(kKaalmLiveSegmentSeconds / prof.superframeSeconds()));
         const size_t segSfCount = liveSrc ? liveSfs : (size_t)std::max(1, c.segmentSuperframes);
         for (IAudioSource* a : lives) a->beginLive();
@@ -412,6 +456,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (sound_) sound[(size_t)i].process(in.pcm.data(), in.pcm.size() / (size_t)sch, sch);
                 if (voice.size() >= in.pcm.size() / (size_t)sch * 2) talk[(size_t)i].mix(in.pcm.data(), voice.data(), in.pcm.size() / (size_t)sch, sch, talking_);
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
+                if (c.slot[i].songFn && (i == 0 || c.slotB)) followSong(i, c.slot[i].songFn(), c.slot[i].songNumberFn ? c.slot[i].songNumberFn() : 0);
                 g.setSlot(i, in);
             }
             dect2::kaalm::StationMetadata meta = c.meta;

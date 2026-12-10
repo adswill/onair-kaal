@@ -4,6 +4,7 @@
 // The one receiver of the onair-kaal app: the same IQ goes to the voice and data decoder and to a music receiver for each of the five old profiles, all in
 // parallel; the width variants get a receiver only when the cheap detector (width_detect.h) names them. The best lock drives the view; it switches only when another receiver is clearly better for a few seconds (no flip-flopping).
 #pragma once
+#include "lyrics.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
 #include <memory>
@@ -43,6 +44,7 @@ struct AutoView {
     Constellations points;              // the constellation of each station (empty while not locked)
     std::vector<KaalmPicture> pictures;
     StationInfo info;               // schedule, links, weather, transmitter position
+    Lyrics lyrics[8];               // per service
     uint64_t pictureSeq = 0;
     bool recording = false;
     std::string recordPath;

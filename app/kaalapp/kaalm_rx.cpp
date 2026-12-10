@@ -224,6 +224,7 @@ struct KaalmRx::Impl {
         v.needDb = p.baseThresholdDb > 0 ? p.baseThresholdDb : needBaseDb(p);
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView()); slotGuideAt.assign((size_t)p.slots, std::chrono::steady_clock::now());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
+        for (auto& l : v.lyrics) l = Lyrics();
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
         if (wantSlot >= p.slots) wantSlot = 0;
     }
@@ -327,10 +328,11 @@ struct KaalmRx::Impl {
             picCount = pics.size();
             v.pictures.clear();
             v.info = StationInfo();
+            for (auto& l : v.lyrics) l = Lyrics();
             for (const auto& p : pics) {
+                if (p.contentType == kContentLyrics) { if (p.owner >= 1 && p.owner <= 8) v.lyrics[p.owner - 1] = unpackLyrics(std::string(p.data.begin(), p.data.end())); continue; }
                 if (p.contentType == kContentStationInfo) { v.info = StationInfo::parse(std::string(p.data.begin(), p.data.end())); continue; }
-                if (p.contentType != kContentJpeg) continue;
-                KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; v.pictures.push_back(std::move(k));
+                KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; addPicture(v.pictures, k, p.contentType);
             }
             v.pictureSeq++;
         }
