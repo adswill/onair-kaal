@@ -251,7 +251,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         steady = act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor && std::fmod(m.streamSec, kProbePeriod) >= kProbeLen;
     }
     if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else m.voice->feed(iq, n); }
-    m.det.feed(iq, n);
+    if (!steady) m.det.feed(iq, n);   // locked: the width is known, the probe windows keep it fresh
     for (size_t i = 0; i < m.music.size(); i++)
         if (m.music[i].rx && (!steady || act == (int)i + 1)) m.music[i].rx->feed(iq, n);
     std::lock_guard<std::mutex> lk(m.mu);

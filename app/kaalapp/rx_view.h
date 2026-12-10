@@ -43,6 +43,7 @@ bool signalInBox(double centreHz, double cfoHz, double boxHz, double signalBwHz)
 struct Box { double lo, hi, centre; };
 Box ghostBox(double hz, double boxHz);
 // hz rounded to 1 Hz: the only rounding a click or drag applies.
+double dragHz(double centreHz, float movedPx, float widthPx, double spanHz);
 double exactHz(double hz);
 constexpr float kMaxZoom = 64.f;
 // The zoom after turning the wheel by `notches` (up: closer), kept within 1 .. kMaxZoom.

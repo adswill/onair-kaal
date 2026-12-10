@@ -106,9 +106,10 @@ Out draw(const In& in) {
         ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);   // the wheel zooms here, it does not also scroll the page
         if (wh != 0.f) { out.zoomChanged = true; out.newZoom = zoomAfterWheel(zoom, wh); }
     }
-    if (ImGui::IsItemActive() && ImGui::IsMouseDown(0) && !ImGui::IsMouseClicked(0)) {   // dragging along the spectrum tunes continuously
-        const ImVec2 m = ImGui::GetIO().MousePos;
-        out.tune = true; out.newHz = exactHz(lo + span * (double)((m.x - p.x) / w));
+    // Dragging slides the spectrum under the mouse. It moves by how far the mouse moved, never to "the frequency under the cursor": the view is
+    // centred on the tuned frequency, so that would add the same offset again on every frame while the button is down.
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 6.f) && ImGui::GetIO().MouseDelta.x != 0.f) {
+        out.tune = true; out.newHz = exactHz(dragHz(in.centreHz, ImGui::GetIO().MouseDelta.x, w, span));
     }
     return out;
 }

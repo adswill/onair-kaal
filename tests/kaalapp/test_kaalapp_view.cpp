@@ -18,12 +18,16 @@ struct Box { double lo, hi, centre; };
 Box ghostBox(double hz, double boxHz);
 constexpr float kMaxZoom = 64.f;
 float zoomAfterWheel(float zoom, float notches);
+double dragHz(double centreHz, float movedPx, float widthPx, double spanHz);
 }
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 
 int main() {
+    // dragging right by a tenth of the view moves down by a tenth of the span; a still mouse does not move the tuning
+    CHECK(std::fabs(rxview::dragHz(6e6, 100.f, 1000.f, 250e3) - (6e6 - 25e3)) < 1);
+    CHECK(rxview::dragHz(6e6, 0.f, 1000.f, 250e3) == 6e6);
     // zoom: the wheel goes in and out, never past the whole span or the closest view
     CHECK(rxview::zoomAfterWheel(1.f, 1.f) > 1.f);
     CHECK(rxview::zoomAfterWheel(1.f, -5.f) == 1.f);

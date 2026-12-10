@@ -31,6 +31,8 @@ Box ghostBox(double hz, double boxHz) {
 
 double exactHz(double hz) { return std::round(hz); }
 
+double dragHz(double centreHz, float movedPx, float widthPx, double spanHz) { return centreHz - spanHz * (double)(movedPx / widthPx); }
+
 float zoomAfterWheel(float zoom, float notches) { return std::min(kMaxZoom, std::max(1.f, zoom * std::pow(1.25f, notches))); }
 
 }  // namespace rxview

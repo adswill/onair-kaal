@@ -70,13 +70,13 @@ int main(int argc, char** argv) {
     if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
     int frame = 0;
     int scale = 0;
-    double frameSec = 1.0 / 60;   // the display's refresh interval (60 Hz when it cannot be read)
-    if (GLFWmonitor* mon = glfwGetPrimaryMonitor())
-        if (const GLFWvidmode* vm = glfwGetVideoMode(mon)) if (vm->refreshRate >= 30 && vm->refreshRate <= 240) frameSec = 1.0 / vm->refreshRate;
     const double t0 = glfwGetTime();
     while (!glfwWindowShouldClose(window) && !(quitAfter > 0 && glfwGetTime() - t0 > quitAfter)) {
-        // A live picture (a receiver, a broadcast) is drawn at the display's rate; a still one about 10 times a second (a mouse or key event wakes the wait at once).
-        if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(app.live ? frameSec : 0.1);
+        // A live picture (a receiver, a broadcast) is drawn 30 times a second (the spectrum itself updates 16 times), a still one about 10 times; a mouse or
+        // key event wakes the wait at once, so the window stays as quick to react. A window in the background or minimised draws much less.
+        const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
+        if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(minimised ? 0.5 : !app.live ? (focused ? 0.1 : 0.25) : focused ? 1.0 / 30 : 0.1);
+        if (minimised && !shot) continue;
         app.live = false;
         int w = 0, h = 0;
         glfwGetFramebufferSize(window, &w, &h);
