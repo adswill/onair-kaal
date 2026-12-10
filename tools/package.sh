@@ -129,4 +129,6 @@ windows)
   (cd "$DIST" && { command -v zip >/dev/null && zip -qr "$NAME.zip" "$NAME" || powershell -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip'"; })
   ;;
 esac
-echo "packaged:"; ls -l "$DIST"/*.zip "$DIST"/*.tar.gz 2>/dev/null | awk '{print "  " $NF, $5}'
+echo "packaged:"
+for p in "$DIST"/*.zip "$DIST"/*.tar.gz; do [ -f "$p" ] && echo "  $p $(wc -c < "$p")"; done
+exit 0
