@@ -39,6 +39,7 @@ constexpr int kNumProfiles = 11;
 constexpr size_t kControlBytes = 86;          // control block of the music profiles
 constexpr size_t kCompactControlBytes = 18;   // control block of the narrow audio ladder (framing.h)
 constexpr int kMaxLevels = 3;
+constexpr int kFastDataSymbols = 24;          // data symbols of a 1.2 s superframe (the normal one has 49: 2.4 s)
 
 // Width variants: every music rate in a STRONG signal (narrowest channel that works at kStrongTargetDb, full audio) and a WEAK signal
 // OK (wider channel that works at kWeakTargetDb) variant, for 1..kMaxVariantStations stations sharing one channel. Net audio rates per

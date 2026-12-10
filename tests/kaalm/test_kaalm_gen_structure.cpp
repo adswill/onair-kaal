@@ -21,7 +21,8 @@ static void budgets() {
         CHECK(b.dataCells == lay.dataCellsPerFrame(), "%s data cells", p.name);
         CHECK(b.dataCells + b.pilotCells == (size_t)p.dataSymbols * p.numCarriers, "%s cells + pilots", p.name);
         CHECK(b.frameSamples == (size_t)(p.dataSymbols + 1) * 2304 * p.sampleRate / 48000, "%s frame samples (profile rate %d)", p.name, p.sampleRate);
-        CHECK(std::fabs(p.superframeSeconds() - 2.4) < 1e-9 && p.groupsPerSuperframe() == 60, "%s superframe is 2.4 s = 60 groups", p.name);
+        const bool fast = p.variantProfile && p.netKbps >= 16;
+        CHECK(std::fabs(p.superframeSeconds() - (fast ? 1.2 : 2.4)) < 1e-9 && p.groupsPerSuperframe() == (fast ? 30 : 60), "%s superframe is 1.2 s from 16 kbit/s up, else 2.4 s", p.name);
         // the named rate and the measured thresholds are part of the profile (the app shows them as they are)
         if ((int)p.id <= (int)ProfileId::Narrow1x16) CHECK(p.netKbps > 0 && p.baseThresholdDb > 0 && p.baseThresholdDb < p.fullThresholdDb && p.fullThresholdDb <= 20, "%s thresholds %d / %d", p.name, p.baseThresholdDb, p.fullThresholdDb);
         if (p.variantProfile) {   // width variants: the measured table (profile_measured.inc) gives the thresholds; one level, base == full

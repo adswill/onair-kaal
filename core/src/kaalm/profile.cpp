@@ -133,6 +133,9 @@ BroadcastProfile variantSkeleton(int stations, int ri, SignalVariant v, int carr
     p.id = widthProfileId(stations, ri, v);
     p.variantProfile = true; p.variant = v; p.slots = stations; p.stereo = r.stereo;
     p.numCarriers = carriers;
+    // 16 kbit/s and up use 1.2 s superframes, so a receiver locks in half the time; the slow rates keep 2.4 s, where the control block
+    // sent twice as often would take too much of the channel
+    if (r.kbps >= 16) p.dataSymbols = kFastDataSymbols;
     p.codec = r.codec; p.internalRate = r.sampleInternal; p.netKbps = r.kbps; p.baseTotalBytes = r.baseTotalBytes;
     p.sampleRate = variantSampleRate(p.numCarriers);
     if (r.layers.size()) {

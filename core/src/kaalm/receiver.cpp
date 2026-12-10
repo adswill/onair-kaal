@@ -249,7 +249,7 @@ std::vector<float> KaalmReceiver::takeAudio(int slot) {
 }
 int KaalmReceiver::audioChannels(int slot) const { return p_->slotAt(slot).channels; }
 StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }
-GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf); }
+GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf, 0, profile().superframeSeconds()); }
 std::vector<Picture> KaalmReceiver::pictures(int slot) const { return p_->slotAt(slot).pics.pictures(); }
 bool KaalmReceiver::lastControl(ControlBlock& out, int slot) const {
     const SlotRx& s = p_->slotAt(slot);

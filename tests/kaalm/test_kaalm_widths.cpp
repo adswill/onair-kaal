@@ -44,7 +44,7 @@ static void setupGenerator(Generator& g, ProfileId id, int sf) {
     for (int s = 0; s < p.slots; s++) {
         SlotInput in;
         in.channels = p.stereo ? 2 : 1;
-        in.pcm = tone(2.4 * sf, in.channels, 1 + (uint64_t)s);
+        in.pcm = tone(p.superframeSeconds() * sf, in.channels, 1 + (uint64_t)s);
         in.name = "S" + std::to_string(s); in.callsign = "ABC12" + std::to_string(s);
         g.setSlot(s, in);
     }

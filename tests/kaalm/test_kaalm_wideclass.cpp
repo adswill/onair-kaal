@@ -40,7 +40,7 @@ static void numerology() {
         const OfdmLayout lay(oc);
         CHECK(oc.fftSize == 2048 * (fs / 48000) && oc.cpLen == 256 * (fs / 48000) && (oc.fftSize & (oc.fftSize - 1)) == 0, "%d: N %d cp %d", fs, oc.fftSize, oc.cpLen);
         CHECK(std::fabs(lay.spacingHz() - 23.4375) < 1e-9, "%d: spacing %.4f", fs, lay.spacingHz());
-        CHECK(std::fabs((double)lay.frameSamples() / fs - 2.4) < 1e-9, "%d: superframe %.6f s", fs, (double)lay.frameSamples() / fs);
+        CHECK(std::fabs((double)lay.frameSamples() / fs - p.superframeSeconds()) < 1e-9, "%d: superframe %.6f s", fs, (double)lay.frameSamples() / fs);
         CHECK(std::fabs(lay.symbolLen() / (double)fs - 0.048) < 1e-9, "%d: symbol %.6f s", fs, lay.symbolLen() / (double)fs);
         CHECK(lay.firstBin() + K < oc.fftSize / 2 && oc.centerHz + 0.5 * K * lay.spacingHz() < fs / 2.0, "%d: band edge inside fs/2", fs);
         printf("class %7d Hz: N %6d, cp %5d, widest channel K %6d = %.1f kHz (upper edge %.1f kHz), %.1f cells per superframe (k)\n", fs, oc.fftSize, oc.cpLen, K, K * 23.4375 / 1000, edgeMax / 1000,
@@ -114,7 +114,7 @@ static void widestRow() {
     for (int s = 0; s < p.slots; s++) {
         SlotInput in;
         in.channels = p.stereo ? 2 : 1;
-        in.pcm.resize((size_t)(2.4 * SF * 48000) * (size_t)in.channels);
+        in.pcm.resize((size_t)(p.superframeSeconds() * SF * 48000) * (size_t)in.channels);
         for (size_t i = 0; i < in.pcm.size(); i++) in.pcm[i] = (float)(0.2 * std::sin(0.02 * (double)(i / in.channels) * (1 + s)));
         g.setSlot(s, in);
     }
@@ -146,7 +146,7 @@ static void decoderWide() {
     for (int s = 0; s < p.slots; s++) {
         SlotInput in;
         in.channels = 2;
-        in.pcm.resize((size_t)(2.4 * SF * 48000) * 2);
+        in.pcm.resize((size_t)(p.superframeSeconds() * SF * 48000) * 2);
         for (size_t i = 0; i < in.pcm.size(); i++) in.pcm[i] = (float)(0.25 * std::sin(0.03 * (double)(i / 2) * (1 + s)));
         in.name = "S" + std::to_string(s);
         g.setSlot(s, in);

@@ -319,7 +319,15 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             std::snprintf(w, sizeof w, "This signal is wider than this radio can show (%.0f kHz). Use a wider radio to receive all of it.", m.inRate / 1000.0);
             v.status = w;
         }
-    } else if (v.kind == AutoKind::Music && m.music[(size_t)m.active - 1].rx->lastAudibleSec() < 0) v.status = "Locked, buffering...";
+    } else if (v.kind == AutoKind::Music && m.music[(size_t)m.active - 1].rx->lastAudibleSec() < 0) {
+        // the control data of a signal cut off by a narrow radio can still decode while its audio never does: say why, not "buffering"
+        if (m.det.result().fillsSpan && m.det.result().candidates.empty()) {
+            char w[128];
+            std::snprintf(w, sizeof w, "This signal is wider than this radio can show (%.0f kHz). Use a wider radio to receive all of it.", m.inRate / 1000.0);
+            v.status = w;
+            v.kind = AutoKind::Searching;
+        } else v.status = "Locked, buffering...";
+    }
     v.detectedWidthHz = m.det.result().widthHz;
     v.signal = v.kind == AutoKind::Searching ? 0.f : std::max(0.f, std::min(1.f, v.snrDb / 30.f));
     auto sp = std::make_shared<const AutoView>(std::move(v));
