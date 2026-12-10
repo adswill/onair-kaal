@@ -78,6 +78,7 @@ struct Engine {
     int channels(int slot) const { return rx->audioChannels(slot); }
     const dect2::kaalm::KaalmStatus& status() const { return rx->status(); }
     dect2::kaalm::StationMetadata metadata() const { return rx->metadata(); }
+    Constellations points() const { return rx->constellation(); }
     dect2::kaalm::StationMetadata metadata(int slot) const { return rx->metadata(slot); }
     std::vector<dect2::kaalm::Picture> pictures() const { return rx->pictures(); }
     dect2::kaalm::GuideView guide(int slot) const { return rx->guide(slot); }
@@ -313,6 +314,7 @@ struct KaalmRx::Impl {
             v.groupsConcealed = s.groupsConcealed; v.frameErrors = s.superframesFailed;
         }
         v.audioChannels = eng->channels();
+        v.points = st.locked ? eng->points() : Constellations();
         const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
         v.quality = st.locked && ok > 0 && v.speech ? "Speech" : !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
         {

@@ -39,6 +39,7 @@ struct AutoView {
     std::vector<AutoStationTab> stations;   // two-station signals: Station 1 / Station 2
     int selected = 0;
     dect2::kaalm::GuideView guide;      // the playing station's song guide (valid = false: none is sent)
+    Constellations points;              // the constellation of each station (empty while not locked)
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;
     bool recording = false;

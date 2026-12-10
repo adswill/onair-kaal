@@ -47,6 +47,8 @@ struct Rx {
     int slot = -1;
     std::string msg;
     double stepKhz = 12.5;
+    float zoom = 1.f;
+    bool reconnect = false;   // the sample rate changed while connected
     bool autoTried = false;
     kaalapp::AutoReceiver* autoRx = nullptr;   // the decoder inside `in` when the single receiver is on
     kaalapp::AutoView view;
@@ -68,7 +70,7 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     d->setAsync(true);
     r.autoRx = d.get();
     r.in.setDecoder(std::move(d));
-    r.cfg.sampleRate = dect2::KaalRtlConfig().sampleRate;
+    r.cfg.sampleRate = a.settings.rx.sampleRateHz;
     r.cfg.host = r.host; r.cfg.port = r.port; r.cfg.freqHz = r.mhz * 1e6; r.cfg.gainDb = r.gain; r.cfg.ppm = r.ppm;
     r.cfg.directSampling = a.settings.rx.directSampling; r.cfg.upconverterHz = a.settings.rx.upconverterMhz * 1e6;
     (void)e;
@@ -100,10 +102,10 @@ void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     in.centreHz = r.mhz * 1e6; in.spanHz = r.in.config().sampleRate; in.bwHz = r.view.bandwidthHz > 0 ? r.view.bandwidthHz : r.view.detectedWidthHz > 0 ? r.view.detectedWidthHz : rxview::channelBandwidthHz(app.settings);   // the real width of the locked signal (up to 46 kHz for the wide variants)
     in.boxHz = rxview::captureBoxHz(in.bwHz);
     in.cfoHz = r.last.cfoHz; in.stepHz = r.stepKhz * 1e3; in.state = r.in.connected() ? r.last.state : 0;
-    in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height;
+    in.minDb = r.wf.minDb; in.maxDb = r.wf.maxDb; in.height = height; in.zoom = r.zoom;
     const rxview::Out o = rxview::draw(in);
     if (o.tune) { r.mhz = std::min(2000.0, std::max(0.001, o.newHz / 1e6)); tune(r); }
-    if (o.stepChanged) r.stepKhz = o.newStepHz / 1e3;
+    if (o.zoomChanged) r.zoom = o.newZoom;
 }
 
 void poll(Rx& r) {
@@ -157,6 +159,8 @@ void drawRxPanel(kaalapp::AppState& a) {
         std::string e; r.msg = startRx(r, a, e) ? "" : e;
     }
     { KAAL_PERF("rx poll"); poll(r); }
+    if (r.reconnect && r.in.link() == dect2::KaalRtlInput::Link::Idle) { r.reconnect = false; std::string e; r.msg = startRx(r, a, e) ? "" : e; }
+    if (r.reconnect) a.live = true;
     KAAL_PERF("rx panel (all)");
     const bool on = r.in.connected();
     const dect2::KaalRtlInput::Link lnk = r.in.link();
@@ -305,6 +309,28 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImGui::SameLine(0, 16); ImGui::SetNextItemWidth(70);
         if (ImGui::InputFloat("ppm", &r.ppm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue) && on) { std::string e; r.in.setPpm(r.ppm, e); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Frequency error of the radio, in parts per million");
+        ImGui::SameLine(0, 16); ImGui::SetNextItemWidth(120);
+        static const double kRates[] = {250e3, 300e3, 960e3, 1.024e6, 1.4e6, 1.8e6, 2.048e6, 2.4e6};
+        auto rateText = [](double hz) { char t[32]; if (hz < 1e6) snprintf(t, sizeof t, "%.0f kS/s", hz / 1e3); else snprintf(t, sizeof t, "%.3g MS/s", hz / 1e6); return std::string(t); };
+        double want = rs.sampleRateHz;
+        ImGui::BeginDisabled(busy);
+        if (ImGui::BeginCombo("Sample rate", rateText(rs.sampleRateHz).c_str())) {
+            for (double hz : kRates) if (ImGui::Selectable(rateText(hz).c_str(), std::fabs(hz - rs.sampleRateHz) < 1)) want = hz;
+            ImGui::Separator();
+            static double typed = 0;
+            if (ImGui::IsWindowAppearing()) typed = rs.sampleRateHz / 1e3;
+            ImGui::SetNextItemWidth(90);
+            if (ImGui::InputDouble("kS/s, Enter", &typed, 0, 0, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue)) { want = typed * 1e3; ImGui::CloseCurrentPopup(); }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much spectrum you see. Higher uses more processor.");
+        if (want != rs.sampleRateHz) {
+            rs.sampleRateHz = want; a.settings.sanitize();
+            r.zoom = 1.f; r.wf.filled = 0;
+            if (on) { r.reconnect = true; r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.postInit = false; }
+        }
+        if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
     }
     if (a.expandAll) ImGui::SetNextItemOpen(true);
     if (ImGui::CollapsingHeader("More radio settings")) {   // HF: direct sampling (rtl_tcp command 0x09) or an upconverter in front of the radio
@@ -335,6 +361,16 @@ void drawRxPanel(kaalapp::AppState& a) {
     // spectrum + waterfall, then one line of status; the chosen service sits under them
     { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 400.f)); }
     kaalapp::drawSignalLine(r.view, on);
+    if (a.expandAll) ImGui::SetNextItemOpen(true);
+    if (ImGui::CollapsingHeader("Constellation")) {
+        if (r.view.points && !r.view.points->empty()) {
+            std::vector<std::string> names;
+            for (const auto& t : r.view.stations) names.push_back(t.name);
+            const int hit = rxview::drawConstellations(*r.view.points, names, r.view.selected);
+            if (hit >= 0 && r.view.points->size() > 1) applyPick(hit, -1);
+            ImGui::TextDisabled("Tight clusters mean a clean signal, a fuzzy cloud means noise.");
+        } else ImGui::TextDisabled("Appears when a signal is locked.");
+    }
 
     {
         KAAL_PERF("rx on-air panel");

@@ -8,6 +8,7 @@
 #include "dect2/kaal/kaal_decoder.h"
 #include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/profile.h"
+#include <complex>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -23,6 +24,9 @@ struct KaalmSlotView {
     std::string stationName, nowPlaying, bio, country, language;
     dect2::kaalm::GuideView guide;  // this slot's song guide (valid = false when none is sent); elapsed time runs on between updates
 };
+
+// the received points of every station, for the constellation view
+using Constellations = std::shared_ptr<const std::vector<std::vector<std::complex<float>>>>;
 
 struct KaalmPicture {
     uint16_t id = 0;
@@ -55,6 +59,7 @@ struct KaalmRxView {
     float cpu = 0;                  // share of real time spent decoding (1 = the whole core)
     float level = 0;                // peak of the last audio block, 0..1
     dect2::kaalm::GuideView guide;  // song guide of the selected station (valid = false when none is sent); elapsed time runs on between updates
+    Constellations points;
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;        // grows when the picture list changed
     bool recording = false;

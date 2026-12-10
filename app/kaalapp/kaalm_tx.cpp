@@ -337,13 +337,14 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const size_t sfFrames = (size_t)std::llround(prof.superframeSeconds() * 48000);
         // A live input: short segments, each made only when its audio has arrived. The first one is silence, one superframe longer than the
         // others, and gives the sender its head start.
-        IAudioSource* liveSrc = nullptr;
+        std::vector<IAudioSource*> lives;   // every station may have its own input
         for (int i = 0; i < prof.slots && i < 8; i++)
-            if (c.slot[i].source && (i == 0 || c.slotB) && c.slot[i].source->isLive()) liveSrc = c.slot[i].source.get();
+            if (c.slot[i].source && (i == 0 || c.slotB) && c.slot[i].source->isLive()) lives.push_back(c.slot[i].source.get());
+        const bool liveSrc = !lives.empty();
         const size_t liveSfs = (size_t)std::max(1L, std::lround(kKaalmLiveSegmentSeconds / prof.superframeSeconds()));
         const size_t segSfCount = liveSrc ? liveSfs : (size_t)std::max(1, c.segmentSuperframes);
-        if (liveSrc) liveSrc->beginLive();
-        bool leadIn = liveSrc != nullptr;
+        for (IAudioSource* a : lives) a->beginLive();
+        bool leadIn = liveSrc;
         const int ch = prof.variantProfile ? (prof.stereo ? 2 : 1) : (c.profile == ProfileId::Stereo1x72 ? 2 : 1);   // the old ids keep their layout
         double elapsed = 0;
         const uint32_t utc0 = (uint32_t)std::time(nullptr);
@@ -357,7 +358,8 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             if (liveSrc && !leadIn) {   // wait for the audio; a device that stopped delivering is given 2 s extra, then silence goes out
                 const double want = (double)frames / 48000 + 0.15;
                 const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(want + 2);
-                while (!stopReq_ && liveSrc->readySeconds() < want && std::chrono::steady_clock::now() < until)
+                const auto waiting = [&] { for (IAudioSource* a : lives) if (a->readySeconds() < want) return true; return false; };
+                while (!stopReq_ && waiting() && std::chrono::steady_clock::now() < until)
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 if (stopReq_) break;
             }

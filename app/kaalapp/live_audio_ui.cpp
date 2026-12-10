@@ -14,8 +14,8 @@
 
 namespace kaalapp {
 
-LiveAudioSource& liveInput();
-void drawLiveInput(AppState& s);
+LiveAudioSource& liveInput(int station);
+void drawLiveInput(AppState& s, int station);
 
 namespace {
 struct LiveUi {
@@ -24,26 +24,42 @@ struct LiveUi {
     std::vector<dect2::AudioInputDevice> devs;
     std::string msg, saved, tried;   // tried: the device the last automatic start was for
     bool started = false;
-    bool loaded = false;
+    bool loaded = false, listed = false;
 };
-LiveUi& U() { static LiveUi u; return u; }
-std::string path() { return configDir() + "/kaalm_live.txt"; }
-}  // namespace
-
-LiveAudioSource& liveInput() { return U().src; }
-std::string liveInputDevice() { return U().set.device; }
-
-void stopLiveInput() { U().src.stopCapture(); U().started = false; }
-
-void drawLiveInput(AppState& s) {
-    LiveUi& u = U();
-    LiveSettings& k = u.set;
-    LiveAudioSource& src = u.src;
+// every station has its own input and its own settings; station 1 keeps the file name it always had
+std::string path(int i) { return configDir() + (i == 0 ? std::string("/kaalm_live.txt") : "/kaalm_live" + std::to_string(i + 1) + ".txt"); }
+void apply(LiveUi& u) {
+    u.set.sanitize();
+    u.src.setGainDb(u.set.gainDb);
+    u.src.setStereo(u.set.stereo);
+    u.src.setMonitor(u.set.monitor);
+    u.src.setGate(u.set.gate, u.set.gateDb);
+}
+LiveUi& U(int i) {
+    static LiveUi all[8];
+    LiveUi& u = all[i];
     if (!u.loaded) {
         u.loaded = true;
-        std::ifstream f(path());
-        if (f) { std::ostringstream b; b << f.rdbuf(); k = LiveSettings::parse(b.str()); }
-        u.saved = k.text();
+        std::ifstream f(path(i));
+        if (f) { std::ostringstream b; b << f.rdbuf(); u.set = LiveSettings::parse(b.str()); }
+        u.saved = u.set.text();
+        apply(u);
+    }
+    return u;
+}
+}  // namespace
+
+LiveAudioSource& liveInput(int station) { return U(station).src; }
+std::string liveInputDevice(int station) { return U(station).set.device; }
+
+void stopLiveInput(int station) { U(station).src.stopCapture(); U(station).started = false; }
+
+void drawLiveInput(AppState& s, int station) {
+    LiveUi& u = U(station);
+    LiveSettings& k = u.set;
+    LiveAudioSource& src = u.src;
+    if (!u.listed) {
+        u.listed = true;
         if (!s.mute) u.devs = dect2::listAudioInputs();   // the list needs no microphone permission; nothing is opened here
     }
     std::string cur = "Default input";
@@ -72,11 +88,7 @@ void drawLiveInput(AppState& s) {
         ImGui::SetNextItemWidth(160);
         ImGui::SliderFloat("Threshold (dBFS)", &k.gateDb, -80.f, -10.f, "%.0f");
     }
-    k.sanitize();
-    src.setGainDb(k.gainDb);
-    src.setStereo(k.stereo);
-    src.setMonitor(k.monitor);
-    src.setGate(k.gate, k.gateDb);
+    apply(u);
 
     // The input runs while this panel shows (and goes on air with "Start broadcasting"). It is opened again when another device is chosen.
     if (!s.mute && (!u.started || u.tried != k.device)) {
@@ -102,7 +114,7 @@ void drawLiveInput(AppState& s) {
 
     const std::string now = k.text();
     if (now != u.saved) {
-        dect2::SaveStream(path()) << now;
+        dect2::SaveStream(path(station)) << now;
         u.saved = now;
     }
 }

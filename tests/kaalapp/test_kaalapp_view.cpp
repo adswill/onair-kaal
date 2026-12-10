@@ -16,12 +16,25 @@ double signalPosHz(double centreHz, double cfoHz);
 bool signalInBox(double centreHz, double cfoHz, double boxHz, double signalBwHz);
 struct Box { double lo, hi, centre; };
 Box ghostBox(double hz, double boxHz);
+constexpr float kMaxZoom = 64.f;
+float zoomAfterWheel(float zoom, float notches);
 }
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 
 int main() {
+    // zoom: the wheel goes in and out, never past the whole span or the closest view
+    CHECK(rxview::zoomAfterWheel(1.f, 1.f) > 1.f);
+    CHECK(rxview::zoomAfterWheel(1.f, -5.f) == 1.f);
+    CHECK(rxview::zoomAfterWheel(60.f, 5.f) == rxview::kMaxZoom);
+    {   // the sample rate is kept in the settings; nonsense falls back to something usable
+        kaalapp::Settings a;
+        a.rx.sampleRateHz = 2.4e6;
+        CHECK(kaalapp::Settings::parse(a.text()).rx.sampleRateHz == 2.4e6);
+        a.rx.sampleRateHz = 5; a.sanitize();
+        CHECK(a.rx.sampleRateHz == 48000);
+    }
     kaalapp::Settings s;
     s.tx.frame = 3; s.tx.bitrate = 16;
     CHECK(rxview::channelBandwidthHz(s) == 10e3);

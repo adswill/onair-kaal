@@ -17,7 +17,7 @@
 namespace dect2 {
 
 namespace {
-constexpr int kFft = 1024;
+constexpr int kFft = 8192;   // fine enough to zoom into
 }
 
 struct KaalRtlInput::Impl {
@@ -102,7 +102,7 @@ struct KaalRtlInput::Impl {
                 fft.forward(x.data());
                 for (int k = 0; k < kFft; k++) acc[(k + kFft / 2) % kFft] += std::norm(x[k]);
                 blk.clear();
-                if (++accN >= 8) {
+                if (++accN * (double)kFft >= ts.sampleRate / 16) {   // about 16 pictures a second at any sample rate
                     std::lock_guard<std::mutex> lk(mu);
                     spec.resize(kFft);
                     for (int k = 0; k < kFft; k++) spec[k] = 10.f * std::log10(acc[k] / accN / (float)(kFft * kFft) + 1e-12f);

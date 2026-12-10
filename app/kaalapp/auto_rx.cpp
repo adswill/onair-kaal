@@ -283,7 +283,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.kind = AutoKind::Music; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
         v.quality = qualityText(k);
-        v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;
+        v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
         if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) v.format = k.slotInfo[(size_t)k.selected].format;
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) {

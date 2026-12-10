@@ -33,10 +33,10 @@ namespace kaalapp {
 
 void drawKaalmTx(AppState& s);
 void drawVoiceData(AppState& s);   // ui.cpp
-LiveAudioSource& liveInput();      // live_audio_ui.cpp
-void drawLiveInput(AppState& s);
-void stopLiveInput();
-std::string liveInputDevice();
+LiveAudioSource& liveInput(int station);      // live_audio_ui.cpp
+void drawLiveInput(AppState& s, int station);
+void stopLiveInput(int station);
+std::string liveInputDevice(int station);
 int linkTestState();   // ui.cpp: 1 the SimTX link tab found SimTX, 2 it did not, 0 not tested
 
 namespace {
@@ -49,7 +49,7 @@ struct Panel {
     std::string msg, saved;
     bool loaded = false;
     bool restart = false;   // a remote change that needs the broadcast started again
-    int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input (station A only)
+    int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
 };
 
 std::string path() { return configDir() + "/kaalm_tx.txt"; }
@@ -108,11 +108,11 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
-        if (i == 0 && P.src[0] == 1) {
-            LiveAudioSource& lv = liveInput();
+        if (P.src[i] == 1) {
+            LiveAudioSource& lv = liveInput(i);
             std::string err;
-            if (!lv.capturing() && !s.mute && !lv.startCapture(liveInputDevice(), err)) { P.msg = "Live input: " + err; break; }
-            c.slot[0].source = std::shared_ptr<IAudioSource>(&lv, [](IAudioSource*) {});   // the shared input outlives the run
+            if (!lv.capturing() && !s.mute && !lv.startCapture(liveInputDevice(i), err)) { P.msg = "Live input: " + err; break; }
+            c.slot[i].source = std::shared_ptr<IAudioSource>(&lv, [](IAudioSource*) {});   // the input outlives the run
             continue;
         }
         // every station gets a song list, empty ones too: songs can be added while on air
@@ -481,19 +481,21 @@ void drawKaalmTx(AppState& s) {
                     ImGui::Checkbox("Mono (clearer sound at low bitrates)", &s.settings.kaalmSlots[i].mono);
                 } else ImGui::TextDisabled("Mono (this bitrate is always mono)");
             }
-            if (i == 0) {
+            ImGui::PushID(i);
+            {
                 ImGui::BeginDisabled(run);
-                bool liveOn = P.src[0] == 1;
-                if (ImGui::Checkbox("Live input instead of songs", &liveOn) && !liveOn) stopLiveInput();   // back to songs: the microphone is closed
-                P.src[0] = liveOn ? 1 : 0;
+                bool liveOn = P.src[i] == 1;
+                if (ImGui::Checkbox("Live input instead of songs", &liveOn) && !liveOn) stopLiveInput(i);   // back to songs: the input is closed
+                P.src[i] = liveOn ? 1 : 0;
                 ImGui::EndDisabled();
             }
-            if (i == 0 && P.src[0] == 1) {
-                drawLiveInput(s);
+            if (P.src[i] == 1) {
+                drawLiveInput(s, i);
             } else {
                 const PlaylistStatus st = liveStatus(i);
                 drawSongs(s.settings.kaalmSlots[i], 2 + i, live(i) ? &st : nullptr, false, 3.f);
             }
+            ImGui::PopID();
             ImGui::EndChild();
             ImGui::EndTabItem();
         }

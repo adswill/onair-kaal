@@ -404,6 +404,39 @@ int main(int argc, char** argv) {
         x.insert(x.end(), 48000 * 5, 0.f);
         for (size_t at = 0; at < x.size(); at += 8192) rx.feed(x.data() + at, std::min<size_t>(8192, x.size() - at));   // in blocks, as live reception does
         CHECK(rx.audioChannels(0) == 1 && rx.audioChannels(1) == 2);
+        // the constellation view: points for each station, at about unit power
+        const auto pts = rx.constellation();
+        CHECK(pts && pts->size() == 2);
+        if (pts) for (const auto& one : *pts) {
+            double pw = 0;
+            for (const auto& z : one) pw += std::norm(z);
+            CHECK(one.size() > 100 && one.size() <= 600 && pw / one.size() > 0.5 && pw / one.size() < 2.0);
+        }
+    }
+    if (part("rx")) {   // every station can have its own live input: all of them are started, read and stopped
+        struct Live : IAudioSource {
+            std::atomic<int> began{0}, ended{0};
+            std::atomic<size_t> got{0};
+            size_t read(float* out, size_t frames) override { std::fill(out, out + frames * 2, 0.1f); got += frames; return frames; }
+            int sampleRate() const override { return 48000; }
+            int channels() const override { return 2; }
+            bool isLive() const override { return true; }
+            double readySeconds() const override { return 1000; }
+            void beginLive() override { began++; }
+            void endLive() override { ended++; }
+        };
+        auto a = std::make_shared<Live>(), b = std::make_shared<Live>(), c3 = std::make_shared<Live>();
+        KaalmTxConfig c;
+        c.profile = dect2::kaalm::widthProfileId(3, 3, dect2::kaalm::SignalVariant::Strong);
+        c.slot[0].source = a; c.slot[1].source = b; c.slot[2].source = c3;
+        c.slotB = true;
+        c.toWav = true; c.wavPath = dir + "/kaalm_tx_lives.wav"; c.seconds = 9.6;
+        KaalmTxController ctl;
+        std::string err;
+        CHECK(ctl.start(c, err));
+        CHECK(wait(ctl));
+        ctl.stop();
+        for (const auto& s : {a, b, c3}) CHECK(s->began == 1 && s->ended >= 1 && s->got > 48000 * 4);
     }
     if (part("rx")) {   // the song guide of the controller reaches a receiver: clock, track N of M, the next titles, over several segments (the carousel continues)
         KaalmTxConfig c;

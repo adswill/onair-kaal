@@ -41,6 +41,7 @@ struct TxSettings {
 };
 
 struct RxSettings {
+    double sampleRateHz = 250000;   // how much spectrum the radio delivers
     int directSampling = 0;     // rtl_tcp direct sampling: 0 off, 1 I branch, 2 Q branch
     double upconverterMhz = 0;  // the radio is tuned to the shown frequency + this
     // the shown frequency range, MHz: 0.1 .. 28.8 with direct sampling, 0.01 .. (1766 - offset) with an upconverter, else the tuner's 24 .. 1766

@@ -74,6 +74,9 @@ public:
     void feedBaseband(const std::complex<float>* iq, size_t n);
 
     const KaalmStatus& status() const;
+    // The received data points of each station (equalised cells, unit average power), from the last good superframe: what a constellation
+    // view draws. At most 600 per station, spread over the frame. Empty until the first good superframe.
+    std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> constellation() const;
     // Decoded audio of a slot (default: the selected one) since the last call; interleaved samples at 48 kHz.
     std::vector<float> takeAudio(int slot = -1);
     int audioChannels(int slot = -1) const;     // 0 until the first control block of the slot was read

@@ -4,6 +4,8 @@
 // onair-kaal receive view: the spectrum and waterfall with the decode box, click to tune, a frequency readout under the cursor.
 #pragma once
 #include "station_view.h"
+#include <complex>
+#include <string>
 #include <vector>
 
 struct Waterfall;
@@ -18,12 +20,13 @@ struct In {
     int state = 0;                              // 0 no input, 1 searching, 2 locked
     const std::vector<kaalapp::StationView>* stations = nullptr;   // the multi-station receiver's stations: a box each (the manual box is hidden while there are some)
     float minDb = -100, maxDb = -32, height = 300;
+    float zoom = 1.f;                           // 1: the whole span; 2: the middle half, around the tuned frequency; ...
 };
 struct Out {
     bool tune = false;       // the user clicked: tune to newHz
     double newHz = 0;
-    bool stepChanged = false;
-    double newStepHz = 0;    // the wheel changed the step
+    bool zoomChanged = false;
+    float newZoom = 1.f;     // the wheel over the spectrum zooms
     int pickId = -1;         // the user clicked the box of this station
 };
 
@@ -41,6 +44,13 @@ struct Box { double lo, hi, centre; };
 Box ghostBox(double hz, double boxHz);
 // hz rounded to 1 Hz: the only rounding a click or drag applies.
 double exactHz(double hz);
+constexpr float kMaxZoom = 64.f;
+// The zoom after turning the wheel by `notches` (up: closer), kept within 1 .. kMaxZoom.
+float zoomAfterWheel(float zoom, float notches);
 Out draw(const In& in);
+
+// One small constellation plot per station in a row that wraps; `names` may be shorter than `points`. The chosen one is outlined.
+// Returns the station clicked, or -1.
+int drawConstellations(const std::vector<std::vector<std::complex<float>>>& points, const std::vector<std::string>& names, int selected);
 
 }  // namespace rxview

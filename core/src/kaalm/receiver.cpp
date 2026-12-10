@@ -41,6 +41,8 @@ struct KaalmReceiver::Impl {
     std::vector<std::complex<float>> osc;
     int frameSamples = 0;
     int aidedPasses = 1;
+    std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> points;
+    std::vector<uint8_t> pointSlot;   // which station each cell of a frame belongs to
 
     explicit Impl(ProfileId id) : p(profileById(id)), oc((requireAvailable(p), ofdmConfigFor(p))) {
         stream.reset(new OfdmStream(oc));
@@ -180,6 +182,21 @@ struct KaalmReceiver::Impl {
         }
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
         for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel);
+        keepPoints(f.frame.eqCells);
+    }
+
+    void keepPoints(const std::vector<std::complex<float>>& cells) {
+        if (cells.empty()) return;
+        if (pointSlot.size() != cells.size()) pointSlot = slotOfCells(cells.size(), p.slots);
+        std::vector<size_t> have((size_t)p.slots, 0), taken((size_t)p.slots, 0);
+        for (uint8_t s : pointSlot) have[s]++;
+        auto out = std::make_shared<std::vector<std::vector<std::complex<float>>>>((size_t)p.slots);
+        std::vector<size_t> seen((size_t)p.slots, 0);
+        for (size_t i = 0; i < cells.size(); i++) {
+            const size_t s = pointSlot[i], step = std::max<size_t>(1, have[s] / 600);
+            if (seen[s]++ % step == 0 && (*out)[s].size() < 600) (*out)[s].push_back(cells[i]);
+        }
+        points = out;
     }
 
     void pump() {
@@ -239,6 +256,7 @@ void KaalmReceiver::feedBaseband(const std::complex<float>* iq, size_t n) {
 }
 
 const KaalmStatus& KaalmReceiver::status() const { return p_->st; }
+std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> KaalmReceiver::constellation() const { return p_->points; }
 
 std::vector<float> KaalmReceiver::takeAudio(int slot) {
     SlotRx& s = p_->slotAt(slot);
