@@ -1,0 +1,59 @@
+# OnAir KAAL
+
+OnAir KAAL broadcasts audio over software-defined radio. It sends and receives KAAL, an open modulation for music and speech.
+
+- **Stations from 1 to 72 kbit/s**, each in a strong-signal and a weak-signal variant. Pick a strong variant for a good link and a weak one to reach further.
+- **1 to 8 stations in one signal.** Every station has its own audio, name and song guide.
+- **KAVA audio codec.** Audio is coded with KAVA, a closed-source library that comes with the program (see [Licence and credits](#licence-and-credits)).
+- **Transmit** through a SimTX link: the program makes the IQ signal and sends it to a SimTX server.
+- **Receive** through `rtl_tcp`: connect to an RTL-SDR server and the receiver finds the signal and its layout by itself (auto-detecting receiver). The Receive page shows a spectrum and waterfall, every station of the signal, what is playing on each one now, and its song guide.
+
+## Download
+
+Get the package for your computer from the Releases page of this repository: `onair-kaal-<version>-macos-arm64.zip`, `onair-kaal-<version>-linux-x86_64.tar.gz` or `onair-kaal-<version>-windows-x86_64.zip`. `SHA256SUMS` lets you check the download.
+
+| System | Start it |
+|---|---|
+| macOS (Apple silicon) | Unzip, drag `OnAir KAAL.app` to Applications. The app is not notarised: the first time, right-click it, choose **Open**, then **Open** again. If macOS offers no Open button: try once, then System Settings > Privacy & Security > **Open Anyway**. |
+| Linux (x86_64) | `tar xzf onair-kaal-*-linux-x86_64.tar.gz`, then run `onair-kaal-*/onair-kaal`. All libraries are inside the folder. |
+| Windows (x86_64) | Unzip and run `onair-kaal.exe`. If SmartScreen warns, choose **More info**, then **Run anyway**. |
+
+## Quick start
+
+**Transmit**
+
+1. Open the **SimTX link** tab and enter the address of your SimTX server. The default, `127.0.0.1:1234`, is a placeholder: use your own.
+2. Open the **Transmit** tab, pick a profile (the bit rate of the stations and how many there are, 1 to 8), and choose the audio of each station: a file or the microphone.
+3. Press **Start**.
+
+**Receive**
+
+1. Start `rtl_tcp` for your RTL-SDR (for example `rtl_tcp -a 127.0.0.1`), or use a server on your network.
+2. Open the **Receive** tab, enter the server address and the frequency, and press **Connect**.
+3. The receiver detects the signal by itself. The stations of the signal are listed with what each one is playing now and its song guide.
+
+Audio files that can be sent: WAV, MP3, FLAC, Ogg (Vorbis and Opus). Sending is never blocked by the program; check what you are allowed to transmit where you are.
+
+## Build from source
+
+```
+./build-kaal.sh
+```
+
+The script checks the tools, says what to install if something is missing, builds the program and runs the tests. Options: `--quick` (program and fast tests only), `--package` (make the release package, needs the audio-only FFmpeg below), `--clean`, `--no-test`. `KAAL_JOBS=2` limits the build jobs. The program is `build-kaal/onair-kaal` (`onair-kaal --version` shows the version and notices).
+
+- macOS: `brew install cmake ninja pkg-config ffmpeg glfw`
+- Linux: the script prints the packages for Debian/Ubuntu, Fedora and Arch.
+- Windows: run `build-kaal.bat`. It installs the tools it needs in MSYS2 (install [MSYS2](https://www.msys2.org) first) and starts the script.
+
+Release packages use their own audio-only, LGPL-only FFmpeg, built by `tools/ffmpeg-audio-only.sh`; the release workflow in `.github/workflows/release.yml` shows the whole sequence.
+
+Self-check without a window or sound: `ONAIR_KAAL_CONFIG_DIR=/tmp/kaal-try build-kaal/onair-kaal --hidden --mute --quit-after 2`. Settings live in `~/Library/Application Support/onair-kaal` (macOS), `~/.config/onair-kaal` (Linux) and `%APPDATA%\onair-kaal` (Windows).
+
+## Licence and credits
+
+GNU GPL v3 or later ([LICENSE](LICENSE)) with the additional attribution term of [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md). Credits and licences of the included libraries (Dear ImGui, RNNoise, miniaudio, stb, GLFW, FFmpeg, fonts): [THIRD_PARTY.md](THIRD_PARTY.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+> Based on OnAir by Kristijonas Adomaitis - https://on-air.dev
+
+The KAVA audio codec library ([kava/](kava/)) is closed-source and not under the GPL: all rights reserved, it may be distributed as part of KAAL ([LICENSE-KAVA](LICENSE-KAVA)). [KAAL-EXCEPTION.md](KAAL-EXCEPTION.md) gives permission to link this program with it.

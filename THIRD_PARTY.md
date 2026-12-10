@@ -1,0 +1,31 @@
+# Third-party code and credits
+
+This repository is GPL v3 or later (LICENSE). Every third-party piece copied into it, or linked at build time, is listed here.
+
+| Name | Licence | Where | How | GPL-3 compatible |
+|---|---|---|---|---|
+| Dear ImGui (Omar Cornut and contributors) | MIT (`third_party/imgui/LICENSE.txt`, `LICENSES/MIT.txt`) | `third_party/imgui` (core, widgets, GLFW / Metal / OpenGL3 back ends, `onair_wheel.h` is OnAir's own) | vendored, compiled in | yes |
+| stb_image, stb_image_write (Sean Barrett) | public domain or MIT (the licence text is at the end of each file) | `third_party/stb` | vendored, compiled in (picture loading for the Transmit page) | yes |
+| stb_truetype, stb_rect_pack, stb_textedit (Sean Barrett) | public domain or MIT | `third_party/imgui/imstb_*.h` (ship with ImGui) | vendored | yes |
+| RNNoise (Xiph.Org, Mozilla, Jean-Marc Valin) | BSD-3-Clause (`third_party/rnnoise/COPYING`, authors in `AUTHORS`) | `third_party/rnnoise`, two small local edits in `src/denoise.c` (see `README-OnAir.md`) | vendored, compiled in | yes |
+| miniaudio (David Reid) | public domain or MIT-0 (notice inside `miniaudio.h`) | `third_party/miniaudio/miniaudio.h`, Linux and Windows sound only | vendored | yes |
+| Inter (The Inter Project Authors) | SIL OFL 1.1 (`LICENSES/OFL-1.1.txt`) | `third_party/fonts/Inter-*.ttf`, embedded in `app/ui/typo_fonts.inc` | subset, embedded | yes (bundling in a GPL program is allowed; copyright line in `third_party/fonts/README.md`) |
+| JetBrains Mono (The JetBrains Mono Project Authors) | SIL OFL 1.1 | `third_party/fonts/JetBrainsMono-*.ttf`, embedded in `app/ui/typo_fonts.inc` | subset, embedded | yes |
+| GLFW (Marcus Geelnard, Camilla Löwy) | zlib (`LICENSES/Zlib.txt`) | not copied; the release packages ship the GLFW shared library | linked (pkg-config) | yes |
+| FFmpeg 9.1: libavformat, libavcodec, libavutil, libswresample (the FFmpeg developers) | LGPL-2.1-or-later (`COPYING.LGPLv2.1`, `LICENSE.md`, `FFMPEG-BUILD.txt` in `licenses/ffmpeg/` of every package) | not copied; the release packages ship an unmodified, audio-only, LGPL-only build (no GPL, no non-free parts, no network, no video; decoders for WAV/AIFF PCM, MP3, FLAC, Vorbis and Opus only) | linked as shared libraries (pkg-config) | yes (LGPL-2.1+ allows use in GPL-3+) |
+| MinGW-w64 winpthreads and runtime DLLs (MinGW-w64 project) | MIT-style (winpthreads licence, copied into the package when the DLL is bundled) | Windows package only, if a DLL needs it | shipped next to `onair-kaal.exe` | yes |
+| Apple system frameworks (Cocoa, Metal, CoreAudio, Accelerate, ...) | system | not copied | linked on macOS | system library exception |
+
+No part is known to be incompatible with GPL-3. A few files were rewritten so that every line has one author (see [CONTRIBUTORS-NOTE.md](CONTRIBUTORS-NOTE.md)); they are under this repository's GPL-3-or-later terms.
+
+## FFmpeg: source and replacing the libraries
+
+The FFmpeg libraries are LGPL-2.1-or-later and are linked dynamically, so you can use your own build instead:
+
+- **Source:** https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`). The packages contain it unmodified.
+- **Exact build:** `tools/ffmpeg-audio-only.sh` in this repository downloads that tarball, checks the checksum, configures it (`--enable-shared --disable-gpl --disable-nonfree --disable-autodetect --disable-everything` plus the listed demuxers and decoders) and installs it. The configure line of each package is also in `licenses/ffmpeg/FFMPEG-BUILD.txt`.
+- **Relink:** build FFmpeg 9.1 (or another build with the same library major versions) yourself, then replace the library files in the package: `lib/libav*` and `lib/libswresample*` (Linux), `OnAir KAAL.app/Contents/Frameworks/libav*.dylib` and `libswresample*.dylib` (macOS; re-sign the app with `codesign --force --sign - "OnAir KAAL.app"`), `avcodec-*.dll`, `avformat-*.dll`, `avutil-*.dll`, `swresample-*.dll` (Windows). Or build this program yourself against your FFmpeg: `KAAL_FFMPEG_PREFIX=/your/prefix ./build-kaal.sh`.
+
+## KAVA audio codec library
+
+`kava/include/kava.h` and `kava/lib/<platform>/libkava.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAVA](LICENSE-KAVA). Linking permission: [KAAL-EXCEPTION.md](KAAL-EXCEPTION.md).

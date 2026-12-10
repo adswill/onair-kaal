@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// The arithmetic of the frequency readout (ui2_widgets.cpp freqDigitsImpl): thirteen digits, each one a place of ten, changed by a
+// No ImGui here, so tests/general40/test_general_layout.cpp checks it.
+#pragma once
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
+namespace fdigits {
+
+constexpr int kDigits = 13;   // up to 1000 GHz (10^12 Hz)
+
+// the place of digit i (0 = the leftmost): 10^12 ... 1
+inline long long placeOf(int i) {
+    long long p = 1;
+    for (int k = 0; k < kDigits - 1 - i; k++) p *= 10;
+    return p;
+}
+inline int digitAt(long long hz, int i) { return (int)((hz / placeOf(i)) % 10); }
+
+// the change that makes digit i read k (typing k over it): the other digits stay
+inline long long typeDelta(long long hz, int i, int k) { return (long long)(k - digitAt(hz, i)) * placeOf(i); }
+
+// Typing over a hovered digit (the kaal app's readout): digit pos becomes k and the cursor moves one digit right; the cursor stays on the last digit
+// (no wrap). The decimal point is not a digit, so it is skipped by construction. first/last are the readout's first and last digit index.
+struct TypeResult { long long hz; int next; };
+inline TypeResult typeOver(long long hz, int pos, int k, int first, int last) {
+    return {hz + typeDelta(hz, pos, k), std::min(last, pos + 1)};
+}
+// Left/Right/Backspace: move the cursor by dir (-1 or 1), clamped to [first, last]
+inline int moveCursor(int pos, int dir, int first, int last) { return std::min(last, std::max(first, pos + dir)); }
+
+// wheel input: a mouse notch is 1.0; a trackpad sends small values that add up. Returns the whole steps now and keeps the rest in acc.
+inline int wheelSteps(float& acc, float wheel) {
+    acc += wheel;
+    const int s = (int)acc;
+    acc -= (float)s;
+    return s;
+}
+
+// the frequency after a change of delta Hz, in MHz, kept inside [loMhz, hiMhz] (a step past 0 or past the top stops there)
+inline double applyMhz(long long hz, long long delta, double loMhz, double hiMhz) { return std::min(hiMhz, std::max(loMhz, (double)(hz + delta) / 1e6)); }
+
+// The tuning step as small text beside the readout: "12.5 kHz", "15 kHz", "100 Hz", "1 MHz"
+inline std::string stepText(double hz) {
+    char b[32];
+    if (hz >= 1e6) snprintf(b, sizeof b, "%.4g MHz", hz / 1e6);
+    else if (hz >= 1e3) snprintf(b, sizeof b, "%.4g kHz", hz / 1e3);
+    else snprintf(b, sizeof b, "%.4g Hz", hz);
+    return b;
+}
+
+}  // namespace fdigits

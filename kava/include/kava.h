@@ -1,0 +1,194 @@
+/* SPDX-License-Identifier: LicenseRef-KAVA
+ * Copyright (C) 2026 Kristijonas Adomaitis. All rights reserved.
+ *
+ * KAVA audio codec, public C interface: the KM2 layered music codec, the KV4 voice codec and the two legacy KAAL voice codecs.
+ *
+ * Rules for every function: no C++ types or exceptions cross this boundary. Handles are opaque; create returns NULL on failure,
+ * destroy accepts NULL. A handle may be used by one thread at a time. Functions returning int give KAVA_OK (0) or a value >= 0
+ * on success and a negative KAVA_ERR_* code on failure.
+ */
+#ifndef KAVA_H
+#define KAVA_H
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Changes whenever a struct, a function signature or a bit stream changes. Check kava_abi_version() == KAVA_ABI_VERSION at start. */
+#define KAVA_ABI_VERSION 1
+int kava_abi_version(void);
+
+#define KAVA_OK 0
+#define KAVA_ERR_ARG (-1)       /* null pointer, bad config or value out of range */
+#define KAVA_ERR_INTERNAL (-2)  /* out of memory or another internal failure */
+#define KAVA_ERR_BUFFER (-3)    /* output buffer too small */
+
+/* ---------------------------------------------------------------- music (KM2) ------------------------------------------------ */
+/* One group is 40 ms. Layer k of a group is one packet of exactly layer_bytes[k] bytes; more layers refine the sound. */
+#define KAVA_MUSIC_MAX_LAYERS 6
+#define KAVA_MUSIC_PROFILE_STD 0
+#define KAVA_MUSIC_PROFILE_HI 1
+#define KAVA_MUSIC_NUM_TABLES 19 /* layer table ids are 1 .. 19 */
+
+typedef struct kava_music_config {
+    int32_t profile;       /* KAVA_MUSIC_PROFILE_* */
+    int32_t channels;      /* 1 or 2 */
+    int32_t internal_rate; /* 24000 or 32000; 8000 / 6000 for the narrowest tables */
+    int32_t io_rate;       /* sample rate of the PCM going in and out */
+    int32_t num_layers_override; /* > 0: use the two arrays below instead of the profile's table */
+    int32_t layer_bytes_override[KAVA_MUSIC_MAX_LAYERS];   /* bytes per 40 ms */
+    int32_t layer_hi_band_override[KAVA_MUSIC_MAX_LAYERS]; /* top band of each layer, 0 = the profile's value */
+    int32_t band_limit;  /* > 0: only the first band_limit bands exist */
+    int32_t voice_core;  /* 0/1: one layer carrying the voice codec */
+    int32_t long_blocks; /* 0/1: long transform (tables 12-19) */
+} kava_music_config;
+
+typedef struct kava_music_info {
+    int32_t num_layers;
+    int32_t layer_bytes[KAVA_MUSIC_MAX_LAYERS];
+    int32_t layer_hi_band[KAVA_MUSIC_MAX_LAYERS];
+    int32_t num_bands;
+    int32_t block_n; /* long MDCT hop (20 ms) */
+    int32_t short_n;
+    int32_t group_bytes; /* all layers; one byte per 40 ms = 0.2 kbit/s */
+} kava_music_info;
+
+/* Defaults: Std profile, stereo, 24000 internal, 48000 io, no overrides. */
+void kava_music_config_init(kava_music_config* c);
+/* Layered table with a 28 byte base layer and total_bytes per 40 ms over three layers (usual values: 120 and 40). */
+int kava_music_layered_base28(kava_music_config* c, int total_bytes, int top_band);
+/* Applies layer table 1 .. 19. KAVA_ERR_ARG (config untouched) for an unknown id. */
+int kava_music_apply_layer_table(kava_music_config* c, int table_id);
+int kava_music_layer_table_bytes(int table_id); /* 0 for an unknown id */
+int kava_music_config_valid(const kava_music_config* c); /* 1 or 0 */
+/* Layer count, layer sizes and top bands of a config. */
+int kava_music_get_info(const kava_music_config* c, kava_music_info* out);
+
+typedef struct kava_music_encoder kava_music_encoder;
+typedef struct kava_music_groups kava_music_groups; /* the packets of one encode call */
+kava_music_encoder* kava_music_encoder_create(const kava_music_config* c);
+void kava_music_encoder_destroy(kava_music_encoder* e);
+/* pcm: n_values interleaved samples in [-1,1] at io_rate (frames * channels). Encodes the whole buffer; NULL on failure. */
+kava_music_groups* kava_music_encode(kava_music_encoder* e, const float* pcm, size_t n_values);
+size_t kava_music_groups_count(const kava_music_groups* g);
+/* Packet of one layer of one group, valid until the groups object is destroyed. NULL (and *len 0) when out of range. */
+const uint8_t* kava_music_groups_packet(const kava_music_groups* g, size_t group, int layer, size_t* len);
+void kava_music_groups_destroy(kava_music_groups* g);
+
+typedef struct kava_music_decoder kava_music_decoder;
+/* num_frames: samples per channel to emit in total, -1 = everything decoded. */
+kava_music_decoder* kava_music_decoder_create(const kava_music_config* c, long long num_frames);
+void kava_music_decoder_destroy(kava_music_decoder* d);
+/* Decodes one group. layers[k] / sizes[k] is the packet of layer k; NULL or size 0 means that layer was lost (layers above it
+ * are then ignored; without layer 0 the group is concealed). n_layers 0 conceals a whole group. */
+int kava_music_decode_group(kava_music_decoder* d, const uint8_t* const* layers, const size_t* sizes, int n_layers);
+/* Flushes the tail at the end of a stream. */
+int kava_music_decoder_finish(kava_music_decoder* d);
+/* Decoded interleaved values waiting to be read. */
+size_t kava_music_decoder_available(const kava_music_decoder* d);
+/* Moves up to cap values into out and returns how many. */
+size_t kava_music_decoder_read(kava_music_decoder* d, float* out, size_t cap);
+
+/* ---------------------------------------------------------------- voice (KV4) ------------------------------------------------ */
+#define KAVA_VOICE_K4_8 0
+#define KAVA_VOICE_K6_0 1
+#define KAVA_VOICE_K8_0 2
+#define KAVA_VOICE_HQ12 3
+#define KAVA_VOICE_HQ16 4
+#define KAVA_VOICE_K3_2 5
+
+#define KAVA_VOICE_SPEECH 0
+#define KAVA_VOICE_SID 1
+#define KAVA_VOICE_NO_DATA 2
+
+/* Damaged importance classes, from the container's per-class checks. */
+#define KAVA_VOICE_BAD_A 1u
+#define KAVA_VOICE_BAD_B 2u
+#define KAVA_VOICE_BAD_C 4u
+
+typedef struct kava_voice_config {
+    int32_t sample_rate; /* 8000 or 16000 */
+    int32_t frame_ms;    /* 20 or 40 */
+    int32_t profile;     /* KAVA_VOICE_K* / HQ* */
+    int32_t payload_bits; /* 0: the profile's budget */
+    int32_t dtx;
+    int32_t noise_suppress;
+    int32_t postfilter;
+    int32_t enhance; /* -1 auto, 0 off, 1 on */
+    uint32_t enhance_stages;
+    int32_t in_band_type; /* fixed-size containers: the first bit tells speech from SID */
+} kava_voice_config;
+
+typedef struct kava_voice_info {
+    int32_t frame_samples;
+    int32_t payload_bits, payload_bytes;
+    int32_t sid_bits, sid_bytes;
+    int32_t class_bits[3];
+    int32_t pad_bits;
+    int32_t delay_samples;
+} kava_voice_info;
+
+/* Defaults: 16000 Hz, 20 ms, 6.0 kbit/s, DTX and postfilter on, enhancer auto. */
+void kava_voice_config_init(kava_voice_config* c);
+int kava_voice_config_valid(const kava_voice_config* c); /* 1 or 0 */
+/* Profile info of a configuration. */
+int kava_voice_get_info(const kava_voice_config* c, kava_voice_info* out);
+int kava_voice_profile_bits(int profile);          /* speech bits per 20 ms, 0 for an unknown profile */
+const char* kava_voice_profile_name(int profile);  /* "6.0" etc, "" for an unknown profile */
+/* The frame type a payload length stands for (a KAVA_VOICE_* type), or KAVA_ERR_ARG for any other length. */
+int kava_voice_type_of_length(const kava_voice_config* c, size_t nbytes);
+
+typedef struct kava_voice_encoder kava_voice_encoder;
+kava_voice_encoder* kava_voice_encoder_create(const kava_voice_config* c);
+void kava_voice_encoder_destroy(kava_voice_encoder* e);
+void kava_voice_encoder_reset(kava_voice_encoder* e);
+/* pcm: frame_samples samples. Writes the frame to out (*len bytes, 0 for NO_DATA) and returns its type. cap must be at least
+ * max(payload_bytes, sid_bytes). */
+int kava_voice_encode(kava_voice_encoder* e, const int16_t* pcm, uint8_t* out, size_t cap, size_t* len);
+
+typedef struct kava_voice_decoder kava_voice_decoder;
+kava_voice_decoder* kava_voice_decoder_create(const kava_voice_config* c);
+void kava_voice_decoder_destroy(kava_voice_decoder* d);
+void kava_voice_decoder_reset(kava_voice_decoder* d);
+/* Writes frame_samples samples to pcm. type SPEECH with data NULL is a lost frame (concealed); type NO_DATA gives comfort noise.
+ * bad_classes: 0 or a mask of KAVA_VOICE_BAD_*. */
+int kava_voice_decode(kava_voice_decoder* d, int type, const uint8_t* data, size_t nbytes, int16_t* pcm, uint32_t bad_classes);
+
+/* ---------------------------------------------------------------- legacy KAAL codecs ----------------------------------------- */
+/* 16 kHz mono, 20 ms frames of 320 samples. Bits are one per byte (0 or 1). Decoder output lags by 320 samples. */
+#define KAVA_LEGACY_FRAME 320
+#define KAVA_LEGACY_DELAY 320
+#define KAVA_LEGACY_V1_BITS 320
+#define KAVA_LEGACY_V3_MAX_BITS 640
+
+/* Version 1 (16 kbit/s). encode writes kava_legacy_v1_encoded_bits(n) bytes: (ceil(n / 320) + 1) frames. */
+size_t kava_legacy_v1_encoded_bits(size_t n_samples);
+int kava_legacy_v1_encode(const int16_t* pcm, size_t n_samples, uint8_t* bits, size_t cap);
+typedef struct kava_legacy_v1_decoder kava_legacy_v1_decoder;
+kava_legacy_v1_decoder* kava_legacy_v1_decoder_create(void);
+void kava_legacy_v1_decoder_destroy(kava_legacy_v1_decoder* d);
+void kava_legacy_v1_decoder_reset(kava_legacy_v1_decoder* d);
+/* bits: 320 bytes, or NULL for a lost frame. pcm receives 320 samples. */
+int kava_legacy_v1_decoder_push(kava_legacy_v1_decoder* d, const uint8_t* bits, int16_t* pcm);
+
+/* Version 3: 12, 16, 24 or 32 kbit/s. */
+int kava_legacy_v3_valid_bitrate(int kbit); /* 1 or 0 */
+size_t kava_legacy_v3_frame_bits(int kbit); /* 0 for an invalid bitrate */
+/* The bitrate named by the first two bits of a frame (reads bits[0] and bits[1]). */
+int kava_legacy_v3_bitrate_of_header(const uint8_t* bits);
+size_t kava_legacy_v3_encoded_bits(int kbit, size_t n_samples);
+int kava_legacy_v3_encode(int kbit, const int16_t* pcm, size_t n_samples, uint8_t* bits, size_t cap);
+typedef struct kava_legacy_v3_decoder kava_legacy_v3_decoder;
+/* kbit 0 accepts any profile. */
+kava_legacy_v3_decoder* kava_legacy_v3_decoder_create(int kbit);
+void kava_legacy_v3_decoder_destroy(kava_legacy_v3_decoder* d);
+void kava_legacy_v3_decoder_reset(kava_legacy_v3_decoder* d);
+/* bits: nbits bytes, or NULL for a lost frame. pcm receives 320 samples. Returns the frame's bitrate, 0 when it was concealed. */
+int kava_legacy_v3_decoder_push(kava_legacy_v3_decoder* d, const uint8_t* bits, size_t nbits, int16_t* pcm);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

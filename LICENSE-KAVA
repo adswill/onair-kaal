@@ -1,0 +1,12 @@
+KAVA audio codec library
+Copyright (C) 2026 Kristijonas Adomaitis. All rights reserved.
+
+This licence covers kava/include/kava.h and the compiled libraries under
+kava/lib/. They are not covered by the GNU General Public License.
+
+The compiled library (libkava) and its header (kava.h) may be distributed, free
+of charge, as part of KAAL. This does not grant any right to the source code, to
+use the library in other software, or to distribute it on its own.
+
+No other permission is granted without the written permission of the copyright
+holder.
