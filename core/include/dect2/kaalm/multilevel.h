@@ -23,6 +23,9 @@ namespace dect2::kaalm {
 
 // Balanced pseudo-random assignment of the layout's data cells (in code-cell order) to slots: slot of cell j. Deterministic.
 std::vector<uint8_t> slotOfCells(size_t numCells, int slots);
+// The same for stations of different size: slot s gets a share of the cells in proportion to weights[s] (its width in carriers), spread evenly
+// over the whole frame. Counts are within one cell of the exact share.
+std::vector<uint8_t> slotOfCellsWeighted(size_t numCells, const std::vector<int>& weights);
 
 class MultilevelMapper {
 public:

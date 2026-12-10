@@ -37,6 +37,30 @@ std::vector<uint8_t> slotOfCells(size_t numCells, int slots) {
     return r;
 }
 
+std::vector<uint8_t> slotOfCellsWeighted(size_t numCells, const std::vector<int>& weights) {
+    std::vector<uint8_t> r(numCells, 0);
+    int64_t total = 0;
+    for (int w : weights) total += w;
+    if (weights.size() <= 1 || total <= 0) return r;
+    // each cell goes to the station that is furthest behind its share; a fixed pseudo-random offset per station breaks up the pattern, so
+    // no station's cells line up with the pilot grid
+    uint64_t x = 0x4B41414D534C4F54ull;
+    std::vector<int64_t> owed(weights.size(), 0);
+    for (size_t i = 0; i < numCells; i++) {
+        size_t best = 0;
+        int64_t bestKey = INT64_MIN;
+        for (size_t s = 0; s < weights.size(); s++) {
+            owed[s] += weights[s];
+            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            const int64_t key = owed[s] * 4 + (int64_t)((x >> 20) % (uint64_t)total);
+            if (key > bestKey) { bestKey = key; best = s; }
+        }
+        owed[best] -= total;
+        r[i] = (uint8_t)best;
+    }
+    return r;
+}
+
 MultilevelMapper::MultilevelMapper(const BroadcastProfile& p, int slot) : p_(p), slot_(slot) {
     if (slot < 0 || slot >= p.slots) throw std::invalid_argument("kaalm: slot");
     const ProfileBudget b = computeBudget(p);
