@@ -22,6 +22,7 @@ AutoReceiver* kaalmRxDemo();                             // with ONAIR_KAALM_DEM
 std::vector<StationView> kaalmRxDemoStations();          // the demo as tuned stations: one signal, or two (four channels) with ONAIR_KAALM_DEMO=4; empty without the demo
 void setPicture(const unsigned char* rgba, int w, int h);   // the picture area (null: the placeholder)
 void drawSignalLine(const AutoView& v, bool on);        // one line under the spectrum: locked / searching, quality, "Needs about N dB, you have M dB"
-void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out);   // the "On air" panel (or "Searching...")
+void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out);   // what is playing: cover, title, progress, lyrics (nothing while searching)
+void drawStationTab(const AutoView& v);                           // about, schedule, links, weather, transmitter, songs played
 
 }  // namespace kaalapp

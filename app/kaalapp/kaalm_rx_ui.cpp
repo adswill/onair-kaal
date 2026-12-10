@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_rx_ui.h"
+#include "guide_ui.h"
 #include "app_state.h"
 #include "auto_rx.h"
 #include "kaal_style.h"
@@ -234,20 +235,26 @@ std::string& myPosition() {
     return pos;
 }
 
-// The lines around the one being sung, which stands out.
+void centred(const std::string& t, bool bright) {
+    const float w = ImGui::GetContentRegionAvail().x, tw = ImGui::CalcTextSize(t.c_str()).x;
+    if (tw < w) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (w - tw) * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(bright ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", t.c_str());
+    ImGui::PopStyleColor();
+}
+
+// The line being sung, large, between the one before and the two that follow.
 void drawLyrics(const Lyrics& l, double sec) {
-    ImGui::TextDisabled("Lyrics");
     const int now = l.lineAt(sec);
-    ImGui::PushTextWrapPos(0);
-    for (int i = std::max(0, now - 1); i < (int)l.lines.size() && i < std::max(0, now - 1) + 6; i++) {
-        if (i == now) ImGui::TextUnformatted(l.lines[(size_t)i].text.c_str());
-        else ImGui::TextDisabled("%s", l.lines[(size_t)i].text.c_str());
+    for (int i = now - 1; i <= now + 2; i++) {
+        const bool on = i == now;
+        ImGui::PushFont(nullptr, on ? 26.f : 19.f);
+        centred(i >= 0 && i < (int)l.lines.size() ? l.lines[(size_t)i].text : std::string(" "), on);
+        ImGui::PopFont();
     }
-    ImGui::PopTextWrapPos();
 }
 
 void drawStationInfo(const StationInfo& i) {
-    if (i.empty() || !ImGui::CollapsingHeader("Schedule, links, weather and location", ImGuiTreeNodeFlags_DefaultOpen)) return;
     if (!i.weather.empty()) ImGui::TextWrapped("Weather: %s", i.weather.c_str());
     const std::pair<const char*, const std::string*> links[] = {{"Website", &i.website}, {"Email", &i.email}, {"Social", &i.social}};
     for (const auto& l : links) {
@@ -289,18 +296,23 @@ void drawStationInfo(const StationInfo& i) {
     }
 }
 
+void drawStationTab(const AutoView& v) {
+    if (!v.broadcastName.empty()) { ImGui::PushFont(nullptr, 24.f); ImGui::TextUnformatted(v.broadcastName.c_str()); ImGui::PopFont(); }
+    if (!v.country.empty() || !v.language.empty()) ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
+    if (!v.bio.empty()) ImGui::TextWrapped("%s", v.bio.c_str());
+    if (v.info.empty() && v.bio.empty()) ImGui::TextDisabled("This station has not sent any information.");
+    else if (!v.info.empty()) { ImGui::Spacing(); drawStationInfo(v.info); }
+    Ui& u = U();
+    if (!u.played.empty()) {
+        ImGui::SeparatorText("Played so far");
+        for (size_t i = u.played.size(); i-- > 0;) { ImGui::TextDisabled("%s", u.played[i].first.c_str()); ImGui::SameLine(); ImGui::TextWrapped("%s", u.played[i].second.c_str()); }
+    }
+}
+
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     Ui& u = U();
-    ImFont* big = kaalapp::bigFont();
-    ImGui::BeginChild("##onair", ImVec2(0, std::max(ImGui::GetContentRegionAvail().y, 330.f)), ImGuiChildFlags_Borders);   // the page scrolls when the window is too low
-    ImDrawList* dl = ImGui::GetWindowDrawList();   // the child's own list
-    if (v.kind == AutoKind::Searching) {
-        ImGui::TextDisabled("%s", v.status.empty() ? "Searching..." : v.status.c_str());
-        if (!v.searchNote.empty()) ImGui::TextDisabled("%s", v.searchNote.c_str());
-        ImGui::TextDisabled("Tune to a station. The receiver finds out by itself what is on air.");
-        ImGui::EndChild();
-        return;
-    }
+    if (v.kind == AutoKind::Searching) return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
     // what is playing: the carrier's now-playing text, else the title of the slot that is playing
     std::string now = v.nowPlaying;
     if (now.empty() && (size_t)v.selected < v.stations.size()) now = v.stations[(size_t)v.selected].name;
@@ -355,80 +367,44 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
             for (const KaalmPicture& k : v.pictures)
                 if (k.owner == 0) { uploadStationPicture(k); break; }
     }
-    const float side = std::max(96.f, std::min(230.f, ImGui::GetContentRegionAvail().y - 40.f));
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float side = std::max(120.f, std::min(std::min(240.f, avail * 0.38f), ImGui::GetContentRegionAvail().y - 130.f));
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p, ImVec2(p.x + side, p.y + side), ImGui::GetColorU32(ImGuiCol_FrameBg), 6.f);
+    dl->AddRectFilled(p, ImVec2(p.x + side, p.y + side), ImGui::GetColorU32(ImGuiCol_FrameBg), 10.f);
     if (u.pic) {
         const float s = std::min(side / (float)u.picW, side / (float)u.picH);
         const float iw = (float)u.picW * s, ih = (float)u.picH * s;
         ImGui::SetCursorScreenPos(ImVec2(p.x + (side - iw) * 0.5f, p.y + (side - ih) * 0.5f));
         ImGui::Image(u.pic->texture(), ImVec2(iw, ih));
         ImGui::SetCursorScreenPos(p);
-        ImGui::Dummy(ImVec2(side, side));
     } else {
         const char* t = "No picture yet";
         const ImVec2 ts = ImGui::CalcTextSize(t);
-        dl->AddText(ImVec2(p.x + (side - ts.x) * 0.5f, p.y + side * 0.5f - ts.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), t);
-        const char* t2 = "waiting for the station";
-        const ImVec2 t2s = ImGui::CalcTextSize(t2);
-        dl->AddText(ImVec2(p.x + (side - t2s.x) * 0.5f, p.y + side * 0.5f + 4), ImGui::GetColorU32(ImGuiCol_TextDisabled), t2);
-        ImGui::Dummy(ImVec2(side, side));
+        dl->AddText(ImVec2(p.x + (side - ts.x) * 0.5f, p.y + (side - ts.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled), t);
     }
-    ImGui::SameLine(0, 14);
+    ImGui::Dummy(ImVec2(side, side));
+    ImGui::SameLine(0, 20);
     ImGui::BeginGroup();
-    const float colW = std::max(200.f, ImGui::GetContentRegionAvail().x);
-    const float top = ImGui::GetCursorScreenPos().y;
     const std::string name = !v.stationName.empty() ? v.stationName : !v.callsign.empty() ? v.callsign : "On air";
-    if (u.stationPic) { ImGui::Image(u.stationPic->texture(), ImVec2(32.f * u.stationPicW / u.stationPicH, 32.f)); ImGui::SameLine(0, 8); }
-    if (!v.broadcastName.empty()) ImGui::TextDisabled("%s", v.broadcastName.c_str()); else if (u.stationPic) ImGui::NewLine();
-    if (big) ImGui::PushFont(big, 24.f);
-    ImGui::TextUnformatted(name.c_str());
-    if (big) ImGui::PopFont();
-    if (!v.callsign.empty() && v.callsign != name) { ImGui::SameLine(0, 12); ImGui::TextDisabled("%s", v.callsign.c_str()); }
-    if (!v.country.empty() || !v.language.empty()) {
-        ImGui::SameLine(0, 12);
-        ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
-    }
-    ImGui::TextDisabled("Now playing:");
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + colW);
-    if (big) ImGui::PushFont(big, 20.f);
-    if (now.empty()) ImGui::TextDisabled("(nothing sent yet)"); else ImGui::TextWrapped("%s", now.c_str());
-    if (big) ImGui::PopFont();
+    if (u.stationPic) { ImGui::Image(u.stationPic->texture(), ImVec2(24.f * u.stationPicW / u.stationPicH, 24.f)); ImGui::SameLine(0, 8); }
+    ImGui::TextDisabled("%s", (v.broadcastName.empty() || v.broadcastName == name ? name : v.broadcastName + "  -  " + name).c_str());
+    ImGui::PushFont(nullptr, 30.f);
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted(now.empty() ? name.c_str() : now.c_str());
     ImGui::PopTextWrapPos();
-    const float boxH = std::max(60.f, side - (ImGui::GetCursorScreenPos().y - top) - 8.f);
-    const float bioW = std::max(120.f, colW * 0.6f - 4.f);
-    ImGui::BeginChild("##bio", ImVec2(bioW, boxH), ImGuiChildFlags_Borders);
+    ImGui::PopFont();
+    if (v.guide.valid && v.guide.durationSec > 0) {
+        ImGui::Spacing();
+        ImGui::ProgressBar((float)v.guide.progress(), ImVec2(-1, 6.f), "");
+        ImGui::TextDisabled("%s", (guideClock(v.guide.elapsedSec) + "  /  " + guideClock(v.guide.durationSec)).c_str());
+    }
+    if (v.guide.valid && !v.guide.upcoming.empty()) { ImGui::Spacing(); ImGui::TextDisabled("Next: %s", v.guide.upcoming.front().title.c_str()); }
+    ImGui::EndGroup();
+    ImGui::Spacing();
+    ImGui::Spacing();
     const Lyrics* words = v.selected >= 0 && v.selected < 8 ? &v.lyrics[v.selected] : nullptr;
     if (words && !words->empty() && v.guide.valid && (uint16_t)words->song == v.guide.counter) drawLyrics(*words, v.guide.elapsedSec);
-    else {
-        ImGui::TextDisabled("About");
-        ImGui::PushTextWrapPos(0);
-        if (v.bio.empty()) ImGui::TextDisabled("No description sent."); else ImGui::TextUnformatted(v.bio.c_str());
-        ImGui::PopTextWrapPos();
-    }
-    ImGui::EndChild();
-    ImGui::SameLine();
-    ImGui::BeginChild("##played", ImVec2(0, boxH), ImGuiChildFlags_Borders);
-    ImGui::TextDisabled("Played so far");
-    for (size_t i = u.played.size(); i-- > 0;) {
-        ImGui::TextDisabled("%s", u.played[i].first.c_str());   // the time, then the title on its own wrapped line: nothing is cut off
-        ImGui::PushTextWrapPos(0);
-        ImGui::TextUnformatted(u.played[i].second.c_str());
-        ImGui::PopTextWrapPos();
-    }
-    ImGui::EndChild();
-    ImGui::EndGroup();
-    drawStationInfo(v.info);
-    // the progress bar and the up-next list are on the service cards of the right column: not repeated here
-    // sound and recording
-    ImGui::SetNextItemWidth(160);
-    if (ImGui::SliderFloat("Volume", &io.volume, 0.f, 1.f, "%.2f")) out.volumeChanged = true;
-    ImGui::SameLine();
-    if (ImGui::Checkbox("Mute", &io.muted)) out.mutedChanged = true;
-    ImGui::SameLine(0, 16);
-    if (ImGui::Checkbox("Record", &io.record)) out.recordChanged = true;
-    if (v.recording) { ImGui::SameLine(); ImGui::TextDisabled("%s", v.recordPath.c_str()); }
-    ImGui::EndChild();
+    else if (!v.bio.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", v.bio.c_str()); ImGui::PopTextWrapPos(); }
 }
 
 }  // namespace kaalapp

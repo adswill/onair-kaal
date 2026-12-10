@@ -187,4 +187,29 @@ Pick drawServices(const std::vector<Row>& rows) {
     return pick;
 }
 
+Pick drawServiceList(const std::vector<Row>& rows) {
+    Pick pick;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec4 a = ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram);
+    const float line = ImGui::GetTextLineHeight();
+    bool otherHead = false;
+    for (size_t i = 0; i < rows.size(); i++) {
+        const Row& r = rows[i];
+        if (r.other && !otherHead) { otherHead = true; ImGui::Spacing(); ImGui::TextDisabled("Other stations"); }
+        ImGui::PushID((int)i);
+        const float w = ImGui::GetContentRegionAvail().x, h = 2.f * line + 20.f;
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##svc", ImVec2(w, h))) { pick.stationId = r.stationId; pick.slot = r.slot; pick.clicked = true; }
+        const bool hov = ImGui::IsItemHovered();
+        if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        const ImVec2 q(p.x + w, p.y + h);
+        dl->AddRectFilled(p, q, r.playing ? ImGui::GetColorU32(ImVec4(a.x, a.y, a.z, 0.18f)) : ImGui::GetColorU32(hov ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), 8.f);
+        if (r.playing) dl->AddRect(p, q, ImGui::GetColorU32(ImGuiCol_PlotHistogram), 8.f);
+        text(dl, p.x + 12.f, p.y + 8.f, ImGui::GetColorU32(ImGuiCol_Text), fit(r.name, w - 24.f));
+        text(dl, p.x + 12.f, p.y + 11.f + line, ImGui::GetColorU32(ImGuiCol_TextDisabled), fit(!r.live ? std::string("Waiting for it...") : r.now.empty() ? std::string("On air") : r.now, w - 24.f));
+        ImGui::PopID();
+    }
+    return pick;
+}
+
 }  // namespace kaalapp::overview

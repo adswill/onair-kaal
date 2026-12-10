@@ -141,7 +141,6 @@ bool testOk = false;
 
 void linkTab(AppState& s) {
     LinkConfig& l = s.settings.link;
-    ImGui::SeparatorText("Connection");
     ImGui::BeginDisabled(s.tx.running());
     inputStr("Host", l.host, 120, 260);
     ImGui::SetNextItemWidth(120); ImGui::InputInt("Port", &l.port, 0, 0);
@@ -192,6 +191,8 @@ void settingsTab(AppState& s) {
 
 }  // namespace
 
+void drawLinkSettings(AppState& s) { linkTab(s); }
+
 int linkTestState() { return testMsg.empty() ? 0 : testOk ? 1 : 2; }
 
 void loadSettings(AppState& s) {
@@ -208,17 +209,17 @@ void drawUi(AppState& s) {
     ImGui::Begin("onair-kaal", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
     if (s.tx.running()) s.live = true;
     remoteTick(s);
-    auto sel = [&](int i) { return s.startTab == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
+    // --tab: 0 Broadcast, 1 Broadcast on its radio settings, 2 Listen, 3 Settings
+    auto sel = [&](bool on) { return on ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     if (const std::string v = newerRelease(); !v.empty()) {
         ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.f), "OnAir KAAL %s is out.", v.c_str());
         ImGui::SameLine();
         if (ImGui::SmallButton("Download it")) openInBrowser(kReleasesPage);
     }
     if (ImGui::BeginTabBar("tabs")) {
-        if (ImGui::BeginTabItem("Transmit", nullptr, sel(0))) { drawKaalmTx(s); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("SimTX link", nullptr, sel(1))) { linkTab(s); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("Receive", nullptr, sel(2))) { drawRxPanel(s); ImGui::EndTabItem(); }
-        if (ImGui::BeginTabItem("Settings", nullptr, sel(3))) { settingsTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Listen", nullptr, sel(s.startTab == 2))) { drawRxPanel(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Broadcast", nullptr, sel(s.startTab == 0 || s.startTab == 1))) { drawKaalmTx(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Settings", nullptr, sel(s.startTab == 3))) { settingsTab(s); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
     s.startTab = -1;   // the tab asked for at the start is selected once
