@@ -70,6 +70,16 @@ void drawSongs(SlotConfig& c, int idx, const PlaylistStatus* live, bool listFile
 
     if (ImGui::Button("Add songs...")) { addTracks(c, pickAudioFiles()); changed = true; }
     ImGui::SameLine(); if (ImGui::Button("Add folder...")) { const std::string d = pickFolder(); if (!d.empty()) { addTracks(c, listAudioFolder(d)); changed = true; } }
+    if (!listFiles) {   // a text file with one song file per line (an .m3u playlist works too); the songs are added to the list
+        ImGui::SameLine();
+        if (ImGui::Button("Import list...")) {
+            const std::string f = pickPlaylistToOpen();
+            std::vector<std::string> t;
+            std::string err;
+            if (!f.empty()) { if (loadM3u8File(f, t, err)) { addTracks(c, t); note[idx] = "added " + std::to_string(t.size()) + " songs"; changed = true; } else note[idx] = err; }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A .txt file with one song file per line, in the order to play them");
+    }
     if (listFiles) {
         ImGui::SameLine(0, 24);
         ImGui::BeginDisabled(c.tracks.empty());

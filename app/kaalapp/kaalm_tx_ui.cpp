@@ -175,6 +175,7 @@ void startMusic(AppState& s, Panel& P) {
     c.wavPath = k.wavPath;
     c.seconds = k.toWav ? k.wavSeconds : 0;
     c.net = s.settings.link.net();
+    c.reconnect = k.reconnect;
     c.sampleRateHz = linkRateNow(s, k);
     debugPrint(c, stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // before the first segment is made
@@ -638,7 +639,13 @@ void drawKaalmTx(AppState& s) {
         } else P.mic.reset();   // a run in progress keeps its own reference
         if (P.ctl.running()) P.msg = "Stop and start the broadcast to use the microphone change.";
     }
-            if (!k.toWav) { ImGui::SeparatorText("Connection to SimTX"); drawLinkSettings(s); }
+            if (!k.toWav) {
+                ImGui::SeparatorText("Connection to SimTX");
+                ImGui::BeginDisabled(run);
+                ImGui::Checkbox("Reconnect by itself if the connection drops", &k.reconnect);
+                ImGui::EndDisabled();
+                drawLinkSettings(s);
+            }
             ImGui::Spacing();
             if (s.expandAll) ImGui::SetNextItemOpen(true);
             if (ImGui::CollapsingHeader("Advanced")) {
@@ -690,6 +697,7 @@ void drawKaalmTx(AppState& s) {
         }
         if (k.toWav) ImGui::TextDisabled("Saving to a WAV file");
         else if (P.ctl.status().rfind("sending", 0) == 0) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Sending to SimTX: connected");
+        else if (P.ctl.status().rfind("connection lost", 0) == 0) ImGui::TextColored(kWarn, "Connection lost. Reconnecting...");
         else ImGui::TextColored(kWarn, "Sending to SimTX: not connected yet");
         if (P.ctl.peak() >= 0.999f) ImGui::TextColored(kWarn, "The signal is clipping: lower Level under Radio, Advanced.");
     } else if (!P.msg.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", P.msg.c_str()); ImGui::PopStyleColor(); }   // wraps at the window edge: the stalled-link text is long

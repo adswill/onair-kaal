@@ -65,6 +65,7 @@ struct KaalmTxConfig {
     dect2::TxNetConfig net;                  // used when no sinkFactory
     double sampleRateHz = 48000;             // the sink's rate (SimTX's Bandwidth setting)
     std::function<std::unique_ptr<dect2::TxSink>()> sinkFactory;   // tests: a stand-in for the network sink
+    bool reconnect = false;                  // the link drops while sending: keep trying, then carry on where it stopped
     int segmentSuperframes = 12;             // superframes per segment (a live input ignores this: kKaalmLiveSegmentSeconds)
     std::function<void(double)> beforeSegment;   // tests: runs in the producer thread before each segment is made (argument: seconds produced so far); a sleep here is a lag spike
 };

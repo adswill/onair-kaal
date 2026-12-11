@@ -25,6 +25,7 @@ struct KaalmTxSettings {
     KaalmSlotSettings slot[2];
     bool slotB = false;     // legacy: read only to migrate an old profile number
     bool broadcastSound = false;   // loudness processing
+    bool reconnect = true;         // the connection drops: try again and carry on where it stopped
     bool sendGuide = true;  // send the song guide (now playing clock, upcoming titles)
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
     std::string sendFile;                      // a document sent along with the broadcast (path), empty: none

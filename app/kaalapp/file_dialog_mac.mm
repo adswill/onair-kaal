@@ -73,7 +73,7 @@ std::string pickPlaylistToOpen() {
         p.canChooseDirectories = NO;
         p.allowsMultipleSelection = NO;
         p.message = @"Open a playlist";
-        p.allowedFileTypes = @[ @"m3u8", @"m3u" ];
+        p.allowedFileTypes = @[ @"txt", @"m3u8", @"m3u" ];
         if ([p runModal] != NSModalResponseOK || p.URLs.count == 0) return "";
         const char* s = p.URLs[0].path.UTF8String;
         return s ? s : "";

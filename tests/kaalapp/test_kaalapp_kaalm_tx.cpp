@@ -48,6 +48,20 @@ public:
     size_t samples = 0;
 };
 
+// A link that drops once: the third write fails, the next sink cannot open once, the one after works
+struct DropState { int opens = 0, writes = 0; std::atomic<size_t> after{0}; };
+class DropSink : public dect2::TxSink {
+public:
+    explicit DropSink(DropState* d) : d_(d) {}
+    bool open(const dect2::TxTune& t, std::string& err) override { rate = t.sampleRate; if (++d_->opens == 2) { err = "no route"; return false; } return true; }
+    bool write(const dect2::cf32*, size_t n, std::string& err) override { if (++d_->writes == 3) { err = "connection dropped"; return false; } if (d_->writes > 3) d_->after += n; return true; }
+    void close() override {}
+    double sampleRate() const override { return rate; }
+    bool realtime() const override { return false; }
+    double rate = 0;
+    DropState* d_;
+};
+
 // A sink paced like the SimTX link (a write returns when the block has been "played"), that notes silent blocks
 struct PacedCounts { std::atomic<size_t> samples{0}, silentBlocks{0}; };   // outlives the sink (the controller owns and destroys it)
 class PacedSink : public dect2::TxSink {
@@ -251,6 +265,25 @@ int main(int argc, char** argv) {
             const double db = 10 * std::log10(off / ref);
             printf("%-44s power 1 kHz and more above the channel edge: %.1f dB (in-band 0 dB)\n", info.label, db);
             CHECK(db < -45.0);
+        }
+    }
+    if (part("net")) {   // the link drops: with reconnect the whole signal still goes out, without it the run ends with the reason
+        for (const bool again : {true, false}) {
+            DropState d;
+            KaalmTxConfig c;
+            c.slot[0].source = std::make_shared<SineSource>(440.0, 48000, 2);
+            c.slot[0].name = "DROP"; c.slot[0].callsign = "TEST";
+            c.meta.stationName = "DROP"; c.meta.callsign = "TEST";
+            c.segmentSuperframes = 1;
+            c.seconds = 4.8;
+            c.reconnect = again;
+            c.sinkFactory = [&d] { return std::unique_ptr<dect2::TxSink>(new DropSink(&d)); };
+            KaalmTxController ctl;
+            std::string err;
+            CHECK(ctl.start(c, err));
+            for (int i = 0; i < 3000 && ctl.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (again) CHECK(d.opens == 3 && ctl.lastError().empty() && ctl.seconds() > 4.7);
+            else CHECK(d.opens == 1 && ctl.lastError() == "connection dropped");
         }
     }
     if (part("net")) {   // the network path through a stand-in sink, at 48 kHz and at 96 kHz

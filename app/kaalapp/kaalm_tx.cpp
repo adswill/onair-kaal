@@ -585,6 +585,31 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     const bool dbg = getenv("KAAL_TX_DEBUG") && getenv("KAAL_TX_DEBUG")[0] == '1';
     dect2::cf32 prev(0, 0);   // last sample sent: the step to the next one is the click meter
     float maxStep = 0;
+    // One block to the sink. When the link drops and reconnect is on, the sink is opened again until it works and the same block is sent: the songs
+    // wait (the producer stops when its queue is full), so the broadcast carries on from where it was cut. false: the run is over.
+    auto writeBlock = [&](const dect2::cf32* x, size_t n) {
+        while (!sink->write(x, n, err)) {
+            if (stopReq_) return false;
+            if (!c.reconnect) { fail(err); return false; }
+            setStatus("connection lost, reconnecting");
+            sink->close();
+            dect2::TxTune again;
+            again.sampleRate = rate;
+            for (;;) {
+                for (int i = 0; i < 20 && !stopReq_; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                if (stopReq_) return false;
+                sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
+                std::string why;
+                if (sink->open(again, why)) break;
+                sink->close();
+            }
+            setStatus("sending at " + std::to_string((long)rate) + " Hz");
+            written = 0;
+            watch_.reset(rate, steadySec());
+            lastWrite = {};
+        }
+        return true;
+    };
     while (!stopReq_ && sent < limit) {
         Segment seg;
         bool have = false;
@@ -610,7 +635,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
                 if (dbg) fprintf(stderr, "[kaal-tx] %.3f s ZERO-FILLED block (queue empty) at %.2f s sent\n", wallNow(), (double)sent / rate);
                 block.assign(B, dect2::cf32(0, 0));
                 noteWrite();
-                if (!sink->write(block.data(), block.size(), err)) { if (!stopReq_) fail(err); break; }
+                if (!writeBlock(block.data(), block.size())) break;
                 sentSamples_ = sentSamples_.load() + (double)B;
                 written += (double)B; watch_.note(steadySec(), written);
             }
@@ -640,7 +665,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             peak_ = pk;
             noteWrite();
             const auto tw = std::chrono::steady_clock::now();
-            if (!sink->write(b, n, err)) { if (!stopReq_) fail(err); break; }
+            if (!writeBlock(b, n)) break;
             if (dbg) {   // a write takes its own pace time (n / rate); report the excess
                 const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count();
                 const double own = 1000.0 * (double)n / rate;
