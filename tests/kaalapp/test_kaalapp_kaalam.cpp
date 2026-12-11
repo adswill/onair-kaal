@@ -261,6 +261,30 @@ int main() {
               "the auto receiver did not pick KAAL-AM with its text");
         CHECK(tapped > 48000, "KAAL-AM was not played");
     }
+    // 8. no pumping: bass hits coming and going must not move a steady voice-band tone (the middle band once held the bass, and
+    //    the hits reached the final limiter: the tone swung by about 10 dB), at the usual and the loudest setting
+    for (float loud : {kKaalAmLoudnessDefault, 1.0f}) {
+        KaalAmModulator m;
+        m.setLoudness(loud);
+        const size_t N = 48000 * 12;
+        std::vector<float> lr(2 * N), M;
+        for (size_t i = 0; i < N; i++) {
+            const double t = (double)i / 48000;
+            const float v = (float)(0.05 * std::sin(2 * M_PI * 1000 * t) + (std::fmod(t, 1.0) < 0.25 ? 0.5 * std::sin(2 * M_PI * 70 * t) : 0));
+            lr[2 * i] = lr[2 * i + 1] = v;
+        }
+        std::vector<dect2::cf32> iq;
+        for (size_t a = 0; a < N; a += 4800) { iq.clear(); m.process(lr.data() + 2 * a, 4800, iq); M.insert(M.end(), m.lastM().begin(), m.lastM().end()); }
+        double lo = 1e9, hi = -1e9;
+        for (size_t a = N / 2; a + 960 <= N; a += 960) {   // the tone's level in 20 ms Hann windows over the second half
+            double c = 0, q = 0, ws = 0;
+            for (size_t i = 0; i < 960; i++) { const double h = 0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / 960); ws += h; const double p = 2 * M_PI * 1000 * (double)(a + i) / 48000; c += h * M[a + i] * std::cos(p); q += h * M[a + i] * std::sin(p); }
+            const double l = 20 * std::log10(2 * std::hypot(c, q) / ws + 1e-12);
+            lo = std::min(lo, l); hi = std::max(hi, l);
+        }
+        std::printf("pumping at loudness %.0f %%: the tone moves %.1f dB\n", 100.0 * loud, hi - lo);
+        CHECK(hi - lo < (loud > 0.9f ? 4.0 : 1.5), "bass hits pump the rest of the programme");
+    }
     if (fails) { std::printf("%d failed\n", fails); return 1; }
     std::puts("OK");
     return 0;

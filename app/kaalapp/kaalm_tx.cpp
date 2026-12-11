@@ -672,6 +672,7 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
             iq.clear();
+            mod.setLoudness(amLoud_.load());
             mod.process(pcm.data(), frames, iq);
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const double sec = (double)frames / kKaalAmRate;

@@ -26,6 +26,7 @@ struct KaalmTxSettings {
     KaalmSlotSettings slot[2];
     bool slotB = false;     // legacy: read only to migrate an old profile number
     bool broadcastSound = false;   // loudness processing
+    float amLoudness = 0.5f;       // KAAL-AM and USB: the Loudness slider, 0 natural .. 1 loud
     bool reconnect = true;         // the connection drops: try again and carry on where it stopped
     bool sendGuide = true;  // send the song guide (now playing clock, upcoming titles)
     std::string imprint = "KAAL";   // letters the signal shows on a waterfall, up to 10; "" off

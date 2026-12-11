@@ -72,6 +72,7 @@ std::string KaalmTxSettings::text() const {
     o << "stationName=" << stationName << "\n";
     o << "kind=" << kind << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
+    o << "amLoudness=" << amLoudness << "\n";
     o << "reconnect=" << (reconnect ? 1 : 0) << "\n";
     std::string sched = schedule;
     for (char& ch : sched) if (ch == '\n') ch = '\t';   // one line in the file
@@ -115,6 +116,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "stationName") s.stationName = v;
         else if (k == "kind") s.kind = std::max(0, std::min(3, std::atoi(v.c_str())));
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
+        else if (k == "amLoudness") s.amLoudness = std::max(0.f, std::min(1.f, (float)std::atof(v.c_str())));
         else if (k == "reconnect") s.reconnect = v == "1";
         else if (k == "website") s.website = v;
         else if (k == "email") s.email = v;

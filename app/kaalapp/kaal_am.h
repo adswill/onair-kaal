@@ -32,6 +32,7 @@ constexpr double kKaalAmPilotLevel = 0.0316;             // of the carrier: -30 
 constexpr double kKaalAmDataHz = -15000, kKaalAmDataBaud = 600, kKaalAmDataLevel = 0.0316;
 constexpr double kKaalAmLowEdgeHz = -15700, kKaalAmHighEdgeHz = 11800;   // what the signal occupies around its carrier
 constexpr double kKaalAmWidthHz = kKaalAmHighEdgeHz - kKaalAmLowEdgeHz;
+constexpr float kKaalAmLoudnessDefault = 0.5f;           // the Loudness slider: 0 natural .. 1 loud and dense
 constexpr double kKaalAmOutScale = 0.33;                 // complex output level: the loudest peaks stay inside +-1
 
 // What the transmitter sends from the processed programme
@@ -55,6 +56,7 @@ public:
     void reset();
     // the station text sent from now on (thread safe). utc 0: the clock goes out as it is when sent; else this fixed value (tests)
     void setText(const KaalAmText& t);
+    void setLoudness(float loudness);   // 0 .. 1 (kKaalAmLoudnessDefault); any thread, takes effect at the next process()
     // stereo, 48 kHz, interleaved L R -> complex baseband at 48 kHz (appended to out). Any block size; the state carries over.
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out);
     // the processed programme of the last process() call, before modulation (tests): M and S per frame, delayed like the signal

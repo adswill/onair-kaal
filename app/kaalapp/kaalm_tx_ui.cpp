@@ -305,6 +305,7 @@ void startMusic(AppState& s, Panel& P) {
     updateSendFile(P);
     P.ctl.setBroadcastSound(k.broadcastSound);
     c.mic = P.mic;
+    P.ctl.setAmLoudness(P.set.amLoudness);
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
 
@@ -337,6 +338,7 @@ void saveTxSettings(Panel& P) {
 void applyLive(AppState& s, Panel& P) {
     if (!P.ctl.running()) return;
     const KaalmTxSettings& k = P.set;
+    P.ctl.setAmLoudness(k.amLoudness);
     KaalmLiveText t;
     for (int i = 0; i < kKaalmStationSlots; i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
@@ -815,6 +817,12 @@ void drawKaalmTx(AppState& s) {
         else
             ImGui::TextWrapped("Service A as upper sideband, 300 Hz to 11.75 kHz, no carrier: set the receiver to USB with a 12 kHz filter.");
         if (k.stations > 1 && k.kind != (int)TxKind::KaalFm) ImGui::TextDisabled("Only service A is sent.");
+        if (k.kind == (int)TxKind::KaalAm || k.kind == (int)TxKind::Usb) {   // works while sending too
+            int pct = (int)std::lround(k.amLoudness * 100);
+            ImGui::SetNextItemWidth(220);
+            if (ImGui::SliderInt("Loudness", &pct, 0, 100, pct == 50 ? "%d %% (usual)" : "%d %%")) { k.amLoudness = (float)pct / 100.f; P.ctl.setAmLoudness(k.amLoudness); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Low: natural, with the music's own dynamics.\nHigh: louder and denser on every radio, like a busy AM station.\nPeaks never go over the limits.");
+        }
     }
     if (!analogKind) {
     ImGui::SeparatorText("Quality");

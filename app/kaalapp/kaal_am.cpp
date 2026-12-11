@@ -3,6 +3,7 @@
 // KAAL-AM and plain USB: the broadcast processing, the modulator and the KAAL receiver's demodulator (layout in kaal_am.h).
 #include "kaal_am.h"
 #include <algorithm>
+#include <atomic>
 #include <bitset>
 #include <cmath>
 #include <ctime>
@@ -62,6 +63,45 @@ struct Leveller {
     double gain(double side) {
         const double p = pw.run(side * side);
         if (p > 1e-8) g = std::max(lo, std::min(hi, target / std::sqrt(p)));
+        return g;
+    }
+};
+
+// slow, gated level control (the "AGC" of a broadcast chain): it only learns from programme near the target (never from fades or
+// silence), moves at most a few dB, falls faster than it rises, and never rides the music's own dynamics
+struct Agc {
+    Smooth pw;
+    double target = 0.2, g = 1, lo = 0.5, hi = 2, up = 0, down = 0, gate = 0.1;
+    void set(double t, double loDb, double hiDb, double upTau, double downTau, double gateDb) {
+        target = t; lo = std::pow(10.0, loDb / 20); hi = std::pow(10.0, hiDb / 20);
+        up = 1 - std::exp(-1.0 / (upTau * kFs)); down = 1 - std::exp(-1.0 / (downTau * kFs)); gate = std::pow(10.0, gateDb / 20);
+        pw.set(0.4); pw.y = t * t; g = 1;
+    }
+    double gain(double side) {
+        const double r = std::sqrt(pw.run(side * side) + 1e-12);
+        if (r * g > target * gate) {   // gated: quiet passages and silence keep the gain they had
+            const double want = std::max(lo, std::min(hi, target / r));
+            g += (want < g ? down : up) * (want - g);
+        }
+        return g;
+    }
+};
+
+// band compressor with a limit: ratio above thr, and no more than lim dB above it; fast attack, slow release, so a band is held
+// before the final limiter ever has to duck the whole programme
+struct Band {
+    Smooth pw;
+    double thr = 0.1, slope = 0, limit = 10, ceil = 1e9, g = 1, att = 0, rel = 0;
+    void set(double thrDb, double ratio, double limDb, double attS, double relS, double rmsS) {
+        thr = std::pow(10.0, thrDb / 20); slope = 1 / ratio - 1; limit = std::pow(10.0, limDb / 20);
+        att = 1 - std::exp(-1.0 / (attS * kFs)); rel = 1 - std::exp(-1.0 / (relS * kFs)); pw.set(rmsS); g = 1;
+    }
+    double gain(double side) {
+        const double r = std::sqrt(pw.run(side * side) + 1e-12);
+        double want = r > thr ? std::pow(r / thr, slope) : 1.0;
+        if (r * want > thr * limit) want = thr * limit / r;
+        if (r * want > ceil) want = ceil / r;   // the band's own ceiling: its peaks leave the final limiter room
+        g += (want < g ? att : rel) * (want - g);
         return g;
     }
 };
@@ -141,9 +181,16 @@ std::vector<uint8_t> textFrame(uint8_t type, const std::string& payload) {
 // ---------------------------------------------------------------- processing + modulation
 struct KaalAmModulator::Impl {
     KaalAmMode mode;
-    Biquad hp[2], shLow[2], shHigh[2], exIn, exOut, exRef, lo1[2], lo2[2], hi1[2], hi2[2], mlo1, mlo2, mhi1, mhi2;
-    Leveller inLev, outLev;
-    Compressor cLo, cMid, cHi;
+    Biquad hp[2], shLow[2], shHigh[2], exIn, exOut, exRef, lo1[2], lo2[2], hi1[2], hi2[2], mlo1, mlo2, mhi1, mhi2, rh1[2], rh2[2], md1[2], md2[2];
+    Agc agc;
+    Band cLo, cMid, cHi;
+    double makeup = 1;
+    // the bands' look-ahead: their gains come from the newest samples and are applied this much later, so a hit is held before it arrives
+    static constexpr int kBandLook = 240;   // 5 ms
+    std::vector<double> bandDel = std::vector<double>(6 * kBandLook, 0.0);   // lo, mid, hi of L then R
+    size_t bandPos = 0;
+    std::atomic<float> loudness{kKaalAmLoudnessDefault};
+    float loudSet = -1;
     Smooth exRefPw, exPw;
     // lookahead limiter on M: gain from a running minimum over 2n, averaged over n; the programme is delayed 1.5 n
     static constexpr int kLook = 192;
@@ -213,8 +260,10 @@ struct KaalAmModulator::Impl {
             hp[c] = Biquad::highpass(28, 0.7071);
             shLow[c] = Biquad::shelf(150, 4.0, true);      // warm: fuller bass
             shHigh[c] = Biquad::shelf(2600, -1.5, false);  // warm: a gentler top
-            lo1[c] = lo2[c] = Biquad::lowpass(200, 0.7071);    // Linkwitz-Riley crossovers; the middle band is the rest, so the bands add up exactly
+            lo1[c] = lo2[c] = Biquad::lowpass(200, 0.7071);    // Linkwitz-Riley crossovers (see processFrame)
             hi1[c] = hi2[c] = Biquad::highpass(2500, 0.7071);
+            rh1[c] = rh2[c] = Biquad::highpass(200, 0.7071);   // the rest above 200 Hz, split again at 2500 Hz
+            md1[c] = md2[c] = Biquad::lowpass(2500, 0.7071);
         }
         mlo1 = mlo2 = Biquad::lowpass(200, 0.7071);
         mhi1 = mhi2 = Biquad::highpass(2500, 0.7071);
@@ -222,22 +271,36 @@ struct KaalAmModulator::Impl {
         exOut = Biquad::bandpass(4000, 7000);
         exRef = Biquad::bandpass(4000, 7000);
         exRefPw.set(1.0); exPw.set(1.0);
-        inLev.set(0.2, 3.0);
-        outLev.set(0.30, 3.0); outLev.lo = 0.2; outLev.hi = 8;
-        cLo.set(-22, 2.0, 0.08, 0.25);
-        cMid.set(-24, 1.75, 0.05, 0.15);
-        cHi.set(-30, 1.75, 0.03, 0.10);
+        agc.set(0.2, -10, 10, 8.0, 2.0, -20);
+        loudSet = -1; applyLoudness();
         minQ.clear();
         std::fill(avgBuf.begin(), avgBuf.end(), 1.0); avgSum = kLook; avgPos = 0;
         std::fill(delL.begin(), delL.end(), 0.f); std::fill(delR.begin(), delR.end(), 0.f); delPos = 0;
+        std::fill(bandDel.begin(), bandDel.end(), 0.0); bandPos = 0;
         t = 0; lineM.clear(); lineS.clear(); phSide = 0;
         bits.clear(); bitPos = 0; rot = 0; for (double& v : sym) v = 0; dstate = 1; symPhase = 0; phData = 0;
     }
 
+    // the loudness (0 natural .. 1 dense and loud) sets how hard the bands work and the gain after them; the band gains keep running
+    void applyLoudness() {
+        const float L = std::max(0.f, std::min(1.f, loudness.load()));
+        if (L == loudSet) return;
+        const bool first = loudSet < 0;
+        loudSet = L;
+        const double gl = cLo.g, gm = cMid.g, gh = cHi.g;
+        const double thr = -16 - 8 * L, ratio = 1.5 + 2.5 * L;
+        cLo.set(thr - 2, ratio, 6 - 3 * L, 0.003, 0.60 - 0.25 * L, 0.012);
+        cMid.set(thr, ratio, 6 - 3 * L, 0.002, 0.45 - 0.20 * L, 0.008);
+        cHi.set(thr - 6, ratio, 6 - 3 * L, 0.001, 0.30 - 0.15 * L, 0.004);
+        if (!first) { cLo.g = gl; cMid.g = gm; cHi.g = gh; }
+        makeup = std::pow(10.0, (5 + 13 * L) / 20);
+        const double room = 1 + 0.3 * L;   // louder: the bands may fill more of the carrier
+        cLo.ceil = 0.28 * room / makeup; cMid.ceil = 0.38 * room / makeup; cHi.ceil = 0.21 * room / makeup;   // RMS after the makeup gain
+    }
     // one stereo frame of broadcast processing; the result is 1.5 n late (the limiter's lookahead)
     void processFrame(float inL, float inR, double& M, double& S) {
         double x[2] = {hp[0].run(inL), hp[1].run(inR)};
-        const double g0 = inLev.gain((x[0] + x[1]) / 2);
+        const double g0 = agc.gain((x[0] + x[1]) / 2);
         for (double& v : x) v *= g0;
         // exciter: harmonics of the 1.5 - 3.5 kHz band rebuilt at 4 - 7 kHz, at a fixed share of what is already there (warm: little)
         const double m0 = (x[0] + x[1]) / 2;
@@ -247,13 +310,24 @@ struct KaalAmModulator::Impl {
         for (int c = 0; c < 2; c++) x[c] = shHigh[c].run(shLow[c].run(x[c] + ex * std::min(exGain, 4.0)));
         // three bands, the gains from M's bands (the same on both channels: the stereo image holds)
         double lo[2], hi[2], mid[2];
-        for (int c = 0; c < 2; c++) { lo[c] = lo2[c].run(lo1[c].run(x[c])); hi[c] = hi2[c].run(hi1[c].run(x[c])); mid[c] = x[c] - lo[c] - hi[c]; }
+        for (int c = 0; c < 2; c++) {   // Linkwitz-Riley at 200 Hz, then the upper part again at 2500 Hz: each band holds only its own
+            // frequencies (the old middle band, x - lo - hi, kept most of the bass, so bass hits ducked the voices) and the three add up flat
+            lo[c] = lo2[c].run(lo1[c].run(x[c]));
+            const double rest = rh2[c].run(rh1[c].run(x[c]));
+            mid[c] = md2[c].run(md1[c].run(rest));
+            hi[c] = hi2[c].run(hi1[c].run(rest));
+        }
         const double mLo = (lo[0] + lo[1]) / 2, mHi = (hi[0] + hi[1]) / 2, mMid = (mid[0] + mid[1]) / 2;
         const double gl = cLo.gain(mLo), gm = cMid.gain(mMid), gh = cHi.gain(mHi);
         double y[2];
-        for (int c = 0; c < 2; c++) y[c] = gl * lo[c] + gm * mid[c] + gh * hi[c];
-        const double g1 = outLev.gain((y[0] + y[1]) / 2);
-        y[0] *= g1; y[1] *= g1;
+        for (int c = 0; c < 2; c++) {
+            double* d = &bandDel[(size_t)(c * 3) * kBandLook];
+            const double dl = d[bandPos], dm = d[kBandLook + bandPos], dh = d[2 * kBandLook + bandPos];
+            d[bandPos] = lo[c]; d[kBandLook + bandPos] = mid[c]; d[2 * kBandLook + bandPos] = hi[c];
+            y[c] = gl * dl + gm * dm + gh * dh;
+        }
+        bandPos = (bandPos + 1) % kBandLook;
+        y[0] *= makeup; y[1] *= makeup;
         // the limiter: M's peaks stay within +130 % / -96 %
         const double m = (y[0] + y[1]) / 2;
         const double lim = std::min(1.0, m > 0 ? 1.30 / std::max(m, 1e-9) : 0.96 / std::max(-m, 1e-9));
@@ -276,6 +350,7 @@ struct KaalAmModulator::Impl {
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out) {
         lastM.resize(frames); lastS.resize(frames);
         out.reserve(out.size() + frames);
+        applyLoudness();
         const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs, wData = 2 * kPi * kKaalAmDataHz / kFs;
         for (size_t i = 0; i < frames; i++) {
             double M, S;
@@ -310,6 +385,7 @@ struct KaalAmModulator::Impl {
 };
 
 KaalAmModulator::KaalAmModulator(KaalAmMode mode) : p_(new Impl(mode)) {}
+void KaalAmModulator::setLoudness(float l) { p_->loudness = l; }
 KaalAmModulator::~KaalAmModulator() = default;
 void KaalAmModulator::reset() { p_->reset(); }
 void KaalAmModulator::setText(const KaalAmText& t) { std::lock_guard<std::mutex> l(p_->textMu); p_->text = t; }
