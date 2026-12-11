@@ -8,6 +8,8 @@
 name: Perf
 
 on:
+  push:
+    tags: ['perf/*']   # git tag -a perf/<name> -m <base commit>: the tag message names the base (dispatch needs the file on the default branch)
   workflow_dispatch:
     inputs:
       base:
@@ -52,9 +54,14 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build ccache libglfw3-dev libgl1-mesa-dev libasound2-dev \
             libavformat-dev libavcodec-dev libavutil-dev libswresample-dev > /dev/null
+      - name: Pick the base
+        run: |
+          B="${{ inputs.base }}"
+          [ -n "$B" ] || B=$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")
+          echo "BASE=$B" >> "$GITHUB_ENV"; echo "base: $B"
       - name: Build both sides
         run: |
-          git worktree add -q ../base "${{ inputs.base }}"
+          git worktree add -q ../base "$BASE"
           cp tests/kaalapp/kaal_perf_bench.cpp ../base/tests/kaalapp/kaal_perf_bench.cpp
           for side in . ../base; do
             cmake -S "$side" -B "$side/build-perf" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > "$side/configure.log" 2>&1 || { tail -40 "$side/configure.log"; exit 1; }
@@ -62,13 +69,13 @@ jobs:
           done
       - name: Run
         run: |
-          P=${{ inputs.profile }}; T=${{ inputs.seconds }}
+          P=${{ inputs.profile || '0' }}; T=${{ inputs.seconds || '30' }}
           run() { echo "--- $1 | $2"; env $2 KAAL_ASYNC=1 "$1/build-perf/kaal_perf_bench" "$P" "$T" 250000 | tail -1; }
           for case in "KAAL_BENCH_STRONG=1" "KAAL_BENCH_SNR_DB=6" "KAAL_BENCH_NOISE=1"; do
             for side in ../base .; do run "$side" "$case"; done
           done | tee perf.txt
           {
-            echo "### CPU: base \`${{ inputs.base }}\` vs this commit (profile $P, $T s per case)"
+            echo "### CPU: base \`$BASE\` vs this commit (profile $P, $T s per case)"
             echo '```'; cat perf.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Save the compiler output
