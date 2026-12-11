@@ -263,7 +263,7 @@ int main() {
     loopback(widthProfileId(5, 3, SignalVariant::Weak), 192000);    // 5 x 16 kbit/s, ~54 kHz
     loopback(widthProfileId(6, 1, SignalVariant::Weak), 384000);    // 6 x 32 kbit/s, ~109 kHz
     awgnWide(widthProfileId(1, 0, SignalVariant::Weak), 192000);    // 72 kbit/s, 63.4 kHz
-    awgnWide(widthProfileId(8, 3, SignalVariant::Weak), 384000);    // 8 x 16 kbit/s, ~99 kHz (with room for pictures)
+    awgnWide(widthProfileId(8, 3, SignalVariant::Weak), 192000);    // 8 x 16 kbit/s, ~92 kHz (with room for pictures; 99 before 1.5)
     awgnWide(widthProfileId(6, 1, SignalVariant::Weak), 384000);    // 6 x 32 kbit/s, ~110 kHz
     awgnWide(widthProfileId(8, 1, SignalVariant::Weak), 384000);    // 8 x 32 kbit/s, ~146 kHz
     if (std::getenv("KAALM_WIDTHS")) measure();

@@ -30,7 +30,7 @@ With **Reconnect by itself if the connection drops** ticked, the broadcast retri
 
 ## More than one service
 
-Use the **Services** counter to have up to 8 (up to 5 at 72 or 128 kbit/s). Each has its own name, callsign, songs and [bit rate](Choosing-the-Quality). More services make the signal wider.
+Use the **Services** counter to have up to 8 (up to 5 at 72 or 128 kbit/s, 4 at 192 or 256). Each has its own name, callsign, songs and [bit rate](Choosing-the-Quality). More services make the signal wider.
 
 ## A web stream instead of songs
 

@@ -6,6 +6,7 @@ Higher sounds better and needs a wider signal.
 
 | Bit rate | Sounds like | Stereo |
 |---|---|---|
+| 256, 192 kbit/s | the best quality (up to four services) | yes |
 | 128, 72 kbit/s | high quality (up to five services) | yes |
 | 32 kbit/s | good music | yes |
 | 24 kbit/s | good music | yes |
@@ -28,7 +29,7 @@ With two or more services, each has its own **Bit rate** picker under **Services
 
 The app shows how much of the channel is used. If the mix does not fit, it warns you, sends every service at the normal rate and offers **Use a wider signal**.
 
-From 32 kbit/s up, both ends need version 1.4.
+Both ends need version 1.5.
 
 ## Mono
 

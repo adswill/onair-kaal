@@ -28,7 +28,7 @@ The file choosing buttons need `zenity` or `kdialog`. Without them you can type 
 
 ## Updating
 
-The program tells you when a new version is out (you can turn this off in **Settings**). **Update both ends to 1.4.** The signal became narrower, so 1.4 and 1.3 do not hear each other at 32 kbit/s and above. Version 1.1 cannot receive any later version.
+The program tells you when a new version is out (you can turn this off in **Settings**). **Update both ends to 1.5.** 1.5 and older versions do not hear each other.
 
 ## Where your settings are
 

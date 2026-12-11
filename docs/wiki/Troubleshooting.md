@@ -4,11 +4,11 @@
 
 **Connect does nothing, or fails.** Check that `rtl_tcp` is running and that the address and port match. Only one program can use it at a time.
 
-**It keeps searching.** Check the frequency. Look at the **Signal** view: you should see a flat-topped block with two dark stripes near its lower edge. If it is off centre, click it. If your radio is badly calibrated, set **ppm**.
+**It keeps searching.** Check the frequency. Look at the **Signal** view: you should see a flat-topped block. If it is off centre, click it. If your radio is badly calibrated, set **ppm**.
 
 **It finds the station but the sound has gaps.** The signal is too weak or fading. Raise the gain (but not so far that everything overloads), improve the antenna, or ask the station to use **Weak signal OK**.
 
-**A station from an older version does not work.** 1.4 and 1.3 do not hear each other at 32 kbit/s and above, and 1.1 uses a different signal altogether. Update both ends.
+**A station from an older version does not work.** 1.5 and older versions do not hear each other. Update both ends.
 
 **No cover, lyrics or file yet.** They arrive more slowly than audio. Wait a minute or two.
 
