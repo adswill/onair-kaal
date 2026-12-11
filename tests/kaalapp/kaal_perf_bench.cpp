@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -58,6 +59,22 @@ int main(int argc, char** argv) {
         iq[i] = bb[std::min(k, bb.size() - 1)] * (1 - u) + bb[std::min(k + 1, bb.size() - 1)] * u;
     }
 
+    // KAAL_BENCH_SNR_DB=x: add noise so the signal is x dB above it across the whole stream (a weak station); KAAL_BENCH_NOISE=1: noise only,
+    // no station at all (the receivers search all the time: the cost a user pays while nothing is on the air)
+    {
+        const char* e = std::getenv("KAAL_BENCH_SNR_DB");
+        const bool noiseOnly = std::getenv("KAAL_BENCH_NOISE") != nullptr;
+        if (e || noiseOnly) {
+            double p = 0;
+            for (const cf32& v : iq) p += std::norm(v);
+            p /= (double)std::max<size_t>(1, iq.size());
+            const double snr = e ? atof(e) : 0;
+            const float sd = (float)std::sqrt(p / std::pow(10.0, snr / 10.0) / 2.0);
+            std::mt19937 rng(11);
+            std::normal_distribution<float> nd(0.f, sd);
+            for (cf32& v : iq) v = (noiseOnly ? cf32(0, 0) : v) + cf32(nd(rng), nd(rng));
+        }
+    }
     kaalapp::AutoReceiver rx;
     rx.setSilent(true);
     rx.configure(rate);

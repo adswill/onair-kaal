@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+#
+# CPU comparison, by hand: builds the receive benchmark (tests/kaalapp/kaal_perf_bench.cpp) from a base commit and from this commit and runs both on
+# the same machine, one after the other, for three cases: a strong station, a weak one and no station at all (noise: the receivers search all the time).
+# The base build uses this commit's benchmark source, so both sides measure the same way. Shared runners vary from run to run: compare the two
+# columns of one run, not numbers across runs.
+name: Perf
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Commit or branch to compare against'
+        required: true
+        default: 'main'
+      profile:
+        description: 'KAAL-M profile id'
+        required: true
+        default: '0'
+      seconds:
+        description: 'Stream seconds per case'
+        required: true
+        default: '30'
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    name: CPU before and after (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 400M
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore the compiler output (ccache)
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-perf-${{ github.sha }}
+          restore-keys: |
+            ccache-perf-
+            ccache-quick-
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build ccache libglfw3-dev libgl1-mesa-dev libasound2-dev \
+            libavformat-dev libavcodec-dev libavutil-dev libswresample-dev > /dev/null
+      - name: Build both sides
+        run: |
+          git worktree add -q ../base "${{ inputs.base }}"
+          cp tests/kaalapp/kaal_perf_bench.cpp ../base/tests/kaalapp/kaal_perf_bench.cpp
+          for side in . ../base; do
+            cmake -S "$side" -B "$side/build-perf" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > "$side/configure.log" 2>&1 || { tail -40 "$side/configure.log"; exit 1; }
+            cmake --build "$side/build-perf" --target kaal_perf_bench -j "$(nproc)" > "$side/build.log" 2>&1 || { grep -nE 'error|undefined|FAILED' "$side/build.log" | head -40; exit 1; }
+          done
+      - name: Run
+        run: |
+          P=${{ inputs.profile }}; T=${{ inputs.seconds }}
+          run() { echo "--- $1 | $2"; env $2 KAAL_ASYNC=1 "$1/build-perf/kaal_perf_bench" "$P" "$T" 250000 | tail -1; }
+          for case in "KAAL_BENCH_STRONG=1" "KAAL_BENCH_SNR_DB=6" "KAAL_BENCH_NOISE=1"; do
+            for side in ../base .; do run "$side" "$case"; done
+          done | tee perf.txt
+          {
+            echo "### CPU: base \`${{ inputs.base }}\` vs this commit (profile $P, $T s per case)"
+            echo '```'; cat perf.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save the compiler output
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-perf-${{ github.sha }}
