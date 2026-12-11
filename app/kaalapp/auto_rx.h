@@ -75,6 +75,7 @@ public:
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
     // The audio of the picked receiver with its sample rate (16000 voice, 48000 music); the receivers that are not picked deliver nothing.
     void setRatedTap(std::function<void(const int16_t*, size_t, int)> cb);
+    void setDataSink(KaalmRx::DataSink cb);   // the data services of the picked receiver
     void setRecordDir(const std::string& dir);
     void setRecording(bool on);
     // Async mode: every music receiver decodes its superframes on its own worker thread (see KaalmRx::setAsync); flush() waits for the queued ones.

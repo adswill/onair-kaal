@@ -109,6 +109,9 @@ public:
     void setMuted(bool m) override;
     void setSilent(bool s) override;
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
+    // The messages of the data services of the signal: (service, bytes). Called on the decoding thread.
+    using DataSink = std::function<void(int, const std::vector<uint8_t>&)>;
+    void setDataSink(DataSink cb);
 
     // Async mode (default off: feed() decodes inline, which is what the tests rely on): feed() only queues a copy of the IQ block and returns at once; a worker thread
     // does everything else (resampling, OFDM sync, FFT demodulation, the superframe decode, metadata, snapshot, audio output) on the same blocks in the same order, so the

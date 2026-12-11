@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
+#include "data_link.h"
 #include "app_state.h"
 #include "file_dialog.h"
 #include "guide_ui.h"
@@ -54,6 +55,7 @@ struct Panel {
     bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
     std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
+    std::unique_ptr<DataInput> dataIn[kKaalmStationSlots];   // the ports of the data services of the run in progress
     std::shared_ptr<LiveAudioSource> mic;   // the presenter's microphone, when switched on
     bool wantMic = false;
 };
@@ -127,6 +129,16 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
         c.slot[i].kbps = sc.kbps;
+        P.dataIn[i].reset();
+        if (sc.data) {
+            auto in = std::make_unique<DataInput>();
+            std::string e;
+            if (!in->start(sc.dataPort ? sc.dataPort : kDataInPort + i, e)) { P.msg = "Data stream: " + e; break; }
+            c.slot[i].data = in->packer();
+            P.dataIn[i] = std::move(in);
+            if (i == 0) c.nowPlayingFn = nullptr;
+            continue;
+        }
         if (!P.api[i]) P.api[i] = std::make_shared<ApiSong>();
         const std::shared_ptr<ApiSong> api = P.api[i];
         if (P.src[i] == 1) {
@@ -523,6 +535,25 @@ void drawKaalmTx(AppState& s) {
                 } else ImGui::TextDisabled("Mono (this bitrate is always mono)");
             }
             ImGui::PushID(i);
+            SlotConfig& slotCfg = s.settings.kaalmSlots[i];
+            ImGui::BeginDisabled(run);
+            ImGui::Checkbox("Data stream instead of sound", &slotCfg.data);
+            ImGui::EndDisabled();
+            if (slotCfg.data) {
+                int port = slotCfg.dataPort ? slotCfg.dataPort : kDataInPort + i;
+                ImGui::BeginDisabled(run);
+                ImGui::SetNextItemWidth(120);
+                if (ImGui::InputInt("Port", &port, 0, 0)) slotCfg.dataPort = port > 0 && port < 65536 ? port : 0;
+                ImGui::EndDisabled();
+                ImGui::TextWrapped("Send UDP packets or open a TCP connection to 127.0.0.1 port %d. Listeners get it on port %d.", port, kDataOutPort + i);
+                if (P.dataIn[i] && run) {
+                    const auto pk = P.dataIn[i]->packer();
+                    ImGui::TextDisabled("Sent %llu bytes, %zu waiting%s", (unsigned long long)pk->sentBytes(), pk->queuedBytes(), pk->droppedMessages() ? " (some dropped: too fast for this bitrate)" : "");
+                }
+                ImGui::PopID();
+                ImGui::PopID();
+                continue;
+            }
             {
                 ImGui::BeginDisabled(run);
                 bool liveOn = P.src[i] == 1;

@@ -86,7 +86,7 @@ std::string Settings::text() const {
     for (int g = 0; g < 2; g++) for (int i = 0; i < (g ? kKaalmStationSlots : kSlotCount); i++) {
         const SlotConfig& sc = (g ? kaalmSlots : slots)[i];
         const std::string p = std::string(g ? "kaalm" : "slot") + (char)('a' + i) + ".";
-        o << p << "name=" << flat(sc.serviceName) << "\n" << p << "usefile=" << (int)sc.useFileName << "\n" << p << "callsign=" << flat(sc.callsign) << "\n" << p << "mono=" << (int)sc.mono << "\n" << p << "kbps=" << sc.kbps << "\n"
+        o << p << "name=" << flat(sc.serviceName) << "\n" << p << "usefile=" << (int)sc.useFileName << "\n" << p << "callsign=" << flat(sc.callsign) << "\n" << p << "mono=" << (int)sc.mono << "\n" << p << "kbps=" << sc.kbps << "\n" << p << "data=" << (int)sc.data << "\n" << p << "dataport=" << sc.dataPort << "\n"
           << p << "shuffle=" << (int)sc.shuffle << "\n" << p << "repeat=" << (int)sc.repeat << "\n" << p << "seed=" << sc.seed << "\n"
           << p << "count=" << sc.tracks.size() << "\n";
         for (size_t k = 0; k < sc.tracks.size(); k++) o << p << "t" << k << "=" << flat(sc.tracks[k]) << "\n";
@@ -135,6 +135,7 @@ Settings Settings::parse(const std::string& src) {
         str((p + "name").c_str(), sc.serviceName); str((p + "callsign").c_str(), sc.callsign);
         flag((p + "mono").c_str(), sc.mono);
         whole((p + "kbps").c_str(), sc.kbps);
+        flag((p + "data").c_str(), sc.data); whole((p + "dataport").c_str(), sc.dataPort);
         if (sc.kbps && dect2::kaalm::shareRateIndex(sc.kbps) < 0) sc.kbps = 0;
         flag((p + "usefile").c_str(), sc.useFileName); flag((p + "shuffle").c_str(), sc.shuffle);
         int rp = (int)sc.repeat; whole((p + "repeat").c_str(), rp); sc.repeat = rp >= 0 && rp <= 2 ? (RepeatMode)rp : RepeatMode::List;

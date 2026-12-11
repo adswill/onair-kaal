@@ -104,6 +104,7 @@ struct AutoReceiver::Impl {
     std::string recDir;
     std::function<void(const int16_t*, size_t)> tap;
     std::function<void(const int16_t*, size_t, int)> ratedTap;
+    KaalmRx::DataSink dataSink;
     mutable std::mutex vmu;   // guards snap only, held for a pointer copy: the window thread never waits on mu (feed() holds it while it asks the receivers)
     std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
 
@@ -144,6 +145,7 @@ struct AutoReceiver::Impl {
         if (asyncWanted) m.rx->setAsync(true);   // like the others: or its decoding holds up the radio's thread and the lock
         if (ratedTap) { auto cb = ratedTap; m.rx->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); }); }
         else if (tap) m.rx->setAudioTap(tap);
+        if (dataSink) m.rx->setDataSink(dataSink);
         m.idleFor = 0;
         applyAudio();
     }
@@ -373,6 +375,11 @@ void AutoReceiver::setRatedTap(std::function<void(const int16_t*, size_t, int)> 
     m->voice->setAudioTap([m, cb](const int16_t* p, size_t n) { if (m->activeA.load() == 0) cb(p, n, 16000); });   // the voice decoder talks all the time
     m->ratedTap = cb;
     for (auto& k : m->music) if (k.rx) k.rx->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); });
+}
+void AutoReceiver::setDataSink(KaalmRx::DataSink cb) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->dataSink = cb;
+    for (auto& k : p_->music) if (k.rx) k.rx->setDataSink(cb);
 }
 void AutoReceiver::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
 void AutoReceiver::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }

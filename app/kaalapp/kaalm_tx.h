@@ -43,6 +43,7 @@ struct KaalmSlotConfig {
     std::string name, callsign;
     bool mono = false;                      // this station in mono (the narrow rates always are)
     int kbps = 0;                           // its own audio rate; 0: the profile's. A mix that does not fit is sent at the profile's rate
+    std::shared_ptr<dect2::kaalm::DataPacker> data;   // set: a data service, it has no sound
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> nameFn;   // when set, asked once per segment for the service name (it follows the current track); else `name`
     std::function<std::string()> songFn;   // when set, the file of the current song: its cover picture and lyrics are sent for this service

@@ -73,6 +73,7 @@ struct Engine {
     void retuned(double d) { rx->retuned(d); }
     double channelHz() const { return rx->profile().channelHz(); }
     void feedBaseband(const std::complex<float>* iq, size_t n) { rx->feedBaseband(iq, n); }
+    std::vector<std::vector<uint8_t>> data(int slot) { return rx->takeData(slot); }
     std::vector<float> audio() { return rx->takeAudio(); }
     int channels() const { return rx->audioChannels(); }
     int channels(int slot) const { return rx->audioChannels(slot); }
@@ -184,6 +185,7 @@ struct KaalmRx::Impl {
     double pendingRetune = 0;
     std::string recDir;
     std::function<void(const int16_t*, size_t)> tap;
+    KaalmRx::DataSink dataSink;
     // feed-thread state
     std::unique_ptr<dect2::AudioOut> out;
     WavWriter wav;
@@ -368,6 +370,7 @@ double KaalmRx::firstAudioSec() const { return p_->firstAudio.load(); }
 double KaalmRx::firstAudibleSec() const { return p_->firstAudible.load(); }
 double KaalmRx::lastAudibleSec() const { return p_->lastAudible.load(); }
 double KaalmRx::streamSec() const { return p_->fedSec.load(); }
+void KaalmRx::setDataSink(DataSink cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->dataSink = std::move(cb); }
 void KaalmRx::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->tap = std::move(cb); }
 void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu); if (id != p_->profile) { p_->profile = id; p_->profileChanged = true; } }
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
@@ -438,6 +441,13 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); m.chan.process(m.bProf); }
     if (!m.bProf.empty()) m.eng->feedBaseband(m.bProf.data(), m.bProf.size());
     const std::vector<float> a = m.eng->audio();
+    for (size_t s = 0; s < m.eng->status().slots.size(); s++) {
+        if (!m.eng->status().slots[s].data) continue;
+        const auto msgs = m.eng->data((int)s);
+        if (msgs.empty() || m.inactive.load()) continue;
+        std::lock_guard<std::mutex> lk(m.mu);
+        if (m.dataSink) for (const auto& d : msgs) m.dataSink((int)s, d);
+    }
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     const double dur = (double)n / m.inRate;
     if (dur > 0) m.cpuSmooth = 0.9 * m.cpuSmooth + 0.1 * (wall / dur);

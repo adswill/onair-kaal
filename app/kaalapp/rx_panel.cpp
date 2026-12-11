@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "data_link.h"
 #include "rx_panel.h"
 #include "app_state.h"
 #include "../gfx/waterfall.h"
@@ -30,6 +31,7 @@
 namespace {
 
 struct Rx {
+    std::shared_ptr<kaalapp::DataOutputs> data = std::make_shared<kaalapp::DataOutputs>();
     dect2::KaalRtlInput in;
     dect2::KaalRtlConfig cfg;
     dect2::KaalRtlStatus st;
@@ -68,6 +70,8 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     kaalapp::SharedAudio::instance().setSource(nullptr);
     auto d = std::make_unique<kaalapp::AutoReceiver>();
     d->setAsync(true);
+    r.data->clear();
+    d->setDataSink([out = r.data](int service, const std::vector<uint8_t>& bytes) { out->deliver(service, bytes); });
     r.autoRx = d.get();
     r.in.setDecoder(std::move(d));
     r.cfg.sampleRate = a.settings.rx.sampleRateHz;
@@ -420,5 +424,6 @@ void drawRxPanel(kaalapp::AppState& a) {
     ImGui::SameLine(0, 16);
     if (ImGui::Checkbox("Record", &r.record) && on && r.autoRx) r.autoRx->setRecording(r.record);
     if (r.view.recording) { ImGui::SameLine(); ImGui::TextDisabled("%s", r.view.recordPath.c_str()); }
+    if (on) for (const std::string& line : r.data->lines()) ImGui::TextUnformatted(line.c_str());
     ImGui::EndChild();
 }

@@ -25,6 +25,8 @@ struct SlotConfig {
     bool mono = false;            // send this station in mono: all of its bitrate goes to one channel
     int kbps = 0;                 // this service's own audio rate; 0: the one chosen for the whole signal
     std::string callsign;         // station callsign of the slot, up to 12 characters
+    bool data = false;            // a data service: what arrives on dataPort is sent instead of sound
+    int dataPort = 0;             // 0: kDataInPort + the service number
     std::string nowPlaying;       // follows the current track while playing (up to 64); not saved
     std::vector<std::string> tracks;
     bool shuffle = false;

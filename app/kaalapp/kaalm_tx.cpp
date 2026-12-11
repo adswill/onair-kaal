@@ -372,7 +372,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     stop();
     const auto& p = dect2::kaalm::profileById(c.profile);
     bool any = false;
-    for (int i = 0; i < p.slots && i < 8; i++) any = any || (c.slot[i].source && (i == 0 || c.slotB));
+    for (int i = 0; i < p.slots && i < 8; i++) any = any || ((c.slot[i].source || c.slot[i].data) && (i == 0 || c.slotB));
     if (!any) { err = "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
@@ -478,6 +478,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (voice.size() >= in.pcm.size() / (size_t)sch * 2) talk[(size_t)i].mix(in.pcm.data(), voice.data(), in.pcm.size() / (size_t)sch, sch, talking_);
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
                 if (c.slot[i].songFn && (i == 0 || c.slotB)) followSong(i, c.slot[i].songFn(), c.slot[i].songNumberFn ? c.slot[i].songNumberFn() : 0);
+                if (i == 0 || c.slotB) in.data = c.slot[i].data;
                 g.setSlot(i, in);
             }
             dect2::kaalm::StationMetadata meta = c.meta;
