@@ -40,6 +40,8 @@ struct KaalmReceiver::Impl {
     int sel = 0;
     uint64_t lastStart = 0;
     bool haveLast = false;
+    int blind = 0;           // superframes in a row that looked like signal but gave no control block: a lock on the wrong place
+    bool decoding = false;   // the newest superframe gave a control block
     uint64_t bbCount = 0;
     std::vector<std::complex<float>> osc;
     int frameSamples = 0;
@@ -199,6 +201,8 @@ struct KaalmReceiver::Impl {
         ss.audioLayersOk = minLayers;
     }
 
+    static constexpr int kMaxBlind = 3;
+
     void onFrame(const OfdmStreamFrame& f) {
         st.superframes++;
         // gap since the previous frame (relock after a long dropout): conceal the missing superframes
@@ -211,6 +215,7 @@ struct KaalmReceiver::Impl {
         lastStart = f.startSample;
         haveLast = true;
         if (!f.good) {
+            decoding = false;
             st.lostSuperframes++;
             for (int s = 0; s < p.slots; s++) {
                 KaalmSlotStatus& ss = st.slots[s];
@@ -225,6 +230,9 @@ struct KaalmReceiver::Impl {
         }
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
         for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel);
+        decoding = false;
+        for (int s = 0; s < p.slots; s++) decoding = decoding || st.slots[s].controlOk;
+        blind = decoding ? 0 : blind + 1;
         playSlot(sel);
         keepPoints(f.frame.eqCells);
     }
@@ -246,6 +254,11 @@ struct KaalmReceiver::Impl {
     void pump() {
         OfdmStreamFrame f;
         while (stream->pop(f)) onFrame(f);
+        if (blind >= kMaxBlind) {   // a station a few kHz off can look locked (the tracker's quality estimate stays just above its floor) and never decode: search again
+            stream->reset();
+            haveLast = false;
+            blind = 0;
+        }
         const OfdmStreamStatus& os = stream->status();
         st.locked = os.locked;
         st.cfoHz = os.cfoHz;
@@ -269,11 +282,13 @@ void KaalmReceiver::reset() {
 
 void KaalmReceiver::retuned(double deltaHz) {
     Impl& m = *p_;
-    const bool hard = std::fabs(deltaHz) >= m.p.channelHz();
+    // a small step keeps a working lock; anything the receiver is not decoding is dropped, so the new tuning is searched from the start
+    const bool hard = std::fabs(deltaHz) >= m.p.channelHz() || (deltaHz != 0 && !m.decoding);
     m.stream->retuned(deltaHz, hard);
     if (!hard) { m.pump(); return; }
     for (auto& s : m.slots) s->audio.clear();
     m.haveLast = false;
+    m.blind = 0;
     m.pump();
 }
 

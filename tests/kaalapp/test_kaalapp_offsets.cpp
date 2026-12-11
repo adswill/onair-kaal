@@ -165,6 +165,31 @@ int main(int argc, char** argv) {
         }
     }
     }
+    // Heard too far off first, then tuned onto the station: the receiver must let go of whatever it found and lock. (It used to hold a false
+    // lock for ever, so the station could not be received until the program was restarted.)
+    if (deflt && shard.mine()) {
+        ProfileId id;
+        if (findRow({32, 1, true}, id)) {
+            const BroadcastProfile& p = profileById(id);
+            double rate = 0;
+            std::string err;
+            const std::vector<cf32> bb = cleanSignal(id, 18, 0, rate, err);
+            for (double off : {8000.0, -8000.0}) {
+                const std::vector<cf32> a = toTuner(bb, rate, p, kaalapp::kaalmNeedDb(p) + 8, off, 5, true), b = toTuner(bb, rate, p, kaalapp::kaalmNeedDb(p) + 8, 0, 5, true);
+                kaalapp::KaalmRx rx(id);
+                rx.setSilent(true);
+                rx.configure(kRtl);
+                size_t pos = 0;
+                for (; pos < (size_t)(8 * kRtl) && pos + 16384 < a.size(); pos += 16384) rx.feed(a.data() + pos, 16384);
+                rx.retuned(off);
+                bool locked = false;
+                float s;
+                for (; !locked && pos + 16384 < b.size(); pos += 16384) { rx.feed(b.data() + pos, 16384); locked = rx.lockInfo(s) && s > 10; }
+                printf("heard %+.0f Hz off, then tuned: %s\n", off, locked ? "locks" : "STUCK");
+                CHECK(locked, "stuck after being heard %+.0f Hz off", off);
+            }
+        }
+    }
     if (g_fail) { printf("kaalapp_offsets: %d FAILED\n", g_fail); return 1; }
     printf("kaalapp_offsets: done\n");
     return 0;
