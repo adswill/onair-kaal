@@ -552,9 +552,9 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
         dect2::TxTune tune;
         tune.sampleRate = rate;
-        if (!sink->open(tune, err)) { fail(err); running_ = false; return; }
+        if (!sink->open(tune, err)) { if (!stopReq_) fail(err); running_ = false; cv_.notify_all(); return; }   // cancelled while connecting: not an error
         realtime = sink->realtime();
-        setStatus("sending at " + std::to_string((long)rate) + " Hz");
+        if (!stopReq_) setStatus("sending at " + std::to_string((long)rate) + " Hz");
     }
     const size_t limit = c.seconds > 0 ? (size_t)std::llround(c.seconds * rate) : (size_t)-1;
     size_t sent = 0;

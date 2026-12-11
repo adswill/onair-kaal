@@ -68,7 +68,8 @@ public:
         if (cfg_.toListener) {
             const std::string host = cfg_.host.empty() ? "127.0.0.1" : cfg_.host;
             std::string e;
-            sock_ = tcpConnect(host, cfg_.port, 3000, e);
+            sock_ = tcpConnect(host, cfg_.port, 3000, e, cfg_.cancel);   // Stop ends a connect that is still waiting
+            if (sock_ == kBadSock && cfg_.cancel && cfg_.cancel->load()) { err = "cancelled"; return false; }
             if (sock_ == kBadSock) {
                 err = e + ". In SimTX choose the transmission source GNU Radio IQ with IQ port " + std::to_string(cfg_.port) + " and start it first, then send again";
                 return false;

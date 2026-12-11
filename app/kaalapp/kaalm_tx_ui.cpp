@@ -673,7 +673,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::BeginDisabled(s.tx.running());
         if (ImGui::Button("Start broadcasting", ImVec2(220, 46))) startMusic(s, P);
         ImGui::EndDisabled();
-    } else if (ImGui::Button("Stop", ImVec2(220, 46))) P.ctl.stopAsync();   // never waits: the window stays alive however the link to the transmitter program behaves
+    } else if (ImGui::Button(!k.toWav && P.ctl.status().rfind("sending", 0) != 0 && P.ctl.status().rfind("connection lost", 0) != 0 ? "Cancel###txstop" : "Stop###txstop", ImVec2(220, 46))) P.ctl.stopAsync();   // never waits: the window stays alive however the link to the transmitter program behaves
     ImGui::PopStyleColor(2);
     ImGui::SameLine();
     if (P.mic) {
@@ -698,7 +698,8 @@ void drawKaalmTx(AppState& s) {
         if (k.toWav) ImGui::TextDisabled("Saving to a WAV file");
         else if (P.ctl.status().rfind("sending", 0) == 0) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Sending to SimTX: connected");
         else if (P.ctl.status().rfind("connection lost", 0) == 0) ImGui::TextColored(kWarn, "Connection lost. Reconnecting...");
-        else ImGui::TextColored(kWarn, "Sending to SimTX: not connected yet");
+        else if (P.ctl.status() == "stopping") ImGui::TextColored(kWarn, "Stopping...");
+        else ImGui::TextColored(kWarn, "Connecting to SimTX...");
         if (P.ctl.peak() >= 0.999f) ImGui::TextColored(kWarn, "The signal is clipping: lower Level under Radio, Advanced.");
     } else if (!P.msg.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", P.msg.c_str()); ImGui::PopStyleColor(); }   // wraps at the window edge: the stalled-link text is long
     else ImGui::TextUnformatted("Stopped");

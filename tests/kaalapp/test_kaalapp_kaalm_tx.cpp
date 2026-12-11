@@ -286,6 +286,21 @@ int main(int argc, char** argv) {
             else CHECK(d.opens == 1 && ctl.lastError() == "connection dropped");
         }
     }
+    if (part("net")) {   // Cancel while the connection is still being made: it gives up at once, not after the connect's own time limit
+        std::atomic<bool> cancel{false};
+        dect2::TxNetConfig n;
+        n.udp = false; n.toListener = true; n.host = "10.255.255.1"; n.port = 5556;   // an address that never answers
+        n.cancel = &cancel;
+        auto sink = dect2::makeNetTxSink(n);
+        std::thread press([&] { std::this_thread::sleep_for(std::chrono::milliseconds(200)); cancel = true; });
+        dect2::TxTune t;
+        t.sampleRate = 48000;
+        std::string err;
+        const auto t0 = std::chrono::steady_clock::now();
+        CHECK(!sink->open(t, err));
+        CHECK(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 1.5);
+        press.join();
+    }
     if (part("net")) {   // the network path through a stand-in sink, at 48 kHz and at 96 kHz
         for (double rate : {48000.0, 96000.0}) {
             FakeSink* fs = nullptr;
