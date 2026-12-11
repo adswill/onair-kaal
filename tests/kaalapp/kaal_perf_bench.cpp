@@ -8,6 +8,7 @@
 // feeding thread used (CPU seconds per stream second), the slowest feed() call, and how long the window's view() call waited (mean, 99th percentile, max).
 #include "auto_rx.h"
 #include "dect2/kaalm/generator.h"
+#include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -78,6 +79,8 @@ int main(int argc, char** argv) {
     kaalapp::AutoReceiver rx;
     rx.setSilent(true);
     rx.configure(rate);
+    const bool prof = std::getenv("KAAL_BENCH_PROF") != nullptr;   // KAAL_BENCH_PROF=1: wall time per receive stage, summed over all receivers and threads
+    if (prof) dect2::kaalm::rxprof::enable(true);
     if (std::getenv("KAAL_ASYNC")) rx.setAsync(true);   // KAAL_ASYNC=1: the superframe decode runs on worker threads (as in the app)
     std::atomic<bool> run{true};
     std::vector<double> waits;
@@ -122,5 +125,6 @@ int main(int argc, char** argv) {
            (int)id, rate, streamSec, wall, 100 * cpu / wall, 100 * pcpu / wall, sumFeed / (double)calls, maxFeed, maxFeedAt, maxSteady, maxSteadyAt, calls, mean,
            waits.empty() ? 0.0 : waits[(size_t)((double)waits.size() * 0.99)], waits.empty() ? 0.0 : waits.back(),
            v.kind == kaalapp::AutoKind::Music ? "music" : v.kind == kaalapp::AutoKind::VoiceData ? "voice" : "no", (double)v.snrDb);
+    if (prof) dect2::kaalm::rxprof::print(secs);
     return 0;
 }

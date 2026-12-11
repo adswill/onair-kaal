@@ -70,7 +70,7 @@ jobs:
       - name: Run
         run: |
           P=${{ inputs.profile || '0' }}; T=${{ inputs.seconds || '30' }}
-          run() { echo "--- $1 | $2"; env $2 KAAL_ASYNC=1 "$1/build-perf/kaal_perf_bench" "$P" "$T" 250000 | tail -1; }
+          run() { echo "--- $1 | $2"; env $2 KAAL_ASYNC=1 KAAL_BENCH_PROF=1 "$1/build-perf/kaal_perf_bench" "$P" "$T" 250000 | grep -E '^profile|stage'; }
           for case in "KAAL_BENCH_STRONG=1" "KAAL_BENCH_SNR_DB=6" "KAAL_BENCH_NOISE=1"; do
             for side in ../base .; do run "$side" "$case"; done
           done | tee perf.txt
