@@ -141,6 +141,9 @@ BroadcastProfile variantSkeleton(int stations, int ri, SignalVariant v, int carr
     p.id = widthProfileId(stations, ri, v);
     p.variantProfile = true; p.variant = v; p.slots = stations; p.stereo = r.stereo;
     p.numCarriers = carriers;
+    // From 32 kbit/s up, half the reference tones of the first format: 6 to 7 % narrower, and the power they took goes to the data, so the signal
+    // needed is the same or a little less (measured in noise, slow fading and with a 1.5 ms echo). Twice as sparse again fails with echoes.
+    if (r.kbps >= 32) p.pilotDx = 16;
     // 16 kbit/s and up use 1.2 s superframes, so a receiver locks in half the time; the slow rates keep 2.4 s, where the control block
     // sent twice as often would take too much of the channel
     p.cpLen = kShortCp;
