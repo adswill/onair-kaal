@@ -23,7 +23,7 @@ on:
       seconds:
         description: 'Stream seconds per case'
         required: true
-        default: '30'
+        default: '15'
 
 permissions:
   contents: read
@@ -69,10 +69,11 @@ jobs:
           done
       - name: Run
         run: |
-          P=${{ inputs.profile || '0' }}; T=${{ inputs.seconds || '30' }}
+          P=${{ inputs.profile || '0' }}; T=${{ inputs.seconds || '15' }}
           run() { echo "--- $1 | $2"; env $2 KAAL_ASYNC=1 KAAL_BENCH_PROF=1 "$1/build-perf/kaal_perf_bench" "$P" "$T" 250000 | grep -E '^profile|stage'; }
+          # the two builds of one case run side by side (the runner has 4 cores; each reports its own CPU seconds per stream second)
           for case in "KAAL_BENCH_STRONG=1" "KAAL_BENCH_SNR_DB=6" "KAAL_BENCH_NOISE=1"; do
-            for side in ../base .; do run "$side" "$case"; done
+            run ../base "$case" > a.txt & run . "$case" > b.txt; wait; cat a.txt b.txt
           done | tee perf.txt
           {
             echo "### CPU: base \`$BASE\` vs this commit (profile $P, $T s per case)"
