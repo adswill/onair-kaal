@@ -7,6 +7,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/dict.h>
+#include <libavutil/opt.h>
 #include <libswresample/swresample.h>
 }
 #include <algorithm>
@@ -26,6 +27,7 @@ struct TrackDecoder::Impl {
     int si = -1, rate = 48000;
     double seconds = 0;
     std::string title, artist;
+    const std::atomic<bool>* stop = nullptr;
     std::vector<float> buf;   // decoded, not yet handed out
     size_t pos = 0;
     bool drained = false;
@@ -75,11 +77,33 @@ TrackDecoder::~TrackDecoder() = default;
 double TrackDecoder::seconds() const { return p_->seconds; }
 std::string TrackDecoder::title() const { return p_->title; }
 std::string TrackDecoder::artist() const { return p_->artist; }
+void TrackDecoder::setInterrupt(const std::atomic<bool>* stop) { p_->stop = stop; }
+std::string TrackDecoder::streamTitle() const {
+    if (!p_->fmt) return "";
+    uint8_t* v = nullptr;
+    if (av_opt_get(p_->fmt, "icy_metadata_packet", AV_OPT_SEARCH_CHILDREN, &v) < 0 || !v) return "";
+    const std::string s = (const char*)v;
+    av_free(v);
+    const size_t a = s.find("StreamTitle='");
+    if (a == std::string::npos) return "";
+    const size_t e = s.find("';", a + 13);
+    return e == std::string::npos ? "" : s.substr(a + 13, e - a - 13);
+}
 
 bool TrackDecoder::open(const std::string& path, int rate, std::string& err) {
     Impl& d = *p_;
     d.rate = rate;
-    if (avformat_open_input(&d.fmt, path.c_str(), nullptr, nullptr) < 0) { d.fmt = nullptr; err = "cannot open " + path; return false; }
+    AVDictionary* opts = nullptr;
+    if (path.find("://") != std::string::npos) {
+        avformat_network_init();
+        d.fmt = avformat_alloc_context();
+        if (d.fmt && d.stop) d.fmt->interrupt_callback = {[](void* s) -> int { return static_cast<const std::atomic<bool>*>(s)->load() ? 1 : 0; }, (void*)d.stop};
+        av_dict_set(&opts, "rw_timeout", "10000000", 0);   // 10 s of silence from the server ends the attempt
+        av_dict_set(&opts, "protocol_whitelist", "http,https,tcp,tls", 0);   // a web address never reads files
+    }
+    const int opened = avformat_open_input(&d.fmt, path.c_str(), nullptr, &opts);
+    av_dict_free(&opts);
+    if (opened < 0) { d.fmt = nullptr; err = "cannot open " + path; return false; }
     if (avformat_find_stream_info(d.fmt, nullptr) < 0) { err = "cannot read " + path; return false; }
     d.si = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
     if (d.si < 0) { err = "no audio in " + path; return false; }

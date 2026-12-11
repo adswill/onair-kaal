@@ -40,6 +40,9 @@ public:
     double seconds() const;
     std::string title() const;
     std::string artist() const;
+    // For a web address: open() and read() give up soon after *stop turns true (set it before open).
+    void setInterrupt(const std::atomic<bool>* stop);
+    std::string streamTitle() const;   // what an Icecast / SHOUTcast station says it is playing, "" when it says nothing
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
+#include "web_source.h"
 #include "data_link.h"
 #include "app_state.h"
 #include "file_dialog.h"
@@ -55,6 +56,7 @@ struct Panel {
     bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
     std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
+    std::shared_ptr<WebStreamSource> web[kKaalmStationSlots];   // the web streams of the run in progress
     std::unique_ptr<DataInput> dataIn[kKaalmStationSlots];   // the ports of the data services of the run in progress
     std::shared_ptr<LiveAudioSource> mic;   // the presenter's microphone, when switched on
     bool wantMic = false;
@@ -130,6 +132,18 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].mono = sc.mono;
         c.slot[i].kbps = sc.kbps;
         P.dataIn[i].reset();
+        P.web[i].reset();
+        if (sc.web && !sc.data) {
+            if (webAddress(sc.url).empty()) { P.msg = "Web stream: type the address first."; break; }
+            auto w = std::make_shared<WebStreamSource>();
+            w->start(sc.url);
+            P.web[i] = w;
+            c.slot[i].source = w;
+            const std::string typed = i == 0 ? k.nowPlaying : std::string();
+            c.slot[i].nowPlayingFn = [w, typed] { const std::string t = w->title(); return t.empty() ? typed : cutText(t, 64); };
+            if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
+            continue;
+        }
         if (sc.data) {
             auto in = std::make_unique<DataInput>();
             std::string e;
@@ -550,6 +564,22 @@ void drawKaalmTx(AppState& s) {
                     const auto pk = P.dataIn[i]->packer();
                     ImGui::TextDisabled("Sent %llu bytes, %zu waiting%s", (unsigned long long)pk->sentBytes(), pk->queuedBytes(), pk->droppedMessages() ? " (some dropped: too fast for this bitrate)" : "");
                 }
+                ImGui::PopID();
+                ImGui::PopID();
+                continue;
+            }
+            ImGui::BeginDisabled(run);
+            ImGui::Checkbox("Web stream instead of songs", &slotCfg.web);
+            ImGui::EndDisabled();
+            if (slotCfg.web) {
+                ImGui::BeginDisabled(run);
+                inputStr("Address##web", slotCfg.url, 1000, 320);
+                ImGui::EndDisabled();
+                if (P.web[i] && run) {
+                    ImGui::TextDisabled("%s", P.web[i]->status().c_str());
+                    const std::string t = P.web[i]->title();
+                    if (!t.empty()) ImGui::TextDisabled("Now: %s", t.c_str());
+                } else ImGui::TextDisabled("Icecast, SHOUTcast or a sound file on the web (MP3, Ogg, FLAC).");
                 ImGui::PopID();
                 ImGui::PopID();
                 continue;

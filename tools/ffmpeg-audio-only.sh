@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 #
 # Build the FFmpeg libraries the release packages ship: LGPL only, audio only, shared libraries (so users can relink them), built from the
-# official release tarball with a pinned SHA-256. No GPL parts, no non-free parts, no network, no video, and none of the patent-encumbered codecs
-# (no AAC, no MP4/MOV, no H.264/HEVC). Input files OnAir KAAL can read: WAV/AIFF (PCM, A-law, mu-law), MP3, FLAC, Ogg (Vorbis, Opus), Matroska audio.
+# official release tarball with a pinned SHA-256. No GPL parts, no non-free parts, no video, and none of the patent-encumbered codecs
+# (no AAC, no MP4/MOV, no H.264/HEVC). The network is on for web streams (http; https on macOS and Windows). Input OnAir KAAL can read: WAV/AIFF (PCM, A-law, mu-law), MP3, FLAC, Ogg (Vorbis, Opus), Matroska audio.
 #   tools/ffmpeg-audio-only.sh [PREFIX]      default PREFIX: <repo>/build-ffmpeg/install   (or $KAAL_FFMPEG_PREFIX)
 # Works on macOS, Linux and Windows (MSYS2 UCRT64 shell: pacman -S make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf).
 # Afterwards: KAAL_FFMPEG_PREFIX=PREFIX ./build-kaal.sh   (it puts PREFIX on PKG_CONFIG_PATH and the library path).
@@ -28,15 +28,21 @@ DEMUX="wav,aiff,mp3,flac,ogg,matroska"
 DEC="pcm_s16le,pcm_s24le,pcm_s32le,pcm_u8,pcm_s8,pcm_f32le,pcm_f64le,pcm_s16be,pcm_s24be,pcm_s32be,pcm_alaw,pcm_mulaw,mp3float,mp3,flac,vorbis,opus"
 PARSE="mpegaudio,flac,vorbis,opus"
 EXTRA=()
+PROTO="file,http,tcp"
+# https uses the system's own TLS where this FFmpeg has it (Linux would need a library under a licence this build does not take)
+case "$(uname -s)" in
+  Darwin) if grep -q -- '--enable-securetransport' "$SRC/configure" || grep -q 'securetransport' "$SRC/configure"; then EXTRA+=(--enable-securetransport); PROTO="$PROTO,https,tls"; fi ;;
+  MINGW*|MSYS*) EXTRA+=(--enable-schannel); PROTO="$PROTO,https,tls" ;;
+esac
 case "$(uname -s)" in
   Darwin) EXTRA+=(--extra-cflags="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-11.0}" --extra-ldflags="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-11.0}") ;;
 esac
 CONFIGURE=(./configure --prefix="$PREFIX" --enable-shared --disable-static --enable-pic
   --disable-gpl --disable-version3 --disable-nonfree --disable-autodetect
-  --disable-everything --disable-programs --disable-doc --disable-debug --disable-network
+  --disable-everything --disable-programs --disable-doc --disable-debug
   --disable-avdevice --disable-avfilter --disable-swscale --disable-asm
   --enable-avformat --enable-avcodec --enable-avutil --enable-swresample
-  --enable-protocol=file --enable-demuxer="$DEMUX" --enable-decoder="$DEC" --enable-parser="$PARSE"
+  --enable-protocol="$PROTO" --enable-demuxer="$DEMUX" --enable-decoder="$DEC" --enable-parser="$PARSE"
   ${EXTRA[@]+"${EXTRA[@]}"})
 ( cd "$SRC" && "${CONFIGURE[@]}" > "$WORK/configure.log" 2>&1 ) || { tail -30 "$WORK/configure.log"; exit 1; }
 # Refuse to continue if the configuration is not LGPL-only.
