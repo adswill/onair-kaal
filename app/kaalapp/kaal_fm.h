@@ -15,8 +15,7 @@
 //   -134 .. -116 kHz   service C: a KAAL-M signal (kKaalFmSideProfile: 32 kbit/s stereo, the weak-signal variant, 18 kHz wide) centred at -125 kHz
 //   +116 .. +134 kHz   service D: the same profile, its own station, centred at +125 kHz
 // Each block is 22 dB below the FM carrier, its spectrum in three stairs (0, -5, -10 dB) brightest next to the FM signal and stepping down
-// outwards (mirrored on the left), with the KAAL imprint letters written into it (Generator::setImprint): on a waterfall, FM in the middle and
-// a stepped, lettered block on each side. An FM receiver's channel filter (+-100 kHz) never passes them, so the MPX is the plain FM stereo + RDS.
+// outwards (mirrored on the left), with no imprint letters: on a waterfall, FM in the middle and a stepped block on each side. An FM receiver's channel filter (+-100 kHz) never passes them, so the MPX is the plain FM stereo + RDS.
 // (A service B inside the multiplex may come later: it gets its own flag next to kKaalFmSideC / kKaalFmSideD.)
 #pragma once
 #include <complex>

@@ -52,10 +52,13 @@ struct KaalmSlotConfig {
     std::function<dect2::kaalm::GuideSchedule()> guideFn;   // when set, asked once per segment right after the pull for this slot's song guide (PlaylistSource::guideSchedule)
 };
 
-// What the broadcast is: KAAL-M (digital, this app receives it), or an analog signal any radio plays (kaal_am.h)
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2 };
+// What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), or KAAL-FM (kaal_fm.h): FM stereo
+// with RDS any FM radio plays, and two small KAAL-M stations beside it
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3 };
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb: service A's sound only (stereo), at 48 kHz; the KAAL-M fields below are not used
+                                            // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
+                                            // block), each a KAAL-M station of kKaalFmSideProfile; a slot without a source has its block off
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -198,9 +201,10 @@ public:
 private:
     void produce(KaalmTxConfig c);
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
+    void produceFm(KaalmTxConfig c);       // KAAL-FM
     void consume(KaalmTxConfig c);
     // iq: finished for the link (resampled to the link rate, level applied, clipped): the sender only copies it to the sink
-    // real: the WAV file's samples (KAAL-M: the real passband; KAAL-AM and USB: I and Q interleaved)
+    // real: the WAV file's samples (KAAL-M: the real passband; KAAL-AM, USB and KAAL-FM: I and Q interleaved)
     struct Segment { std::vector<float> real; std::vector<dect2::cf32> iq; };
     std::thread prod_, cons_;
     std::atomic<bool> running_{false}, stopReq_{false}, prodDone_{false}, prodAlive_{false};
@@ -218,6 +222,7 @@ private:
     std::atomic<bool> sound_{false}, talking_{false};
     uint16_t infoId_ = 0;
     std::vector<dect2::kaalm::Picture> carousel() const;   // the cover pictures, then the pictures with the information card between them; call with mu_ held
+    std::vector<dect2::kaalm::Picture> serviceCarousel(int service) const;   // one service's lyrics, cover and next covers as service 1 of its own signal (KAAL-FM's blocks); mu_ held
     void followSong(int service, const std::string& path, int number);   // producer thread: a new song brings its cover and lyrics
     dect2::kaalm::Picture words_[8];   // the lyrics on air for each service, id 0: none; guarded by mu_
     void followUpcoming(int service, const dect2::kaalm::GuideSchedule& g);   // producer thread: the covers of the next songs

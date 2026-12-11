@@ -12,7 +12,6 @@
 #include "dect2/kaalm/data_stream.h"
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/guide.h"
-#include "dect2/kaalm/imprint.h"
 #include "dect2/kaalm/multilevel.h"
 #include <map>
 #include <memory>
@@ -53,9 +52,8 @@ public:
     // The song guide of one slot (guide.h): the tracks of this render with their start times, then the ones that follow. Not set: no guide.
     void setSlotGuide(int i, const GuideSchedule& g) { slotGuide_[i] = g; }
     void setPictures(const std::vector<Picture>& p) { pics_ = p; }
-    // Letters shown on the waterfall (imprint.h), "" for none, in the given style (the default: every KAAL-M signal's). Signals under 9 kHz
-    // wide never carry them.
-    void setImprint(const std::string& text, const ImprintStyle& style = ImprintStyle()) { imprint_ = text; imprintStyle_ = style; }
+    // Letters shown on the waterfall (imprint.h), "" for none. Signals under 9 kHz wide never carry them.
+    void setImprint(const std::string& text) { imprint_ = text; }
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
     int superframes();
     // The picture and metadata carousels, the control block's superframe counter and the UTC time continue across render() calls
@@ -82,7 +80,6 @@ private:
     std::map<int, GuideSchedule> slotGuide_;
     std::vector<Picture> pics_;
     std::string imprint_;
-    ImprintStyle imprintStyle_;
     uint32_t utc_ = 0;
     uint64_t sfBase_ = 0;   // superframes sent by the renders before the current one
     uint64_t lastSf_ = 0;   // length of the current render
