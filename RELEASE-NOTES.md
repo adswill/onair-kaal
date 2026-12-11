@@ -4,6 +4,11 @@
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
+## New
+
+- **KAAL-FM:** a normal FM stereo station that any FM radio plays, with RDS (name, song, clock), plus two KAAL digital stations in stepped blocks on either side of it, each with its own name, songs and covers. Choose it under Transmit, Signal: one FM station and up to two digital ones. The KAAL app finds KAAL-FM by itself and shows all three as station tabs. It needs a radio that receives at least 300 kHz (any SDR does).
+- **KAAL-AM label:** a left-pointing arrow and the words USB EXTENSION written on the waterfall right of the KAAL-AM signal, in solid letters. No radio hears it.
+
 ## Fixed
 
 - **KAAL-AM sound stopped after a second** while the receiver still said Locked and Stereo. It now keeps playing, and comes back by itself after a hiccup from the radio.
