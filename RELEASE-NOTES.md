@@ -1,30 +1,34 @@
-# OnAir KAAL 1.3
+# OnAir KAAL 1.4
 
-1.3 and 1.2 hear each other. The one exception: **several services at 72 or 128 kbit/s** need 1.3 at both ends.
+**Everyone needs to update:** the signal is narrower, so 1.4 and 1.3 do not hear each other at 32 kbit/s and above.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **Up to four services at 72 or 128 kbit/s**, also mixed with slower ones, such as one at 72 and the rest at 32. A button picks a wider signal when your rates do not fit.
-- **Reconnects by itself** if the connection to SimTX drops, and carries on where it stopped.
-- **Import a song list** from a text file (one song file per line).
-- **A simpler layout:** no more tabs inside tabs. Listen and Broadcast show everything side by side.
-- Listening: the bit rate and stereo/mono are shown beside each service, and the station logo has its own place, apart from the song picture.
-- A new app icon on macOS.
+- **6 to 7 % narrower** from 32 kbit/s up, with the same bit rates, sound and weak-signal reception. Four services at 128 kbit/s take 141 kHz instead of 151.
+- **Up to five services at 72 or 128 kbit/s.**
+- **Auto-centre:** the receiver finds a station tuned up to about 40 kHz off and moves onto it.
+- **Web stream input:** broadcast an Icecast or SHOUTcast stream, or a sound file on a web server (MP3, Ogg, FLAC; not AAC). On Linux only `http://` addresses.
+- **Data stream:** a service can carry your own bytes. Send them to UDP or TCP port 5000 (first service), 5001 and so on; the listener gets them on port 5100, 5101 and so on.
+- **A much fuller and simpler API**, with built-in help at `/api/help`. Older scripts still work.
+- Now playing shows the artist, and can be read from a text file.
+- A log file, `kaal.log`, to send along when reporting a problem.
 
 ## Fixed
 
-- Windows: the app could stop responding when adding a picture.
-- The list of upcoming songs had disappeared from the Listen page.
+- The app could crash if the receiver was retuned while it was still searching.
+- Stutter and freezes in the first seconds of receiving.
+- A station first heard off frequency could stay unreceived even after tuning it in.
+- Cancel works while the connection is still being made.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-1.3-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-1.3-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-1.3-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-1.4-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-1.4-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-1.4-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 
