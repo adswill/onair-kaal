@@ -359,6 +359,7 @@ void drawStationInfo(const StationInfo& i) {
 }
 
 void drawStationTab(const AutoView& v) {
+    if (const Ui& u = U(); u.stationPic && u.stationPicH > 0) ImGui::Image(u.stationPic->texture(), ImVec2(96.f * u.stationPicW / u.stationPicH, 96.f));
     if (!v.broadcastName.empty()) { ImGui::PushFont(nullptr, 24.f); ImGui::TextUnformatted(v.broadcastName.c_str()); ImGui::PopFont(); }
     if (!v.country.empty() || !v.language.empty()) ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
     if (!v.bio.empty()) { ImGui::PushID("about"); drawRich(v.bio, false); ImGui::PopID(); }
@@ -434,15 +435,15 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     }
     // picture
     KAAL_PERF("rx on-air picture+text");
-    const int shown = pictureFor(v.pictures, v.selected);
+    int shown = pictureFor(v.pictures, v.selected);
+    if (shown >= 0 && v.pictures[(size_t)shown].owner == 0) shown = -1;   // the station's logo is not a song or service picture: it has its own place
     if (v.pictureSeq != u.picSeq || shown != u.picIndex) {
         u.picSeq = v.pictureSeq;
         u.picIndex = shown;
         if (shown >= 0) uploadPicture(v.pictures[(size_t)shown]); else setPicture(nullptr, 0, 0);
         u.stationPic.reset();
-        if (shown >= 0 && v.pictures[(size_t)shown].owner != 0)
-            for (const KaalmPicture& k : v.pictures)
-                if (k.owner == 0) { uploadStationPicture(k); break; }
+        for (const KaalmPicture& k : v.pictures)
+            if (k.owner == 0) { uploadStationPicture(k); break; }
     }
     const float avail = ImGui::GetContentRegionAvail().x;
     const float side = std::max(120.f, std::min(std::min(240.f, avail * 0.38f), ImGui::GetContentRegionAvail().y - 130.f));
