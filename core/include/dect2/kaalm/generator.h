@@ -9,6 +9,7 @@
 // slot payload (framing.h), split over the multilevel codeword sets (multilevel.h) and modulated by the OFDM modem (ofdm.h). The
 // output has one 2.4 s superframe per 2.4 s of the longest slot input; shorter inputs continue with silence.
 #pragma once
+#include "dect2/kaalm/data_stream.h"
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/multilevel.h"
@@ -25,6 +26,7 @@ struct SlotInput {
     std::string name;           // service table name (16)
     std::string callsign;       // (12)
     int kbps = 0;               // audio rate of this service; 0 = the channel's. Others share the channel (framing.h, ratesFit)
+    std::shared_ptr<DataPacker> data;   // set: a data service (data_stream.h) of that rate; pcm only sets the length
 };
 
 struct RenderStats {

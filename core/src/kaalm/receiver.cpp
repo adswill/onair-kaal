@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/kaalm/data_stream.h"
 #include "dect2/kaalm/receiver.h"
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
@@ -24,6 +25,8 @@ struct SlotRx {
     uint32_t lastSf = 0;
     ControlBlock ctl;
     bool haveCtl = false;
+    DataUnpacker unpack;               // a data service
+    std::vector<std::vector<uint8_t>> messages;
     int rate = 0, layers = 0;          // what the decoder was built for
     std::vector<uint8_t> payload;      // of the last superframe
     std::vector<uint8_t> okByte;       // per payload byte: its level converged
@@ -108,6 +111,7 @@ struct KaalmReceiver::Impl {
             sr.ctl = cb;
             sr.haveCtl = true;
             sr.lastSf = cb.superframe;
+            ss.data = !compact && (cb.audioChannels & kDataServiceFlag) != 0;
             ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kNumWidthRates ? kWidthRates[cb.rate - 1] : 0;
             if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
             if (compact) {
@@ -136,8 +140,9 @@ struct KaalmReceiver::Impl {
         const int G = p.groupsPerSuperframe();
         const int rate = canShareRates(p) && sr.haveCtl ? sr.ctl.rate : 0;
         if (rate > kNumWidthRates) return;
-        if (sr.haveCtl && (sr.ctl.audioChannels == 1 || sr.ctl.audioChannels == 2) && (sr.ctl.audioChannels != sr.channels || rate != sr.rate)) {
-            sr.channels = sr.ctl.audioChannels;
+        const int chans = sr.haveCtl ? sr.ctl.audioChannels & ~kDataServiceFlag : 0;
+        if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate)) {
+            sr.channels = chans;
             sr.rate = rate;
             const BroadcastProfile& cp = rate ? rateProfile(p, rate - 1) : p;
             sr.layers = cp.audioLayers;
@@ -178,6 +183,16 @@ struct KaalmReceiver::Impl {
             }
             aud.resize(layerAt.back(), 0);
             good.resize(layerAt.back(), 0);
+        }
+        if (ss.data) {   // the blocks check themselves
+            std::vector<std::vector<uint8_t>> got;
+            sr.unpack.feed(aud.data(), aud.size(), got);
+            for (auto& m : got) {
+                ss.dataBytes += m.size();
+                sr.messages.push_back(std::move(m));
+            }
+            while (sr.messages.size() > 4096) sr.messages.erase(sr.messages.begin());   // nobody is taking them
+            return;
         }
         std::vector<std::vector<Packet>> groups;
         unpackAudio(aud.data(), aud.size(), sr.pi, sr.layers, G, groups);
@@ -229,11 +244,13 @@ struct KaalmReceiver::Impl {
             return;
         }
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
-        for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel);
+        for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel || st.slots[s].data);
         decoding = false;
         for (int s = 0; s < p.slots; s++) decoding = decoding || st.slots[s].controlOk;
         blind = decoding ? 0 : blind + 1;
         playSlot(sel);
+        for (int s = 0; s < p.slots; s++)
+            if (s != sel && st.slots[s].data) playSlot(s);
         keepPoints(f.frame.eqCells);
     }
 
@@ -317,6 +334,12 @@ void KaalmReceiver::feedBaseband(const std::complex<float>* iq, size_t n) {
 const KaalmStatus& KaalmReceiver::status() const { return p_->st; }
 std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> KaalmReceiver::constellation() const { return p_->points; }
 
+std::vector<std::vector<uint8_t>> KaalmReceiver::takeData(int slot) {
+    std::vector<std::vector<uint8_t>> out;
+    out.swap(p_->slotAt(slot).messages);
+    return out;
+}
+
 std::vector<float> KaalmReceiver::takeAudio(int slot) {
     SlotRx& s = p_->slotAt(slot);
     std::vector<float> out;
@@ -327,7 +350,8 @@ int KaalmReceiver::audioChannels(int slot) const {
     const auto& s = p_->slotAt(slot);
     if (s.channels) return s.channels;
     // a station that is not being played: its control block says it all the same
-    return s.haveCtl && (s.ctl.audioChannels == 1 || s.ctl.audioChannels == 2) ? s.ctl.audioChannels : 0;
+    const int c = s.haveCtl ? s.ctl.audioChannels & ~kDataServiceFlag : 0;
+    return c == 1 || c == 2 ? c : 0;
 }
 StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }
 GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf, 0, profile().superframeSeconds()); }

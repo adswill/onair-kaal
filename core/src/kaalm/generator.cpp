@@ -13,6 +13,7 @@
 namespace dect2::kaalm {
 
 struct Generator::SlotState {
+    std::shared_ptr<DataPacker> data;
     int channels = 2;
     std::vector<std::vector<Packet>> groups;   // all groups of the whole broadcast
     std::shared_ptr<MultilevelMapper> mapper;
@@ -127,6 +128,8 @@ void Generator::prepare() {
         const BroadcastProfile& cp = shared ? rateProfile(p_, st->rate - 1) : p_;
         st->layers = cp.audioLayers;
         if (shared && !cp.stereo) st->channels = 1;
+        st->data = in_[(size_t)s].data;
+        if (st->data && (p_.autoLayers || p_.audioLayers == 0)) throw std::runtime_error("kaalm: this profile cannot carry a data service");
         st_.push_back(st);
     }
     if (p_.audioLayers > 0) {   // the slots' codec encodes are independent: one task per slot
@@ -134,6 +137,19 @@ void Generator::prepare() {
         for (int s = 0; s < p_.slots; s++) {
             jobs.push_back(std::async(std::launch::async, [this, s, G] {
                 SlotState& st = *st_[(size_t)s];
+                if (st.data) {   // each superframe's audio space is filled with data blocks, then cut like audio packets so the layout stays the same
+                    const ProfileInfo pi = profileInfo(codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels));
+                    const int gps = p_.groupsPerSuperframe();
+                    size_t bytes = 0;
+                    for (int l = 0; l < st.layers; l++) bytes += (size_t)pi.layerBytes[l] * (size_t)gps;
+                    for (int sf = 0; sf * gps < G; sf++) {
+                        const std::vector<uint8_t> area = st.data->fill(bytes);
+                        std::vector<std::vector<Packet>> one;
+                        unpackAudio(area.data(), area.size(), pi, st.layers, gps, one);
+                        st.groups.insert(st.groups.end(), one.begin(), one.end());
+                    }
+                    return;
+                }
                 std::vector<float> pcm = in_[(size_t)s].pcm;
                 if (st.channels == 1 && in_[(size_t)s].channels == 2) {   // a mono rate: send the mid signal
                     for (size_t t = 0; t < pcm.size() / 2; t++) pcm[t] = 0.5f * (pcm[2 * t] + pcm[2 * t + 1]);
@@ -162,7 +178,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slots = (uint8_t)p_.slots;
     cb.audioLayers = (uint8_t)st.layers;
     cb.rate = (uint8_t)st.rate;
-    cb.audioChannels = (uint8_t)st.channels;
+    cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0));
     cb.superframe = (uint32_t)gsf;
     cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
     cb.slotName = in_[slot].name;

@@ -41,6 +41,8 @@ struct KaalmSlotStatus {
     uint64_t groupsConcealed = 0;           // 40 ms groups without a layer 0 (frame lost or level 0 failed)
     std::string name, callsign;             // service table entry
     int kbps = 0;                           // this service's own audio rate when the services differ, else 0
+    bool data = false;                      // a data service (data_stream.h): its bytes come from takeData(), it has no audio
+    uint64_t dataBytes = 0;                 // received in whole messages so far
 };
 
 struct KaalmStatus {
@@ -80,6 +82,8 @@ public:
     std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> constellation() const;
     // Decoded audio of a slot (default: the selected one) since the last call; interleaved samples at 48 kHz.
     std::vector<float> takeAudio(int slot = -1);
+    // The messages of a data service since the last call. Data services are decoded whichever slot is selected.
+    std::vector<std::vector<uint8_t>> takeData(int slot);
     int audioChannels(int slot = -1) const;     // 0 until the first control block of the slot was read
     StationMetadata metadata(int slot = -1) const;
     // The song guide of a slot (guide.h): empty (valid = false) until the transmitter's clock chunk was read. Elapsed time is as of the newest control block.
