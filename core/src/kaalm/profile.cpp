@@ -78,9 +78,9 @@ const RateSpec kRates[kNumWidthRates] = {
     {4, false, 8000, kaalm::Profile::Std, {20}, 16, 0, 0, true},
     {2, false, 6000, kaalm::Profile::Std, {10}, 10, 0, 0, true},
     {1, false, 24000, kaalm::Profile::Std, {5}, 4, 0, 16},
-    {128, true, 32000, kaalm::Profile::Hi, {400, 240}, 44, 48},
-    {192, true, 32000, kaalm::Profile::Hi, {640, 320}, 44, 48},
-    {256, true, 32000, kaalm::Profile::Hi, {853, 427}, 44, 48},
+    {128, true, 48000, kaalm::Profile::Hi, {400, 240}, 44, 48},
+    {192, true, 48000, kaalm::Profile::Hi, {640, 320}, 44, 48},
+    {256, true, 48000, kaalm::Profile::Hi, {853, 427}, 44, 48},
 };
 
 struct LevelCap { int Z = 0, codewords = 0; size_t infoBytes = 0; };
