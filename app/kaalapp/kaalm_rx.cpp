@@ -357,7 +357,12 @@ struct KaalmRx::Impl {
 };
 
 KaalmRx::KaalmRx(ProfileId id) : p_(new Impl(id)) { p_->rebuildResampler(); }
-KaalmRx::~KaalmRx() = default;
+// The worker thread uses this object: it must be gone before p_ is reset (the default destructor cleared p_ while the thread could still read it).
+KaalmRx::~KaalmRx() {
+    if (!p_) return;
+    p_->discardQueue();
+    p_->stopAsync();
+}
 
 void KaalmRx::configure(double r) { std::lock_guard<std::mutex> lk(p_->mu); p_->inRate = r; p_->rebuildResampler(); }
 void KaalmRx::retuned(double d) {
@@ -496,7 +501,8 @@ void KaalmRx::setAsync(bool on) {
         if (m.worker.joinable()) return;
         { std::lock_guard<std::mutex> lk(m.qmu); m.stopWorker = false; }
         m.async = true;
-        m.worker = std::thread([this] { p_->run(this); });
+        Impl* im = p_.get();
+        m.worker = std::thread([im, this] { im->run(this); });
         return;
     }
     if (!m.worker.joinable()) return;

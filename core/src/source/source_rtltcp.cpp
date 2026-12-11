@@ -12,6 +12,7 @@
 #include "native_common.h"
 #include "dect2/net/netradio.h"
 #include "dect2/net/net_proto.h"
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <set>
@@ -222,7 +223,7 @@ protected:
         if (rate != sentRate_) { ok = ok && command(kCmdRate, rate); sentRate_ = rate; rate_ = rate; }
         requested_ = s.sampleRate;
         asked_ = rate;
-        statT0_ = {};   // the meter starts a new window at the new rate
+        statReset_ = true;   // the meter starts a new window at the new rate (the stream thread owns statT0_)
         const double f = std::max(s.centerHz, 0.0);
         // Auto: nothing is sent, the server's own library picks the way down (an RTL-SDR Blog V4 server upconverts HF itself; a direct-sampling
         // request would break it, and the server does not say which dongle it is). OnAir does not refuse the frequency: a V3 or modified
@@ -287,7 +288,7 @@ protected:
             if (n & 1) { carry_ = buf[n - 1]; n--; }   // half an IQ pair: kept for the next read
             convert(buf.data(), n);
             const auto now = std::chrono::steady_clock::now();
-            if (statT0_.time_since_epoch().count() == 0) { statT0_ = now; winBytes = 0; }
+            if (statReset_.exchange(false) || statT0_.time_since_epoch().count() == 0) { statT0_ = now; winBytes = 0; }
             const double sec = std::chrono::duration<double>(now - statT0_).count();
             if (sec >= 1.0) {
                 RtlTcpThroughput t;
@@ -346,7 +347,8 @@ private:
     std::chrono::steady_clock::time_point lostAt_{};
     std::atomic<uint64_t> lost_{0};
     double asked_ = 0;   // the rate sent to the server
-    std::chrono::steady_clock::time_point statT0_{};
+    std::chrono::steady_clock::time_point statT0_{};   // the stream thread only
+    std::atomic<bool> statReset_{false};              // set by a retune on another thread
 };
 
 // The entry of an rtl_tcp server at host:port

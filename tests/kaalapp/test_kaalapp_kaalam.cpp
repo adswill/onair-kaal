@@ -111,12 +111,14 @@ static void wavRun(TxKind kind) {
     tx.stop();
     std::ifstream f(path, std::ios::binary);
     std::vector<char> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    f.close();   // Windows cannot remove a folder with an open file in it
     uint16_t ch = 0; uint32_t rate = 0, data = 0;
     if (b.size() >= 44) { std::memcpy(&ch, &b[22], 2); std::memcpy(&rate, &b[24], 4); std::memcpy(&data, &b[40], 4); }
     std::printf("WAV (%s): %u channels, %u Hz, %.2f s, %s\n", kind == TxKind::Usb ? "USB" : "KAAL-AM", ch, rate, data / 4.0 / 48000, tx.lastError().c_str());
     CHECK(ch == 2 && rate == 48000, "WAV format %u ch %u Hz", ch, rate);
     CHECK(std::fabs(data / 4.0 / 48000 - 3.0) < 0.05 && b.size() == 44 + (size_t)data, "WAV length %.2f s", data / 4.0 / 48000);
-    std::filesystem::remove_all(dir);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 
 int main() {

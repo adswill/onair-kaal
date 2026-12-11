@@ -1,25 +1,38 @@
-# OnAir KAAL 1.5
+# OnAir KAAL 1.6
 
-**Everyone needs to update:** 1.5 and older versions do not hear each other.
+1.6 and 1.5 hear each other: no need for everyone to update at once.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **Better sound at every bit rate from 8 kbit/s up**, most clearly at 16. Same bit rates, same range.
-- **192 and 256 kbit/s**, for up to four services.
-- **Fuller treble:** up to 20 kHz at 128, 192 and 256 kbit/s, and brighter sound at 16 to 72.
-- **Rides out interference:** a carrier or another signal on top of yours does much less damage.
-- **Narrower:** signals from about 9 kHz up are 0.8 kHz narrower (32 kbit/s: 9.4 kHz instead of 10.2). The two dark stripes on the waterfall are gone.
-- **Small covers** beside the songs in Up next.
+- **KAAL-AM:** an AM signal any radio plays (SDR++ in AM, or USB for sound up to 11.75 kHz), that the KAAL app plays in **stereo** and with its own **station text** (name, callsign, now playing, clock). Choose it under Transmit, Signal; the KAAL app finds it by itself.
+- **USB:** send the music as a plain upper sideband, 300 Hz to 11.75 kHz, for any receiver.
+- **Song information from Spotify:** a station that plays through an audio cable can take its now playing, song clock and cover picture from what this computer plays (Spotify or Music on macOS, any player in the Windows media controls, playerctl on Linux), or from your Spotify account, which also sends what comes next. Transmit, Song information.
+
+## Faster
+
+- **Less CPU while listening:** the error correction costs half as much, a receiver uses about a seventh less of a core.
+- **Much less CPU while searching:** the voice and data decoder no longer runs (see below), about a fifth of a core saved.
+- **Smoother window:** pictures and views are no longer copied on every block, the rate table builds in milliseconds off the window thread, and a stopped receiver no longer works through its backlog.
+- **Live input** follows the sound card's clock drift: no more slow build-up of delay.
+
+## Fixed
+
+- A rare crash when a receiver closes or a new connection replaces it.
+- An rtl_tcp radio could misreport its speed right after retuning.
+
+## Removed
+
+- **The voice and data mode** is gone from the app: OnAir KAAL is KAAL music, KAAL-AM and USB.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-1.5-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-1.5-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-1.5-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-1.6-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-1.6-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-1.6-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 
