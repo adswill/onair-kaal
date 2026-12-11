@@ -141,6 +141,7 @@ struct AutoReceiver::Impl {
         if (m.rx) return;
         m.rx = std::make_unique<KaalmRx>(m.id);
         m.rx->configure(inRate);
+        if (asyncWanted) m.rx->setAsync(true);   // like the others: or its decoding holds up the radio's thread and the lock
         if (ratedTap) { auto cb = ratedTap; m.rx->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); }); }
         else if (tap) m.rx->setAudioTap(tap);
         m.idleFor = 0;
@@ -387,9 +388,10 @@ double AutoReceiver::lastAudibleSec() const {
 }
 void AutoReceiver::retuned(double d) {
     Impl& m = *p_;
+    std::lock_guard<std::mutex> lk(m.mu);   // feed() starts and releases receivers on its own thread: walking the list without the lock crashed
     for (auto& k : m.music) if (k.rx) k.rx->retuned(d);
     if (std::fabs(d) < 20000.0) return;   // within the widest box: the shown receiver keeps its lock
-    std::lock_guard<std::mutex> lk(m.mu);   // another station: pick again on its first good superframe
+    // another station: pick again on its first good superframe
     m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0;
     for (double& l : m.lockedFor) l = 0;
     m.applyAudio();
