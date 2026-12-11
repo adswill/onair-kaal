@@ -62,14 +62,14 @@ static void table() {
             rows++;
             if (p.available) avail++; else off++;
         }
-        CHECK(rows == (n <= kMaxHighRateStations ? 18 : 14), "%d stations: %d rows", n, rows);   // 128 and 72 kbit/s go up to 5 stations
+        CHECK(rows == (n <= kMaxTopRateStations ? 22 : n <= kMaxHighRateStations ? 18 : 14), "%d stations: %d rows", n, rows);   // 256 and 192 up to 4 stations, 128 and 72 up to 5
     }
     // width spec: a single station is as narrow as the planner needs for the target SNR (strong 18 dB, weak 10 dB), N stations are N times as wide
     for (int ri = 0; ri < kNumWidthRates; ri++) {
         const double sw = variantCarriers(ri, SignalVariant::Strong) * 23.4375, ww = variantCarriers(ri, SignalVariant::Weak) * 23.4375;
         CHECK(sw < ww, "rate %d: strong %.0f Hz not narrower than weak %.0f Hz", kWidthRates[ri], sw, ww);
         for (int n = 1; n <= kMaxVariantStations; n++) {
-            if (n > kMaxHighRateStations && (ri == 0 || ri == kRate128)) continue;
+            if (n > maxStationsForRate(ri)) continue;
             for (int v = 0; v < 2; v++) {
                 const BroadcastProfile& p = profileById(widthProfileId(n, ri, (SignalVariant)v));
                 const double want = n * (v ? ww : sw);
@@ -89,6 +89,13 @@ static void table() {
     CHECK(widthProfileId(1, kRate128, SignalVariant::Strong) == (ProfileId)126 && widthProfileId(1, kRate128, SignalVariant::Weak) == (ProfileId)127, "128 kbit/s ids");
     CHECK(widthProfileId(2, 0, SignalVariant::Strong) == (ProfileId)240 && widthProfileId(4, kRate128, SignalVariant::Weak) == (ProfileId)251 &&
           !isMultiSlotId((ProfileId)240) && !isMultiSlotId((ProfileId)251), "72 / 128 kbit/s multi-station ids");
+    for (const int ri : {kRate192, kRate256})
+        for (int n = 1; n <= kMaxTopRateStations; n++)
+            for (int v = 0; v < 2; v++) {
+                const ProfileId id = widthProfileId(n, ri, (SignalVariant)v);
+                const BroadcastProfile& p = profileById(id);
+                CHECK(!isMultiSlotId(id) && p.id == id && p.slots == n && p.netKbps == kWidthRates[ri], "%d x %d kbit/s id %d", n, kWidthRates[ri], (int)id);
+            }
     CHECK(widthProfileId(5, 0, SignalVariant::Strong) == (ProfileId)252 && widthProfileId(5, kRate128, SignalVariant::Weak) == (ProfileId)255 &&
           profileById((ProfileId)252).slots == 5 && profileById((ProfileId)255).slots == 5, "72 / 128 kbit/s five station ids");
     CHECK(migrateProfileId(4) == widthProfileId(1, 3, SignalVariant::Weak) && migrateProfileId(1) == widthProfileId(2, 2, SignalVariant::Strong), "legacy ids migrate");

@@ -77,6 +77,8 @@ int main() {
     run(0, {32, 72});
     run(0, {72, 72, 72, 72, 32});   // five services, the most a high-rate channel takes
     run(kRate128, {128, 32});
+    run(kRate256, {256, 72});   // the top rate beside a lower one
+    run(kRate192, {192, 192});
     run(1, {72, 8, 8});        // 72 fits a 3 x 32 channel when the others are small
     const BroadcastProfile& p = profileById(widthProfileId(2, 2, SignalVariant::Strong));
     CHECK(!ratesFit(p, {32, 24}), "32 + 24 must not fit 2 x 24");

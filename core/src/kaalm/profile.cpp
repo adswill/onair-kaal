@@ -79,6 +79,8 @@ const RateSpec kRates[kNumWidthRates] = {
     {2, false, 6000, kaalm::Profile::Std, {10}, 10, 0, 0, true},
     {1, false, 24000, kaalm::Profile::Std, {5}, 4, 0, 16},
     {128, true, 32000, kaalm::Profile::Hi, {400, 240}, 44, 48},
+    {192, true, 32000, kaalm::Profile::Hi, {640, 320}, 44, 48},
+    {256, true, 32000, kaalm::Profile::Hi, {853, 427}, 44, 48},
 };
 
 struct LevelCap { int Z = 0, codewords = 0; size_t infoBytes = 0; };
@@ -98,7 +100,7 @@ constexpr double kFitOffset = 3.4, kFit64Qam = 0.0;
 // layer split change the real threshold of the same code by a few dB between rates): re-fitted by KAALM_WIDTHS=1 runs until the measured
 // threshold of every row is within 1 dB of its target.
 constexpr double kTrimDb[kNumWidthRates][2] = {
-    {0, 3.6}, {0, 0}, {0, 0}, {0, 1.5}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
+    {0, 3.6}, {0, 0}, {0, 0}, {0, 1.5}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0},
 };
 constexpr int kMinCarriers = 16;   // narrowest channel the OFDM grid (pilots, preamble, sync) supports
 constexpr int kMaxSearchCarriers = 65535;   // safety bound of the width search (1.5 MHz: the cell carrier index is 16 bit): every row meets its target far below it
@@ -186,9 +188,8 @@ const std::vector<BroadcastProfile>& table() {
     static const std::vector<BroadcastProfile> t = [] {
         std::vector<BroadcastProfile> v = legacy();
         for (int st = 1; st <= kMaxVariantStations; st++)
-            for (int i = -1; i < kRate128; i++) {   // highest rate first: 128, then in index order
-                const int ri = i < 0 ? kRate128 : i;
-                if (st > kMaxHighRateStations && (ri == 0 || ri == kRate128)) continue;
+            for (const int ri : {kRate256, kRate192, kRate128, 0, 1, 2, 3, 4, 5, 6, 7}) {   // highest rate first
+                if (st > maxStationsForRate(ri)) continue;
                 for (int vv = 0; vv < 2; vv++) v.push_back(makeVariant(st, ri, (SignalVariant)vv));
             }
         return v;

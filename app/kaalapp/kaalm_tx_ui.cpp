@@ -531,7 +531,7 @@ void drawKaalmTx(AppState& s) {
                     ImGui::SetNextItemWidth(190);
                     if (ImGui::BeginCombo("Bit rate", now)) {
                         if (ImGui::Selectable("Normal", own == 0)) own = 0;
-                        for (const int r : {128, 72, 32, 24, 16, 8, 4, 2, 1}) {
+                        for (const int r : {256, 192, 128, 72, 32, 24, 16, 8, 4, 2, 1}) {
                             char t[24];
                             snprintf(t, sizeof t, "%d kbit/s", r);
                             if (ImGui::Selectable(t, own == r)) own = r;
