@@ -36,6 +36,9 @@ struct KaalmTxSettings {
     std::string stationName; // the whole station's name, 32 (each service has its own name too)
     std::string nowPlaying; // 64
     std::string nowPlayingFile;   // a text file another program writes the current song into; "" off
+    int songInfo = 0;             // the song information of station A (SongInfoSource): 0 the song list or the text, 1 this computer's player, 2 a Spotify account
+    std::string spotifyClientId;  // the owner's own Spotify app (developer.spotify.com)
+    std::string spotifyToken;     // the lasting key of the connected account ("" not connected)
     std::string bio;        // up to 1000 typed, kKaalmBioCarried sent
     std::string country, language;   // 2 letters each
     bool toWav = false;     // false: SimTX (the link of the SimTX link tab), true: a WAV file

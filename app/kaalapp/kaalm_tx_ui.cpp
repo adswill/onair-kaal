@@ -24,6 +24,7 @@
 #include "live_audio_source.h"
 #include "dect2/common/incognito.h"
 #include "api_song.h"
+#include "now_playing.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
@@ -61,7 +62,12 @@ struct Panel {
     std::unique_ptr<DataInput> dataIn[kKaalmStationSlots];   // the ports of the data services of the run in progress
     std::shared_ptr<LiveAudioSource> mic;   // the presenter's microphone, when switched on
     bool wantMic = false;
+    std::unique_ptr<NowPlayingFeed> feed;   // station A's song information from this computer's player or a Spotify account
+    SpotifyLogin login;
+    bool loginTaken = true;
+    std::string loginMsg;
 };
+
 
 std::string path() { return configDir() + "/kaalm_tx.txt"; }
 
@@ -76,6 +82,72 @@ bool inputStr(const char* label, std::string& v, size_t maxChars, float width) {
     if (!ImGui::InputText(label, b, std::min(sizeof b, maxChars + 1))) return false;
     v = b;
     return true;
+}
+
+// Keeps the song-information feed in step with the settings; takes a finished Spotify sign-in.
+void updateFeed(Panel& P) {
+    KaalmTxSettings& k = P.set;
+    if (!P.api[0]) P.api[0] = std::make_shared<ApiSong>();
+    if (!P.feed) P.feed = std::make_unique<NowPlayingFeed>(P.api[0], configDir() + "/nowplaying");
+    if (!P.loginTaken && P.login.state() != 0) {
+        P.loginTaken = true;
+        if (P.login.state() == 1) { k.spotifyToken = P.login.refreshToken(); k.songInfo = (int)SongInfoSource::Spotify; P.loginMsg.clear(); }
+        else P.loginMsg = P.login.why();
+    }
+    const SongInfoSource src = k.songInfo == 2 && k.spotifyToken.empty() ? SongInfoSource::Off : (SongInfoSource)k.songInfo;
+    P.feed->configure(src, k.spotifyClientId, k.spotifyToken);
+    const std::string t = P.feed->status().refreshToken;
+    if (src == SongInfoSource::Spotify && !t.empty() && t != k.spotifyToken) k.spotifyToken = t;   // Spotify gave a new lasting key: keep it
+}
+
+std::string clock(int sec) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%d:%02d", std::max(0, sec) / 60, std::max(0, sec) % 60);
+    return b;
+}
+
+void drawSongSource(Panel& P) {
+    KaalmTxSettings& k = P.set;
+    ImGui::TextUnformatted("Song information of the first service from:");
+    ImGui::RadioButton("The song list or the text above##si0", &k.songInfo, 0);
+    ImGui::RadioButton("What this computer is playing (Spotify, Music, any player)##si1", &k.songInfo, 1);
+    ImGui::RadioButton("My Spotify account (adds what comes next)##si2", &k.songInfo, 2);
+    if (k.songInfo == 2) {
+        ImGui::Indent();
+        if (k.spotifyToken.empty()) {
+            inputStr("Client ID##spotify", k.spotifyClientId, 64, 300);
+            ImGui::TextDisabled("Once: make a free app at developer.spotify.com (Dashboard, Create app), add this Redirect URI:");
+            ImGui::TextDisabled("  %s", spotifyRedirect().c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy##redir")) ImGui::SetClipboardText(spotifyRedirect().c_str());
+            ImGui::TextDisabled("tick Web API, save, and paste its Client ID here.");
+            if (P.login.running()) {
+                ImGui::TextUnformatted("Waiting for you to agree in the browser...");
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel##spotify")) P.login.cancel();
+            } else if (ImGui::Button("Connect Spotify")) {
+                std::string why;
+                if (P.login.start(k.spotifyClientId, why)) { P.loginTaken = false; P.loginMsg.clear(); } else P.loginMsg = why;
+            }
+            if (!P.loginMsg.empty()) ImGui::TextColored(kWarn, "%s", P.loginMsg.c_str());
+        } else {
+            ImGui::TextUnformatted("Spotify is connected.");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Disconnect##spotify")) k.spotifyToken.clear();
+        }
+        ImGui::Unindent();
+    }
+    if (k.songInfo != 0 && P.feed) {
+        const NowPlayingFeed::Status st = P.feed->status();
+        if (st.now.found) {
+            std::string line = "Now: " + st.now.text();
+            if (st.now.durationSec > 0) line += "  (" + clock(st.now.positionSec) + " of " + clock(st.now.durationSec) + ")";
+            if (!st.now.playing) line += ", paused";
+            ImGui::TextDisabled("%s", line.c_str());
+            for (size_t i = 0; i < st.now.next.size() && i < 3; i++) ImGui::TextDisabled("  next: %s", st.now.next[i].c_str());
+        } else if (!st.why.empty()) ImGui::TextDisabled("%s", st.why.c_str());
+        else ImGui::TextDisabled("Looking...");
+    }
 }
 
 std::string clock(double sec) {
@@ -193,6 +265,11 @@ void startMusic(AppState& s, Panel& P) {
             return nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist);
         };
         if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
+    }
+    if (k.songInfo != 0 && P.feed) {   // the cover of the player's song goes out as the song's picture
+        NowPlayingFeed* f = P.feed.get();
+        const auto old = c.slot[0].songFn;
+        c.slot[0].songFn = [f, old] { const std::string p = f->coverSong(); return !p.empty() ? p : old ? old() : std::string(); };
     }
     c.slotB = stations > 1;
     c.meta.stationName = c.slot[0].name;   // the station name stays the chosen one; only the service table name follows the song
@@ -489,6 +566,7 @@ void drawKaalmTx(AppState& s) {
     KAAL_PERF("tx panel (all)");
     Panel& P = panel(s);
     KaalmTxSettings& k = P.set;
+    updateFeed(P);
     static bool perfStarted = false;
     if (!perfStarted && perf::on() && getenv("KAAL_PERF_TX")) { perfStarted = true; P.src[0] = 1; startMusic(s, P); }   // developer: KAAL_PERF=1 KAAL_PERF_TX=1 starts the broadcast (live input, silent with --mute) at once
     const bool run = P.ctl.running();
@@ -698,6 +776,7 @@ void drawKaalmTx(AppState& s) {
                 ImGui::TextDisabled("%s%s", line.empty() ? "The file is empty or cannot be read." : "Now: ", line.c_str());
             }
             ImGui::EndDisabled();
+            drawSongSource(P);
     endColumn(true);
     column("##txradio", "Radio", 0.f);
     if (askedRadio) { ImGui::SetScrollHereY(0.f); askedRadio = false; }

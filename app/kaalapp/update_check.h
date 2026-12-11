@@ -18,5 +18,7 @@ std::string tagFromReleaseJson(const std::string& json);
 void startUpdateCheck(const std::string& current);   // returns at once
 std::string newerRelease();                          // "1.2" once found, else ""
 void openInBrowser(const char* url);
+// Runs a command and gives what it printed (at most 1 MB); "" when it cannot run. No console window on Windows.
+std::string runCapture(const std::string& cmd);
 
 }  // namespace kaalapp

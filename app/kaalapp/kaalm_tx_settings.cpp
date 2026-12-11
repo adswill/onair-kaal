@@ -45,6 +45,9 @@ void KaalmTxSettings::sanitize() {
     weather = cut(oneLine(weather), 200); position = cut(oneLine(position), 40); schedule = cut(schedule, 1500);
     nowPlaying = cut(oneLine(nowPlaying), 64);
     nowPlayingFile = oneLine(nowPlayingFile);
+    songInfo = std::max(0, std::min(2, songInfo));
+    spotifyClientId = cut(oneLine(spotifyClientId), 64);
+    spotifyToken = oneLine(spotifyToken);
     imprint = oneLine(imprint);
     if (imprint.size() > (size_t)dect2::kaalm::kImprintMaxChars) imprint.resize((size_t)dect2::kaalm::kImprintMaxChars);
     bio = cut(oneLine(bio), 1000);
@@ -74,6 +77,7 @@ std::string KaalmTxSettings::text() const {
     for (char& ch : sched) if (ch == '\n') ch = '\t';   // one line in the file
     o << "website=" << website << "\nemail=" << email << "\nsocial=" << social << "\nweather=" << weather << "\nposition=" << position << "\nschedule=" << sched << "\nsendfile=" << sendFile << "\n";
     o << "nowPlayingFile=" << nowPlayingFile << "\n";
+    o << "songInfo=" << songInfo << "\nspotifyClientId=" << spotifyClientId << "\nspotifyToken=" << spotifyToken << "\n";
     o << "imprint=" << imprint << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
@@ -104,6 +108,9 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "call_b") s.slot[1].callsign = v;
         else if (k == "nowPlaying") s.nowPlaying = v;
         else if (k == "nowPlayingFile") s.nowPlayingFile = v;
+        else if (k == "songInfo") s.songInfo = std::max(0, std::min(2, std::atoi(v.c_str())));
+        else if (k == "spotifyClientId") s.spotifyClientId = v;
+        else if (k == "spotifyToken") s.spotifyToken = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
         else if (k == "kind") s.kind = std::max(0, std::min(2, std::atoi(v.c_str())));

@@ -33,9 +33,12 @@ std::vector<long> numbers(const std::string& v) {
 }
 
 // the output of curl; "" when there is no curl or no network
-std::string fetch(const char* url) {
+std::string fetch(const char* url) { return runCapture(std::string("curl -s -L -m 10 -H \"User-Agent: onair-kaal\" ") + url); }
+
+}  // namespace
+
+std::string runCapture(const std::string& cmd) {
     std::string out;
-    const std::string cmd = std::string("curl -s -L -m 10 -H \"User-Agent: onair-kaal\" ") + url;
 #ifdef _WIN32
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE rd = nullptr, wr = nullptr;
@@ -68,8 +71,6 @@ std::string fetch(const char* url) {
 #endif
     return out;
 }
-
-}  // namespace
 
 bool isNewerVersion(const std::string& tag, const std::string& current) {
     std::vector<long> a = numbers(tag), b = numbers(current);
