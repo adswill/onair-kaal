@@ -24,27 +24,27 @@ constexpr int kMpxDelay = (kInterpTaps - 1 + kChanTaps - 1) / 4;   // 47 MPX sam
 constexpr int kBitSamples = 192;           // a RDS bit at 228 kHz
 constexpr int kRdsSpan = 6;                // a RDS symbol's shaped pulse spans 6 bits
 constexpr int kRdsDec = 24, kRdsTaps = 721;   // RDS: 9.5 kHz after the mix, 8 samples a bit
-// the KAAL tag: the KAAL-M baseband (Generator::renderBaseband: RMS 0.283) at 22 dB under the FM part, moved to +128.25 kHz (9 cycles in 32
-// samples at 456 kHz); 48 kHz <-> 456 kHz by 19 / 2 through the same 912 kHz prototype
+// the sidebands: the KAAL-M baseband (Generator::renderBaseband: RMS 0.283) at 22 dB under the FM part, moved to -+125 kHz (125 cycles in
+// 456 samples at 456 kHz); 48 kHz <-> 456 kHz by 19 / 2 through the same 912 kHz prototype
 constexpr double kBasebandRms = 0.283;
-const double kTagGain = kKaalFmOutScale * std::pow(10.0, kKaalFmTagDb / 20) / kBasebandRms;
-constexpr int kTagCycle = 32, kTagUp = 19, kTagDown = 2, kTagDecTaps = kProto / kTagDown;   // 912 inputs an output of the decimator
+const double kSideGain = kKaalFmOutScale * std::pow(10.0, kKaalFmSideDb / 20) / kBasebandRms;
+constexpr int kSideCycle = 456, kSideUp = 19, kSideDown = 2, kSideDecTaps = kProto / kSideDown;   // 912 inputs an output of the decimator
 constexpr int kStairTaps = 63;
-const std::complex<double>* tagCarrier() {
-    static const std::vector<std::complex<double>> t = [] { std::vector<std::complex<double>> v; for (int i = 0; i < kTagCycle; i++) v.push_back(std::polar(1.0, 2 * kPi * kKaalFmTagHz / kKaalFmRate * i)); return v; }();
+const std::complex<double>* sideCarrier() {   // D's (+125 kHz); C's is its conjugate
+    static const std::vector<std::complex<double>> t = [] { std::vector<std::complex<double>> v; for (int i = 0; i < kSideCycle; i++) v.push_back(std::polar(1.0, 2 * kPi * kKaalFmSideHz / kKaalFmRate * i)); return v; }();
     return t.data();
 }
-// the stairs: 0 dB below -3 kHz, -3 dB to +3 kHz, -6 dB above (the outer side), a short linear-phase filter at 48 kHz (a KAAL-M receiver
-// equalises it like any channel)
-const std::vector<std::complex<double>>& stairs() {
-    static const std::vector<std::complex<double>> h = [] {
+// the stairs of D: 0 dB below -3 kHz (next to the FM signal), -3 dB to +3 kHz, -6 dB above (the outer side), a short linear-phase filter at
+// 48 kHz (a KAAL-M receiver equalises it like any channel). C's are the mirror image (conjugate taps: H(-f)), brightest on its upper side.
+const std::vector<std::complex<double>>& stairs(bool left) {
+    static const std::vector<std::complex<double>> d = [] {
         const int nf = 512;
         std::vector<std::complex<double>> v(kStairTaps);
         for (int n = 0; n < kStairTaps; n++) {
             std::complex<double> a = 0;
             for (int k = 0; k < nf; k++) {
                 const double f = (k - nf / 2) * (double)kKaalFmAudioRate / nf;
-                const double g = f < -3000 ? 1.0 : f < 3000 ? 0.7071 : 0.5;
+                const double g = f < -kKaalFmStairHz ? 1.0 : f < kKaalFmStairHz ? 0.7071 : 0.5;
                 a += g * std::polar(1.0, 2 * kPi * f / kKaalFmAudioRate * (n - (kStairTaps - 1) / 2));
             }
             v[(size_t)n] = a / (double)nf * (0.5 - 0.5 * std::cos(2 * kPi * (n + 1) / (kStairTaps + 1)));
@@ -54,7 +54,8 @@ const std::vector<std::complex<double>>& stairs() {
         for (auto& c : v) c /= std::sqrt(p);
         return v;
     }();
-    return h;
+    static const std::vector<std::complex<double>> c = [] { std::vector<std::complex<double>> v(d); for (auto& x : v) x = std::conj(x); return v; }();
+    return left ? c : d;
 }
 
 // RBJ biquad, direct form 1, at 48 kHz
@@ -153,10 +154,31 @@ std::string fixed(const std::string& s, size_t n) { std::string o = s.substr(0, 
 // ---------------------------------------------------------------- processing + modulation
 struct KaalFmModulator::Impl {
     double emphasisUs;
-    bool tag;
-    Hist<std::complex<double>> stairH{kStairTaps}, inB{kPolyTaps};
-    int tagPh = 0, tagCar = 0;
-    std::deque<std::complex<double>> tagQ;
+    unsigned sides;
+    struct SideTx {   // one sideband block: stairs, 48 -> 456 kHz, moved to its offset, queued for the FM part's outputs
+        bool left;
+        Hist<std::complex<double>> stairH{kStairTaps}, in{kPolyTaps};
+        int ph = 0, car = 0;
+        std::deque<std::complex<double>> q;
+        void clear() { stairH.clear(); in.clear(); ph = 0; car = 0; q.assign(2, 0.0); }   // two ahead: never short of the FM part
+        // the 456 kHz samples of one 48 kHz input (9 or 10)
+        void frame(const dect2::cf32* b) {
+            const std::complex<double>* ws = stairH.push(b ? std::complex<double>(b->real(), b->imag()) : 0.0);
+            std::complex<double> x = 0;
+            const auto& hs = stairs(left);
+            for (int k = 0; k < kStairTaps; k++) x += hs[(size_t)k] * ws[kStairTaps - 1 - k];
+            const std::complex<double>* w = in.push(x);
+            const std::vector<double>& h = proto();
+            for (; ph < kSideUp; ph += kSideDown) {
+                std::complex<double> y = 0;
+                for (int k = 0; k < kPolyTaps; k++) y += h[(size_t)(ph + kSideUp * k)] * w[kPolyTaps - 1 - k];
+                const std::complex<double> lo = left ? std::conj(sideCarrier()[car]) : sideCarrier()[car];
+                q.push_back(y * (double)kSideUp * kSideGain * lo);
+                car = (car + 1) % kSideCycle;
+            }
+            ph -= kSideUp;
+        }
+    } side[2] = {{true}, {false}};   // C, D
     Biquad hp[2], shLow[2], shHigh[2], exIn, exOut, exRef, lo1[2], lo2[2], hi1[2], hi2[2];
     Leveller inLev, outLev;
     Compressor cLo, cMid, cHi;
@@ -193,7 +215,7 @@ struct KaalFmModulator::Impl {
     Hist<float> lagMpx{kMpxDelay + 1}, lagMono{kMpxDelay + 1};
     std::vector<float> lastMpx, lastMono;
 
-    Impl(double us, bool t) : emphasisUs(us), tag(t) {
+    Impl(double us, unsigned sd) : emphasisUs(us), sides(sd) {
         hI = kaiserLowpass(90000, kKaalFmRate, kInterpTaps, 8.0, 2.0);
         hC = kaiserLowpass(104000, kKaalFmRate, kChanTaps, 8.0, 1.0);
         // the biphase symbol: +h half a bit early, -h half a bit late, centred in a table 6 bits long; scaled so no bit pattern exceeds 1
@@ -225,7 +247,7 @@ struct KaalFmModulator::Impl {
         cMid.set(-24, 1.75, 0.05, 0.15);
         cHi.set(-24, 2.0, 0.02, 0.06);   // fed with the pre-emphasised top: it keeps the emphasis from driving the limiter
         inL.clear(); inR.clear(); nextPh = 0;
-        stairH.clear(); inB.clear(); tagPh = 0; tagCar = 0; tagQ.assign(2, 0.0);   // two ahead: the tag never runs short of the FM part
+        side[0].clear(); side[1].clear();
         minQ.clear(); std::fill(avgBuf.begin(), avgBuf.end(), 1.0); avgSum = kLook; avgPos = 0;
         std::fill(delL.begin(), delL.end(), 0.0); std::fill(delR.begin(), delR.end(), 0.0); delPos = 0; t = 0; pilotPh = 0;
         bits.clear(); bitPos = 0; bitPh = 0; for (double& v : sym) v = 0; diff = 1; group = 0; rtSent = 0;
@@ -331,35 +353,20 @@ struct KaalFmModulator::Impl {
             std::complex<double> z = 0;
             for (int k = 0; k < kChanTaps; k++) z += hC[(size_t)k] * c[k];
             z *= kKaalFmOutScale;
-            if (tag && !tagQ.empty()) { z += tagQ.front(); tagQ.pop_front(); }
+            for (int k = 0; k < 2; k++) if (sides & (1u << k) && !side[k].q.empty()) { z += side[k].q.front(); side[k].q.pop_front(); }
             out.emplace_back((float)z.real(), (float)z.imag());
         }
     }
 
-    // the tag's 456 kHz samples of one 48 kHz input (9 or 10), queued for the FM part's next outputs
-    void tagFrame(const dect2::cf32* b) {
-        const std::complex<double>* ws = stairH.push(b ? std::complex<double>(b->real(), b->imag()) : 0.0);
-        std::complex<double> x = 0;
-        const auto& hs = stairs();
-        for (int k = 0; k < kStairTaps; k++) x += hs[(size_t)k] * ws[kStairTaps - 1 - k];
-        const std::complex<double>* w = inB.push(x);
-        const std::vector<double>& h = proto();
-        for (; tagPh < kTagUp; tagPh += kTagDown) {
-            std::complex<double> y = 0;
-            for (int k = 0; k < kPolyTaps; k++) y += h[(size_t)(tagPh + kTagUp * k)] * w[kPolyTaps - 1 - k];
-            tagQ.push_back(y * (double)kTagUp * kTagGain * tagCarrier()[tagCar]);
-            tagCar = (tagCar + 1) % kTagCycle;
-        }
-        tagPh -= kTagUp;
-    }
-    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* b) {
+    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* c, const dect2::cf32* d) {
         lastMpx.clear(); lastMono.clear();
         out.reserve(out.size() + frames * 10);
         const std::vector<double>& h = proto();
         for (size_t i = 0; i < frames; i++) {
             double L, R;
             processFrame(lr[2 * i], lr[2 * i + 1], L, R);
-            if (tag) tagFrame(b ? b + i : nullptr);
+            if (sides & kKaalFmSideC) side[0].frame(c ? c + i : nullptr);
+            if (sides & kKaalFmSideD) side[1].frame(d ? d + i : nullptr);
             const double* wl = inL.push(L);
             const double* wr = inR.push(R);
             for (; nextPh < kUp; nextPh += kDown) {
@@ -372,12 +379,12 @@ struct KaalFmModulator::Impl {
     }
 };
 
-KaalFmModulator::KaalFmModulator(double us, bool tag) : p_(new Impl(us, tag)) {}
+KaalFmModulator::KaalFmModulator(double us, unsigned sides) : p_(new Impl(us, sides)) {}
 KaalFmModulator::~KaalFmModulator() = default;
 void KaalFmModulator::reset() { p_->reset(); }
 void KaalFmModulator::setText(const KaalFmText& t) { std::lock_guard<std::mutex> l(p_->textMu); p_->text = t; }
-void KaalFmModulator::process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* b) { p_->process(lr, frames, out, b); }
-bool KaalFmModulator::tag() const { return p_->tag; }
+void KaalFmModulator::process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* c, const dect2::cf32* d) { p_->process(lr, frames, out, c, d); }
+unsigned KaalFmModulator::sides() const { return p_->sides; }
 const std::vector<float>& KaalFmModulator::lastMpx() const { return p_->lastMpx; }
 const std::vector<float>& KaalFmModulator::lastMono() const { return p_->lastMono; }
 
@@ -398,12 +405,31 @@ struct KaalFmDemodulator::Impl {
     Hist<double> mH{kDecTaps}, sH{kDecTaps};
     int64_t inN = 0, outN = 0;
     Emphasis de[2];
-    // the KAAL tag: mixed down, 456 -> 48 kHz (2 up, 19 down through the 912 kHz prototype)
-    bool tag = false;
-    Hist<std::complex<double>> tH{kTagDecTaps};
-    int tagCar = 0;
-    int64_t tIn = 0, tOut = 0;
-    std::vector<dect2::cf32> tOutBuf;
+    // the sidebands: each mixed down, 456 -> 48 kHz (2 up, 19 down through the 912 kHz prototype)
+    unsigned sides = 0;
+    struct SideRx {
+        bool left;
+        Hist<std::complex<double>> h{kSideDecTaps};
+        int car = 0;
+        int64_t in = 0, out = 0;
+        std::vector<dect2::cf32> buf;
+        void clear() { h.clear(); car = 0; in = out = 0; buf.clear(); }
+        void sample(const dect2::cf32& v) {   // output m is due once the input at 912 kHz index 19 m has arrived (inputs sit at 2 i)
+            const std::complex<double> lo = left ? sideCarrier()[car] : std::conj(sideCarrier()[car]);
+            const std::complex<double>* w = h.push(std::complex<double>(v.real(), v.imag()) * lo);
+            car = (car + 1) % kSideCycle;
+            in++;
+            const std::vector<double>& p = proto();
+            while ((int64_t)kSideUp * out < (int64_t)kSideDown * in) {
+                const int base = (int)((int64_t)kSideUp * out - (int64_t)kSideDown * (in - 1));
+                std::complex<double> y = 0;
+                for (int k = 0; k < kSideDecTaps; k++) y += p[(size_t)(base + kSideDown * k)] * w[kSideDecTaps - 1 - k];
+                y *= (double)kSideDown / kSideGain;
+                buf.emplace_back((float)y.real(), (float)y.imag());
+                out++;
+            }
+        }
+    } side[2] = {{true}, {false}};   // C, D
     // RDS
     Hist<std::complex<double>> rH{kRdsTaps};
     int rdsCount = 0;
@@ -428,7 +454,7 @@ struct KaalFmDemodulator::Impl {
     void reset() {
         chan.clear(); odd = false; prev = 1; dc = 0;
         th = 0; w = 2 * kPi * kKaalFmPilotHz / kFm; q = 0; qa = 1 - std::exp(-2 * kPi * 100 / kFm); lvl = 0; errAvg = 1; stereoF = false;
-        mH.clear(); sH.clear(); inN = outN = 0; tH.clear(); tagCar = 0; tIn = tOut = 0; tOutBuf.clear();
+        mH.clear(); sH.clear(); inN = outN = 0; side[0].clear(); side[1].clear();
         for (Emphasis& e : de) e.set(emphasisUs);
         rH.clear(); rdsCount = 0; sq = 0; for (double& v : v8) v = 0; ph8 = 0; for (double& e : energy) e = 0; lastSym = 0;
         reg = 0; synced = -1; blkBits = 0;
@@ -539,19 +565,7 @@ struct KaalFmDemodulator::Impl {
         lr.reserve(lr.size() + n / 4);
         const std::vector<double>& h = proto();
         for (size_t i = 0; i < n; i++) {
-            if (tag) {   // output m is due once the input at 912 kHz index 19 m has arrived (inputs sit at 2 i)
-                const std::complex<double>* wt = tH.push(std::complex<double>(iq[i].real(), iq[i].imag()) * std::conj(tagCarrier()[tagCar]));
-                tagCar = (tagCar + 1) % kTagCycle;
-                tIn++;
-                while ((int64_t)kTagUp * tOut < (int64_t)kTagDown * tIn) {
-                    const int base = (int)((int64_t)kTagUp * tOut - (int64_t)kTagDown * (tIn - 1));
-                    std::complex<double> y = 0;
-                    for (int k = 0; k < kTagDecTaps; k++) y += h[(size_t)(base + kTagDown * k)] * wt[kTagDecTaps - 1 - k];
-                    y *= (double)kTagDown / kTagGain;
-                    tOutBuf.emplace_back((float)y.real(), (float)y.imag());
-                    tOut++;
-                }
-            }
+            for (int k = 0; k < 2; k++) if (sides & (1u << k)) side[k].sample(iq[i]);
             const std::complex<double>* c = chan.push(std::complex<double>(iq[i].real(), iq[i].imag()));
             odd = !odd;
             if (!odd) continue;   // the channel filter's output at 228 kHz
@@ -573,7 +587,11 @@ float KaalFmDemodulator::pilotLevel() const { return (float)p_->lvl; }
 double KaalFmDemodulator::carrierOffsetHz() const { return p_->dc * kKaalFmDeviationHz; }
 KaalFmText KaalFmDemodulator::text() const { std::lock_guard<std::mutex> l(p_->textMu); return p_->text; }
 uint64_t KaalFmDemodulator::rdsGroups() const { std::lock_guard<std::mutex> l(p_->textMu); return p_->groups; }
-void KaalFmDemodulator::setTag(bool on) { p_->tag = on; p_->tH.clear(); p_->tIn = p_->tOut = 0; }
-void KaalFmDemodulator::takeTag(std::vector<dect2::cf32>& out) { out.insert(out.end(), p_->tOutBuf.begin(), p_->tOutBuf.end()); p_->tOutBuf.clear(); }
+void KaalFmDemodulator::setSides(unsigned sides) { p_->sides = sides; p_->side[0].clear(); p_->side[1].clear(); }
+void KaalFmDemodulator::takeSide(unsigned side, std::vector<dect2::cf32>& out) {
+    std::vector<dect2::cf32>& b = p_->side[side == kKaalFmSideC ? 0 : 1].buf;
+    out.insert(out.end(), b.begin(), b.end());
+    b.clear();
+}
 
 }  // namespace kaalapp
