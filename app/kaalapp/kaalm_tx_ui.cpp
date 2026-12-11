@@ -152,11 +152,13 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].nameFn = [pl] { const PlaylistStatus st = pl->status(); return serviceNameFor(pl->config(), st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
         const bool titles = k.titlesAsNowPlaying;
         const std::string typed = i == 0 ? k.nowPlaying : std::string();
-        c.slot[i].nowPlayingFn = [pl, api, titles, typed] {
+        const std::string textFile = i == 0 ? k.nowPlayingFile : std::string();
+        c.slot[i].nowPlayingFn = [pl, api, titles, typed, textFile] {
             if (api->active()) return api->title();
+            if (!textFile.empty()) return nowPlayingFromFile(textFile);
             if (!titles) return typed;
             const PlaylistStatus st = pl->status();
-            return nowPlayingFor(st.cur.path, st.cur.title);
+            return nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist);
         };
         if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
     }
@@ -438,7 +440,7 @@ void drawKaalmTx(AppState& s) {
     auto liveStatus = [&](int i) { PlaylistStatus st; if (live(i)) st = P.pl[i]->status(); return st; };
     for (int i = 0; i < kKaalmStationSlots; i++) {
         SlotConfig& sc = s.settings.kaalmSlots[i];
-        if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title); } else sc.nowPlaying.clear();
+        if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist); } else sc.nowPlaying.clear();
     }
 
     // Three columns for the three jobs (what to play, who you are, how to send it), one scrolling page in a narrow window; Start / Stop always in reach at the bottom.
@@ -588,6 +590,18 @@ void drawKaalmTx(AppState& s) {
             ImGui::Checkbox("Use song titles as the now-playing text", &k.titlesAsNowPlaying);
             ImGui::EndDisabled();
             if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
+            ImGui::BeginDisabled(run);
+            ImGui::TextUnformatted("Now playing from a text file (first service):");
+            if (ImGui::Button("Choose file...##npfile")) { const std::string f = pickDocument(); if (!f.empty()) k.nowPlayingFile = f; }
+            ImGui::SameLine();
+            inputStr("##npfilepath", k.nowPlayingFile, 500, 320);
+            if (!k.nowPlayingFile.empty()) {
+                ImGui::SameLine();
+                if (ImGui::Button("Remove##npfile")) k.nowPlayingFile.clear();
+                const std::string line = nowPlayingFromFile(k.nowPlayingFile);
+                ImGui::TextDisabled("%s%s", line.empty() ? "The file is empty or cannot be read." : "Now: ", line.c_str());
+            }
+            ImGui::EndDisabled();
     endColumn(true);
     column("##txradio", "Radio", 0.f);
     if (askedRadio) { ImGui::SetScrollHereY(0.f); askedRadio = false; }

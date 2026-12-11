@@ -25,7 +25,7 @@ struct TrackDecoder::Impl {
     AVChannelLayout outL{};
     int si = -1, rate = 48000;
     double seconds = 0;
-    std::string title;
+    std::string title, artist;
     std::vector<float> buf;   // decoded, not yet handed out
     size_t pos = 0;
     bool drained = false;
@@ -74,6 +74,7 @@ TrackDecoder::TrackDecoder() : p_(new Impl) {}
 TrackDecoder::~TrackDecoder() = default;
 double TrackDecoder::seconds() const { return p_->seconds; }
 std::string TrackDecoder::title() const { return p_->title; }
+std::string TrackDecoder::artist() const { return p_->artist; }
 
 bool TrackDecoder::open(const std::string& path, int rate, std::string& err) {
     Impl& d = *p_;
@@ -95,8 +96,9 @@ bool TrackDecoder::open(const std::string& path, int rate, std::string& err) {
     if (st->duration > 0 && st->time_base.den > 0) d.seconds = (double)st->duration * av_q2d(st->time_base);
     else if (d.fmt->duration > 0) d.seconds = (double)d.fmt->duration / AV_TIME_BASE;
     for (AVDictionary* m : {d.fmt->metadata, st->metadata}) {
-        if (!d.title.empty() || !m) continue;
-        if (AVDictionaryEntry* e = av_dict_get(m, "title", nullptr, 0)) d.title = e->value;
+        if (!m) continue;
+        if (AVDictionaryEntry* e = av_dict_get(m, "title", nullptr, 0); e && d.title.empty()) d.title = e->value;
+        if (AVDictionaryEntry* e = av_dict_get(m, "artist", nullptr, 0); e && d.artist.empty()) d.artist = e->value;
     }
     return true;
 }
@@ -203,6 +205,7 @@ void PlaylistSource::change(int idx, double atSec) {
         st_.cur.path = cfg_.tracks[(size_t)idx];
         st_.cur.title = dec_ ? dec_->title() : "";
         st_.cur.label = trackLabel(st_.cur.path, st_.cur.title);
+        st_.cur.artist = dec_ ? dec_->artist() : "";
         st_.cur.seconds = dec_ ? dec_->seconds() : 0;
     }
     st_.next = TrackInfo();

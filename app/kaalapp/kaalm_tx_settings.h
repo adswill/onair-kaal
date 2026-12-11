@@ -33,6 +33,7 @@ struct KaalmTxSettings {
     StationInfo card() const;
     std::string stationName; // the whole station's name, 32 (each service has its own name too)
     std::string nowPlaying; // 64
+    std::string nowPlayingFile;   // a text file another program writes the current song into; "" off
     std::string bio;        // up to 1000 typed, kKaalmBioCarried sent
     std::string country, language;   // 2 letters each
     bool toWav = false;     // false: SimTX (the link of the SimTX link tab), true: a WAV file

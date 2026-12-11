@@ -41,7 +41,10 @@ std::string fileStem(const std::string& path);
 std::string trackLabel(const std::string& path, const std::string& title);
 // The service name to send: the typed one, or (useFileName) the current track's label; 16 characters at most
 std::string serviceNameFor(const SlotConfig& c, const std::string& path, const std::string& title);
-std::string nowPlayingFor(const std::string& path, const std::string& title);   // 64 characters at most
+// "Artist - Title" when the file is tagged with an artist, else the title (or file name); 64 characters at most
+std::string nowPlayingFor(const std::string& path, const std::string& title, const std::string& artist = "");
+// The first line with text in a file another program writes the current song into; "" when there is none or it cannot be read
+std::string nowPlayingFromFile(const std::string& path);
 // The beacon text a track change sends: "service: now playing" (100 characters at most); the one alone when the other is empty
 std::string beaconTextFor(const std::string& service, const std::string& nowPlaying);
 

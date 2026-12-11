@@ -16,7 +16,7 @@ namespace {
 void applySlot(dect2::TxRequest& req, const Settings& s, const PlaylistStatus& st) {
     const SlotConfig& sc = s.slots[0];
     if (!sc.callsign.empty()) req.callsign = cutText(sc.callsign, 9);   // the beacon carries 9 characters
-    const std::string text = beaconTextFor(serviceNameFor(sc, st.cur.path, st.cur.title), nowPlayingFor(st.cur.path, st.cur.title));
+    const std::string text = beaconTextFor(serviceNameFor(sc, st.cur.path, st.cur.title), nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist));
     if (!text.empty()) req.text = text;
 }
 

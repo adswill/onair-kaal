@@ -43,6 +43,7 @@ void KaalmTxSettings::sanitize() {
     website = cut(oneLine(website), 100); email = cut(oneLine(email), 100); social = cut(oneLine(social), 100);
     weather = cut(oneLine(weather), 200); position = cut(oneLine(position), 40); schedule = cut(schedule, 1500);
     nowPlaying = cut(oneLine(nowPlaying), 64);
+    nowPlayingFile = oneLine(nowPlayingFile);
     bio = cut(oneLine(bio), 1000);
     country = cut(oneLine(country), 2);
     language = cut(oneLine(language), 2);
@@ -68,6 +69,7 @@ std::string KaalmTxSettings::text() const {
     std::string sched = schedule;
     for (char& ch : sched) if (ch == '\n') ch = '\t';   // one line in the file
     o << "website=" << website << "\nemail=" << email << "\nsocial=" << social << "\nweather=" << weather << "\nposition=" << position << "\nschedule=" << sched << "\nsendfile=" << sendFile << "\n";
+    o << "nowPlayingFile=" << nowPlayingFile << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
@@ -96,6 +98,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "call_a") s.slot[0].callsign = v;
         else if (k == "call_b") s.slot[1].callsign = v;
         else if (k == "nowPlaying") s.nowPlaying = v;
+        else if (k == "nowPlayingFile") s.nowPlayingFile = v;
         else if (k == "stationName") s.stationName = v;
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
         else if (k == "reconnect") s.reconnect = v == "1";

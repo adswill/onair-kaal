@@ -166,7 +166,7 @@ void drawSlotTransport(AppState& s) {
     const bool live = s.tx.playlistActive();
     if (!live) { c.nowPlaying.clear(); return; }
     const PlaylistStatus st = s.tx.playlistStatus();
-    c.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title);   // follows the track on screen; the beacon text is set by the transmit thread
+    c.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist);   // follows the track on screen; the beacon text is set by the transmit thread
     if (ImGui::Button("Previous")) s.tx.previous();
     ImGui::SameLine();
     if (ImGui::Button("Skip")) s.tx.skip();

@@ -88,6 +88,16 @@ int main() {
         CHECK(serviceNameFor(c, "/a/x.mp3", "Tagged") == "Tagged");
         CHECK(serviceNameFor(c, "", "") == "Radio Alpha 1234");   // nothing playing: the typed name
         CHECK(nowPlayingFor("/a/" + std::string(100, 'q') + ".mp3", "").size() == 64 && nowPlayingFor("", "x").empty());
+        CHECK(nowPlayingFor("/a/x.mp3", "Thunderstruck", "AC/DC") == "AC/DC - Thunderstruck");
+        CHECK(nowPlayingFor("/a/AC_DC - TNT.mp3", "", "") == "AC_DC - TNT" && nowPlayingFor("/a/x.mp3", "Queen - Time", "Queen") == "Queen - Time");
+        {   // now playing from a text file: the first line with text, trimmed
+            const std::string f = "np_test.txt";
+            FILE* o = std::fopen(f.c_str(), "wb");
+            std::fputs("\xEF\xBB\xBF\r\n  New Order - Blue Monday  \r\nsecond\n", o);
+            std::fclose(o);
+            CHECK(nowPlayingFromFile(f) == "New Order - Blue Monday" && nowPlayingFromFile("no such file").empty());
+            std::remove(f.c_str());
+        }
         CHECK(cutText("\xC3\xA9\xC3\xA9\xC3\xA9", 5) == "\xC3\xA9\xC3\xA9");   // never half a character
         CHECK(beaconTextFor("Svc", "Song") == "Svc: Song" && beaconTextFor("", "Song") == "Song" && beaconTextFor("Svc", "") == "Svc");
         SlotConfig big;

@@ -19,6 +19,7 @@ struct TrackInfo {
     int index = -1;            // into SlotConfig::tracks, -1 none
     std::string path, title;   // title from the tags ("" when the file has none)
     std::string label;         // trackLabel(path, title)
+    std::string artist;        // from the tags, "" when the file has none
     double seconds = 0;        // from the container, 0 when unknown
 };
 
@@ -38,6 +39,7 @@ public:
     int read(float* stereo, int frames);   // frames made; fewer than asked only at the end of the file
     double seconds() const;
     std::string title() const;
+    std::string artist() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

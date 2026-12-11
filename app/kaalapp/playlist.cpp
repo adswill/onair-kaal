@@ -51,7 +51,31 @@ std::string serviceNameFor(const SlotConfig& c, const std::string& path, const s
     return cutText(c.serviceName, kServiceNameMax);
 }
 
-std::string nowPlayingFor(const std::string& path, const std::string& title) { return path.empty() ? "" : cutText(trackLabel(path, title), kNowPlayingMax); }
+std::string nowPlayingFor(const std::string& path, const std::string& title, const std::string& artist) {
+    if (path.empty()) return "";
+    const std::string label = trackLabel(path, title);
+    // a title or file name that already names the artist is left alone
+    const bool add = artist.find_first_not_of(" \t") != std::string::npos && label.find(artist) == std::string::npos;
+    return cutText(add ? artist + " - " + label : label, kNowPlayingMax);
+}
+
+std::string nowPlayingFromFile(const std::string& path) {
+    FILE* f = dect2::u8fopen(path, "rb");
+    if (!f) return "";
+    char buf[1024];
+    const size_t n = std::fread(buf, 1, sizeof buf, f);
+    std::fclose(f);
+    std::string s(buf, n);
+    if (s.rfind("\xEF\xBB\xBF", 0) == 0) s.erase(0, 3);   // Windows Notepad's mark
+    for (size_t a = 0; a < s.size();) {
+        size_t e = s.find_first_of("\r\n", a);
+        if (e == std::string::npos) e = s.size();
+        const size_t from = s.find_first_not_of(" \t", a);
+        if (from < e) return cutText(s.substr(from, s.find_last_not_of(" \t", e - 1) + 1 - from), kNowPlayingMax);
+        a = e + 1;
+    }
+    return "";
+}
 
 std::string beaconTextFor(const std::string& service, const std::string& np) {
     if (service.empty()) return cutText(np, 100);
