@@ -2,6 +2,10 @@
 
 Everything here is optional. All of it is under **Station** on the **Broadcast** tab unless noted.
 
+## Your name on the waterfall
+
+Type up to 10 characters under **Waterfall text**, and your signal spells them on anyone's waterfall. It starts as **KAAL**; leave it empty for none. Signals narrower than 9 kHz cannot show it. It costs a little range (about 0.4 dB) and no bit rate.
+
 ## Album covers
 
 Sent by themselves. The program uses the picture inside the song file (MP3, FLAC, M4A). If there is none, it looks next to the song for an image with the same name, or `cover.jpg` / `folder.jpg`.

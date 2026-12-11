@@ -8,7 +8,7 @@
 
 **It finds the station but the sound has gaps.** The signal is too weak or fading. Raise the gain (but not so far that everything overloads), improve the antenna, or ask the station to use **Weak signal OK**.
 
-**A 1.1 station does not work.** 1.1 uses a different signal from later versions. Update both ends.
+**A station from an older version does not work.** 1.4 and 1.3 do not hear each other at 32 kbit/s and above, and 1.1 uses a different signal altogether. Update both ends.
 
 **No cover, lyrics or file yet.** They arrive more slowly than audio. Wait a minute or two.
 
@@ -30,4 +30,4 @@
 
 **Text is too small or large.** Change **Text size** in **Settings**.
 
-Still stuck? [Open an issue](https://github.com/adswill/onair-kaal/issues) and say your system, the version, and what you saw.
+Still stuck? [Open an issue](https://github.com/adswill/onair-kaal/issues) and say your system, the version, and what you saw. Attach `kaal.log` from the [settings folder](Installing#where-your-settings-are).

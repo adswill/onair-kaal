@@ -30,7 +30,15 @@ With **Reconnect by itself if the connection drops** ticked, the broadcast retri
 
 ## More than one service
 
-Use the **Services** counter to have up to 8. Each has its own name, callsign, songs and [bit rate](Choosing-the-Quality). More services make the signal wider.
+Use the **Services** counter to have up to 8 (up to 5 at 72 or 128 kbit/s). Each has its own name, callsign, songs and [bit rate](Choosing-the-Quality). More services make the signal wider.
+
+## A web stream instead of songs
+
+Tick **Web stream instead of songs** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg or FLAC; not AAC). On Linux only `http://` addresses work.
+
+## Sending data instead of sound
+
+Tick **Data stream instead of sound** and the service carries your own bytes. Send them to UDP or TCP port 5000 on the broadcasting computer (first service), 5001 for the second, and so on. The listener receives them on port 5100, 5101 and so on.
 
 ## Talking over the music
 

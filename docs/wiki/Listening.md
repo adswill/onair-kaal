@@ -18,7 +18,7 @@ The radio can also be on another computer; use that computer's address instead.
 
 ## 3. Wait for the lock
 
-You do not have to choose any signal settings: the receiver works out the width, bit rate and number of services by itself. While it searches you see the spectrum. When it finds the station, the services appear on the left.
+You do not have to choose any signal settings: the receiver works out the width, bit rate and number of services by itself. You do not have to tune exactly either: it finds a station up to about 40 kHz off and moves onto it. While it searches you see the spectrum. When it finds the station, the services appear on the left.
 
 ## 4. Listen
 
