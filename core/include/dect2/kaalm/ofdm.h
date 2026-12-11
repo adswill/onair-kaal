@@ -67,6 +67,9 @@ OfdmConfig ofdmPreset(double bandwidthHz, int bitsPerCell, int nSymbols);
 class OfdmLayout {
 public:
     explicit OfdmLayout(const OfdmConfig& c);
+    // The number of data cells of a frame, exactly what dataCellsPerFrame() of a layout built from c gives (and the same exceptions), without
+    // building it: the profile planner asks this for thousands of carrier counts, and building each layout took seconds in all.
+    static size_t countDataCells(const OfdmConfig& c);
     const OfdmConfig& cfg() const { return c_; }
     int symbolLen() const { return c_.fftSize + c_.cpLen; }
     int frameSamples() const { return (c_.nSymbols + 1) * symbolLen(); }

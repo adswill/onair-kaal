@@ -155,6 +155,30 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
             if (r < dataCarriers_[s].size()) cells_.push_back({(uint16_t)s, (uint16_t)dataCarriers_[s][perm[s][r]]});
 }
 
+size_t OfdmLayout::countDataCells(const OfdmConfig& c) {
+    if (c.bitsPerCell != 2 && c.bitsPerCell != 4 && c.bitsPerCell != 6) throw std::invalid_argument("bitsPerCell");
+    if (c.pilotDy < 1 || c.pilotDx % c.pilotDy) throw std::invalid_argument("pilot grid");
+    const double df = c.fs / c.fftSize;
+    const int first = (int)std::lround((c.centerHz - 0.5 * c.numCarriers * df) / df);
+    if (first < 1 || first + c.numCarriers >= c.fftSize / 2) throw std::invalid_argument("band outside 0..fs/2");
+    const int K = c.numCarriers;
+    const bool stripes = c.stripes && K >= 400;
+    auto empty = [&](int k) { return stripes && ((k >= 24 && k < 48) || (k >= 64 && k < 74)); };
+    auto cont = [&](int k) { return k == 0 || k == K - 1 || (c.contSpacing > 0 && k % c.contSpacing == 0); };
+    if (K < 1) return 0;
+    // the scattered pilots of symbol s depend on s % Dy only: count each of the Dy patterns once
+    size_t total = 0;
+    for (int r = 0; r < c.pilotDy && r < c.nSymbols; r++) {
+        const int off = r * (c.pilotDx / c.pilotDy);
+        size_t d = 0;
+        for (int k = 0; k < K; k++)
+            if (!empty(k) && !cont(k) && k % c.pilotDx != off) d++;
+        const int syms = (c.nSymbols - 1 - r) / c.pilotDy + 1;
+        total += d * (size_t)syms;
+    }
+    return total;
+}
+
 bool OfdmLayout::isPilot(int s, int k) const {
     if (isEmpty(k)) return false;
     if (contMask_[k]) return true;

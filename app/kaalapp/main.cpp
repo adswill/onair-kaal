@@ -16,6 +16,7 @@
 #include "settings.h"
 #include "gfx/gfx.h"
 #include "release/about.h"
+#include "dect2/kaalm/profile.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include <GLFW/glfw3.h>
@@ -23,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 
 int main(int argc, char** argv) {
     bool hidden = false, send = false;
@@ -42,7 +44,10 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
     }
     kaalapp::logStart(kaalapp::configDir(), KAAL_APP_VERSION);
-    if (!glfwInit()) { fprintf(stderr, "onair-kaal: cannot start the window system\n"); return 1; }
+    // The table of signal profiles is built the first time anything asks for it. Build it now, beside the window, so the Listen and Transmit
+    // pages never wait for it (a caller that comes early waits for this build, it does not start a second one).
+    std::thread warm([] { try { (void)dect2::kaalm::allProfiles(); } catch (...) {} });
+    if (!glfwInit()) { warm.join(); fprintf(stderr, "onair-kaal: cannot start the window system\n"); return 1; }
     GLFWwindow* window = nullptr;
     for (int lv = 0; lv < gfx::levelCount() && !window; lv++) {
         gfx::setLevel(lv);
@@ -52,6 +57,7 @@ int main(int argc, char** argv) {
     }
     if (!window) {
         glfwTerminate();
+        warm.join();
         const int code = kaalapp::runWithSoftwareGraphics();
         if (code >= 0) return code;
         kaalapp::showStartError("Cannot open a window: this computer's graphics driver does not provide OpenGL 3.0. Update the graphics driver.");
@@ -60,7 +66,7 @@ int main(int argc, char** argv) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     gfx::Backend* gfxb = gfx::create(window);
-    if (!gfxb) { fprintf(stderr, "onair-kaal: cannot start the graphics (%s)\n", gfx::levelName()); return 1; }
+    if (!gfxb) { warm.join(); fprintf(stderr, "onair-kaal: cannot start the graphics (%s)\n", gfx::levelName()); return 1; }
     kaalapp::logLine(std::string("window open, graphics: ") + gfx::levelName() + (getenv("ONAIR_KAAL_SOFTWARE_GL") ? " (software)" : ""));
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
@@ -138,6 +144,7 @@ int main(int argc, char** argv) {
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
+    if (warm.joinable()) warm.join();
     kaalapp::logStop();
     return 0;
 }

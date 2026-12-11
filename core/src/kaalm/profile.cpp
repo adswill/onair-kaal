@@ -110,8 +110,7 @@ constexpr double kPlanSlackDb = 0.5;   // the planner estimate may exceed the ta
 // smallest SNR for the width) that still fits, over QPSK, 16 and 64-QAM labels; a higher order costs a little (BICM loss). Returns the
 // planner's cost in dB (the estimate of the SNR the code needs), NAN when no code fits.
 double planLevels(BroadcastProfile& p) {
-    const OfdmLayout lay(ofdmConfigFor(p));
-    const std::vector<uint8_t> so = slotOfCells(lay.dataCellsPerFrame(), p.slots);
+    const std::vector<uint8_t> so = slotOfCells(OfdmLayout::countDataCells(ofdmConfigFor(p)), p.slots);
     size_t cells = SIZE_MAX;
     for (int s = 0; s < p.slots; s++) { size_t c = 0; for (uint8_t v : so) c += (v == s); cells = std::min(cells, c); }
     const ProfileInfo pi = profileInfo(codecConfigFor(p, 2));
