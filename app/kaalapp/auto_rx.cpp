@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "auto_rx.h"
+#include "dect2/kaalm/rxprof.h"
 #include "width_detect.h"
 #include <atomic>
 #include <algorithm>
@@ -72,7 +73,7 @@ struct VoiceWorker {
                     if (q.empty()) return;
                     b = std::move(q.front()); q.pop_front(); queued -= b.size(); busy = true;
                 }
-                d->feed(b.data(), b.size());
+                { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Voice); d->feed(b.data(), b.size()); }
             }
         });
     }
@@ -284,8 +285,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         act = m.active;
         steady = act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor && std::fmod(m.streamSec, kProbePeriod) >= kProbeLen;
     }
-    if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else m.voice->feed(iq, n); }
-    if (!steady) m.det.feed(iq, n);   // locked: the width is known, the probe windows keep it fresh
+    if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Voice); m.voice->feed(iq, n); } }
+    if (!steady) { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Detect); m.det.feed(iq, n); }   // locked: the width is known, the probe windows keep it fresh
     double shift;
     {
         std::lock_guard<std::mutex> lk(m.mu);

@@ -11,8 +11,8 @@
 
 namespace dect2::kaalm::rxprof {
 
-enum Stage { Resample, Sync, Demod, Aided, Llr, Ldpc, Codec, StageCount };
-inline const char* const kNames[StageCount] = {"resample/decimate", "sync search", "OFDM demod (per symbol FFT, estimate, equalise)", "aided re-estimate", "LLR demap", "LDPC decode", "codec synthesis"};
+enum Stage { Resample, Sync, Demod, Aided, Llr, Ldpc, Codec, Voice, Detect, StageCount };
+inline const char* const kNames[StageCount] = {"resample/decimate", "sync search", "OFDM demod (per symbol FFT, estimate, equalise)", "aided re-estimate", "LLR demap", "LDPC decode", "codec synthesis", "voice/data decoder (app)", "width detector (app)"};
 
 struct State {
     std::atomic<bool> on{false};
