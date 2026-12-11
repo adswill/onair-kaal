@@ -8,13 +8,13 @@
 
 **It finds the station but the sound has gaps.** The signal is too weak or fading. Raise the gain (but not so far that everything overloads), improve the antenna, or ask the station to use **Weak signal OK**.
 
-**A 1.1 station does not work.** 1.2 and 1.1 use different signals. Update both ends.
+**A 1.1 station does not work.** 1.1 uses a different signal from later versions. Update both ends.
 
 **No cover, lyrics or file yet.** They arrive more slowly than audio. Wait a minute or two.
 
 ## Broadcasting
 
-**"SimTX is not connected".** Start SimTX, then use **Test connection** in **Broadcast > Radio**.
+**"SimTX is not connected".** Start SimTX, then use **Test connection** under **Radio**.
 
 **The signal looks cut off.** SimTX's *Bandwidth* must match the link rate the app shows.
 

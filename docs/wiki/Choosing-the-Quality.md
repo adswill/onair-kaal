@@ -6,14 +6,14 @@ Higher sounds better and needs a wider signal.
 
 | Bit rate | Sounds like | Stereo |
 |---|---|---|
-| 128, 72 kbit/s | high quality (one service only) | yes |
+| 128, 72 kbit/s | high quality (up to four services) | yes |
 | 32 kbit/s | good music | yes |
 | 24 kbit/s | good music | yes |
 | 16 kbit/s | music, some loss of detail | yes |
 | 8 kbit/s | rough music, clear speech | no |
 | 4, 2, 1 kbit/s | speech only, very narrow | no |
 
-Pick it in **Broadcast > Radio**. The list shows how wide each choice is.
+Pick it under **Radio** on the **Broadcast** tab. The list shows how wide each choice is.
 
 ## Strong or weak signal
 
@@ -24,9 +24,11 @@ Pick it in **Broadcast > Radio**. The list shows how wide each choice is.
 
 ## A different bit rate for each service
 
-With two or more services, each has a **Bit rate** picker in **Broadcast > Services**. They share the channel, so one can go up if another goes down. With two services set to 24, for example, you can run 32 + 16 in the same width.
+With two or more services, each has its own **Bit rate** picker under **Services**. They share the channel, so one can go up if another goes down. With two services set to 24, for example, you can run 32 + 16 in the same width.
 
-The app shows how much of the channel is used. If the mix does not fit, it warns you and sends every service at the normal rate.
+The app shows how much of the channel is used. If the mix does not fit, it warns you, sends every service at the normal rate and offers **Use a wider signal**.
+
+Several services at 72 or 128 kbit/s need version 1.3 or later at both ends.
 
 ## Mono
 

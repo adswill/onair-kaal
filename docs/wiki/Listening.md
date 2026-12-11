@@ -24,7 +24,7 @@ You do not have to choose any signal settings: the receiver works out the width,
 
 Click a service to hear it. **Volume**, **Mute** and **Record** are at the bottom.
 
-## The three views
+## What you see
 
 - **Now playing:** album cover, song title, progress, the next song, and lyrics that follow the music.
 - **Station info:** the station's description, schedule, weather, links (with QR codes you can scan with a phone), the distance to the transmitter, and any file the station sends.
@@ -36,4 +36,4 @@ Audio starts within seconds. The service names follow shortly after. Pictures ta
 
 ## Saving a file from a station
 
-Open **Station info** and press **Save** under *File from the station*. It goes into the `downloads` folder inside the [settings folder](Installing#where-your-settings-are). The program never opens it for you.
+Under **Station info**, press **Save** under *File from the station*. It goes into the `downloads` folder inside the [settings folder](Installing#where-your-settings-are). The program never opens it for you.

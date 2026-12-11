@@ -1,6 +1,6 @@
 # Station content
 
-Everything here is optional. All of it is in **Broadcast > Station** unless noted.
+Everything here is optional. All of it is under **Station** on the **Broadcast** tab unless noted.
 
 ## Album covers
 
