@@ -121,7 +121,210 @@ std::string header(const std::string& head, const char* name) {
     return "";
 }
 
+struct ApiDoc { const char* name; const char* use; const char* what; };
+const ApiDoc kApi[] = {
+    {"state", "/api/state", "Everything: on air or not, services, songs, settings (JSON)"},
+    {"help", "/api/help", "This list"},
+    {"start", "/api/start", "Start broadcasting"},
+    {"stop", "/api/stop", "Stop broadcasting"},
+    {"restart", "/api/restart", "Stop and start again"},
+    {"next", "/api/next?service=1", "Skip to the next song"},
+    {"previous", "/api/previous?service=1", "Go back a song"},
+    {"nowplaying", "/api/nowplaying?service=1&title=Artist+-+Song&duration=200&elapsed=0&next=Another+Song", "Show what is playing (next= may repeat, up to 8)"},
+    {"set", "/api/set?stationname=My+Radio&weather=Sunny", "Change settings of the whole station, several at once"},
+    {"service", "/api/service?service=1&name=Rock&mono=0&shuffle=1", "Change one service: name callsign mono follow shuffle repeat(list|one|once)"},
+    {"web", "/api/web?service=1&url=http://example.com:8000/live", "Take a service's sound from a web stream (url= empty: back to songs)"},
+    {"data", "/api/data?service=2&on=1&port=5001", "Turn a service into a data stream, or back (on=0)"},
+    {"send", "/api/send?service=2&text=hello", "Send text over a data service that is on air"},
+    {"add", "/api/add?service=1&file=song.mp3", "Add a song from the music folder"},
+    {"remove", "/api/remove?service=1&song=3", "Remove song number 3"},
+    {"move", "/api/move?service=1&song=3&to=up", "Move a song up or down"},
+    {"clear", "/api/clear?service=1", "Empty the song list"},
+    {"picture", "/api/picture?add=cover.jpg   or   ?remove=1", "Add a picture from the music folder, or remove one"},
+};
+const char* const kSetKeys[] = {"stations", "bitrate", "profile", "strong", "level", "guide", "titles", "host", "port", "linkrate", "match", "stationname", "website",
+                                "email", "social", "weather", "position", "schedule", "nowplaying", "nowplayingfile", "bio", "country", "language"};
+
+std::vector<std::pair<std::string, std::string>> formPairs(const std::string& form) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (size_t at = 0; at < form.size();) {
+        size_t amp = form.find('&', at);
+        if (amp == std::string::npos) amp = form.size();
+        const std::string pair = form.substr(at, amp - at);
+        at = amp + 1;
+        if (pair.empty()) continue;
+        const size_t eq = pair.find('=');
+        out.push_back({urlDecode(pair.substr(0, eq)), eq == std::string::npos ? "" : urlDecode(pair.substr(eq + 1))});
+    }
+    return out;
+}
+
+bool wholeNumber(const std::string& s, int lo, int hi, int& out) {
+    if (s.empty() || s.size() > 6 || s.find_first_not_of("0123456789") != std::string::npos) return false;
+    out = std::atoi(s.c_str());
+    return out >= lo && out <= hi;
+}
+
+// "1/0", "on/off", "true/false", "yes/no" -> "1" or "0"; "" when it is none of those
+std::string yesNo(std::string v) {
+    for (char& c : v) c = (char)std::tolower((unsigned char)c);
+    if (v == "1" || v == "on" || v == "true" || v == "yes") return "1";
+    if (v == "0" || v == "off" || v == "false" || v == "no") return "0";
+    return "";
+}
+
 }  // namespace
+
+std::string apiHelp() {
+    std::string o = "OnAir KAAL API\n\nSend the password as the X-Key header, or add key=PASSWORD to the address.\nservice=1 is the first service.\n\n";
+    for (const ApiDoc& d : kApi) o += std::string(d.use) + "\n    " + d.what + "\n\n";
+    o += "Settings for /api/set:";
+    for (const char* k : kSetKeys) o += std::string(" ") + k;
+    return o + "\n";
+}
+
+bool parseApiRequest(const std::string& command, const std::string& params, std::vector<RemoteCommand>& out, std::string& error) {
+    out.clear();
+    error.clear();
+    const auto pairs = formPairs(params);
+    int station = 0;
+    for (const auto& [k, v] : pairs) {
+        int n = 0;
+        if (k == "service") {
+            if (!wholeNumber(v, 1, 8, n)) { error = "service must be a number from 1 to 8"; return false; }
+            station = n - 1;
+        }
+    }
+    auto find = [&](const char* name) -> const std::string* {
+        for (const auto& p : pairs) if (p.first == name) return &p.second;
+        return nullptr;
+    };
+    auto only = [&](std::initializer_list<const char*> allowed) {
+        for (const auto& [k, v] : pairs) {
+            if (k == "key" || k == "service") continue;
+            bool ok = false;
+            for (const char* a : allowed) ok = ok || k == a;
+            if (!ok) { error = "/api/" + command + " does not take '" + k + "'"; return false; }
+        }
+        return true;
+    };
+    auto add = [&](const std::string& action, const std::string& value = "", int song = -1) -> RemoteCommand& {
+        RemoteCommand c;
+        c.action = action; c.value = value; c.station = station; c.song = song;
+        out.push_back(c);
+        return out.back();
+    };
+    auto songNumber = [&](const char* name, int& index) {
+        const std::string* v = find(name);
+        int n = 0;
+        if (!v || !wholeNumber(*v, 1, 100000, n)) { error = std::string(name) + " must be a number, 1 is the first"; return false; }
+        index = n - 1;
+        return true;
+    };
+    if (command == "start" || command == "stop" || command == "restart" || command == "next" || command == "previous" || command == "clear") {
+        if (!only({})) return false;
+        add(command);
+        return true;
+    }
+    if (command == "nowplaying") {
+        if (!only({"title", "duration", "elapsed", "next"})) return false;
+        const std::string* t = find("title");
+        if (!t) { error = "nowplaying needs title= (empty to clear)"; return false; }
+        RemoteCommand& c = add("nowplaying", *t);
+        for (const auto& [k, v] : pairs) {
+            if (k == "duration") c.duration = std::max(0, std::min(65535, std::atoi(v.c_str())));
+            else if (k == "elapsed") c.elapsed = std::max(0, std::min(65535, std::atoi(v.c_str())));
+            else if (k == "next" && !v.empty() && c.next.size() < 8) c.next.push_back(v);
+        }
+        return true;
+    }
+    if (command == "set") {
+        for (const auto& [k, v] : pairs) {
+            if (k == "key" || k == "service") continue;
+            bool known = false;
+            for (const char* s : kSetKeys) known = known || k == s;
+            if (!known) { error = "unknown setting '" + k + "' (see /api/help)"; return false; }
+            std::string value = v;
+            if (k == "strong" || k == "guide" || k == "titles" || k == "match") {
+                value = yesNo(v);
+                if (value.empty()) { error = k + " must be on or off"; return false; }
+            }
+            int n = 0;
+            if (k == "stations" && !wholeNumber(v, 1, 8, n)) { error = "stations must be a number from 1 to 8"; return false; }
+            if (k == "port" && !wholeNumber(v, 1, 65535, n)) { error = "port must be a number from 1 to 65535"; return false; }
+            if (k == "bitrate" && !wholeNumber(v, 1, 1000, n)) { error = "bitrate is in kbit/s, for example 32"; return false; }
+            add("set", value).key = k;
+        }
+        if (out.empty()) { error = "nothing to set, for example /api/set?weather=Sunny"; return false; }
+        return true;
+    }
+    if (command == "service") {
+        for (const auto& [k, v] : pairs) {
+            if (k == "key" || k == "service") continue;
+            if (k == "name" || k == "callsign") add(k, v);
+            else if (k == "mono" || k == "follow" || k == "shuffle") {
+                if (yesNo(v).empty()) { error = k + " must be on or off"; return false; }
+                add(k, yesNo(v));
+            } else if (k == "repeat") {
+                if (v != "list" && v != "one" && v != "once") { error = "repeat must be list, one or once"; return false; }
+                add("repeat", v == "one" ? "1" : v == "once" ? "2" : "0");
+            } else { error = "a service has no '" + k + "' (name callsign mono follow shuffle repeat)"; return false; }
+        }
+        if (out.empty()) { error = "nothing to change, for example /api/service?service=1&name=Rock"; return false; }
+        return true;
+    }
+    if (command == "web") {
+        if (!only({"url"})) return false;
+        if (!find("url")) { error = "web needs url= (empty: back to songs)"; return false; }
+        add("web", *find("url"));
+        return true;
+    }
+    if (command == "data") {
+        if (!only({"on", "port"})) return false;
+        if (const std::string* v = find("port")) {
+            int n = 0;
+            if (!wholeNumber(*v, 1, 65535, n)) { error = "port must be a number from 1 to 65535"; return false; }
+            add("dataport", *v);
+        }
+        const std::string* on = find("on");
+        if (on && yesNo(*on).empty()) { error = "on must be 1 or 0"; return false; }
+        add("datamode", on ? yesNo(*on) : "1");
+        return true;
+    }
+    if (command == "send") {
+        if (!only({"text"})) return false;
+        const std::string* t = find("text");
+        if (!t || t->empty() || t->size() > 8192) { error = "send needs text=, up to 8192 bytes"; return false; }
+        add("senddata", *t);
+        return true;
+    }
+    if (command == "add") {
+        if (!only({"file"})) return false;
+        if (!find("file")) { error = "add needs file= (a name from the music folder, see /api/state)"; return false; }
+        add("add", *find("file"));
+        return true;
+    }
+    if (command == "remove" || command == "move") {
+        int i = 0;
+        if (command == "remove" ? !only({"song"}) : !only({"song", "to"})) return false;
+        if (!songNumber("song", i)) return false;
+        if (command == "remove") { add("remove", "", i); return true; }
+        const std::string* to = find("to");
+        if (!to || (*to != "up" && *to != "down")) { error = "move needs to=up or to=down"; return false; }
+        add(*to, "", i);
+        return true;
+    }
+    if (command == "picture") {
+        if (!only({"add", "remove"})) return false;
+        if (const std::string* f = find("add")) { add("picadd", *f); return true; }
+        int i = 0;
+        if (!songNumber("remove", i)) { error = "picture needs add=FILE or remove=NUMBER"; return false; }
+        add("picremove", "", i);
+        return true;
+    }
+    error = "there is no command '" + command + "' (see /api/help)";
+    return false;
+}
 
 std::string remoteStateJson(const RemoteState& s) {
     std::string o = "{\"onAir\":" + std::string(s.onAir ? "true" : "false") + ",\"message\":" + quote(s.message) + ",\"stations\":[";
@@ -129,6 +332,7 @@ std::string remoteStateJson(const RemoteState& s) {
         const RemoteStation& t = s.stations[i];
         o += (i ? "," : "") + std::string("{\"name\":") + quote(t.name) + ",\"callsign\":" + quote(t.callsign) + ",\"mono\":" + (t.mono ? "true" : "false") +
              ",\"follow\":" + (t.follow ? "true" : "false") + ",\"shuffle\":" + (t.shuffle ? "true" : "false") + ",\"repeat\":" + std::to_string(t.repeat) +
+             ",\"source\":" + quote(t.source) + ",\"url\":" + quote(t.url) + ",\"dataPort\":" + std::to_string(t.dataPort) + ",\"status\":" + quote(t.status) +
              ",\"playing\":" + std::to_string(t.playing) + ",\"songs\":[";
         for (size_t k = 0; k < t.songs.size(); k++) o += (k ? "," : "") + quote(t.songs[k]);
         o += "]}";
@@ -303,6 +507,40 @@ struct RemoteServer::Impl {
         if (headEnd == std::string::npos || req.size() < headEnd + 4 + want) return;
         const std::string head = req.substr(0, headEnd), body = req.substr(headEnd + 4, want);
         if (head.rfind("GET / ", 0) == 0) return reply(c, "200 OK", "text/html; charset=utf-8", kPage);
+        // the simple form: GET or POST /api/<command>?name=value
+        const bool get = head.rfind("GET /api/", 0) == 0, isPost = head.rfind("POST /api/", 0) == 0;
+        if (get || isPost) {
+            const size_t from = get ? 9 : 10, end = head.find(' ', from);
+            const std::string target = end == std::string::npos ? "" : head.substr(from, end - from);
+            const size_t q = target.find('?');
+            const std::string command = target.substr(0, q);
+            std::string params = q == std::string::npos ? "" : target.substr(q + 1);
+            if (command == "help") return reply(c, "200 OK", "text/plain; charset=utf-8", apiHelp());
+            if (command != "do" && !(command == "state" && q == std::string::npos)) {
+                if (isPost && !body.empty()) params += (params.empty() ? "" : "&") + body;
+                std::string given = header(head, "X-Key");
+                for (const auto& [k, v] : formPairs(params)) if (k == "key" && given.empty()) given = v;
+                if (given != password) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                    return reply(c, "401 Unauthorized", "application/json", "{\"ok\":false,\"error\":\"wrong password: send it as the X-Key header or key=\"}");
+                }
+                if (command == "state") {
+                    std::string s;
+                    { std::lock_guard<std::mutex> l(mu); s = state; }
+                    return reply(c, "200 OK", "application/json", s);
+                }
+                std::vector<RemoteCommand> list;
+                std::string error;
+                if (!parseApiRequest(command, params, list, error))
+                    return reply(c, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":" + quote(error) + "}");
+                {
+                    std::lock_guard<std::mutex> l(mu);
+                    if (commands.size() + list.size() > 100) return reply(c, "503 Service Unavailable", "application/json", "{\"ok\":false,\"error\":\"busy, try again\"}");
+                    commands.insert(commands.end(), list.begin(), list.end());
+                }
+                return reply(c, "200 OK", "application/json", "{\"ok\":true}");
+            }
+        }
         const bool wantsState = head.rfind("GET /api/state ", 0) == 0, wantsDo = head.rfind("POST /api/do ", 0) == 0;
         if (!wantsState && !wantsDo) return reply(c, "404 Not Found", "text/plain", "not found");
         if (header(head, "X-Key") != password) {

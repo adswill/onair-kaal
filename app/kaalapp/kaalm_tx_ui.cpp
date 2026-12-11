@@ -303,6 +303,16 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
         if (!P.api[i]) P.api[i] = std::make_shared<ApiSong>();
         P.api[i]->set(c.value.substr(0, 120), c.duration, c.elapsed, c.next);
     }
+    else if (c.action == "restart") { if (run) { P.restart = true; P.ctl.stopAsync(); } else startMusic(s, P); }
+    else if (c.action == "web" || c.action == "datamode" || c.action == "dataport") {
+        // a change of where a service gets its content from: it takes a restart
+        if (c.action == "web") { sc.web = !c.value.empty(); if (sc.web) { sc.url = c.value; sc.data = false; } }
+        else if (c.action == "datamode") { sc.data = on; if (on) sc.web = false; }
+        else sc.dataPort = atoi(c.value.c_str());
+        if (run) { P.restart = true; P.ctl.stopAsync(); }
+    }
+    else if (c.action == "senddata") { if (run && P.dataIn[i]) P.dataIn[i]->packer()->push((const uint8_t*)c.value.data(), c.value.size()); }
+    else if (c.action == "clear") sc.tracks.clear();
     else if (c.action == "name") sc.serviceName = c.value;
     else if (c.action == "callsign") sc.callsign = c.value;
     else if (c.action == "mono") sc.mono = on;
@@ -331,7 +341,10 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
         LinkConfig& l = s.settings.link;
         bool needsRestart = true;
         if (c.key == "stations") { k.stations = std::max(1, std::min(kKaalmMaxUiStations, num)); k.profile = (int)kaalmWithStations(k.profile, k.stations); }
-        else if (c.key == "profile") { for (const bool strong : {true, false}) for (const KaalmRow& r : kaalmRows(k.stations, strong)) if ((int)r.id == num) k.profile = num; }
+        else if (c.key == "bitrate") {
+            const bool strong = !kaalmIsVariant(k.profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
+            for (const KaalmRow& r : kaalmRows(k.stations, strong)) if (r.kbps == num) k.profile = (int)r.id;
+        } else if (c.key == "profile") { for (const bool strong : {true, false}) for (const KaalmRow& r : kaalmRows(k.stations, strong)) if ((int)r.id == num) k.profile = num; }
         else if (c.key == "strong") {
             const int kbps = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).netKbps;
             for (const KaalmRow& r : kaalmRows(k.stations, on)) if (r.kbps == kbps) k.profile = (int)r.id;
@@ -352,6 +365,11 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
             else if (c.key == "position") k.position = c.value;
             else if (c.key == "schedule") k.schedule = c.value;
             else if (c.key == "nowplaying") k.nowPlaying = c.value;
+            else if (c.key == "nowplayingfile") {   // only a plain file name inside the music folder, or empty
+                if (c.value.empty()) k.nowPlayingFile.clear();
+                else if (!dir.empty() && c.value.find_first_of("/\\") == std::string::npos && c.value != "..") k.nowPlayingFile = dir + "/" + c.value;
+                needsRestart = true;
+            }
             else if (c.key == "bio") k.bio = c.value;
             else if (c.key == "country") k.country = c.value;
             else if (c.key == "language") k.language = c.value;
@@ -373,6 +391,11 @@ RemoteState remoteState(AppState& s, Panel& P) {
         t.name = sc.serviceName; t.callsign = sc.callsign; t.mono = sc.mono; t.follow = sc.useFileName; t.shuffle = sc.shuffle; t.repeat = (int)sc.repeat;
         for (const std::string& f : sc.tracks) t.songs.push_back(fileStem(f));
         if (P.ctl.running() && P.pl[i]) t.playing = P.pl[i]->status().cur.index;
+        t.source = sc.data ? "data" : sc.web ? "web" : "songs";
+        t.url = sc.url;
+        t.dataPort = sc.data ? (sc.dataPort ? sc.dataPort : kDataInPort + i) : 0;
+        if (P.ctl.running() && sc.web && P.web[i]) t.status = P.web[i]->status();
+        if (P.ctl.running() && sc.data && P.dataIn[i]) t.status = std::to_string(P.dataIn[i]->packer()->sentBytes()) + " bytes sent";
         r.stations.push_back(std::move(t));
     }
     if (!s.settings.remoteFolder.empty()) {
@@ -389,7 +412,7 @@ RemoteState remoteState(AppState& s, Panel& P) {
     auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
     r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(strong)}, {"level", level},
                 {"guide", flag(k.sendGuide)}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
-                {"language", k.language}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
+                {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
     return r;
 }

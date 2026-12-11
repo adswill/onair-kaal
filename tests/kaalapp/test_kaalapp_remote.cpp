@@ -70,6 +70,36 @@ int main() {
     const auto got = srv.takeCommands();
     CHECK(got.size() == 1 && got[0].action == "remove" && got[0].song == 1);
     CHECK(ask(p, "GET /etc/passwd HTTP/1.1\r\n\r\n").find("404") != std::string::npos);
+    {   // the simple form of the API
+        auto get = [&](const std::string& t) { return ask(p, "GET " + t + " HTTP/1.1\r\nX-Key: " + pw + "\r\n\r\n"); };
+        auto has = [](const std::string& r, const char* w) { return r.find(w) != std::string::npos; };
+        CHECK(has(ask(p, "GET /api/help HTTP/1.1\r\n\r\n"), "/api/web?service=1"));
+        CHECK(has(ask(p, "GET /api/stop HTTP/1.1\r\n\r\n"), "401") && srv.takeCommands().empty());
+        CHECK(has(ask(p, "GET /api/stop?key=wrong HTTP/1.1\r\n\r\n"), "401") && srv.takeCommands().empty());
+        CHECK(has(ask(p, "GET /api/stop?key=" + pw + " HTTP/1.1\r\n\r\n"), "{\"ok\":true}"));
+        auto c = srv.takeCommands();
+        CHECK(c.size() == 1 && c[0].action == "stop");
+        CHECK(has(get("/api/state"), "\"source\":\"songs\""));
+        CHECK(has(get("/api/set?weather=Sunny+day&stationname=R%26B&guide=off"), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 3 && c[0].key == "weather" && c[0].value == "Sunny day" && c[1].value == "R&B" && c[2].value == "0");
+        CHECK(has(get("/api/service?service=2&name=Rock&mono=yes&repeat=once"), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 3 && c[0].station == 1 && c[0].action == "name" && c[1].value == "1" && c[2].value == "2");
+        CHECK(has(get("/api/data?service=3&port=6000"), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 2 && c[0].action == "dataport" && c[1].action == "datamode" && c[1].value == "1" && c[1].station == 2);
+        CHECK(has(get("/api/remove?song=1"), "200 OK") && srv.takeCommands()[0].song == 0);
+        // mistakes are explained and do nothing
+        CHECK(has(get("/api/set?wether=x"), "unknown setting 'wether'"));
+        CHECK(has(get("/api/set?weather=ok&port=banana"), "400") && has(get("/api/next?service=0"), "from 1 to 8"));
+        CHECK(has(get("/api/dance"), "there is no command") && has(get("/api/stop?now=1"), "does not take"));
+        CHECK(srv.takeCommands().empty());
+        const std::string text = "text=from+a+post";
+        CHECK(has(ask(p, "POST /api/send?service=2 HTTP/1.1\r\nX-Key: " + pw + "\r\nContent-Length: " + std::to_string(text.size()) + "\r\n\r\n" + text), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 1 && c[0].action == "senddata" && c[0].value == "from a post" && c[0].station == 1);
+    }
     CHECK(safeUploadName("../../etc/x.mp3") == "x.mp3" && safeUploadName("C:\\a\\.b.png") == "b.png" && safeUploadName("run.sh").empty() && safeUploadName(".mp3").empty());
     const auto dir = std::filesystem::temp_directory_path() / ("kaal_remote_" + pw);
     std::filesystem::create_directories(dir);

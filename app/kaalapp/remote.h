@@ -15,6 +15,10 @@ struct RemoteStation {
     std::string name, callsign;
     bool mono = false, follow = false, shuffle = false;
     int repeat = 0;                   // 0 the list, 1 one song, 2 once (RepeatMode)
+    std::string source = "songs";     // songs, web or data
+    std::string url;                  // the web stream address
+    int dataPort = 0;                 // where a data service takes its bytes
+    std::string status;               // the web stream's or data stream's state while on air
     std::vector<std::string> songs;   // titles
     int playing = -1;
 };
@@ -28,7 +32,7 @@ struct RemoteState {
     std::vector<std::pair<int, std::string>> rates;                // profile id, its line in the rate list
     std::vector<std::pair<std::string, std::string>> values;       // every setting of the broadcast: key, value (the keys "set" takes)
 };
-// action: start stop next previous name callsign mono follow shuffle repeat add remove up down set picadd picremove nowplaying (docs/API.md)
+// action: start stop next previous name callsign mono follow shuffle repeat add remove up down set picadd picremove nowplaying web clear restart dataport datamode senddata (docs/API.md)
 struct RemoteCommand {
     std::string action, key, value;
     int station = 0, song = -1;
@@ -37,6 +41,9 @@ struct RemoteCommand {
 };
 
 std::string remoteStateJson(const RemoteState& s);
+// The simple form of the API: /api/<command>?name=value. Gives the commands it means, or false and a sentence saying what was wrong.
+bool parseApiRequest(const std::string& command, const std::string& params, std::vector<RemoteCommand>& out, std::string& error);
+std::string apiHelp();   // every command with an example
 bool parseRemoteCommand(const std::string& form, RemoteCommand& out);   // "action=name&station=0&value=My+station"
 std::string newRemotePassword();
 std::string localAddress();   // this computer's address on the network, "127.0.0.1" when unknown
