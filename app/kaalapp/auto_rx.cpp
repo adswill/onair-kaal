@@ -113,6 +113,7 @@ struct AmLane {
         b48.clear();
         if (rs.passthrough()) b48.assign(iq, iq + n); else rs.process(iq, n, b48);
         lr.clear();
+        dem.setListen(active);   // looking for it: carrier, pilot and text only
         dem.process(b48.data(), b48.size(), lr);
         const bool heard = dem.locked() && dem.stereo();
         heardFor = heard ? heardFor + dt : 0;
@@ -457,7 +458,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             std::snprintf(w, sizeof w, "This signal is wider than this radio can show (%.0f kHz). Use a wider radio to receive all of it.", m.inRate / 1000.0);
             v.status = w;
         }
-    } else if (v.kind == AutoKind::Music && m.music[(size_t)m.active - 1].rx->lastAudibleSec() < 0) {
+    } else if (v.kind == AutoKind::Music && m.active > 0 && m.music[(size_t)m.active - 1].rx->lastAudibleSec() < 0) {   // (KAAL-AM has no KAAL-M receiver)
         // the control data of a signal cut off by a narrow radio can still decode while its audio never does: say why, not "buffering"
         if (m.det.result().fillsSpan && m.det.result().candidates.empty()) {
             char w[128];

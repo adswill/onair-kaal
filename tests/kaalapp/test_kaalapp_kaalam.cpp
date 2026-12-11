@@ -230,13 +230,13 @@ int main() {
         std::printf("  text: %llu frames, '%s' '%s' '%s' utc %u\n", (unsigned long long)dem.textFrames(), got.stationName.c_str(), got.callsign.c_str(), got.nowPlaying.c_str(), got.utc);
         CHECK(got == sent && got.utc == sent.utc, "the station text did not arrive (off %.0f Hz)", off);
     }
-    // 6. plain USB: one sideband from 50 Hz to 11.75 kHz, nothing below the carrier
+    // 6. plain USB: one sideband from 300 Hz to 11.75 kHz, nothing below the carrier (measured through a Hann window: a bare cut leaks about -42 dB)
     {
         KaalAmModulator usb(KaalAmMode::Usb);
         std::vector<dect2::cf32> u;
         usb.process(in.data(), frames, u);
         std::vector<cd> uu(kN);
-        for (size_t i = 0; i < kN; i++) uu[i] = cd(u[from + i].real(), u[from + i].imag());
+        for (size_t i = 0; i < kN; i++) uu[i] = cd(u[from + i].real(), u[from + i].imag()) * (0.5 - 0.5 * std::cos(2 * kPi * (double)i / (double)kN));
         const double all = power(uu), neg = power(brick(uu, -24000, 0)), up = power(brick(uu, 0, kKaalUsbHiHz + 50));
         std::printf("USB mode: below the carrier %.1f dB, inside 0 .. 11.8 kHz %.2f of it\n", 10 * std::log10(neg / all), up / all);
         CHECK(neg < 1e-5 * all, "USB mode sends below the carrier");

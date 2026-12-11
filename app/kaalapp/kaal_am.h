@@ -37,9 +37,9 @@ constexpr double kKaalAmOutScale = 0.33;                 // complex output level
 // What the transmitter sends from the processed programme
 enum class KaalAmMode {
     Stereo,   // KAAL-AM: the layout above
-    Usb,      // plain upper sideband, no carrier: M from 200 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
+    Usb,      // plain upper sideband, no carrier: M from 300 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
 };
-constexpr double kKaalUsbLoHz = 200, kKaalUsbHiHz = 11750;   // 200 Hz: the filter slope stays above the carrier
+constexpr double kKaalUsbLoHz = 300, kKaalUsbHiHz = 11750;   // 300 Hz: the filter slope (480 Hz) stays above the carrier
 
 // The station text of a KAAL-AM broadcast
 struct KaalAmText {
@@ -77,6 +77,8 @@ public:
     bool stereo() const;        // the pilot is there: the side is decoded (else L = R = M)
     double carrierOffsetHz() const;
     float pilotDb() const;      // pilot to carrier, dB
+    // false: only the carrier, the pilot and the text are followed, no sound comes out (cheap: for looking for a signal)
+    void setListen(bool on);
     KaalAmText text() const;    // the station text received so far (thread safe)
     uint64_t textFrames() const;   // good text frames received
 private:
