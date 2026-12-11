@@ -26,6 +26,9 @@ std::thread watcher;
 std::mutex quitMu;
 std::condition_variable quitCv;
 bool quit = false;
+// The program can end without logStop() (the restart with software graphics does): a thread still running then would abort it. Declared
+// last, so it is cleared up before everything it uses.
+struct AtExit { ~AtExit() { logStop(); } } atExit;
 
 double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 

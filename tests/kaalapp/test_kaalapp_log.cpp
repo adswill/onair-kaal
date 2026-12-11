@@ -37,5 +37,7 @@ int main() {
     f.close();
     std::filesystem::remove_all(dir);
     std::puts("ok");
+    // ending without logStop() must not abort the program (it did, when the app restarted itself with software graphics)
+    kaalapp::logStart((std::filesystem::temp_directory_path() / "kaal_log_exit").string(), "9.9");
     return 0;
 }
