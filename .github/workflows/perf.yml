@@ -9,7 +9,7 @@ name: Perf
 
 on:
   push:
-    tags: ['perf/*']   # git tag -a perf/<name> -m <base commit>: the tag message names the base (dispatch needs the file on the default branch)
+    tags: ['perf/*']   # tag perf/<base commit>-<label>: the tag names the base (dispatch needs the file on the default branch)
   workflow_dispatch:
     inputs:
       base:
@@ -57,7 +57,7 @@ jobs:
       - name: Pick the base
         run: |
           B="${{ inputs.base }}"
-          [ -n "$B" ] || B=$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")
+          [ -n "$B" ] || { B="${GITHUB_REF_NAME#perf/}"; B="${B%%-*}"; }   # tag perf/<base>-<label>
           echo "BASE=$B" >> "$GITHUB_ENV"; echo "base: $B"
       - name: Build both sides
         run: |
