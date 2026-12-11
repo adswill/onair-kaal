@@ -10,6 +10,9 @@
 //   -14.4 .. -15.6 kHz the station text (like RDS): 600 baud DBPSK on a subcarrier at -15 kHz, -30 dB: station name, callsign, now playing, clock
 //   -8.5 .. -14.2 kHz  the stereo side: S = (L - R) / 2 from 0.1 to 5.8 kHz as the lower sideband of that pilot (outside the AM filter, and on
 //                      the side a USB receiver throws away)
+//   +12.3 .. +15.5 kHz a label for waterfalls, right of the extension: a left-pointing arrow and the words USB EXTENSION in solid 5 x 7 pixel
+//                      letters, stacked top to bottom (newest waterfall row on top, as in SDR++); a lit pixel is a 640 Hz wide block of a
+//                      dense multitone, 0.1 s tall, -32 dB of the carrier, with raised-cosine on and off edges; it loops every 12.6 s
 // Nothing is carried in the carrier's phase, so the AM and USB sound stay clean. KaalAmDemodulator undoes it: carrier lock, envelope, extension, side.
 #pragma once
 #include <complex>
@@ -30,7 +33,10 @@ constexpr double kKaalAmSideCarrierHz = -8400;           // S's subcarrier, sent
 constexpr double kKaalAmSideLoHz = 100, kKaalAmSideHiHz = 5800;
 constexpr double kKaalAmPilotLevel = 0.0316;             // of the carrier: -30 dB
 constexpr double kKaalAmDataHz = -15000, kKaalAmDataBaud = 600, kKaalAmDataLevel = 0.0316;
-constexpr double kKaalAmLowEdgeHz = -15700, kKaalAmHighEdgeHz = 11800;   // what the signal occupies around its carrier
+constexpr double kKaalAmLabelLoHz = 12300, kKaalAmLabelHiHz = 15500;   // the waterfall label: 5 pixel columns of 640 Hz
+constexpr double kKaalAmLabelRowSec = 0.25;             // one pixel row of the label: letters about as tall as wide on a usual waterfall
+constexpr double kKaalAmLabelLevel = 0.0251;            // one lit pixel, of the carrier: -32 dB (about the station text's brightness)
+constexpr double kKaalAmLowEdgeHz = -15700, kKaalAmHighEdgeHz = 15700;   // what the signal occupies around its carrier
 constexpr double kKaalAmWidthHz = kKaalAmHighEdgeHz - kKaalAmLowEdgeHz;
 constexpr double kKaalAmOutScale = 0.33;                 // complex output level: the loudest peaks stay inside +-1
 
@@ -55,6 +61,10 @@ public:
     void reset();
     // the station text sent from now on (thread safe). utc 0: the clock goes out as it is when sent; else this fixed value (tests)
     void setText(const KaalAmText& t);
+    // the waterfall label right of the extension (KAAL-AM only; on by default; thread safe, fades in and out)
+    void setLabel(bool on);
+    // the label as a waterfall with the newest row on top shows it, top row first: '#' lit, '.' dark, one string a pixel row (tests)
+    static std::vector<std::string> labelPicture();
     // stereo, 48 kHz, interleaved L R -> complex baseband at 48 kHz (appended to out). Any block size; the state carries over.
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out);
     // the processed programme of the last process() call, before modulation (tests): M and S per frame, delayed like the signal
