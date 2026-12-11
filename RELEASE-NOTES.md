@@ -17,6 +17,11 @@ Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 - **Smoother window:** pictures and views are no longer copied on every block, the rate table builds in milliseconds off the window thread, and a stopped receiver no longer works through its backlog.
 - **Live input** follows the sound card's clock drift: no more slow build-up of delay.
 
+## Fixed
+
+- A rare crash when a receiver closes or a new connection replaces it.
+- An rtl_tcp radio could misreport its speed right after retuning.
+
 ## Removed
 
 - **The voice and data mode** is gone from the app: OnAir KAAL is KAAL music, KAAL-AM and USB.
