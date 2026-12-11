@@ -96,7 +96,7 @@ void LdpcLong::encode(const uint8_t* info, uint8_t* cw) const {
     for (int r = 0; r < mb_; r++)
         for (const Entry& e : rows_[r])
             if (e.col < kb_)
-                for (int z = 0; z < Z; z++) lam[r][z] ^= info[e.col * Z + (z + e.shift) % Z] & 1;
+                for (int z = 0; z < Z; z++) { int q = z + e.shift; if (q >= Z) q -= Z; lam[r][z] ^= info[e.col * Z + q] & 1; }   // shifts are in [0, Z)
     std::vector<std::vector<uint8_t>> p(mb_, std::vector<uint8_t>(Z, 0));
     for (int r = 0; r < mb_; r++) for (int z = 0; z < Z; z++) p[0][z] ^= lam[r][z];
     const int mid = mb_ / 2;
@@ -110,7 +110,7 @@ bool LdpcLong::checkSyndrome(const uint8_t* cw) const {
     for (int r = 0; r < mb_; r++)
         for (int z = 0; z < Z_; z++) {
             int s = 0;
-            for (const Entry& e : rows_[r]) s ^= cw[e.col * Z_ + (z + e.shift) % Z_] & 1;
+            for (const Entry& e : rows_[r]) { int q = z + e.shift; if (q >= Z_) q -= Z_; s ^= cw[e.col * Z_ + q] & 1; }
             if (s) return false;
         }
     return true;
@@ -139,7 +139,8 @@ LdpcLong::Result LdpcLong::decode(const float* llr, float* post, uint8_t* hard, 
                 float m1 = 1e30f, m2 = 1e30f;
                 int im = -1, sgn = 0;
                 for (size_t e = 0; e < D; e++) {
-                    const int v = ents[e].col * Z + (z + ents[e].shift) % Z;
+                    int q = z + ents[e].shift; if (q >= Z) q -= Z;   // shifts are in [0, Z): no division in the hot loop
+                    const int v = ents[e].col * Z + q;
                     idx[e] = v;
                     t[e] = L[v] - c2v[r][e * Z + z];
                     const float a = std::fabs(t[e]);
