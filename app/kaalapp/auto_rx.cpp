@@ -4,6 +4,8 @@
 #include "auto_rx.h"
 #include "dect2/kaalm/rxprof.h"
 #include "kaal_am.h"
+#include "kaal_fm.h"
+#include "dect2/dsp/fftutil.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/dsp/resampler.h"
 #include "width_detect.h"
@@ -111,8 +113,119 @@ struct AmLane {
     }
 };
 
+
+// KAAL-FM (kaal_fm.h): the input at 456 kHz. Searching costs a resampler and a 1024-point spectrum: the two KAAL-M blocks at -+125 kHz must
+// stand out of the gap next to the FM signal and step down outwards (their stairs); only then the FM demodulator runs, for the pilot. Blocks
+// and pilot heard for kFmTakeAfter with no other station playing: the lane takes the speaker and starts one KAAL-M receiver per block. It drops
+// after kFmLoseAfter with neither the FM (pilot) nor a block, or when a KAAL-M station plays. A plain FM station has no blocks: never taken.
+constexpr double kFmTakeAfter = 1.0, kFmLoseAfter = 2.0;
+constexpr double kFmMinRate = 300000;   // the blocks reach -+134 kHz: a narrower input cannot show them
+constexpr int kFmFft = 1024, kFmLookFrames = 110;   // ~0.25 s of spectrum per decision
+struct FmLane {
+    std::mutex mx;   // the feeding thread and configure() / reset() / view building
+    dect2::RationalResampler rs;
+    KaalFmDemodulator dem;
+    dect2::Fft fft{kFmFft};
+    std::vector<float> win;
+    std::vector<dect2::cf32> b456, fbuf, sideBb[2];
+    std::vector<double> acc;
+    int frames = 0;
+    bool on = false;          // the input is wide enough to look for it
+    bool blocks = false;      // the last look saw both blocks
+    bool active = false;      // the lane has the speaker (set under AutoReceiver's mutex, then this one)
+    float cnrDb = 0;          // the FM part's density over the gap's, from the last look
+    std::vector<float> lr, tmp;
+    std::unique_ptr<dect2::AudioOut> out;
+    double heardFor = 0, lostFor = 0;
+    float level = 0;
+    void configure(double r) {
+        std::lock_guard<std::mutex> l(mx);
+        on = r >= kFmMinRate && rs.configure(r, kKaalFmRate);
+        rs.reset(); dem.reset(); dem.setSides(0);
+        win.resize(kFmFft);
+        for (int i = 0; i < kFmFft; i++) win[(size_t)i] = (float)(0.5 - 0.5 * std::cos(6.283185307179586 * i / kFmFft));
+        fbuf.clear(); acc.assign(kFmFft, 0.0); frames = 0;
+        blocks = false; active = false; cnrDb = 0; heardFor = lostFor = 0; level = 0;
+        sideBb[0].clear(); sideBb[1].clear();
+        if (out) out->flush();
+    }
+    double bandDb(double lo, double hi) const {
+        double s = 0; int k = 0;
+        for (int i = 0; i < kFmFft; i++) {
+            const double hz = (i < kFmFft / 2 ? i : i - kFmFft) * (double)kKaalFmRate / kFmFft;
+            if (hz >= lo && hz <= hi) { s += acc[(size_t)i]; k++; }
+        }
+        return 10 * std::log10(s / std::max(1, k) + 1e-30);
+    }
+    void look() {
+        bool both = true;
+        double gapDb = 0;
+        for (const int sd : {-1, 1}) {
+            auto zone = [&](double a, double b) { return sd > 0 ? bandDb(a, b) : bandDb(-b, -a); };
+            const double gap = zone(104000, 111000), inner = zone(117000, 121000), outer = zone(129000, 133000);
+            both = both && inner - gap >= 6 && inner - outer >= 4;   // design: inner 10 dB over outer, the gap only noise and FM tails
+            gapDb += 0.5 * gap;
+        }
+        blocks = both;
+        cnrDb = (float)std::max(0.0, std::min(60.0, bandDb(-75000, 75000) - gapDb));
+        std::fill(acc.begin(), acc.end(), 0.0);
+        frames = 0;
+    }
+    // feeds; true when KAAL-FM is heard (searching: both blocks and the pilot; playing: the pilot, the blocks or a decoded block)
+    bool feed(const dect2::cf32* iq, size_t n, double dt, bool sideLocked) {
+        std::lock_guard<std::mutex> l(mx);
+        lr.clear();
+        if (!on) return false;
+        b456.clear();
+        rs.process(iq, n, b456);
+        for (const dect2::cf32& x : b456) {
+            fbuf.push_back(x * win[fbuf.size()]);
+            if (fbuf.size() < (size_t)kFmFft) continue;
+            fft.forward(fbuf.data());
+            for (int i = 0; i < kFmFft; i++) acc[(size_t)i] += std::norm(fbuf[(size_t)i]);
+            fbuf.clear();
+            if (++frames >= kFmLookFrames) look();
+        }
+        if (active || blocks) dem.process(b456.data(), b456.size(), lr);   // the demodulator only once the blocks are seen
+        if (active) for (int i = 0; i < 2; i++) dem.takeSide(i ? kKaalFmSideD : kKaalFmSideC, sideBb[i]);
+        if (!active) lr.clear();
+        const bool heard = active ? dem.stereo() || blocks || sideLocked : blocks && dem.stereo();
+        heardFor = heard ? heardFor + dt : 0;
+        lostFor = heard ? 0 : lostFor + dt;
+        return heard;
+    }
+    void setActive(bool a) { std::lock_guard<std::mutex> l(mx); active = a; dem.setSides(a ? kKaalFmSideC | kKaalFmSideD : 0); heardFor = lostFor = 0; if (!a && out) out->flush(); }
+    void play(float volume, bool muted, bool silent, const std::function<void(const int16_t*, size_t)>& tap) {   // service 1, the FM programme
+        std::lock_guard<std::mutex> l(mx);
+        if (lr.empty()) return;
+        float pk = 0;
+        for (float x : lr) pk = std::max(pk, std::fabs(x));
+        level = pk;
+        const size_t frames2 = lr.size() / 2;
+        if (tap) {
+            std::vector<int16_t> m(frames2);
+            for (size_t i = 0; i < frames2; i++) m[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, 0.5f * (lr[2 * i] + lr[2 * i + 1]))) * 32767.f);
+            tap(m.data(), m.size());
+        }
+        if (silent) return;
+        if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(4800); }
+        out->setVolume(volume);
+        out->setMuted(muted);
+        out->setStartThreshold(4800);   // AudioOut otherwise waits for 0.8 s after a pause, which flushing at 0.5 s never reaches: silence
+        if (out->bufferedFrames() > 48000 / 2) out->flush();
+        tmp.resize(lr.size());
+        for (size_t i = 0; i < lr.size(); i++) tmp[i] = std::max(-1.f, std::min(1.f, lr[i]));
+        out->write(tmp.data(), (int)frames2);
+    }
+};
+
 struct AutoReceiver::Impl {
     AmLane am;
+    FmLane fm;
+    std::unique_ptr<KaalmRx> fmSide[2];   // KAAL-FM services 2 and 3 (blocks C and D), only while the lane plays; fed and released on the feeding thread
+    bool fmSeen[2] = {false, false};      // that block has been decoded since the lane took over
+    int fmService = 0;                    // 0 the FM programme, 1 C, 2 D
+    bool fmRetuned = false;
     mutable std::mutex mu;
     bool asyncWanted = false;
     struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; bool hold = false; };
@@ -155,7 +268,7 @@ struct AutoReceiver::Impl {
         return n;
     }
     void applyAudio() {
-        const int act = am.active ? -2 : active;   // KAAL-AM playing: no other receiver is heard
+        const int act = am.active || fm.active ? -2 : active;   // KAAL-AM or KAAL-FM playing: no other receiver is heard
         for (size_t i = 0; i < music.size(); i++) {
             if (!music[i].rx) continue;
             const int a = (int)i + 1;
@@ -163,6 +276,31 @@ struct AutoReceiver::Impl {
             music[i].rx->setRecordDir(recDir); music[i].rx->setRecording(rec && active == a);
             music[i].rx->setPlaySlot(slot);
         }
+        fmService = std::max(0, std::min(2, slot));
+        for (int i = 0; i < 2; i++) {
+            KaalmRx* k = fmSide[i].get();
+            if (!k) continue;
+            const bool on = fm.active && fmService == i + 1;
+            k->setSilent(silent); k->setActive(on); k->setVolume(volume); k->setMuted(muted);
+            k->setRecordDir(recDir); k->setRecording(rec && on); k->setPlaySlot(0);
+        }
+    }
+    // KAAL-FM takes the speaker (true) or gives it back: one KAAL-M receiver per block while it plays, service 1 first
+    void setFm(bool on) {
+        fm.setActive(on);
+        for (int i = 0; i < 2; i++) {
+            if (fmSide[i]) { fmSide[i]->setActive(false); fmSide[i]->setSilent(true); dead.push_back(std::move(fmSide[i])); }
+            fmSeen[i] = false;
+            if (!on) continue;
+            fmSide[i] = std::make_unique<KaalmRx>((ProfileId)kKaalFmSideProfile);
+            fmSide[i]->configure(kKaalFmAudioRate);   // the demodulator brings each block to 48 kHz baseband
+            if (asyncWanted) fmSide[i]->setAsync(true);
+            if (ratedTap) { auto cb = ratedTap; fmSide[i]->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); }); }
+            else if (tap) fmSide[i]->setAudioTap(tap);
+            if (dataSink) fmSide[i]->setDataSink(dataSink);
+        }
+        if (on) { slot = 0; active = -1; }
+        applyAudio();
     }
     void start(size_t i) {
         Music& m = music[i];
@@ -180,6 +318,61 @@ struct AutoReceiver::Impl {
         if (music[i].rx) { music[i].rx->setActive(false); music[i].rx->setSilent(true); dead.push_back(std::move(music[i].rx)); }
         lockedFor[i + 1] = 0;
     }
+    // The view while KAAL-FM plays: three tabs, 1 the FM programme (RDS), 2 and 3 the KAAL-M stations of blocks C and D (their covers are owned by
+    // services 2 and 3). The selected one fills the view's own fields.
+    void fmView(AutoView& v) {
+        bool st;
+        KaalFmText tx;
+        float cnr, lvl;
+        { std::lock_guard<std::mutex> l(fm.mx); st = fm.dem.stereo(); tx = fm.dem.text(); cnr = fm.cnrDb; lvl = fm.level; }
+        std::string ps = tx.ps;
+        while (!ps.empty() && ps.back() == ' ') ps.pop_back();
+        v.kind = AutoKind::Music;
+        v.profileText = "KAAL-FM";
+        v.broadcastName = ps.empty() ? std::string("KAAL-FM") : ps;
+        AutoStationTab a;
+        a.name = v.broadcastName; a.live = st || cnr >= 10; a.nowPlaying = tx.radioText;
+        a.format = !a.live ? "Signal lost" : st ? "FM stereo" : "FM mono";
+        v.stations.push_back(a);
+        KaalmRxView k[2];
+        for (int i = 0; i < 2; i++) {
+            AutoStationTab t;
+            t.name = i ? "Station 3" : "Station 2";
+            float s = 0;
+            if (fmSide[i]) {
+                k[i] = fmSide[i]->view();
+                t.live = fmSide[i]->lockInfo(s);
+                fmSeen[i] = fmSeen[i] || t.live;
+            }
+            const KaalmRxView& kv = k[i];
+            if (!kv.stationName.empty()) t.name = kv.stationName;
+            t.callsign = kv.callsign; t.nowPlaying = kv.nowPlaying; t.bio = kv.bio; t.guide = kv.guide;
+            t.format = t.live ? (!kv.slotInfo.empty() && !kv.slotInfo[0].format.empty() ? kv.slotInfo[0].format : std::string("32 kbit/s stereo"))
+                              : fmSeen[i] ? "Signal lost" : "Searching...";
+            v.stations.push_back(std::move(t));
+            for (const KaalmPicture& pic : kv.pictures) { KaalmPicture q = pic; q.owner = i + 2; v.pictures.push_back(std::move(q)); }
+            v.pictureSeq += kv.pictureSeq * (i ? 1000003ull : 1ull);
+            v.lyrics[i + 1] = kv.lyrics[0]; v.thumbs[i + 1] = kv.thumbs[0];
+        }
+        v.selected = fmService;
+        const AutoStationTab& sel = v.stations[(size_t)fmService];
+        v.stationName = sel.name; v.callsign = sel.callsign; v.nowPlaying = sel.nowPlaying; v.bio = sel.bio; v.format = sel.format; v.guide = sel.guide;
+        if (fmService == 0) {
+            v.quality = st ? "Stereo" : "Mono";
+            v.bandwidthHz = 2 * kKaalFmEdgeHz;
+            v.snrDb = cnr;
+            v.level = lvl;
+            if (!sel.live) v.status = "Signal lost";
+        } else {
+            const KaalmRxView& kv = k[fmService - 1];
+            v.quality = qualityText(kv);
+            v.country = kv.country; v.language = kv.language;
+            v.points = kv.points; v.snrDb = kv.snrDb; v.concealed = kv.groupsConcealed; v.bandwidthHz = kv.bandwidthHz; v.needDb = kv.needDb; v.level = kv.level;
+            v.info = kv.info; v.file = kv.file;
+            v.recording = kv.recording; v.recordPath = kv.recordPath;
+            if (!sel.live) v.status = fmSeen[fmService - 1] ? "Signal lost" : "Locked, buffering...";
+        }
+    }
     // Auto-centre: a station tuned too far off to be found is moved to the middle for the music receivers.
     void autoCentre() {
         const WidthResult& r = det.result();
@@ -196,7 +389,7 @@ struct AutoReceiver::Impl {
     // Starts the receivers the detector names, releases the ones nobody asks for any more.
     void updateVariants(double dt) {
         const bool frozen = active > 0 && lostFor <= 0 && lockedFor[(size_t)active] >= kFreezeAfter;
-        searchFor = active < 0 ? searchFor + dt : 0;
+        searchFor = active < 0 && !fm.active ? searchFor + dt : 0;   // KAAL-FM playing is no search (its blocks are no reason to move or widen)
         std::vector<char> want(music.size(), 0);   // receivers a long search asks for besides the detector's candidates
         if (!frozen && searchFor > kWideAfter) {
             const double w = det.result().widthHz;
@@ -265,6 +458,8 @@ void AutoReceiver::configure(double r) {
     std::lock_guard<std::mutex> lk(m.mu);
     m.inRate = r;
     m.am.configure(r);
+    m.setFm(false);
+    m.fm.configure(r);
     for (auto& k : m.music) if (k.rx) k.rx->configure(r);
     m.det.configure(r);
 }
@@ -272,6 +467,8 @@ void AutoReceiver::reset() {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);
     m.am.configure(m.inRate);
+    m.setFm(false);
+    m.fm.configure(m.inRate);
     for (size_t i = 0; i < m.music.size(); i++) {
         if (m.music[i].variant) m.release(i); else m.music[i].rx->reset();
     }
@@ -289,14 +486,18 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     }
     // Steady state: the picked receiver is locked and the stream carries one signal, so the others (an OFDM acquisition search each) only burn CPU.
     // They are fed again in a short probe window every kProbePeriod, and at once when the lock is lost or the radio retunes.
-    bool steady, amOn = false;
+    bool steady, amOn = false, fmOn = false, fmSideLocked = false;
     int act;
     {
         std::lock_guard<std::mutex> lk(m.mu);
+        if (m.fmRetuned) { m.fmRetuned = false; m.setFm(false); m.fm.configure(m.inRate); }
         act = m.active;
         const bool probe = std::fmod(m.streamSec, kProbePeriod) < kProbeLen;
-        steady = ((act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active) && !probe;
+        steady = ((act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active || m.fm.active) && !probe;
         amOn = m.am.active;
+        fmOn = m.fm.active;
+        float s;
+        for (auto& k : m.fmSide) fmSideLocked = fmSideLocked || (k && k->lockInfo(s));
     }
     if (!steady) { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Detect); m.det.feed(iq, n); }   // locked: the width is known, the probe windows keep it fresh
     double shift;
@@ -322,12 +523,30 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         { std::lock_guard<std::mutex> lk(m.mu); vol = m.volume; mu = m.muted; si = m.silent; tp = m.tap; }
         if (amOn) m.am.play(vol, mu, si, tp);
     }
+    if (!steady || fmOn) {   // the KAAL-FM lane too: its carrier is where the radio is tuned, the blocks -+125 kHz from it
+        m.fm.feed(iq, n, dt, fmSideLocked);
+        float vol; bool mu, si; int svc; std::function<void(const int16_t*, size_t)> tp;
+        { std::lock_guard<std::mutex> lk(m.mu); vol = m.volume; mu = m.muted; si = m.silent; tp = m.tap; svc = m.fmService; }
+        if (fmOn) {
+            if (svc == 0) m.fm.play(vol, mu, si, tp);
+            for (int i = 0; i < 2; i++) {   // fmSide is replaced only on this thread: no lock needed to feed it
+                std::vector<dect2::cf32>& b = m.fm.sideBb[i];
+                if (m.fmSide[i]) for (size_t o = 0; o < b.size(); o += 4096) m.fmSide[i]->feed(b.data() + o, std::min<size_t>(4096, b.size() - o));   // one large call never locks
+                b.clear();
+            }
+        }
+    }
     std::lock_guard<std::mutex> lk(m.mu);
     m.streamSec += dt;
     {   // KAAL-AM takes the speaker when no KAAL-M station plays, and gives it back when it is gone or one does
-        const bool take = !m.am.active && m.am.heardFor >= kAmTakeAfter && m.active <= 0;
+        const bool take = !m.am.active && !m.fm.active && m.am.heardFor >= kAmTakeAfter && m.active <= 0;
         const bool drop = m.am.active && (m.am.lostFor >= kAmLoseAfter || m.active > 0);
         if (take || drop) { m.am.active = take; if (take) m.active = -1; m.applyAudio(); }
+    }
+    {   // KAAL-FM the same way
+        const bool take = !m.fm.active && !m.am.active && m.fm.heardFor >= kFmTakeAfter && m.active <= 0;
+        const bool drop = m.fm.active && (m.fm.lostFor >= kFmLoseAfter || m.active > 0);
+        if (take || drop) m.setFm(take);
     }
     if (steady && act >= 0) {   // only the picked receiver ran: its lock time and the view still advance, the switching rule has nothing new to compare
         float s = 0;
@@ -346,7 +565,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     m.updateVariants(dt);
     m.autoCentre();
     AutoView v;
-    if (m.am.active) {
+    if (m.fm.active) m.fmView(v);
+    else if (m.am.active) {
         v.kind = AutoKind::Music;
         bool st;
         KaalAmText tx;
@@ -425,13 +645,23 @@ bool AutoReceiver::status(dect2::KaalDecoderStatus& o) {
     o = dect2::KaalDecoderStatus();
     if (m.active > 0) { m.music[(size_t)m.active - 1].rx->status(o); o.cfoHz += (float)m.shiftHz; return true; }
     o.state = 1;
+    if (m.fm.active) { const auto v = viewShared(); o.state = 2; o.snrDb = v->snrDb; o.text = v->nowPlaying; o.summary = v->profileText; }
     return true;
 }
 std::vector<dect2::KaalSlotInfo> AutoReceiver::slots() const {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);
     if (m.active > 0) return m.music[(size_t)m.active - 1].rx->slots();
-    return {};
+    std::vector<dect2::KaalSlotInfo> r;
+    if (m.fm.active) {   // the three services of KAAL-FM, as the last view named them
+        const auto v = viewShared();
+        for (size_t i = 0; i < v->stations.size(); i++) {
+            dect2::KaalSlotInfo k;
+            k.index = (int)i; k.profile = "music"; k.talker = v->stations[i].name; k.voice = false; k.playing = (int)i == v->selected;
+            r.push_back(k);
+        }
+    }
+    return r;
 }
 int AutoReceiver::slotCount() const { return (int)slots().size(); }
 void AutoReceiver::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->slot = std::max(0, s); p_->applyAudio(); }
@@ -442,17 +672,20 @@ void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->tap = cb;
     for (auto& k : p_->music) if (k.rx) k.rx->setAudioTap(cb);
+    for (auto& k : p_->fmSide) if (k) k->setAudioTap(cb);
 }
 void AutoReceiver::setRatedTap(std::function<void(const int16_t*, size_t, int)> cb) {
     Impl* m = p_.get();
     std::lock_guard<std::mutex> lk(m->mu);
     m->ratedTap = cb;
     for (auto& k : m->music) if (k.rx) k.rx->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); });
+    for (auto& k : m->fmSide) if (k) k->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); });
 }
 void AutoReceiver::setDataSink(KaalmRx::DataSink cb) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->dataSink = cb;
     for (auto& k : p_->music) if (k.rx) k.rx->setDataSink(cb);
+    for (auto& k : p_->fmSide) if (k) k->setDataSink(cb);
 }
 void AutoReceiver::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; p_->applyAudio(); }
 void AutoReceiver::setRecording(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->rec = on; p_->applyAudio(); }
@@ -471,6 +704,7 @@ void AutoReceiver::retuned(double d) {
     std::lock_guard<std::mutex> lk(m.mu);   // feed() starts and releases receivers on its own thread: walking the list without the lock crashed
     if (m.shiftHz != 0 && std::fabs(d) < 20000.0) { m.shiftHz -= d; return; }   // auto-centred: the shift follows the dial, the receivers hear no change
     m.shiftHz = 0; m.lastCentre = 1e12;
+    if (std::fabs(d) >= 20000.0) m.fmRetuned = true;   // another station: KAAL-FM is looked for again (by feed(): it owns the block receivers)
     for (auto& k : m.music) if (k.rx) k.rx->retuned(d);
     if (std::fabs(d) < 20000.0) return;   // within the widest box: the shown receiver keeps its lock
     // another station: pick again on its first good superframe
@@ -489,8 +723,12 @@ void AutoReceiver::setAsync(bool on) {
     Impl& m = *p_;
     m.asyncWanted = on;
     for (auto& k : m.music) if (k.rx) k.rx->setAsync(on);
+    for (auto& k : m.fmSide) if (k) k->setAsync(on);
 }
-void AutoReceiver::flush() { for (auto& k : p_->music) if (k.rx) k.rx->flush(); }
+void AutoReceiver::flush() {
+    for (auto& k : p_->music) if (k.rx) k.rx->flush();
+    for (auto& k : p_->fmSide) if (k) k->flush();
+}
 std::shared_ptr<const AutoView> AutoReceiver::viewShared() const { std::lock_guard<std::mutex> lk(p_->vmu); return p_->snap; }
 std::vector<AutoStationTab> channelTabs(const AutoView& v) {
     if (v.stations.size() > 1) return v.stations;

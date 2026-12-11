@@ -4,6 +4,7 @@
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
 #include "dect2/kaalm/imprint.h"
 #include "kaal_am.h"
+#include "kaal_fm.h"
 #include "web_source.h"
 #include "data_link.h"
 #include "app_state.h"
@@ -180,8 +181,15 @@ double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
     // KAAL-AM and USB are centred on the carrier, not on the band: the link has to hold twice the farther edge
     const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmLowEdgeHz, kKaalAmHighEdgeHz)
                    : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
+                   : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz();
     return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, w);
+}
+
+// KAAL-FM: service i (1 C, 2 D) has a block on air when it has something to play: a live input, a web stream or songs
+bool fmServiceOn(const AppState& s, const Panel& P, int i) {
+    const SlotConfig& sc = s.settings.kaalmSlots[i];
+    return !sc.data && (P.src[i] == 1 || sc.web || !sc.tracks.empty());
 }
 
 // reads the chosen file when the choice changes and hands it to the transmitter
@@ -201,9 +209,10 @@ void startMusic(AppState& s, Panel& P) {
     KaalmTxConfig c;
     c.kind = (TxKind)k.kind;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : 1;   // KAAL-AM and USB carry service A only
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
+        if (c.kind == TxKind::KaalFm && i > 0 && !fmServiceOn(s, P, i)) continue;   // nothing to play: that block is off
         const SlotConfig sc = s.settings.kaalmSlots[i];
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
@@ -592,10 +601,12 @@ void drawKaalmTx(AppState& s) {
     column("##txservices", "Services", 0.36f);
             ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
-        if (ImGui::InputInt("Services", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.profile = (int)kaalmWithStations(k.profile, k.stations); k.sanitize(); }
-        ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations);
+        const bool fmKind = k.kind == (int)TxKind::KaalFm;
+        if (fmKind) ImGui::TextDisabled("KAAL-FM: service 1 is the FM station, 2 and 3 the stations beside it");
+        else if (ImGui::InputInt("Services", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.profile = (int)kaalmWithStations(k.profile, k.stations); k.sanitize(); }
+        if (!fmKind) { ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations); }
             ImGui::EndDisabled();
-        for (int i = 0; i < k.stations; i++) {
+        for (int i = 0; i < (fmKind ? 3 : k.stations); i++) {
             char head[24];
             snprintf(head, sizeof head, "Service %d", i + 1);
             ImGui::PushID(100 + i);
@@ -788,15 +799,22 @@ void drawKaalmTx(AppState& s) {
         ImGui::RadioButton("KAAL-M (digital, best quality, this app receives it)", &k.kind, (int)TxKind::KaalM);
         ImGui::RadioButton("KAAL-AM (any AM radio plays it, stereo in this app)", &k.kind, (int)TxKind::KaalAm);
         ImGui::RadioButton("USB (any USB radio plays it, to 11.75 kHz)", &k.kind, (int)TxKind::Usb);
+        ImGui::RadioButton("KAAL-FM (any FM radio plays service 1, this app all three)", &k.kind, (int)TxKind::KaalFm);
         ImGui::EndDisabled();
     }
     const bool analogKind = k.kind != (int)TxKind::KaalM;
     if (analogKind) {
-        if (k.kind == (int)TxKind::KaalAm)
+        if (k.kind == (int)TxKind::KaalFm) {
+            const bool sides = fmServiceOn(s, P, 1) || fmServiceOn(s, P, 2);
+            ImGui::TextWrapped("Service 1 as FM stereo: any FM radio plays it and shows its name and song. Services 2 and 3 go out as two small digital "
+                               "stations, one on each side, that this app plays. A service without songs is left off.");
+            ImGui::Text("Occupies -%.0f to +%.0f kHz around the carrier.", (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000,
+                        (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000);
+        } else if (k.kind == (int)TxKind::KaalAm)
             ImGui::TextWrapped("Service A as AM: an AM radio plays it in mono with sound to 7.3 kHz, USB mode adds the top to 11.75 kHz, and this app plays it in stereo. Occupies %.1f to +%.1f kHz around the carrier.", kKaalAmLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
         else
             ImGui::TextWrapped("Service A as upper sideband, 300 Hz to 11.75 kHz, no carrier: set the receiver to USB with a 12 kHz filter.");
-        if (k.stations > 1) ImGui::TextDisabled("Only service A is sent.");
+        if (k.stations > 1 && k.kind != (int)TxKind::KaalFm) ImGui::TextDisabled("Only service A is sent.");
     }
     if (!analogKind) {
     ImGui::SeparatorText("Quality");
