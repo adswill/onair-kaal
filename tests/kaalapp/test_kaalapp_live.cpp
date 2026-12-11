@@ -4,6 +4,7 @@
 // onair-kaal live input: ring buffer, resampler continuity, limiter, meter maths, gain, underrun counting, settings. A fake device push()es
 // frames; no microphone is opened and no sound is played.
 #include "live_audio_source.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -117,6 +118,37 @@ int main() {
         CHECK(s.liveDelaySeconds() > s.bufferSeconds() + kKaalmLiveSegmentSeconds);
         s.beginLive();                                                 // a broadcast starts with nothing old in the buffer
         CHECK(s.bufferSeconds() == 0 && s.overruns() == 0);
+    }
+    // clock drift: the sound card runs 0.5 % fast, then 0.5 % slow, against a link that takes one 4.8 s segment every 4.8 s (as the transmitter
+    // does: the first one once 4.95 s are ready, then on the link's clock). 40 minutes: no frame dropped, no underrun, and what waits in the
+    // ring after each segment stays under 1 s (with a fixed ratio the fast card fills the 10.9 s ring in about 30 minutes and then drops
+    // audio for good; the slow one runs dry within a minute).
+    for (double drift : {0.005, -0.005}) {
+        LiveAudioSource s;
+        s.beginLive();
+        const size_t seg = (size_t)(kKaalmLiveSegmentSeconds * 48000), step = 480;   // 10 ms of link time per step
+        std::vector<float> chunk(2 * 600, 0.1f), out(2 * (seg + 2));
+        double owed = 0, worst = 0;
+        bool started = false;
+        size_t sinceRead = 0, reads = 0;
+        while (reads < 500) {
+            owed += step * (1.0 + drift);
+            const size_t n = (size_t)owed;
+            owed -= (double)n;
+            s.push(chunk.data(), n);
+            sinceRead += step;
+            if (!started ? s.readySeconds() >= kKaalmLiveSegmentSeconds + 0.15 : sinceRead >= seg) {
+                started = true; sinceRead = 0;
+                s.read(out.data(), seg + 2);   // pull() asks for two frames more
+                reads++;
+                if (reads > 20) worst = std::max(worst, s.bufferSeconds());
+            }
+        }
+        fprintf(stderr, "drift %+.1f %%: worst backlog %.2f s, trim %+.3f %%, %llu dropped, %llu underruns\n", drift * 100, worst, s.driftTrim() * 100,
+                (unsigned long long)s.overruns(), (unsigned long long)s.underruns());
+        CHECK(s.overruns() == 0);
+        CHECK(s.underruns() == 0);
+        CHECK(worst < 1.0);
     }
     // a different input rate keeps its length: 44.1 kHz in -> about 48/44.1 frames out per frame in
     {

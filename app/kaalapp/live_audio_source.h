@@ -123,6 +123,10 @@ public:
     uint64_t overruns() const { return overruns_.load(); }            // frames the ring had no room for
     double bufferSeconds() const { return (double)ring_.size() / inRate_.load(); }
     // Capture to air: what waits in the ring, the segment being gathered and the head start the transmitter keeps (kKaalmLiveSegmentSeconds).
+    static constexpr double kDriftTargetSec = 0.3;   // what should be left in the ring after a segment is read
+    static constexpr double kDriftSkipSec = 1.5;     // more than this above the target (a stall of the link): jump back to the target at once
+    static constexpr double kDriftMaxTrim = 0.005;   // at most 0.5 % faster or slower (8.6 cents: not heard)
+    double driftTrim() const { return trim_; }       // tests: the current speed correction
     double liveDelaySeconds() const { return bufferSeconds() + kKaalmLiveSegmentSeconds + 1.2; }
     void resetCounters() { underruns_ = 0; silence_ = 0; overruns_ = 0; }
 
@@ -136,6 +140,11 @@ private:
     std::atomic<bool> rsDirty_{true}, capturing_{false}, stereo_{true}, gateOn_{false}, monitor_{false}, clip_{false}, stopReq_{false}, primed_{false};
     std::atomic<float> gainDb_{0}, gateDb_{-50}, peakDb_{-120}, rmsDb_{-120};
     std::atomic<uint64_t> underruns_{0}, silence_{0}, overruns_{0};
+    // Clock drift: the sound card and the link that paces the transmitter never run at exactly the same rate, so with a fixed ratio the
+    // backlog creeps up until the ring is full and drops audio for the rest of the broadcast (or runs dry the other way). The step is trimmed
+    // by what is left in the ring after each segment-sized read (read thread only).
+    double trim_ = 0, trimI_ = 0;
+    void steerDrift();
     float gateGain_ = 1.f;
     std::thread cap_;
     struct Mon;

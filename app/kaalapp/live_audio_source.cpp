@@ -85,6 +85,7 @@ void LiveAudioSource::beginLive() {
     primed_ = false;
     rs_.reset();
     resetCounters();
+    trim_ = 0; trimI_ = 0; rsDirty_ = true;
     onAir_ = true;
 }
 
@@ -133,8 +134,27 @@ void LiveAudioSource::process(float* st, size_t frames) {
     if (clip) clip_.store(true);
 }
 
+void LiveAudioSource::steerDrift() {
+    const double rate = inRate_.load();
+    const double left = (double)ring_.size() / rate, err = left - kDriftTargetSec;
+    if (err > kDriftSkipSec) {   // a stall left seconds behind: drop them once (counted) instead of sending late audio for the rest of the broadcast
+        const size_t drop = (size_t)((left - kDriftTargetSec) * rate);
+        float f[2];
+        for (size_t i = 0; i < drop; i++) ring_.pop(f, 1);
+        overruns_ += drop;
+        trimI_ = 0;
+    } else {
+        // proportional + integral on the seconds left (per 4.8 s segment): 0.1 s too many is 0.5 % faster at once, and a steady drift is
+        // learned by the integral. Simulated over drifts of -0.5 to +0.5 %: what is left stays between 0.15 and 0.4 s, no skip.
+        constexpr double kP = 0.05, kI = 0.005;   // per second of backlog
+        trimI_ = std::max(-kDriftMaxTrim, std::min(kDriftMaxTrim, trimI_ + kI * err));
+        trim_ = std::max(-kDriftMaxTrim, std::min(kDriftMaxTrim, kP * err + trimI_));
+    }
+    rs_.setRatio(rate * (1.0 + trim_), 48000.0);
+}
+
 size_t LiveAudioSource::read(float* x, size_t frames) {
-    if (rsDirty_.exchange(false)) rs_.setRatio(inRate_.load(), 48000.0);
+    if (rsDirty_.exchange(false)) rs_.setRatio(inRate_.load() * (1.0 + trim_), 48000.0);
     auto pop = [this](float f[2]) { return ring_.pop(f, 1) == 1; };
     // wait for a first fill of 100 ms so the very first block is not mostly silence (that wait is not counted as an underrun)
     if (!primed_.load()) {
@@ -150,6 +170,7 @@ size_t LiveAudioSource::read(float* x, size_t frames) {
         primed_ = false;
         rs_.reset();
     }
+    if (frames >= 24000) steerDrift();   // a segment-sized read (the transmitter takes 4.8 s at a time): the ring now holds the drift
     process(x, frames);
     if (monitor_.load()) {
         if (!mon_) mon_ = std::make_unique<Mon>();
