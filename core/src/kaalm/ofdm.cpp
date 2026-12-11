@@ -371,15 +371,30 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     double sigma2 = 1e-6;
     double theta = 0, omega = 0, rho = 0;
     const double kc = 0.5 * (K - 1);
+    std::vector<uint8_t> hot(K, 0);   // carriers with far more power than those around them: something else is transmitting there
 
     for (int pass = 0; pass < 2; pass++) {
         Y.assign(T + 1, {});
         for (int t = 0; t <= T; t++) Y[t] = symbolBins(z, start + t * P, cfoHz);
+        {
+            std::vector<float> power(K, 0.f), around;
+            for (int t = 1; t <= T; t++)
+                for (int k = 0; k < K; k++) power[k] += std::norm(Y[t][k]);
+            for (int k = 0; k < K; k++) {
+                around.clear();
+                for (int j = std::max(0, k - 48); j <= std::min(K - 1, k + 48); j++) if (!L_.isEmpty(j)) around.push_back(power[j]);
+                if (around.size() < 8) { hot[k] = 0; continue; }
+                // the lower third, so a wide interferer does not become what counts as normal. The factor is high because fading alone makes
+                // some carriers several times stronger than others.
+                std::nth_element(around.begin(), around.begin() + around.size() / 3, around.end());
+                hot[k] = !L_.isEmpty(k) && power[k] > 7.f * around[around.size() / 3];
+            }
+        }
         // pilot estimates
         std::vector<cf> pre(K);
         for (int k = 0; k < K; k++) pre[k] = L_.isEmpty(k) ? cf(0, 0) : Y[0][k] / L_.preambleValue(k);
         std::complex<double> sl = 0;
-        for (int k = 0; k + 1 < K; k++) sl += std::complex<double>(pre[k + 1]) * std::conj(std::complex<double>(pre[k]));
+        for (int k = 0; k + 1 < K; k++) if (!hot[k] && !hot[k + 1]) sl += std::complex<double>(pre[k + 1]) * std::conj(std::complex<double>(pre[k]));
         theta = std::arg(sl);
         auto unslope = [&](cf h, int k) { return h * cf((float)std::cos(-theta * k), (float)std::sin(-theta * k)); };
         // knots per carrier in time: (t, value, boost)
@@ -399,7 +414,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
 
         double sw = 0, swx = 0, swxx = 0, swr = 0, swxr = 0, nsum = 0, ncount = 0;
         for (int k = 0; k < K; k++)
-            for (size_t i = 1; i < kn[k].size(); i++) {
+            for (size_t i = 1; i < kn[k].size() && !hot[k]; i++) {
                 const Knot &a = kn[k][i - 1], &b = kn[k][i];
                 const cf d = b.h * std::conj(a.h);
                 const double w = std::abs(d), x = k - kc, r = std::arg(d) / (b.t - a.t);
@@ -411,7 +426,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         resid = omega * c.fs / (2 * kPi * P);
         auto derot = [&](const Knot& kt, int k) { const double a = -(omega + rho * (k - kc)) * kt.t; return kt.h * cf((float)std::cos(a), (float)std::sin(a)); };
         for (int k = 0; k < K; k++)
-            for (size_t i = 1; i < kn[k].size(); i++) {
+            for (size_t i = 1; i < kn[k].size() && !hot[k]; i++) {
                 const Knot &a = kn[k][i - 1], &b = kn[k][i];
                 const cf dh = derot(b, k) - derot(a, k);
                 nsum += std::norm(dh) / (1.0 / (a.b * a.b) + 1.0 / (b.b * b.b));
@@ -450,7 +465,8 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     std::vector<std::vector<cf>> H(T + 1, std::vector<cf>(K));
     for (int t = 1; t <= T; t++) {
         std::vector<int> kt;
-        for (int k = 0; k < K; k++) if (known[t][k]) kt.push_back(k);
+        for (int k = 0; k < K; k++) if (known[t][k] && !hot[k]) kt.push_back(k);   // a jammed reference tone is bridged from its neighbours
+        if (kt.empty()) for (int k = 0; k < K; k++) if (known[t][k]) kt.push_back(k);
         if (kt.empty()) continue;
         size_t seg = 0;
         for (int k = 0; k < K; k++) {
@@ -474,7 +490,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         auto put = [&](int t, int k, cf x, float w) {
             const double a = -(theta * k + (omega + rho * (k - kc)) * t);
             D[t][k] = Y[t][k] / x * cf((float)std::cos(a), (float)std::sin(a));
-            W[t][k] = w;
+            W[t][k] = hot[k] ? 0.f : w;
         };
         for (int s = 0; s < T; s++)
             for (int k = 0; k < K; k++)
@@ -507,7 +523,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         // noise of the refined estimate: residual of the raw estimates against the smooth ones
         double ns = 0, nc = 0;
         for (size_t j = 0; j < cells.size(); j++)
-            if ((*aid->known)[j]) {
+            if ((*aid->known)[j] && !hot[cells[j].car]) {
                 const int t = cells[j].sym + 1, k = cells[j].car;
                 ns += std::norm(Y[t][k] - H[t][k] * (*aid->cells)[j]);
                 nc += 1;
@@ -517,6 +533,29 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     fr.llr.assign(cells.size() * bps, 0.f);
     fr.eqCells.resize(cells.size());
     fr.cellNoiseVar.resize(cells.size());
+    // Interference: a carrier that something else sits on misses its constellation points by far more than the others do. Its cells get that
+    // much more noise, so the error correction leans on the clean carriers instead of believing the damaged ones.
+    std::vector<float> extra(K, 0.f);
+    {
+        const int side = 1 << (bps / 2);
+        const float step = std::sqrt(6.f / (float)(side * side - 1)), mid = 0.5f * (float)(side - 1);
+        auto nearest = [&](float v) { return (std::clamp(std::round(v / step + mid), 0.f, (float)(side - 1)) - mid) * step; };
+        std::vector<float> err(K, 0.f);
+        std::vector<int> num(K, 0);
+        for (size_t j = 0; j < cells.size(); j++) {
+            const int t = cells[j].sym + 1, k = cells[j].car;
+            const cf h = H[t][k], x = Y[t][k] / h;
+            err[k] += std::norm(Y[t][k] - h * cf(nearest(x.real()), nearest(x.imag())));
+            num[k]++;
+        }
+        std::vector<float> sorted;
+        for (int k = 0; k < K; k++) if (num[k]) { err[k] /= (float)num[k]; sorted.push_back(err[k]); }
+        if (sorted.size() >= 8) {
+            std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+            const float typical = sorted[sorted.size() / 2];
+            for (int k = 0; k < K; k++) if (num[k] && err[k] > 4.f * typical) extra[k] = 2.f * (err[k] - typical);
+        }
+    }
     double pw = 0;
     for (size_t j = 0; j < cells.size(); j++) {
         const int t = cells[j].sym + 1, k = cells[j].car;
@@ -524,7 +563,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         const float h2 = std::max(std::norm(h), 1e-12f);
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
-        fr.cellNoiseVar[j] = (float)(sigma2 * 1.25) / h2;
+        fr.cellNoiseVar[j] = ((float)(sigma2 * 1.25) + extra[k]) / h2;
         qamDemap(x, fr.cellNoiseVar[j], bps, &fr.llr[j * bps]);
         pw += h2;
     }

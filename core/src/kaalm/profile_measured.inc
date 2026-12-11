@@ -54,3 +54,7 @@
 {117, 9, 9, 5},   // 8 x 16 kbit/s, weak signal, N=8
 {126, 17, 17, 0},   // 128 kbit/s, strong signal, N=1
 {127, 10, 10, 7},   // 128 kbit/s, weak signal, N=1
+{225, 17, 17, 15},   // 192 kbit/s, strong signal, N=1
+{226, 10, 10, 4},   // 192 kbit/s, weak signal, N=1
+{233, 17, 17, 0},   // 256 kbit/s, strong signal, N=1
+{234, 10, 10, 7},   // 256 kbit/s, weak signal, N=1

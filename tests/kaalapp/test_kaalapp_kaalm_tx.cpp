@@ -537,7 +537,7 @@ int main(int argc, char** argv) {
             KaalmTxSettings v; v.profile = vid; v.sanitize();
             CHECK(v.profile == vid);
             KaalmTxSettings w; w.profile = 11; w.sanitize();
-            CHECK(w.profile == 10 && w.stations == 2);   // an id between the legacy ids and the table is clamped to the last legacy id
+            CHECK(w.profile == 11 && w.stations == 4);   // id 11 is a width variant too: 4 x 256 kbit/s, weak signal
         }
         CHECK(d.profile == 10 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
@@ -573,7 +573,7 @@ int main(int argc, char** argv) {
             p.resize(2); p[0].owner = 3;
             CHECK(kaalapp::pictureFor(p, 0) == -1 && kaalapp::pictureFor({}, 0) == -1);
         }
-        CHECK(kaalmRows(1, true).size() == 9 && kaalmRows(2, true).size() == 9 && kaalmRows(5, true).size() == 9 && kaalmRows(6, true).size() == 7);   // 128 and 72 kbit/s go up to five stations
+        CHECK(kaalmRows(1, true).size() == 11 && kaalmRows(4, true).size() == 11 && kaalmRows(5, true).size() == 9 && kaalmRows(6, true).size() == 7);   // 256 and 192 kbit/s go up to four stations, 128 and 72 up to five
         {   // the link rate: rows the link cannot carry say so (still usable); the one amber line says what is cut and the real minimum rate
             ProfileId widest = ProfileId::Layered2x24;
             for (const auto& r : kaalmRows(8, false)) if (r.widthHz > profileById(widest).widthHz()) widest = r.id;
