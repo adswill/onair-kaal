@@ -190,6 +190,31 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // Auto-centre: the app's receiver must find a station tuned much further off than a single receiver can search
+    if (deflt && shard.mine()) {
+        ProfileId id;
+        if (findRow({32, 1, true}, id)) {
+            const BroadcastProfile& p = profileById(id);
+            double rate = 0;
+            std::string err;
+            const std::vector<cf32> bb = cleanSignal(id, 30, 0, rate, err);
+            for (double off : {12000.0, -30000.0, 500.0}) {
+                const std::vector<cf32> a = toTuner(bb, rate, p, kaalapp::kaalmNeedDb(p) + 8, off, 5, true);
+                kaalapp::AutoReceiver rx;
+                rx.setSilent(true);
+                rx.configure(kRtl);
+                double at = -1;
+                for (size_t pos = 0; at < 0 && pos + 16384 < a.size(); pos += 16384) {
+                    rx.feed(a.data() + pos, 16384);
+                    if (rx.view().kind == kaalapp::AutoKind::Music) at = pos / kRtl;
+                }
+                dect2::KaalDecoderStatus st;
+                rx.status(st);
+                printf("%+.0f Hz off: %s after %.1f s, reported offset %+.0f Hz\n", off, at >= 0 ? "locked" : "NOT locked", at, (double)st.cfoHz);
+                CHECK(at >= 0 && std::fabs(st.cfoHz - off) < 1000, "auto-centre at %+.0f Hz", off);
+            }
+        }
+    }
     if (g_fail) { printf("kaalapp_offsets: %d FAILED\n", g_fail); return 1; }
     printf("kaalapp_offsets: done\n");
     return 0;

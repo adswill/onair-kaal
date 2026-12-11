@@ -46,6 +46,9 @@ constexpr int kWideMax = 10;
 constexpr double kRotateAfter = 10.0;  // ... and after this long every variant is tried in turn, a few at a time
 constexpr int kRotateGroup = 3;
 constexpr double kRotateSlot = 5.0;
+constexpr double kCentreAfter = 3.0;   // nothing picked this long and a signal sits to one side: shift it to the middle (auto-centre)
+constexpr double kCentreMin = 2000.0;  // closer than this the receivers find it themselves (they search about 5 kHz either side)
+constexpr double kCentreAgree = 800.0; // two estimates in a row must agree this well
 constexpr double kFreezeAfter = 5.0;   // the shown receiver has held its lock this long: the variant receivers are not needed
 }  // namespace
 
@@ -105,6 +108,10 @@ struct AutoReceiver::Impl {
     std::function<void(const int16_t*, size_t)> tap;
     std::function<void(const int16_t*, size_t, int)> ratedTap;
     KaalmRx::DataSink dataSink;
+    double shiftHz = 0;                     // auto-centre: the music receivers hear the input moved down by this much
+    double shiftPhase = 0, lastCentre = 1e12;
+    uint64_t centreSeq = 0;
+    std::vector<dect2::cf32> shifted;       // feeding thread only
     mutable std::mutex vmu;   // guards snap only, held for a pointer copy: the window thread never waits on mu (feed() holds it while it asks the receivers)
     std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
 
@@ -152,6 +159,19 @@ struct AutoReceiver::Impl {
     void release(size_t i) {
         music[i].rx.reset();
         lockedFor[i + 1] = 0;
+    }
+    // Auto-centre: a station tuned too far off to be found is moved to the middle for the music receivers.
+    void autoCentre() {
+        const WidthResult& r = det.result();
+        if (r.seq == centreSeq) return;
+        centreSeq = r.seq;
+        const double c = r.widthHz > 0 && !r.fillsSpan && !r.candidates.empty() ? r.centreHz : 1e12;
+        const bool agreed = std::fabs(c - lastCentre) <= kCentreAgree;
+        lastCentre = c;
+        if (active >= 0 || searchFor < kCentreAfter || c > 1e11 || !agreed || std::fabs(c - shiftHz) < kCentreMin) return;
+        shiftHz = std::fabs(c) < kCentreMin ? 0 : c;
+        searchFor = 0;   // give the receivers the same time at the new place before moving again
+        for (auto& k : music) if (k.rx) k.rx->retuned(1e9);   // what they have heard so far was somewhere else
     }
     // Starts the receivers the detector names, releases the ones nobody asks for any more.
     void updateVariants(double dt) {
@@ -238,6 +258,7 @@ void AutoReceiver::reset() {
         if (m.music[i].variant) m.release(i); else m.music[i].rx->reset();
     }
     m.det.reset();
+    m.shiftHz = 0; m.lastCentre = 1e12;
     m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0;
     for (double& d : m.lockedFor) d = 0;
 }
@@ -255,8 +276,22 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     }
     if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else m.voice->feed(iq, n); }
     if (!steady) m.det.feed(iq, n);   // locked: the width is known, the probe windows keep it fresh
+    double shift;
+    {
+        std::lock_guard<std::mutex> lk(m.mu);
+        shift = m.shiftHz;
+    }
+    const dect2::cf32* mine = iq;
+    if (shift != 0) {
+        m.shifted.resize(n);
+        const double step = -6.283185307179586 * shift / m.inRate;
+        std::complex<double> osc = std::polar(1.0, m.shiftPhase), turn = std::polar(1.0, step);
+        for (size_t i = 0; i < n; i++) { m.shifted[i] = iq[i] * dect2::cf32((float)osc.real(), (float)osc.imag()); osc *= turn; }
+        m.shiftPhase = std::fmod(m.shiftPhase + step * (double)n, 6.283185307179586);
+        mine = m.shifted.data();
+    }
     for (size_t i = 0; i < m.music.size(); i++)
-        if (m.music[i].rx && (!steady || act == (int)i + 1)) m.music[i].rx->feed(iq, n);
+        if (m.music[i].rx && (!steady || act == (int)i + 1)) m.music[i].rx->feed(mine, n);
     std::lock_guard<std::mutex> lk(m.mu);
     const double dt = (double)n / m.inRate;
     m.streamSec += dt;
@@ -280,6 +315,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         if (pick != m.active) { m.active = pick; m.lostFor = 0; m.applyAudio(); }
     }
     m.updateVariants(dt);
+    m.autoCentre();
     AutoView v;
     if (m.active > 0 && m.lostFor <= kHoldLost) {
         const KaalmRxView k = m.music[(size_t)m.active - 1].rx->view();
@@ -347,7 +383,7 @@ bool AutoReceiver::status(dect2::KaalDecoderStatus& o) {
     std::lock_guard<std::mutex> lk(m.mu);
     o = dect2::KaalDecoderStatus();
     if (m.active == 0) { o = m.voiceSt; return true; }
-    if (m.active > 0) { m.music[(size_t)m.active - 1].rx->status(o); return true; }
+    if (m.active > 0) { m.music[(size_t)m.active - 1].rx->status(o); o.cfoHz += (float)m.shiftHz; return true; }
     o.state = 1;
     return true;
 }
@@ -396,6 +432,8 @@ double AutoReceiver::lastAudibleSec() const {
 void AutoReceiver::retuned(double d) {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);   // feed() starts and releases receivers on its own thread: walking the list without the lock crashed
+    if (m.shiftHz != 0 && std::fabs(d) < 20000.0) { m.shiftHz -= d; return; }   // auto-centred: the shift follows the dial, the receivers hear no change
+    m.shiftHz = 0; m.lastCentre = 1e12;
     for (auto& k : m.music) if (k.rx) k.rx->retuned(d);
     if (std::fabs(d) < 20000.0) return;   // within the widest box: the shown receiver keeps its lock
     // another station: pick again on its first good superframe
