@@ -207,7 +207,14 @@ struct KaalmRx::Impl {
     std::atomic<uint64_t> drops{0};
 
     explicit Impl(ProfileId id) : profile(id) { build(); }
-    ~Impl() { stopAsync(); }
+    // A receiver that goes away (the app dropped it, or a new connection replaced it) throws its queued IQ away: decoding seconds of a signal
+    // nobody will hear made whoever destroyed it wait (a click on Connect, the station list).
+    ~Impl() { discardQueue(); stopAsync(); }
+    void discardQueue() {
+        std::lock_guard<std::mutex> lk(qmu);
+        for (auto it = queue.begin(); it != queue.end();) { if (it->isRetune) ++it; else it = queue.erase(it); }
+        queuedSamples = 0;
+    }
     void stopAsync() {
         if (!worker.joinable()) return;
         { std::lock_guard<std::mutex> lk(qmu); stopWorker = true; }
@@ -362,7 +369,7 @@ void KaalmRx::retuned(double d) {
     }
     std::lock_guard<std::mutex> lk(m.mu); m.pendingRetune += d; m.retunePending = true;
 }
-void KaalmRx::reset() { std::lock_guard<std::mutex> lk(p_->mu); p_->resetWanted = true; }
+void KaalmRx::reset() { p_->discardQueue(); std::lock_guard<std::mutex> lk(p_->mu); p_->resetWanted = true; }   // the queued IQ is from before the reset
 void KaalmRx::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->wantSlot = std::max(0, s); }
 void KaalmRx::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
 void KaalmRx::setMuted(bool m) { p_->muted = m; }

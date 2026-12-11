@@ -81,6 +81,8 @@ struct VoiceWorker {
         cv.notify_one();
     }
     void flush() { if (!th.joinable()) return; std::unique_lock<std::mutex> lk(m); idle.wait(lk, [&] { return q.empty() && !busy; }); }
+    // Throws the queued blocks away and waits only for the one being decoded (a reset or a new rate makes them useless).
+    void discard() { if (!th.joinable()) return; std::unique_lock<std::mutex> lk(m); q.clear(); queued = 0; idle.wait(lk, [&] { return !busy; }); }
     void join() { if (!th.joinable()) return; { std::lock_guard<std::mutex> lk(m); stop = true; } cv.notify_all(); th.join(); }
     ~VoiceWorker() { join(); }
 };
@@ -93,6 +95,7 @@ struct AutoReceiver::Impl {
     bool async = false, asyncWanted = false;
     std::unique_ptr<dect2::KaalDecoder> voice;
     struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; bool hold = false; };
+    std::vector<std::unique_ptr<KaalmRx>> dead;   // released receivers, destroyed by the next feed() outside mu (a click must never wait for a receiver to stop)
     std::vector<Music> music;               // legacy first, then every width variant (receiver null while not a candidate)
     std::vector<double> lockedFor;          // index 0 = voice, 1.. = music
     WidthDetector det;
@@ -115,6 +118,9 @@ struct AutoReceiver::Impl {
     mutable std::mutex vmu;   // guards snap only, held for a pointer copy: the window thread never waits on mu (feed() holds it while it asks the receivers)
     std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
 
+    // The voice worker stops first (its queue thrown away), while the decoder it feeds still exists: vw is declared before voice, so the
+    // members alone would free the decoder under a running worker.
+    ~Impl() { vw.discard(); vw.join(); }
     Impl() {
         voice = dect2::makeKaalVoiceDecoder();
         for (ProfileId id : kLegacy) { Music m; m.id = id; m.rx = std::make_unique<KaalmRx>(id); music.push_back(std::move(m)); }
@@ -157,7 +163,7 @@ struct AutoReceiver::Impl {
         applyAudio();
     }
     void release(size_t i) {
-        music[i].rx.reset();
+        if (music[i].rx) { music[i].rx->setActive(false); music[i].rx->setSilent(true); dead.push_back(std::move(music[i].rx)); }
         lockedFor[i + 1] = 0;
     }
     // Auto-centre: a station tuned too far off to be found is moved to the middle for the music receivers.
@@ -242,7 +248,7 @@ int AutoReceiver::choose(int active, const std::vector<Cand>& c, double lostFor,
 
 void AutoReceiver::configure(double r) {
     Impl& m = *p_;
-    m.vw.flush();
+    m.vw.discard();
     std::lock_guard<std::mutex> lk(m.mu);
     m.inRate = r;
     m.voice->reset(); m.voice->configure(r);
@@ -251,7 +257,7 @@ void AutoReceiver::configure(double r) {
 }
 void AutoReceiver::reset() {
     Impl& m = *p_;
-    m.vw.flush();
+    m.vw.discard();
     std::lock_guard<std::mutex> lk(m.mu);
     m.voice->reset();
     for (size_t i = 0; i < m.music.size(); i++) {
@@ -265,6 +271,10 @@ void AutoReceiver::reset() {
 
 void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     Impl& m = *p_;
+    {   // the receivers released since the last block stop here, on the feeding thread, with no lock held
+        std::vector<std::unique_ptr<KaalmRx>> bury;
+        { std::lock_guard<std::mutex> lk(m.mu); bury.swap(m.dead); }
+    }
     // Steady state: the picked receiver is locked and the stream carries one signal, so the others (an OFDM acquisition search each, and the voice
     // decoder's sweep) only burn CPU. They are fed again in a short probe window every kProbePeriod, and at once when the lock is lost or the radio retunes.
     bool steady;
