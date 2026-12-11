@@ -188,6 +188,10 @@ target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
 add_executable(kaal_tx_bench ${KL}/tests/kaalapp/kaal_tx_bench.cpp)
 target_link_libraries(kaal_tx_bench PRIVATE kaal_lean)
 
+# developer tool: the KAAL-FM generator's cost stage by stage (tests/kaalapp/kaal_fm_bench.cpp)
+add_executable(kaal_fm_bench ${KL}/tests/kaalapp/kaal_fm_bench.cpp)
+target_link_libraries(kaal_fm_bench PRIVATE kaal_lean)
+
 # developer tool: the transmit controller against a loopback stand-in for SimTX: starvation, arrival gaps, envelope dips (tests/kaalapp/kaal_tx_soak.cpp)
 add_executable(kaal_tx_soak ${KL}/tests/kaalapp/kaal_tx_soak.cpp)
 target_link_libraries(kaal_tx_soak PRIVATE kaal_lean)

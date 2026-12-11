@@ -66,7 +66,10 @@ public:
     // stereo, 48 kHz, interleaved L R -> complex baseband at 456 kHz (appended: 9.5 samples a frame, the remainder carried over). Any block size.
     // c, d: services C and D, `frames` samples each of KAAL-M complex baseband at 48 kHz (dect2::kaalm::Generator::renderBaseband of
     // kKaalFmSideProfile, the channel centre at 0 Hz, its usual level); null: that block is silent
-    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* c = nullptr, const dect2::cf32* d = nullptr);
+    // timing (tools/benches): seconds spent in each stage, added to on each call
+    struct Timing { double audio = 0, up228 = 0, mpx = 0, fm = 0, chan = 0, sides = 0; };
+    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* c = nullptr, const dect2::cf32* d = nullptr,
+                 Timing* timing = nullptr);
     unsigned sides() const;
     // tests: the MPX of the last process() call at 228 kHz (one per two output samples), and its audio part M alone (both in deviation units, 1.0 =
     // 75 kHz), delayed so that sample j belongs to output sample 2 j

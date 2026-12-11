@@ -383,7 +383,7 @@ KaalFmModulator::KaalFmModulator(double us, unsigned sides) : p_(new Impl(us, si
 KaalFmModulator::~KaalFmModulator() = default;
 void KaalFmModulator::reset() { p_->reset(); }
 void KaalFmModulator::setText(const KaalFmText& t) { std::lock_guard<std::mutex> l(p_->textMu); p_->text = t; }
-void KaalFmModulator::process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* c, const dect2::cf32* d) { p_->process(lr, frames, out, c, d); }
+void KaalFmModulator::process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* c, const dect2::cf32* d, Timing*) { p_->process(lr, frames, out, c, d); }
 unsigned KaalFmModulator::sides() const { return p_->sides; }
 const std::vector<float>& KaalFmModulator::lastMpx() const { return p_->lastMpx; }
 const std::vector<float>& KaalFmModulator::lastMono() const { return p_->lastMono; }
