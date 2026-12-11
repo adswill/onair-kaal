@@ -86,6 +86,16 @@ foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx 
 endforeach()
 # these two measure real-time pacing (the far end must not run dry for 50 ms): alone on the machine, not beside the other tests
 set_tests_properties(kaalapp_txstall kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)
+# The fast lane (.github/workflows/quick.yml, every push): the logic tests that take a second or two, plus the ones that guard the
+# window against waits (rxfreeze), the decode threads (async) and the snapshot the window reads. About 30 s on one machine with -j 4.
+# Everything else (the radio simulations, 15 s to 2 min each) runs in the full run on all three systems (release.yml).
+set(KAAL_QUICK_TESTS settings link rtl view playlist picture stations_ui live update remote info sound cover lyrics qr links sendfile log web
+    rxfreeze async snapshot)
+set(KAAL_QUICK_TARGETS)
+foreach(t ${KAAL_QUICK_TESTS})
+  set_tests_properties(kaalapp_${t} PROPERTIES LABELS quick)
+  list(APPEND KAAL_QUICK_TARGETS test_kaalapp_${t})
+endforeach()
 # the noise reducer of the audio input chain (RNNoise, BSD-3, credited in THIRD_PARTY.md)
 add_library(kaal_rnnoise STATIC ${KL}/third_party/rnnoise/src/denoise.c ${KL}/third_party/rnnoise/src/rnn.c ${KL}/third_party/rnnoise/src/rnn_data.c
   ${KL}/third_party/rnnoise/src/pitch.c ${KL}/third_party/rnnoise/src/kiss_fft.c ${KL}/third_party/rnnoise/src/celt_lpc.c)

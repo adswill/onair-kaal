@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+#
+# The fast lane: every push to a branch. One Linux machine builds what changed (ccache keeps the rest) and runs the tests labelled quick
+# (app/kaalapp/kaalapp.cmake) side by side: about a minute from push to result, most of it the runner starting up. The full run on all
+# three systems with every radio simulation is release.yml (run it by hand before a release, or push a v* tag).
+name: Quick
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quick-${{ github.ref }}
+  cancel-in-progress: true   # a newer push makes the older run pointless
+
+jobs:
+  quick:
+    name: Build and quick tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 400M
+      CCACHE_COMPILERCHECK: content
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore the compiler output (ccache)
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-quick-${{ github.sha }}
+          restore-keys: ccache-quick-
+      - name: Restore the audio-only FFmpeg build
+        id: ff
+        uses: actions/cache/restore@v4
+        with:
+          path: build-ffmpeg/install
+          key: ffmpeg-Linux-X64-${{ hashFiles('tools/ffmpeg-audio-only.sh') }}
+      - name: Install tools
+        run: |
+          PK="ninja-build ccache libglfw3-dev libgl1-mesa-dev libasound2-dev"
+          [ "${{ steps.ff.outputs.cache-hit }}" = true ] || PK="$PK libavformat-dev libavcodec-dev libavutil-dev libswresample-dev"   # no cached build: the system FFmpeg is fine for tests
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $PK > /dev/null
+      - name: Build
+        run: |
+          if [ -d build-ffmpeg/install/lib ]; then export PKG_CONFIG_PATH="$PWD/build-ffmpeg/install/lib/pkgconfig"; fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > configure.log 2>&1 || { tail -40 configure.log; exit 1; }
+          cmake --build build --target kaal_quick -j "$(nproc)" > build.log 2>&1 || { grep -nE 'error|undefined|FAILED' build.log | head -40; exit 1; }
+          ccache -s | grep -E 'Hits|Misses' || true
+      - name: Quick tests
+        run: |
+          export LD_LIBRARY_PATH="$PWD/build-ffmpeg/install/lib"
+          ctest --test-dir build -L quick -j "$(nproc)" --timeout 120 --output-on-failure
+      - name: Save the compiler output
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-quick-${{ github.sha }}
