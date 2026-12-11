@@ -79,6 +79,7 @@ int main(int argc, char** argv) {
 #else
             dect2::kaalm::Generator g;
             g.setProfile(pid);
+            g.setSimpleCodec(true);   // as kaalm_tx.cpp
             dect2::kaalm::SlotInput in;
             in.channels = 2;
             in.name = k ? "Bench D" : "Bench C";

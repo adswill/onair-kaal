@@ -166,7 +166,7 @@ void Generator::prepare() {
                 }
                 pcm.resize((size_t)G * 1920 * st.channels, 0.f);   // 40 ms = 1920 frames at 48 kHz
                 Config cc = codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels);
-                if (newCodec(p_, cc)) {   // a superframe's groups share their bytes
+                if (!simpleCodec_ && newCodec(p_, cc)) {   // a superframe's groups share their bytes
                     cc.version = 2;
                     cc.shareGroups = p_.groupsPerSuperframe();
                 }
@@ -192,7 +192,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slots = (uint8_t)p_.slots;
     cb.audioLayers = (uint8_t)st.layers;
     cb.rate = (uint8_t)st.rate;
-    cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : p_.audioLayers > 0 && newCodec(p_, codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels)) ? kNewCodecFlag : 0));
+    cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : p_.audioLayers > 0 && !simpleCodec_ && newCodec(p_, codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels)) ? kNewCodecFlag : 0));
     cb.superframe = (uint32_t)gsf;
     cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
     cb.slotName = in_[slot].name;

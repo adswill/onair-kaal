@@ -783,6 +783,7 @@ void KaalmTxController::produceFm(KaalmTxConfig c) {
                 if (!c.slot[i].source) continue;
                 dect2::kaalm::Generator g;   // no imprint: KAAL-FM's blocks carry no letters
                 g.setProfile(sidePid);
+                g.setSimpleCodec(true);   // 16x less encoding for 0.6 dB: KAAL-FM stays real time on a small machine (owner's choice, 1.8)
                 dect2::kaalm::SlotInput in;
                 in.channels = 2;
                 in.callsign = c.slot[i].callsign;

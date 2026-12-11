@@ -54,6 +54,9 @@ public:
     void setPictures(const std::vector<Picture>& p) { pics_ = p; }
     // Letters shown on the waterfall (imprint.h), "" for none. Signals under 9 kHz wide never carry them.
     void setImprint(const std::string& text) { imprint_ = text; }
+    // true: the codec's first bit stream even where the profile would use the shared-groups one: about 16x less encoding work for
+    // about 0.6 dB less SNR; every receiver plays both (the control block says which)
+    void setSimpleCodec(bool on) { simpleCodec_ = on; }
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
     int superframes();
     // The picture and metadata carousels, the control block's superframe counter and the UTC time continue across render() calls
@@ -73,6 +76,7 @@ public:
     // Level byte vectors of one superframe of one slot (what a receiver must recover): for tests.
     std::vector<std::vector<uint8_t>> slotLevelBytes(int slot, int superframe);
 private:
+    bool simpleCodec_ = false;
     BroadcastProfile p_;
     std::vector<SlotInput> in_;
     StationMetadata md_;
