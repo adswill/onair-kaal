@@ -67,6 +67,7 @@ std::string KaalmTxSettings::text() const {
         o << "file_" << p << "=" << slot[i].file << "\nname_" << p << "=" << slot[i].name << "\ncall_" << p << "=" << slot[i].callsign << "\n";
     }
     o << "stationName=" << stationName << "\n";
+    o << "kind=" << kind << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     o << "reconnect=" << (reconnect ? 1 : 0) << "\n";
     std::string sched = schedule;
@@ -105,6 +106,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "nowPlayingFile") s.nowPlayingFile = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
+        else if (k == "kind") s.kind = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
         else if (k == "reconnect") s.reconnect = v == "1";
         else if (k == "website") s.website = v;

@@ -3,11 +3,17 @@
 // KAAL-AM (app/kaalapp/kaal_am.h): where every part of the signal sits, what a plain AM receiver (15 kHz filter, envelope) and a plain USB receiver
 // (12 kHz) hear, that neither hears the stereo side, that the KAAL demodulator gives back left and right (also off tune), and the plain USB mode.
 #include "kaal_am.h"
+#include "kaalm_tx.h"
 #include "dect2/dsp/fftutil.h"
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <chrono>
+#include <thread>
 #include <random>
 #include <vector>
 
@@ -73,7 +79,48 @@ static std::vector<float> programme(double seconds) {
     return lr;
 }
 
+// a steady stereo tone pair as the transmitter's audio source
+class ToneSource : public IAudioSource {
+public:
+    size_t read(float* x, size_t frames) override {
+        for (size_t i = 0; i < frames; i++, n_++) { const double t = (double)n_ / 48000; x[2 * i] = (float)(0.3 * std::sin(2 * kPi * 400 * t)); x[2 * i + 1] = (float)(0.3 * std::sin(2 * kPi * 1000 * t)); }
+        return frames;
+    }
+    int sampleRate() const override { return 48000; }
+    int channels() const override { return 2; }
+private:
+    uint64_t n_ = 0;
+};
+
+// the transmitter sends KAAL-AM and USB to a WAV file: I and Q in two channels at 48 kHz, as long as asked
+static void wavRun(TxKind kind) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("kaalam_test_" + std::to_string((int)kind) + "_" + std::to_string((long)std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(dir);
+    const std::string path = (dir / "out.wav").string();
+    KaalmTxConfig c;
+    c.kind = kind;
+    c.slot[0].source = std::make_shared<ToneSource>();
+    c.toWav = true;
+    c.wavPath = path;
+    c.seconds = 3.0;
+    KaalmTxController tx;
+    std::string err;
+    CHECK(tx.start(c, err), "start: %s", err.c_str());
+    for (int i = 0; i < 600 && tx.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    tx.stop();
+    std::ifstream f(path, std::ios::binary);
+    std::vector<char> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    uint16_t ch = 0; uint32_t rate = 0, data = 0;
+    if (b.size() >= 44) { std::memcpy(&ch, &b[22], 2); std::memcpy(&rate, &b[24], 4); std::memcpy(&data, &b[40], 4); }
+    std::printf("WAV (%s): %u channels, %u Hz, %.2f s, %s\n", kind == TxKind::Usb ? "USB" : "KAAL-AM", ch, rate, data / 4.0 / 48000, tx.lastError().c_str());
+    CHECK(ch == 2 && rate == 48000, "WAV format %u ch %u Hz", ch, rate);
+    CHECK(std::fabs(data / 4.0 / 48000 - 3.0) < 0.05 && b.size() == 44 + (size_t)data, "WAV length %.2f s", data / 4.0 / 48000);
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
+    wavRun(TxKind::KaalAm);
+    wavRun(TxKind::Usb);
     const std::vector<float> in = programme(6.0);
     const size_t frames = in.size() / 2;
 

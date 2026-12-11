@@ -52,7 +52,10 @@ struct KaalmSlotConfig {
     std::function<dect2::kaalm::GuideSchedule()> guideFn;   // when set, asked once per segment right after the pull for this slot's song guide (PlaylistSource::guideSchedule)
 };
 
+// What the broadcast is: KAAL-M (digital, this app receives it), or an analog signal any radio plays (kaal_am.h)
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2 };
 struct KaalmTxConfig {
+    TxKind kind = TxKind::KaalM;            // KaalAm / Usb: service A's sound only (stereo), at 48 kHz; the KAAL-M fields below are not used
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -194,8 +197,10 @@ public:
 
 private:
     void produce(KaalmTxConfig c);
+    void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void consume(KaalmTxConfig c);
     // iq: finished for the link (resampled to the link rate, level applied, clipped): the sender only copies it to the sink
+    // real: the WAV file's samples (KAAL-M: the real passband; KAAL-AM and USB: I and Q interleaved)
     struct Segment { std::vector<float> real; std::vector<dect2::cf32> iq; };
     std::thread prod_, cons_;
     std::atomic<bool> running_{false}, stopReq_{false}, prodDone_{false}, prodAlive_{false};

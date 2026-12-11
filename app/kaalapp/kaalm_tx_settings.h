@@ -20,6 +20,7 @@ struct KaalmSlotSettings {
 };
 
 struct KaalmTxSettings {
+    int kind = 0;           // what is sent (TxKind): 0 KAAL-M, 1 KAAL-AM, 2 USB
     int profile = 0;        // dect2::kaalm::ProfileId as a number: a width variant (rate, stations, strong / weak) or an old id 5..10
     int stations = 2;       // 1 .. 8; follows the variant id (sanitize); for an old narrow id it is the stepper value
     KaalmSlotSettings slot[2];

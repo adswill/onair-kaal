@@ -3,6 +3,7 @@
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
 #include "dect2/kaalm/imprint.h"
+#include "kaal_am.h"
 #include "web_source.h"
 #include "data_link.h"
 #include "app_state.h"
@@ -105,7 +106,11 @@ void debugPrint(const KaalmTxConfig& c, int stations) {
 // The link rate this page sends at: the usual rate that carries the chosen signal when 'Match to signal' is on, else the rate of the SimTX link tab.
 double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
     const LinkConfig& l = s.settings.link;
-    return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz());
+    // KAAL-AM and USB are centred on the carrier, not on the band: the link has to hold twice the farther edge
+    const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmLowEdgeHz, kKaalAmHighEdgeHz)
+                   : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
+                   : dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz();
+    return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, w);
 }
 
 // reads the chosen file when the choice changes and hands it to the transmitter
@@ -123,8 +128,9 @@ void startMusic(AppState& s, Panel& P) {
     P.msg.clear();
     if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
     KaalmTxConfig c;
+    c.kind = (TxKind)k.kind;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
-    const int stations = k.stations;
+    const int stations = c.kind == TxKind::KaalM ? k.stations : 1;   // KAAL-AM and USB carry service A only
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
         const SlotConfig sc = s.settings.kaalmSlots[i];
@@ -697,6 +703,24 @@ void drawKaalmTx(AppState& s) {
     column("##txradio", "Radio", 0.f);
     if (askedRadio) { ImGui::SetScrollHereY(0.f); askedRadio = false; }
     // A. The rate list (the width-variant table for this number of stations; every row stays visible, a row over the width cap is greyed with its reason)
+    // What is sent: KAAL-M (digital), or KAAL-AM / USB, which any radio plays
+    ImGui::SeparatorText("Signal");
+    {
+        ImGui::BeginDisabled(run);
+        ImGui::RadioButton("KAAL-M (digital, best quality, this app receives it)", &k.kind, (int)TxKind::KaalM);
+        ImGui::RadioButton("KAAL-AM (any AM radio plays it, stereo in this app)", &k.kind, (int)TxKind::KaalAm);
+        ImGui::RadioButton("USB (any USB radio plays it, to 11.75 kHz)", &k.kind, (int)TxKind::Usb);
+        ImGui::EndDisabled();
+    }
+    const bool analogKind = k.kind != (int)TxKind::KaalM;
+    if (analogKind) {
+        if (k.kind == (int)TxKind::KaalAm)
+            ImGui::TextWrapped("Service A as AM: an AM radio plays it in mono with sound to 7.3 kHz, USB mode adds the top to 11.75 kHz, and this app plays it in stereo. Occupies %.1f to +%.1f kHz around the carrier.", kKaalAmLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
+        else
+            ImGui::TextWrapped("Service A as upper sideband, 50 Hz to 11.75 kHz, no carrier: set the receiver to USB with a 12 kHz filter.");
+        if (k.stations > 1) ImGui::TextDisabled("Only service A is sent.");
+    }
+    if (!analogKind) {
     ImGui::SeparatorText("Quality");
     const bool strong = !kaalmIsVariant(k.profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
     {
@@ -721,8 +745,9 @@ void drawKaalmTx(AppState& s) {
         ImGui::EndDisabled();
     }
 
+    }   // KAAL-M only
     // B. Occupied width, Start / Stop and the status
-    if (kaalmIsVariant(k.profile)) {
+    if (!analogKind && kaalmIsVariant(k.profile)) {
         const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
         const double rateNow = linkRateNow(s, k);
         if (s.settings.link.matchSignal) ImGui::Text("Occupies %s kHz - link rate follows the signal: %.0f Hz (set SimTX's Bandwidth to this)", kHzText(cur.widthHz()).c_str(), rateNow);

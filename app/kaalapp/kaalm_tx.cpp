@@ -6,6 +6,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../../third_party/stb/stb_image_write.h"
 #include "kaalm_tx.h"
+#include "kaal_am.h"
 #include "station_info.h"
 #include "cover_art.h"
 #include "lyrics.h"
@@ -155,10 +156,11 @@ namespace {
 class WavWriter {
 public:
     ~WavWriter() { close(); }
-    bool open(const std::string& path, int rate, std::string& err) {
+    bool open(const std::string& path, int rate, std::string& err, int channels = 1) {
         f_ = dect2::saveFopen(path.c_str(), "wb");
         if (!f_) { err = "cannot write " + path; return false; }
         rate_ = rate;
+        ch_ = channels;
         header();
         return true;
     }
@@ -180,12 +182,12 @@ private:
     void u16(uint16_t v) { fputc(v & 255, f_); fputc(v >> 8, f_); }
     void header() {
         fwrite("RIFF", 1, 4, f_); u32(36 + (uint32_t)(n_ * 2)); fwrite("WAVEfmt ", 1, 8, f_);
-        u32(16); u16(1); u16(1); u32((uint32_t)rate_); u32((uint32_t)rate_ * 2); u16(2); u16(16);
+        u32(16); u16(1); u16((uint16_t)ch_); u32((uint32_t)rate_); u32((uint32_t)rate_ * 2 * (uint32_t)ch_); u16((uint16_t)(2 * ch_)); u16(16);
         fwrite("data", 1, 4, f_); u32((uint32_t)(n_ * 2));
     }
     FILE* f_ = nullptr;
-    int rate_ = 48000;
-    size_t n_ = 0;
+    int rate_ = 48000, ch_ = 1;
+    size_t n_ = 0;   // values written (frames x channels)
 };
 
 // a source's frames as `ch` channels at 48 kHz (linear interpolation when the source runs at another rate)
@@ -432,22 +434,25 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (prodAlive_) { err = "the last broadcast is still ending, try again in a moment"; return false; }
     stop();
     const auto& p = dect2::kaalm::profileById(c.profile);
+    const bool analog = c.kind != TxKind::KaalM;
     bool any = false;
     for (int i = 0; i < p.slots && i < 8; i++) any = any || ((c.slot[i].source || c.slot[i].data) && (i == 0 || c.slotB));
-    if (!any) { err = "choose an audio file for slot A"; return false; }
+    if (analog) any = c.slot[0].source != nullptr;
+    if (!any) { err = analog ? "choose songs or an input for service A" : "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
     // the generator runs at the profile's own OFDM rate (48 / 96 / 192 kHz) and the output is resampled to the link rate: a link that is too
     // narrow cuts the signal's edges (the panel says so) but never stops Start
-    const double genRate = (double)p.sampleRate;
+    const double genRate = analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    logLine("broadcast: start, " + std::string(p.name) + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : std::string(p.name);
+    logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
-    occupiedHz_ = p.widthHz();
+    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
-    prod_ = std::thread([this, c] { produce(c); });
+    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else produceAnalog(c); });
     cons_ = std::thread([this, c] { consume(c); });
     return true;
 }
@@ -602,16 +607,94 @@ void KaalmTxController::produce(KaalmTxConfig c) {
     cv_.notify_all();
 }
 
+// KAAL-AM and USB: service A's sound (stereo, 48 kHz) through the broadcast processing and the modulator, in pieces; the sender is the same as KAAL-M's.
+void KaalmTxController::produceAnalog(KaalmTxConfig c) {
+    raiseThreadPriority();
+    try {
+        dect2::RationalResampler rs;
+        const double linkRate = rate_.load();
+        if (!c.toWav && linkRate != (double)kKaalAmRate && !rs.configure((double)kKaalAmRate, linkRate)) {
+            fail("this sample rate cannot be made");
+            prodDone_ = true; prodAlive_ = false; cv_.notify_all();
+            return;
+        }
+        KaalAmModulator mod(c.kind == TxKind::Usb ? KaalAmMode::Usb : KaalAmMode::Stereo);
+        IAudioSource& src = *c.slot[0].source;
+        std::vector<IAudioSource*> lives;
+        if (src.isLive()) lives.push_back(&src);
+        if (c.mic) lives.push_back(c.mic.get());
+        const bool liveSrc = !lives.empty();
+        const size_t frames = (size_t)(kKaalAmRate * (liveSrc ? 0.4 : 1.0));   // a live voice goes out soon after it is spoken
+        for (IAudioSource* a : lives) a->beginLive();
+        TalkOver talk;
+        bool leadIn = liveSrc;   // the first piece is silence: the sender's head start while the input fills
+        double elapsed = 0;
+        std::vector<dect2::cf32> iq, resampled;
+        while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+            {
+                std::unique_lock<std::mutex> l(mu_);
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                if (stopReq_) break;
+            }
+            if (liveSrc && !leadIn) {   // wait for the audio; a device that stopped delivering is given 2 s extra, then silence goes out
+                const double want = (double)frames / kKaalAmRate + 0.15;
+                const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(want + 2);
+                const auto waiting = [&] { for (IAudioSource* a : lives) if (a->readySeconds() < want) return true; return false; };
+                while (!stopReq_ && waiting() && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                if (stopReq_) break;
+            }
+            if (c.beforeSegment) c.beforeSegment(elapsed);
+            std::vector<float> pcm = leadIn && src.isLive() ? std::vector<float>(frames * 2, 0.f) : pull(src, frames, 2);
+            if (c.mic && !leadIn) { const std::vector<float> voice = pull(*c.mic, frames, 2); talk.mix(pcm.data(), voice.data(), frames, 2, talking_); }
+            if (c.slot[0].songFn) followSong(0, c.slot[0].songFn(), c.slot[0].songNumberFn ? c.slot[0].songNumberFn() : 0);
+            Segment seg;
+            const auto t0 = std::chrono::steady_clock::now();
+            iq.clear();
+            mod.process(pcm.data(), frames, iq);
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const double sec = (double)frames / kKaalAmRate;
+            cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall / sec : wall / sec;
+            if (c.toWav) {
+                seg.real.resize(2 * iq.size());
+                for (size_t i = 0; i < iq.size(); i++) { seg.real[2 * i] = iq[i].real(); seg.real[2 * i + 1] = iq[i].imag(); }
+            } else {
+                if (!rs.passthrough()) { resampled.clear(); rs.process(iq.data(), iq.size(), resampled); seg.iq.swap(resampled); }
+                else seg.iq.swap(iq);
+                for (auto& x : seg.iq) {
+                    x *= c.level;
+                    x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                }
+            }
+            leadIn = false;
+            elapsed += sec;
+            produced_ = elapsed;
+            {
+                std::lock_guard<std::mutex> l(mu_);
+                queue_.push_back(std::move(seg));
+            }
+            cv_.notify_all();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the AM encoder stopped: ") + e.what());
+    }
+    for (auto& s : c.slot) if (s.source) s.source->endLive();
+    prodDone_ = true;
+    prodAlive_ = false;
+    cv_.notify_all();
+}
+
 void KaalmTxController::consume(KaalmTxConfig c) {
     raiseThreadPriority();
     std::unique_ptr<dect2::TxSink> sink;
     WavWriter wav;
     std::string err;
     const double rate = rate_.load();
-    const double genRate = (double)dect2::kaalm::profileById(c.profile).sampleRate;
+    const bool analog = c.kind != TxKind::KaalM;
+    const double genRate = analog ? (double)kKaalAmRate : (double)dect2::kaalm::profileById(c.profile).sampleRate;
+    const int wavCh = analog ? 2 : 1;   // KAAL-AM and USB: I and Q, as SDR++ opens a baseband file
     bool realtime = false;
     if (c.toWav) {
-        if (!wav.open(c.wavPath, (int)genRate, err)) { fail(err); running_ = false; return; }
+        if (!wav.open(c.wavPath, (int)genRate, err, wavCh)) { fail(err); running_ = false; return; }
         setStatus("writing " + c.wavPath);
     } else {
         c.net.cancel = &stopReq_;   // a write that waits on a stalled link ends when Stop is pressed
@@ -708,10 +791,10 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             continue;
         }
         if (c.toWav) {
-            const size_t n = std::min(seg.real.size(), limit - sent);
-            wav.write(seg.real.data(), n, c.level);
+            const size_t n = std::min(seg.real.size() / (size_t)wavCh, limit - sent);   // frames
+            wav.write(seg.real.data(), n * (size_t)wavCh, c.level);
             float pk = 0;
-            for (size_t i = 0; i < n; i++) pk = std::max(pk, std::fabs(seg.real[i] * c.level));
+            for (size_t i = 0; i < n * (size_t)wavCh; i++) pk = std::max(pk, std::fabs(seg.real[i] * c.level));
             peak_ = pk;
             sent += n;
             sentSamples_ = (double)sent;
