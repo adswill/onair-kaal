@@ -135,6 +135,7 @@ public:
     KaalmRxView view() const;
     bool streamLocked() const;           // the frame sync is up (a good superframe may still be missing)
     bool lockInfo(float& snrDb) const;   // cheap: locked now, and the SNR (no picture copies)
+    bool syncInfo(float& snrDb) const;   // cheap: frame sync only (view().syncing), and the SNR
 
 private:
     struct Impl;

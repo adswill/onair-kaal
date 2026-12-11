@@ -54,6 +54,7 @@ struct Rx {
     bool autoTried = false;
     kaalapp::AutoReceiver* autoRx = nullptr;   // the decoder inside `in` when the single receiver is on
     kaalapp::AutoView view;
+    std::shared_ptr<const kaalapp::AutoView> viewSnap;   // the snapshot `view` was copied from
     bool record = false;
     double connectedAt = -1;   // ImGui time of the Connect; ONAIR_KAAL_LOG_LOCK=1 logs the lock time from it
     bool lockLogged = false;
@@ -66,7 +67,7 @@ Rx& R() { static Rx r; return r; }
 // Connects with the one decoder that finds out by itself what is on air. The connect itself runs on a worker thread (KaalRtlInput::connectAsync): the window
 // never waits for the network, poll() sees the result.
 bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
-    r.autoRx = nullptr; r.stations.clear(); r.view = kaalapp::AutoView();
+    r.autoRx = nullptr; r.stations.clear(); r.view = kaalapp::AutoView(); r.viewSnap.reset();
     kaalapp::SharedAudio::instance().setSource(nullptr);
     auto d = std::make_unique<kaalapp::AutoReceiver>();
     d->setAsync(true);
@@ -114,18 +115,21 @@ void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
 
 void poll(Rx& r) {
     if (r.in.link() == dect2::KaalRtlInput::Link::Failed) {   // the worker could not connect: the reason in plain words
-        r.msg = r.in.linkMessage(); r.autoRx = nullptr; r.view = kaalapp::AutoView();
+        r.msg = r.in.linkMessage(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset();
         r.in.acknowledgeFailure();
     }
     if (r.in.connected() && !r.postInit) afterConnect(r);
     r.st = r.in.status();
     if (!r.in.connected()) {
         r.stations.clear();
-        r.view = kaalapp::AutoView();
+        r.view = kaalapp::AutoView(); r.viewSnap.reset();
         if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) { r.view = d->view(); r.stations = kaalapp::kaalmRxDemoStations(); }   // developer: synthetic broadcast, no radio
         return;
     }
-    if (r.autoRx) r.view = r.autoRx->view();
+    if (r.autoRx) {   // the receiver publishes a new snapshot a few times a second: copy it (pictures, lyrics, guide) only then, not every frame
+        std::shared_ptr<const kaalapp::AutoView> sp = r.autoRx->viewShared();
+        if (sp && sp != r.viewSnap) { r.view = *sp; r.viewSnap = std::move(sp); }
+    }
     const dect2::KaalDecoderStatus& s = r.st.rx;
     r.last = s;
     if (s.state == 2 && !r.lockLogged && std::getenv("ONAIR_KAAL_LOG_LOCK")) {   // developer: time to lock for the end-to-end checks
@@ -198,7 +202,7 @@ void drawRxPanel(kaalapp::AppState& a) {
             std::string e;
             r.msg = startRx(r, a, e) ? "" : e;
         }
-    } else if (ImGui::Button("Disconnect")) { r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.postInit = false; }
+    } else if (ImGui::Button("Disconnect")) { r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset(); r.postInit = false; }
     {
         const ImU32 dot = !on ? IM_COL32(130, 130, 130, 255) : stIdx == 2 ? IM_COL32(70, 220, 120, 255) : IM_COL32(240, 190, 60, 255);
         ImGui::SameLine();
@@ -370,7 +374,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         if (want != rs.sampleRateHz) {
             rs.sampleRateHz = want; a.settings.sanitize();
             r.zoom = 1.f; r.wf.filled = 0;
-            if (on) { r.reconnect = true; r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.postInit = false; }
+            if (on) { r.reconnect = true; r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset(); r.postInit = false; }
         }
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
     }

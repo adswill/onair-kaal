@@ -358,8 +358,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         float best = 0;
         for (size_t i = 0; i < m.music.size(); i++) {
             if (!m.music[i].rx) continue;
-            const KaalmRxView k = m.music[i].rx->view();
-            if (k.syncing) { cand++; best = std::max(best, k.snrDb); }
+            float snr = 0;   // while searching this runs after every block for every receiver: no full view copies (pictures, guide) for two numbers
+            if (m.music[i].rx->syncInfo(snr)) { cand++; best = std::max(best, snr); }
         }
         char t[96];
         std::snprintf(t, sizeof t, "Sync candidates: %d, best SNR seen: %.0f dB", cand, (double)best);

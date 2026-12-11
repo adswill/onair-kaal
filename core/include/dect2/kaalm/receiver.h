@@ -90,6 +90,7 @@ public:
     GuideView guide(int slot = -1) const;
     // Completely received pictures (all chunks present, in order of completion).
     std::vector<Picture> pictures(int slot = -1) const;
+    size_t pictureCount() const;   // how many pictures() would return, without assembling them
     // Control block of the last good superframe of a slot.
     bool lastControl(ControlBlock& out, int slot = -1) const;
 

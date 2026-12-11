@@ -364,6 +364,7 @@ int KaalmReceiver::audioChannels(int slot) const {
 StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }
 GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf, 0, profile().superframeSeconds()); }
 std::vector<Picture> KaalmReceiver::pictures(int) const { return p_->pics.pictures(); }
+size_t KaalmReceiver::pictureCount() const { return p_->pics.completeCount(); }
 bool KaalmReceiver::lastControl(ControlBlock& out, int slot) const {
     const SlotRx& s = p_->slotAt(slot);
     if (!s.haveCtl) return false;

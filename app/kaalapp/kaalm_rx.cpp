@@ -82,6 +82,7 @@ struct Engine {
     Constellations points() const { return rx->constellation(); }
     dect2::kaalm::StationMetadata metadata(int slot) const { return rx->metadata(slot); }
     std::vector<dect2::kaalm::Picture> pictures() const { return rx->pictures(); }
+    size_t pictureCount() const { return rx->pictureCount(); }
     dect2::kaalm::GuideView guide(int slot) const { return rx->guide(slot); }
     const dect2::kaalm::BroadcastProfile& profile() const { return rx->profile(); }
 };
@@ -298,7 +299,9 @@ struct KaalmRx::Impl {
         const auto& st = eng->status();
         const int sel = std::min(st.selectedSlot, (int)st.slots.size() - 1);
         const auto md = eng->metadata();
-        const auto pics = eng->pictures();
+        // the pictures are put together from their chunks on every call: only when a new one has completed (this runs after every IQ block)
+        const size_t picNow = eng->pictureCount();
+        const auto pics = picNow != picCount ? eng->pictures() : std::vector<dect2::kaalm::Picture>();
         std::lock_guard<std::mutex> lk(mu);
         if (st.locked && !loggedLock) { loggedLock = true; lockLog(v.profileName.c_str(), fedSec.load(), "signal found, frame sync (cfo %.0f Hz)", st.cfoHz); }
         if (!loggedGood && !st.slots.empty() && (st.slots[(size_t)std::max(0, sel)].superframesDecoded > 0 || st.slots[(size_t)std::max(0, sel)].controlOk)) { loggedGood = true; goodSeen = true; lockLog(v.profileName.c_str(), fedSec.load(), "first good superframe"); }
@@ -334,8 +337,8 @@ struct KaalmRx::Impl {
             else if (!v.guide.valid || g.superframe != v.guide.superframe || g.counter != v.guide.counter) { v.guide = g; guideAt = std::chrono::steady_clock::now(); }
         }
         v.broadcastName = md.broadcastName; v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
-        if (pics.size() != picCount) {
-            picCount = pics.size();
+        if (picNow != picCount) {
+            picCount = picNow;
             v.pictures.clear();
             v.info = StationInfo();
             for (auto& l : v.lyrics) l = Lyrics();
@@ -395,6 +398,7 @@ KaalmRxView KaalmRx::view() const {
     v.decodeDrops = p_->drops.load();
     return v;
 }
+bool KaalmRx::syncInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.syncing; }
 bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }
 bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
