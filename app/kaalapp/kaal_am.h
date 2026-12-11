@@ -34,7 +34,7 @@ constexpr double kKaalAmSideLoHz = 100, kKaalAmSideHiHz = 5800;
 constexpr double kKaalAmPilotLevel = 0.0316;             // of the carrier: -30 dB
 constexpr double kKaalAmDataHz = -15000, kKaalAmDataBaud = 600, kKaalAmDataLevel = 0.0316;
 constexpr double kKaalAmLabelLoHz = 12300, kKaalAmLabelHiHz = 15500;   // the waterfall label: 5 pixel columns of 640 Hz
-constexpr double kKaalAmLabelRowSec = 0.1;              // one pixel row of the label
+constexpr double kKaalAmLabelRowSec = 0.25;             // one pixel row of the label: letters about as tall as wide on a usual waterfall
 constexpr double kKaalAmLabelLevel = 0.0251;            // one lit pixel, of the carrier: -32 dB (about the station text's brightness)
 constexpr double kKaalAmLowEdgeHz = -15700, kKaalAmHighEdgeHz = 15700;   // what the signal occupies around its carrier
 constexpr double kKaalAmWidthHz = kKaalAmHighEdgeHz - kKaalAmLowEdgeHz;

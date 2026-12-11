@@ -165,9 +165,9 @@ std::vector<std::string> labelRows() {   // top to bottom
     r.insert(r.end(), 7, ".....");   // before the next arrow
     return r;
 }
-constexpr int kLabelCols = 5, kLabelTones = 32;                         // 32 tones a pixel, 20 Hz apart
-constexpr int kLabelRow = (int)(kKaalAmLabelRowSec * kFs + 0.5);        // 4800 samples a pixel row
-constexpr int kLabelPeriod = 4800;                                      // the tones sit on odd multiples of 10 Hz: they repeat every 0.1 s
+constexpr int kLabelCols = 5, kLabelTones = 320;                        // 320 tones a pixel, 2 Hz apart: solid on a waterfall at any zoom
+constexpr int kLabelRow = (int)(kKaalAmLabelRowSec * kFs + 0.5);        // 12000 samples a pixel row
+constexpr int kLabelPeriod = 24000;                                     // the tones sit on even whole Hz: they repeat every 0.5 s
 constexpr int kLabelEdge = 480;                                         // half the raised-cosine edge: 20 ms in all
 
 }  // namespace
@@ -267,12 +267,17 @@ struct KaalAmModulator::Impl {
             for (int c = 0; c < kLabelCols; c++) if (pic[i][(size_t)c] == '#') b |= (uint8_t)(1 << c);
             labRows.push_back(b);
         }
-        // each pixel: 32 tones across its 640 Hz; Newman phases over the whole comb keep the crest factor low, also with several pixels lit
+        // each pixel: 320 tones across its 640 Hz with random phases, so it looks like solid noise (a quadratic phase law sweeps and shows as lines)
+        uint64_t rs = 0x9E3779B97F4A7C15ull;   // splitmix64: fixed, so the label is the same every run
+        auto phaseRnd = [&rs] { uint64_t z = (rs += 0x9E3779B97F4A7C15ull); z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull; return (double)((z ^ (z >> 31)) >> 11) / 9007199254740992.0; };
         const int N = kLabelCols * kLabelTones;
         const double step = (kKaalAmLabelHiHz - kKaalAmLabelLoHz) / N, amp = kKaalAmLabelLevel / std::sqrt((double)kLabelTones);
         for (int k = 0; k < N; k++) {
-            const double f = kKaalAmLabelLoHz + step * (k + 0.5), ph = kPi * k * k / N;
-            for (int i = 0; i < kLabelPeriod; i++) labTab[(size_t)(k / kLabelTones) * kLabelPeriod + (size_t)i] += amp * std::polar(1.0, ph + 2 * kPi * f / kFs * i);
+            const double f = kKaalAmLabelLoHz + step * k, ph = 2 * kPi * phaseRnd();   // even whole Hz
+            const std::complex<double> rot = std::polar(1.0, 2 * kPi * f / kFs);
+            std::complex<double> cur = std::polar(amp, ph);
+            std::complex<double>* t = &labTab[(size_t)(k / kLabelTones) * kLabelPeriod];
+            for (int i = 0; i < kLabelPeriod; i++) { t[i] += cur; cur *= rot; }
         }
         reset();
     }

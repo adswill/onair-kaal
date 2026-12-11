@@ -126,24 +126,24 @@ static void wavRun(TxKind kind) {
     std::filesystem::remove_all(dir, ec);
 }
 
-// the files for a look in SDR++: 20 s of programme through KAAL-AM, up to 1 MHz, as a 16-bit I/Q WAV, and the waterfall of it as SDR++ draws it
+// the files for a look in SDR++: 35 s of programme (the whole label) through KAAL-AM, up to 250 kHz, as a 16-bit I/Q WAV, and the waterfall of it as SDR++ draws it
 // by default (20 rows a second, the newest on top), -20 .. +20 kHz around the carrier
 static void writeLabelFiles(const std::string& dir, const KaalAmText& text) {
-    const std::vector<float> in = programme(20.0);
+    const std::vector<float> in = programme(35.0);
     KaalAmModulator mod;
     mod.setText(text);
     std::vector<dect2::cf32> z;
     mod.process(in.data(), in.size() / 2, z);
     dect2::RationalResampler rs;
-    CHECK(rs.configure(kFs, 1e6) && rs.L() * 48000 == rs.M() * 1000000, "48 kHz -> 1 MHz");
+    CHECK(rs.configure(kFs, 250e3) && rs.L() * 48000 == rs.M() * 250000, "48 kHz -> 250 kHz");
     std::vector<dect2::cf32> w;
     rs.process(z.data(), z.size(), w);
-    const std::string wav = dir + "/kaalam_label_1Msps_6110000Hz.wav";   // SDR++ takes the first "<digits>Hz" in the name as the frequency
+    const std::string wav = dir + "/kaalam_label_250ksps_6110000Hz.wav";   // SDR++ takes the first "<digits>Hz" in the name as the frequency
     std::ofstream f(wav, std::ios::binary);
     auto u32 = [&](uint32_t v) { f.write((const char*)&v, 4); };
     auto u16 = [&](uint16_t v) { f.write((const char*)&v, 2); };
     const uint32_t bytes = (uint32_t)(w.size() * 4);
-    f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8); u32(16); u16(1); u16(2); u32(1000000); u32(4000000); u16(4); u16(16);
+    f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8); u32(16); u16(1); u16(2); u32(250000); u32(1000000); u16(4); u16(16);
     f.write("data", 4); u32(bytes);
     float peak = 0;
     for (const auto& v : w) {
