@@ -75,6 +75,7 @@ int main() {
     run(3, {24, 16, 8});
     run(0, {72, 32, 32});      // a high-rate service beside normal ones
     run(0, {32, 72});
+    run(0, {72, 72, 72, 72, 32});   // five services, the most a high-rate channel takes
     run(kRate128, {128, 32});
     run(1, {72, 8, 8});        // 72 fits a 3 x 32 channel when the others are small
     const BroadcastProfile& p = profileById(widthProfileId(2, 2, SignalVariant::Strong));

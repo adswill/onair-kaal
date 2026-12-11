@@ -558,7 +558,7 @@ int main(int argc, char** argv) {
             p.resize(2); p[0].owner = 3;
             CHECK(kaalapp::pictureFor(p, 0) == -1 && kaalapp::pictureFor({}, 0) == -1);
         }
-        CHECK(kaalmRows(1, true).size() == 9 && kaalmRows(2, true).size() == 9 && kaalmRows(5, true).size() == 7);   // 128 and 72 kbit/s are one station
+        CHECK(kaalmRows(1, true).size() == 9 && kaalmRows(2, true).size() == 9 && kaalmRows(5, true).size() == 9 && kaalmRows(6, true).size() == 7);   // 128 and 72 kbit/s go up to five stations
         {   // the link rate: rows the link cannot carry say so (still usable); the one amber line says what is cut and the real minimum rate
             ProfileId widest = ProfileId::Layered2x24;
             for (const auto& r : kaalmRows(8, false)) if (r.widthHz > profileById(widest).widthHz()) widest = r.id;

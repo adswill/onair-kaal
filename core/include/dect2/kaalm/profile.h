@@ -47,20 +47,21 @@ constexpr int kSlowDataSymbols = 59;          // data symbols of a 2.72 s superf
 
 // Width variants: every music rate in a STRONG signal (narrowest channel that works at kStrongTargetDb, full audio) and a WEAK signal
 // OK (wider channel that works at kWeakTargetDb) variant, for 1..kMaxVariantStations stations sharing one channel. Net audio rates per
-// station (kbit/s): 128 and 72 (up to 4 stations) 32 24 16 8 4 2 1. The single station width is derived by the planner from the target SNR
+// station (kbit/s): 128 and 72 (up to 5 stations) 32 24 16 8 4 2 1. The single station width is derived by the planner from the target SNR
 // (variantCarriers); N stations are N times as wide. There is no width cap: every row is available, the OFDM sample rate class
 // (variantSampleRate) is the smallest of 48 / 96 / 192 / 384 / 768 / 1536 kHz (and doubling beyond) that holds the upper band edge.
-// Ids: N = 1: 12 + rateIndex * 2 + variant (12..27); N >= 2: 28 + ((N - 2) * 7 + rateIndex - 1) * 2 + variant (28..125); 128 kbit/s: 126 + variant; 72 / 128 with 2..4 stations: 240..251; the ids 128..239
+// Ids: N = 1: 12 + rateIndex * 2 + variant (12..27); N >= 2: 28 + ((N - 2) * 7 + rateIndex - 1) * 2 + variant (28..125); 128 kbit/s: 126 + variant; 72 / 128 with 2..4 stations: 240..251, with 5 stations: 252..255; the ids 128..239
 // are the runtime many-station profiles (multiSlotId).
 enum class SignalVariant : uint8_t { Strong = 0, Weak = 1 };
 constexpr int kNumWidthRates = 9;
 constexpr int kWidthRates[kNumWidthRates] = {72, 32, 24, 16, 8, 4, 2, 1, 128};   // the index is part of the id: new rates go at the end
 constexpr int kRate128 = 8;
-constexpr int kMaxHighRateStations = 4;     // 72 and 128 kbit/s signals carry up to this many services (ids 240..251, see widthProfileId)
+constexpr int kMaxHighRateStations = 5;     // 72 and 128 kbit/s signals carry up to this many services (ids 240..255, see widthProfileId; no id is left for more)
 constexpr int kMaxVariantStations = 8;
 constexpr double kStrongTargetDb = 18.0;    // receiver-reported SNR a strong signal variant needs (full audio), as narrow as that allows
 constexpr double kWeakTargetDb = 10.0;      // receiver-reported SNR a weak signal variant needs (wider)
 constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v) {
+    if (stations == 5 && (rateIndex == 0 || rateIndex == kRate128)) return (ProfileId)(252 + (rateIndex == kRate128 ? 2 : 0) + (int)v);
     if (stations > 1 && (rateIndex == 0 || rateIndex == kRate128))
         return (ProfileId)(240 + (rateIndex == kRate128 ? 6 : 0) + (stations - 2) * 2 + (int)v);
     return (ProfileId)(rateIndex == kRate128 ? 126 + (int)v : stations == 1 ? 12 + rateIndex * 2 + (int)v : 28 + ((stations - 2) * 7 + rateIndex - 1) * 2 + (int)v);
