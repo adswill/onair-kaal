@@ -65,7 +65,9 @@ constexpr ImVec4 kWarn(1.f, 0.55f, 0.4f, 1.f);
 bool inputStr(const char* label, std::string& v, size_t maxChars, float width) {
     char b[1100];
     snprintf(b, sizeof b, "%s", v.c_str());
-    ImGui::SetNextItemWidth(width);
+    const char* hash = std::strstr(label, "##");
+    const float labelW = ImGui::CalcTextSize(label, hash).x + ImGui::GetStyle().ItemInnerSpacing.x;
+    ImGui::SetNextItemWidth(std::min(width, std::max(40.f, ImGui::GetContentRegionAvail().x - labelW)));
     if (!ImGui::InputText(label, b, std::min(sizeof b, maxChars + 1))) return false;
     v = b;
     return true;
@@ -438,29 +440,29 @@ void drawKaalmTx(AppState& s) {
         if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title); } else sc.nowPlaying.clear();
     }
 
-    // Three tabs for the three jobs (what to play, who you are, how to send it), and Start / Stop always in reach at the bottom.
+    // Three columns for the three jobs (what to play, who you are, how to send it), one scrolling page in a narrow window; Start / Stop always in reach at the bottom.
     const float barH = 108.f;
     ImGui::BeginChild("##txbody", ImVec2(0, std::max(200.f, ImGui::GetContentRegionAvail().y - barH)), false);
-    static int firstTab = std::getenv("ONAIR_KAAL_SUBTAB") ? atoi(std::getenv("ONAIR_KAAL_SUBTAB")) : -1;   // developer: screenshots
-    int want = firstTab; firstTab = -1;
-    if (s.startTab == 1) want = 2;   // --tab 1: the link settings
-    auto sel = [&](int i) { return want == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     static bool askedRadio = false;
-    if (askedRadio) { want = 2; askedRadio = false; }
-    if (ImGui::BeginTabBar("##txtabs")) {
-        if (ImGui::BeginTabItem("Services", nullptr, sel(0))) {
-            ImGui::BeginChild("##txservices");
+    const bool wide = ImGui::GetContentRegionAvail().x >= 1000.f;
+    const float colW = ImGui::GetContentRegionAvail().x;
+    auto column = [&](const char* id, const char* title, float share) {
+        if (wide) { ImGui::BeginChild(id, ImVec2(share > 0 ? colW * share : 0.f, 0), ImGuiChildFlags_Borders); ImGui::PushTextWrapPos(0.f); }
+        ImGui::SeparatorText(title);
+    };
+    auto endColumn = [&](bool more) { if (wide) { ImGui::PopTextWrapPos(); ImGui::EndChild(); if (more) ImGui::SameLine(); } };
+    column("##txservices", "Services", 0.36f);
             ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
         if (ImGui::InputInt("Services", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.profile = (int)kaalmWithStations(k.profile, k.stations); k.sanitize(); }
         ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations);
             ImGui::EndDisabled();
-    if (ImGui::BeginTabBar("##stationTabs")) {
         for (int i = 0; i < k.stations; i++) {
-            char tab[24];
-            snprintf(tab, sizeof tab, "Service %d", i + 1);
-            if (!ImGui::BeginTabItem(tab)) continue;
-            ImGui::BeginChild("##stationBox", ImVec2(0, 0));
+            char head[24];
+            snprintf(head, sizeof head, "Service %d", i + 1);
+            ImGui::PushID(100 + i);
+            ImGui::Spacing();
+            ImGui::SeparatorText(head);
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
             {
                 const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
@@ -529,20 +531,13 @@ void drawKaalmTx(AppState& s) {
                 drawLiveInput(s, i);
             } else {
                 const PlaylistStatus st = liveStatus(i);
-                drawSongs(s.settings.kaalmSlots[i], 2 + i, live(i) ? &st : nullptr, false, 6.f);
+                drawSongs(s.settings.kaalmSlots[i], 2 + i, live(i) ? &st : nullptr, false, k.stations > 1 ? 5.f : 10.f);
             }
             ImGui::PopID();
-            ImGui::EndChild();
-            ImGui::EndTabItem();
+            ImGui::PopID();
         }
-        ImGui::EndTabBar();
-    }
-
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Station", nullptr, sel(1))) {
-            ImGui::BeginChild("##txstation");
+    endColumn(true);
+    column("##txstation", "Station", 0.29f);
             inputStr("Station name", k.stationName, 32, 420);
     {
         char b[1100];
@@ -550,7 +545,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::TextUnformatted("About the station");
         ImGui::SameLine(); ImGui::TextDisabled("Web addresses become links");
         ImGui::PushItemFlag(ImGuiItemFlags_AllowDuplicateId, true);   // the multiline box registers its id twice (frame and child)
-        if (ImGui::InputTextMultiline("##txbio", b, 1001, ImVec2(420, 56))) k.bio = b;
+        if (ImGui::InputTextMultiline("##txbio", b, 1001, ImVec2(std::min(420.f, ImGui::GetContentRegionAvail().x), 56))) k.bio = b;
         ImGui::PopItemFlag();
         if (k.bio.size() > kKaalmBioCarried)
             ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.bio.size());
@@ -567,12 +562,14 @@ void drawKaalmTx(AppState& s) {
         inputStr("Social media", k.social, 100, 420);
         inputStr("Weather", k.weather, 200, 420);
         inputStr("Transmitter position", k.position, 40, 220);
-        ImGui::SameLine(); ImGui::TextDisabled("latitude, longitude");
+        ImGui::TextDisabled("Position is latitude, longitude");
         if (!k.position.empty() && !k.card().hasPosition) ImGui::TextColored(kWarn, "Write it like 25.2048, 55.2708");
         ImGui::TextUnformatted("Show schedule, one per line: 07:00 Morning Show");
         char b[1600];
         snprintf(b, sizeof b, "%s", k.schedule.c_str());
-        if (ImGui::InputTextMultiline("##txschedule", b, sizeof b, ImVec2(420, 90))) k.schedule = b;
+        ImGui::PushItemFlag(ImGuiItemFlags_AllowDuplicateId, true);   // the multiline box registers its id twice (frame and child)
+        if (ImGui::InputTextMultiline("##txschedule", b, sizeof b, ImVec2(std::min(420.f, ImGui::GetContentRegionAvail().x), 90))) k.schedule = b;
+        ImGui::PopItemFlag();
                 ImGui::SeparatorText("Send a file");
             if (ImGui::Button("Choose file...")) { const std::string f = pickDocument(); if (!f.empty()) k.sendFile = f; }
             ImGui::SameLine();
@@ -590,20 +587,17 @@ void drawKaalmTx(AppState& s) {
             ImGui::Checkbox("Use song titles as the now-playing text", &k.titlesAsNowPlaying);
             ImGui::EndDisabled();
             if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Radio", nullptr, sel(2))) {
-            ImGui::BeginChild("##txradio");
+    endColumn(true);
+    column("##txradio", "Radio", 0.f);
+    if (askedRadio) { ImGui::SetScrollHereY(0.f); askedRadio = false; }
     // A. The rate list (the width-variant table for this number of stations; every row stays visible, a row over the width cap is greyed with its reason)
     ImGui::SeparatorText("Quality");
     const bool strong = !kaalmIsVariant(k.profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
     {
         ImGui::BeginDisabled(run);
         int pick = strong ? 0 : 1;
-        const bool changed = ImGui::RadioButton("Strong signal (narrower, needs about 18 dB or more)", &pick, 0);
-        ImGui::SameLine();
-        const bool changed2 = ImGui::RadioButton("Weak signal OK (wider, needs about 10 dB)", &pick, 1);
+        const bool changed = ImGui::RadioButton("Strong signal (narrower, needs 18 dB)", &pick, 0);
+        const bool changed2 = ImGui::RadioButton("Weak signal OK (wider, needs 10 dB)", &pick, 1);
         const std::vector<KaalmRow> rows = kaalmRows(k.stations, pick == 0, s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz);
         if (changed || changed2) {   // the same rate in the other variant
             const auto& cur = kaalmIsVariant(k.profile) ? dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile) : dect2::kaalm::profileById(dect2::kaalm::widthProfileId(1, 2, dect2::kaalm::SignalVariant::Strong));
@@ -661,11 +655,7 @@ void drawKaalmTx(AppState& s) {
                 ImGui::SeparatorText("Sweep ID and voice and data mode");
                 drawVoiceData(s);
             }
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
+    endColumn(false);
     ImGui::EndChild();
 
     ImGui::Separator();

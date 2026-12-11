@@ -312,13 +312,10 @@ void drawRxPanel(kaalapp::AppState& a) {
         ImGui::EndChild();
         ImGui::SameLine();
     }
-    ImGui::BeginChild("##rxmain", ImVec2(0, bodyH), false);
-    static int firstTab = std::getenv("ONAIR_KAAL_SUBTAB") ? atoi(std::getenv("ONAIR_KAAL_SUBTAB")) : -1;   // developer: screenshots
-    const int want = firstTab; firstTab = -1;
-    auto sel = [&](int i) { return want == i ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
-    if (ImGui::BeginTabBar("##rxtabs")) {
-        if (ImGui::BeginTabItem("Now playing", nullptr, sel(0))) {
-            ImGui::Spacing();
+    // now playing in the middle, station info and the signal beside it; one scrolling page in a narrow window
+    const bool wide = pageW >= 1000.f;
+    ImGui::BeginChild("##rxmain", ImVec2(wide ? ImGui::GetContentRegionAvail().x * 0.60f : 0.f, bodyH), false);
+    {
             if (searching) {   // nothing locked yet: say what to do and show where the signals are
                 ImGui::PushFont(nullptr, 22.f);
                 ImGui::TextUnformatted(!on ? "Press Connect to start listening" : r.view.status.empty() ? "Searching..." : r.view.status.c_str());
@@ -334,24 +331,23 @@ void drawRxPanel(kaalapp::AppState& a) {
                 kaalapp::drawOnAir(r.view, io, oo);
                 if (oo.pickStation >= 0) applyPick(oo.pickStation, oo.pickStationId);
             }
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Station info", nullptr, sel(1))) {
-            ImGui::Spacing();
+    }
+    if (wide) { ImGui::EndChild(); ImGui::SameLine(); ImGui::BeginChild("##rxside", ImVec2(0, bodyH), ImGuiChildFlags_Borders); ImGui::PushTextWrapPos(0.f); }
+    if (!searching) {
+        ImGui::SeparatorText("Station info");
             kaalapp::drawStationTab(r.view);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Signal", nullptr, sel(2))) {
-            ImGui::Spacing();
-            { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, 220.f); }
+    }
+    {
+        ImGui::SeparatorText("Signal");
+        if (!searching) { KAAL_PERF("rx spectrum+waterfall"); spectrumAndWaterfall(r, a, 220.f); }
             ImGui::SeparatorText("Radio");
     {   // gain and frequency error: always visible, one compact line (the rest of the radio settings stay folded)
         ImGui::SetNextItemWidth(150);
         if (ImGui::SliderFloat("Gain (dB)", &r.gain, 0.f, 50.f, "%.1f") && on) { std::string e; r.in.setGain(r.gain, e); }
-        ImGui::SameLine(0, 16); ImGui::SetNextItemWidth(70);
+        ImGui::SetNextItemWidth(70);
         if (ImGui::InputFloat("ppm", &r.ppm, 0, 0, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue) && on) { std::string e; r.in.setPpm(r.ppm, e); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Frequency error of the radio, in parts per million");
-        ImGui::SameLine(0, 16); ImGui::SetNextItemWidth(120);
+        ImGui::SetNextItemWidth(120);
         static const double kRates[] = {250e3, 300e3, 960e3, 1.024e6, 1.4e6, 1.8e6, 2.048e6, 2.4e6};
         auto rateText = [](double hz) { char t[32]; if (hz < 1e6) snprintf(t, sizeof t, "%.0f kS/s", hz / 1e3); else snprintf(t, sizeof t, "%.3g MS/s", hz / 1e6); return std::string(t); };
         double want = rs.sampleRateHz;
@@ -383,7 +379,7 @@ void drawRxPanel(kaalapp::AppState& a) {
             for (int i = 0; i < 3; i++) if (ImGui::Selectable(ds[i], rs.directSampling == i)) { rs.directSampling = i; changed = true; }
             ImGui::EndCombo();
         }
-        ImGui::SameLine(); ImGui::SetNextItemWidth(110);
+        ImGui::SetNextItemWidth(110);
         ImGui::BeginDisabled(rs.directSampling != 0);
         if (ImGui::InputDouble("Converter offset (MHz)", &rs.upconverterMhz, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) changed = true;
         ImGui::EndDisabled();
@@ -411,10 +407,8 @@ void drawRxPanel(kaalapp::AppState& a) {
         } else ImGui::TextDisabled("Appears when a signal is locked.");
     }
 
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
     }
+    if (wide) ImGui::PopTextWrapPos();
     ImGui::EndChild();
 
     ImGui::Separator();
