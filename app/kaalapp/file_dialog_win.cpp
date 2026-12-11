@@ -6,6 +6,7 @@
 #include "file_dialog_images.h"
 #include <windows.h>
 #include <shobjidl.h>
+#include <thread>
 
 namespace kaalapp {
 namespace {
@@ -27,7 +28,7 @@ std::string itemPath(IShellItem* item) {
 
 enum class Kind { Open, OpenMany, Folder, Save };
 
-std::vector<std::string> show(Kind kind, const wchar_t* title, const wchar_t* typeName, const wchar_t* pattern) {
+std::vector<std::string> showHere(Kind kind, const wchar_t* title, const wchar_t* typeName, const wchar_t* pattern, HWND owner) {
     std::vector<std::string> out;
     const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     IFileDialog* d = nullptr;
@@ -45,7 +46,7 @@ std::vector<std::string> show(Kind kind, const wchar_t* title, const wchar_t* ty
             d->SetFileTypes(2, types);
         }
         if (kind == Kind::Save) { d->SetFileName(L"playlist.m3u8"); d->SetDefaultExtension(L"m3u8"); }
-        if (SUCCEEDED(d->Show(GetActiveWindow()))) {
+        if (SUCCEEDED(d->Show(owner))) {
             if (kind == Kind::OpenMany) {
                 IFileOpenDialog* od = nullptr;
                 IShellItemArray* all = nullptr;
@@ -67,6 +68,22 @@ std::vector<std::string> show(Kind kind, const wchar_t* title, const wchar_t* ty
         d->Release();
     }
     if (SUCCEEDED(init)) CoUninitialize();
+    return out;
+}
+
+// The panel runs on a thread of its own. It needs a single-threaded COM apartment, and the window's thread may already be multithreaded
+// (the audio library sets that), where the panel stops responding. Meanwhile this thread keeps answering the window's messages.
+std::vector<std::string> show(Kind kind, const wchar_t* title, const wchar_t* typeName, const wchar_t* pattern) {
+    const HWND owner = GetActiveWindow();
+    const HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::vector<std::string> out;
+    std::thread t([&] { out = showHere(kind, title, typeName, pattern, owner); SetEvent(done); });
+    while (MsgWaitForMultipleObjects(1, &done, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1) {
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+    }
+    t.join();
+    CloseHandle(done);
     return out;
 }
 
