@@ -101,7 +101,10 @@ struct AmLane {
         if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(4800); }
         out->setVolume(volume);
         out->setMuted(muted);
-        if (out->bufferedFrames() > 48000 / 2) out->flush();   // a live analog signal: keep the delay short
+        // A live analog signal: keep the delay short. AudioOut waits for 0.8 s before it plays again after a pause, which this lane, flushing
+        // at 0.5 s, never reaches: after the first hiccup the sound stayed off while the view said Locked, Stereo. Resume at 0.1 s instead.
+        out->setStartThreshold(4800);
+        if (out->bufferedFrames() > 48000 / 2) out->flush();
         tmp.resize(lr.size());
         for (size_t i = 0; i < lr.size(); i++) tmp[i] = std::max(-1.f, std::min(1.f, lr[i]));
         out->write(tmp.data(), (int)frames);
