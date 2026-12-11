@@ -28,6 +28,7 @@ struct SlotRx {
     DataUnpacker unpack;               // a data service
     std::vector<std::vector<uint8_t>> messages;
     int rate = 0, layers = 0;          // what the decoder was built for
+    bool newer = false;                // ... the 1.5 codec
     std::vector<uint8_t> payload;      // of the last superframe
     std::vector<uint8_t> okByte;       // per payload byte: its level converged
 };
@@ -140,13 +141,20 @@ struct KaalmReceiver::Impl {
         const int G = p.groupsPerSuperframe();
         const int rate = canShareRates(p) && sr.haveCtl ? sr.ctl.rate : 0;
         if (rate > kNumWidthRates) return;
-        const int chans = sr.haveCtl ? sr.ctl.audioChannels & ~kDataServiceFlag : 0;
-        if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate)) {
+        const int chans = sr.haveCtl ? sr.ctl.audioChannels & ~(kDataServiceFlag | kNewCodecFlag) : 0;
+        const bool newer = sr.haveCtl && !p.autoLayers && (sr.ctl.audioChannels & kNewCodecFlag) != 0;
+        if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate || newer != sr.newer)) {
+            sr.newer = newer;
             sr.channels = chans;
             sr.rate = rate;
             const BroadcastProfile& cp = rate ? rateProfile(p, rate - 1) : p;
             sr.layers = cp.audioLayers;
-            sr.dec.reset(new Decoder(codecConfigFor(cp, sr.channels)));
+            Config cc = codecConfigFor(cp, sr.channels);
+            if (newer) {
+                cc.version = 2;
+                cc.shareGroups = G;
+            }
+            sr.dec.reset(new Decoder(cc));
             sr.pi = profileInfo(codecConfigFor(cp, sr.channels));
         }
         if (!sr.dec) return;   // channel layout not known yet: nothing can be decoded
@@ -350,7 +358,7 @@ int KaalmReceiver::audioChannels(int slot) const {
     const auto& s = p_->slotAt(slot);
     if (s.channels) return s.channels;
     // a station that is not being played: its control block says it all the same
-    const int c = s.haveCtl ? s.ctl.audioChannels & ~kDataServiceFlag : 0;
+    const int c = s.haveCtl ? s.ctl.audioChannels & ~(kDataServiceFlag | kNewCodecFlag) : 0;
     return c == 1 || c == 2 ? c : 0;
 }
 StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }

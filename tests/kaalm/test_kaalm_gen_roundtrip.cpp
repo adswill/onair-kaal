@@ -6,6 +6,7 @@
 //     random carrier offset and frame position: every codeword must decode.
 //  2. All levels of slot 0 and slot 1 over a clean channel (30 dB) with cancellation of lower levels: payload bytes equal the generator's.
 // KAALM_FRAMES=n sets the superframes per point of test 1 (default 3).
+#include "dect2/kaalm/data_stream.h"
 #include "dect2/kaalm/generator.h"
 #include "hf_channel.h"
 #include <cstdio>
@@ -110,7 +111,7 @@ int main() {
                 }
                 ControlBlock cb;
                 CHECK(ControlBlock::unpack(payload.data(), cb) && cb.slot == s && cb.slotName == (s ? "Radio Two" : "Radio One") &&
-                          cb.audioChannels == (s ? 1 : 2), "slot %d control block", s);
+                          (cb.audioChannels & ~kNewCodecFlag) == (s ? 1 : 2), "slot %d control block", s);
             }
         }
     }

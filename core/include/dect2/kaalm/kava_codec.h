@@ -30,6 +30,8 @@ struct Config {
     int bandLimit = 0;         // > 0: only the first bandLimit bands exist
     bool voiceCore = false;
     bool longBlocks = false;
+    int version = 0;       // 2: the 1.5 bit stream
+    int shareGroups = 0;   // version 2: this many groups share their bytes and decode together
 };
 
 inline kava_music_config toKava(const Config& c) {
@@ -44,6 +46,8 @@ inline kava_music_config toKava(const Config& c) {
     k.band_limit = c.bandLimit;
     k.voice_core = c.voiceCore;
     k.long_blocks = c.longBlocks;
+    k.version = c.version;
+    k.share_groups = c.shareGroups;
     return k;
 }
 inline Config fromKava(const kava_music_config& k) {
@@ -57,6 +61,8 @@ inline Config fromKava(const kava_music_config& k) {
     c.bandLimit = k.band_limit;
     c.voiceCore = k.voice_core != 0;
     c.longBlocks = k.long_blocks != 0;
+    c.version = k.version;
+    c.shareGroups = k.share_groups;
     return c;
 }
 

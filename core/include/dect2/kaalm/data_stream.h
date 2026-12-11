@@ -15,6 +15,7 @@
 namespace dect2::kaalm {
 
 constexpr uint8_t kDataServiceFlag = 0x80;   // in ControlBlock::audioChannels
+constexpr uint8_t kNewCodecFlag = 0x40;      // in ControlBlock::audioChannels: the audio is KAVA version 2 (from 1.5). Without it, version 0.
 constexpr size_t kDataBlock = 128, kDataBlockPayload = kDataBlock - 6;
 constexpr size_t kDataMaxMessage = 8192;
 

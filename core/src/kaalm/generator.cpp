@@ -13,6 +13,14 @@
 
 namespace dect2::kaalm {
 
+namespace {
+// The 1.5 codec is used from 8 kbit/s up (a base layer of 40 bytes or more): below that, the packet lengths it has to send cost too much.
+// The very narrow profiles with a compact control block could not announce it either.
+bool newCodec(const BroadcastProfile& p, const Config& c) {
+    return !p.autoLayers && p.audioLayers > 0 && p.groupsPerSuperframe() <= 128 && profileInfo(c).layerBytes[0] >= 40;
+}
+}  // namespace
+
 struct Generator::SlotState {
     std::shared_ptr<DataPacker> data;
     int channels = 2;
@@ -157,7 +165,12 @@ void Generator::prepare() {
                     pcm.resize(pcm.size() / 2);
                 }
                 pcm.resize((size_t)G * 1920 * st.channels, 0.f);   // 40 ms = 1920 frames at 48 kHz
-                Encoder enc(codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels));
+                Config cc = codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels);
+                if (newCodec(p_, cc)) {   // a superframe's groups share their bytes
+                    cc.version = 2;
+                    cc.shareGroups = p_.groupsPerSuperframe();
+                }
+                Encoder enc(cc);
                 st.groups = enc.encode(pcm);
                 st.groups.resize((size_t)G, std::vector<Packet>(st.layers));
                 for (auto& g : st.groups) g.resize((size_t)st.layers);
@@ -179,7 +192,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slots = (uint8_t)p_.slots;
     cb.audioLayers = (uint8_t)st.layers;
     cb.rate = (uint8_t)st.rate;
-    cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0));
+    cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : p_.audioLayers > 0 && newCodec(p_, codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels)) ? kNewCodecFlag : 0));
     cb.superframe = (uint32_t)gsf;
     cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
     cb.slotName = in_[slot].name;
