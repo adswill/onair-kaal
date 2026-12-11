@@ -103,6 +103,7 @@ struct AmLane {
         if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(4800); }
         out->setVolume(volume);
         out->setMuted(muted);
+        out->setStartThreshold(4800);   // AudioOut otherwise waits for 0.8 s after a pause, which flushing at 0.5 s never reaches: silence
         if (out->bufferedFrames() > 48000 / 2) out->flush();   // a live analog signal: keep the delay short
         tmp.resize(lr.size());
         for (size_t i = 0; i < lr.size(); i++) tmp[i] = std::max(-1.f, std::min(1.f, lr[i]));
@@ -208,6 +209,7 @@ struct FmLane {
         if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(4800); }
         out->setVolume(volume);
         out->setMuted(muted);
+        out->setStartThreshold(4800);   // AudioOut otherwise waits for 0.8 s after a pause, which flushing at 0.5 s never reaches: silence
         if (out->bufferedFrames() > 48000 / 2) out->flush();
         tmp.resize(lr.size());
         for (size_t i = 0; i < lr.size(); i++) tmp[i] = std::max(-1.f, std::min(1.f, lr[i]));
