@@ -35,7 +35,7 @@ endif()
 # The fast lane builds only this (.github/workflows/quick.yml): the program, so every source still compiles, and the tests labelled quick.
 add_custom_target(kaal_quick)
 add_dependencies(kaal_quick ${KAAL_QUICK_TARGETS})
-foreach(t onair-kaal test_kaalm_cellcount)
+foreach(t onair-kaal test_kaalm_cellcount test_kaalm_stoponfail)
   if(TARGET ${t})
     add_dependencies(kaal_quick ${t})
   endif()

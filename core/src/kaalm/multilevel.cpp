@@ -250,6 +250,7 @@ SlotDecode decodeSlotLevels(const MultilevelMapper& m, const OfdmFrame& fr0, int
         r.ok[l] = r.lv[l].allOk();
         r.levelsRun = l + 1;
         lowerOk = lowerOk && r.ok[l];
+        if (!lowerOk && opt.stopOnFail) break;
         lower.push_back(r.lv[l].hardBits);
         if (lowerOk && l + 1 < maxLevel && refine && r.aidedPassesUsed < opt.aidedPasses) {
             OfdmAid aid;

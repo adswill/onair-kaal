@@ -86,6 +86,8 @@ struct SlotDecodeOptions {
     int aidedPasses = 1;          // after a decoded level re-estimate the channel with the decoded cells as extra pilots (0 = never)
     float aidConfidence = 0.2f;   // see MultilevelMapper::knownCells
     int timeHalf = 2, freqHalf = 4;
+    bool stopOnFail = false;      // stop after the first level that fails (a lock that has not shown a control block yet: on noise
+                                  // every level would otherwise run the LDPC decoder to its iteration limit for nothing)
 };
 struct SlotDecode {
     MultilevelMapper::LevelDecode lv[kMaxLevels];

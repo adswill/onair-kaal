@@ -87,6 +87,7 @@ struct KaalmReceiver::Impl {
         const int maxLevel = full ? nl : 1;
         SlotDecodeOptions opt;
         opt.aidedPasses = full ? aidedPasses : 0;
+        opt.stopOnFail = !decoding;   // no control block since the lock: likely noise, stop at the first failed level
         const SlotDecode sd = decodeSlotLevels(sr.mapper, sf.frame, maxLevel, opt,
                                                [&](const OfdmAid& aid) { return stream->refine(sf, aid); });
         std::vector<uint8_t> payload;
