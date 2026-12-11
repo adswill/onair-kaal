@@ -4,6 +4,7 @@
 #include "kaal_fm.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <deque>
 #include <mutex>
@@ -128,6 +129,57 @@ template <typename T> struct Hist {
     void clear() { std::fill(buf.begin(), buf.end(), T(0)); pos = 0; }
 };
 
+// float dot product in 4-wide vectors (SSE on x86, NEON on ARM; GCC and Clang): the filters' inner loop
+typedef float V4 __attribute__((vector_size(16)));
+inline float dot(const float* a, const float* b, int n) {
+    V4 s0 = {0, 0, 0, 0}, s1 = s0;
+    int k = 0;
+    for (; k + 8 <= n; k += 8) {
+        V4 a0, a1, b0, b1;
+        std::memcpy(&a0, a + k, 16); std::memcpy(&a1, a + k + 4, 16); std::memcpy(&b0, b + k, 16); std::memcpy(&b1, b + k + 4, 16);
+        s0 += a0 * b0; s1 += a1 * b1;
+    }
+    const V4 v = s0 + s1;
+    float r = v[0] + v[1] + v[2] + v[3];
+    for (; k < n; k++) r += a[k] * b[k];
+    return r;
+}
+// the 48 kHz -> 912 kHz prototype as kUp phases, each reversed to run against a window oldest first, times kUp
+const std::vector<float>& polyRev() {
+    static const std::vector<float> t = [] {
+        std::vector<float> v((size_t)kUp * kPolyTaps);
+        for (int ph = 0; ph < kUp; ph++)
+            for (int j = 0; j < kPolyTaps; j++) v[(size_t)(ph * kPolyTaps + j)] = (float)(proto()[(size_t)(ph + kUp * (kPolyTaps - 1 - j))] * kUp);
+        return v;
+    }();
+    return t;
+}
+// the side blocks' own 48 -> 456 kHz filter (via 912 kHz): a block is only +-9.5 kHz wide, so 12 taps a phase do (flat to 14 kHz,
+// 80 dB down from 34 kHz: the first image starts at 38.5 kHz), against the FM part's 96
+constexpr int kSideTaps = 12;
+const std::vector<float>& sidePolyRev() {
+    static const std::vector<float> t = [] {
+        const std::vector<double> h = kaiserLowpass(24000, kFa * kSideUp, kSideUp * kSideTaps, 8.0, 1.0);
+        std::vector<float> v((size_t)kSideUp * kSideTaps);
+        for (int ph = 0; ph < kSideUp; ph++)
+            for (int j = 0; j < kSideTaps; j++) v[(size_t)(ph * kSideTaps + j)] = (float)(h[(size_t)(ph + kSideUp * (kSideTaps - 1 - j))] * kSideUp);
+        return v;
+    }();
+    return t;
+}
+// cos and sin of a 32-bit phase (2^32 = one turn): a 4096-entry table, linearly interpolated (error under 4e-7)
+struct SinCos {
+    static constexpr int kBits = 12, kN = 1 << kBits;
+    float c[kN + 1], s[kN + 1];
+    SinCos() { for (int i = 0; i <= kN; i++) { c[i] = (float)std::cos(2 * kPi * i / kN); s[i] = (float)std::sin(2 * kPi * i / kN); } }
+    void at(uint32_t ph, float& co, float& si) const {
+        const uint32_t i = ph >> (32 - kBits);
+        const float f = (float)(ph & ((1u << (32 - kBits)) - 1)) * (1.0f / (float)(1u << (32 - kBits)));
+        co = c[i] + f * (c[i + 1] - c[i]); si = s[i] + f * (s[i + 1] - s[i]);
+    }
+};
+const SinCos& sinCos() { static const SinCos t; return t; }
+
 // ---- RDS (IEC 62106)
 constexpr uint16_t kOffA = 0x0FC, kOffB = 0x198, kOffC = 0x168, kOffC2 = 0x350, kOffD = 0x1B4;
 uint16_t rdsCheck(uint16_t info) {   // info x^10 mod g(x) = x^10 + x^8 + x^7 + x^5 + x^4 + x^3 + 1
@@ -157,24 +209,32 @@ struct KaalFmModulator::Impl {
     unsigned sides;
     struct SideTx {   // one sideband block: stairs, 48 -> 456 kHz, moved to its offset, queued for the FM part's outputs
         bool left;
-        Hist<std::complex<double>> stairH{kStairTaps}, in{kPolyTaps};
+        Hist<float> stI{kStairTaps}, stQ{kStairTaps}, inI{kSideTaps}, inQ{kSideTaps};
+        std::vector<float> sRe, sIm;                 // the stairs, reversed (oldest first)
+        std::vector<std::complex<float>> lo;         // the carrier at its offset, times the block's gain
         int ph = 0, car = 0;
-        std::deque<std::complex<double>> q;
-        void clear() { stairH.clear(); in.clear(); ph = 0; car = 0; q.assign(2, 0.0); }   // two ahead: never short of the FM part
+        std::deque<std::complex<float>> q;
+        void clear() {
+            stI.clear(); stQ.clear(); inI.clear(); inQ.clear(); ph = 0; car = 0; q.assign(2, 0.f);   // two ahead: never short of the FM part
+            if (sRe.empty()) {
+                const auto& hs = stairs(left);
+                for (int j = 0; j < kStairTaps; j++) { sRe.push_back((float)hs[(size_t)(kStairTaps - 1 - j)].real()); sIm.push_back((float)hs[(size_t)(kStairTaps - 1 - j)].imag()); }
+                for (int i = 0; i < kSideCycle; i++) { const std::complex<double> c = left ? std::conj(sideCarrier()[i]) : sideCarrier()[i]; lo.push_back(std::complex<float>(c * kSideGain)); }
+            }
+        }
         // the 456 kHz samples of one 48 kHz input (9 or 10)
         void frame(const dect2::cf32* b) {
-            const std::complex<double>* ws = stairH.push(b ? std::complex<double>(b->real(), b->imag()) : 0.0);
-            std::complex<double> x = 0;
-            const auto& hs = stairs(left);
-            for (int k = 0; k < kStairTaps; k++) x += hs[(size_t)k] * ws[kStairTaps - 1 - k];
-            const std::complex<double>* w = in.push(x);
-            const std::vector<double>& h = proto();
+            const float* wi = stI.push(b ? b->real() : 0.f);
+            const float* wq = stQ.push(b ? b->imag() : 0.f);
+            const float xr = dot(sRe.data(), wi, kStairTaps) - dot(sIm.data(), wq, kStairTaps);
+            const float xi = dot(sRe.data(), wq, kStairTaps) + dot(sIm.data(), wi, kStairTaps);
+            const float* ui = inI.push(xr);
+            const float* uq = inQ.push(xi);
+            const float* h = sidePolyRev().data();
             for (; ph < kSideUp; ph += kSideDown) {
-                std::complex<double> y = 0;
-                for (int k = 0; k < kPolyTaps; k++) y += h[(size_t)(ph + kSideUp * k)] * w[kPolyTaps - 1 - k];
-                const std::complex<double> lo = left ? std::conj(sideCarrier()[car]) : sideCarrier()[car];
-                q.push_back(y * (double)kSideUp * kSideGain * lo);
-                car = (car + 1) % kSideCycle;
+                const float* hp = h + (size_t)ph * kSideTaps;
+                q.push_back(std::complex<float>(dot(hp, ui, kSideTaps), dot(hp, uq, kSideTaps)) * lo[(size_t)car]);
+                if (++car == kSideCycle) car = 0;
             }
             ph -= kSideUp;
         }
@@ -185,7 +245,7 @@ struct KaalFmModulator::Impl {
     Smooth exRefPw, exPw;
     Emphasis pre[2], preSide;
     // 48 -> 228 kHz
-    Hist<double> inL{kPolyTaps}, inR{kPolyTaps};
+    Hist<float> inL{kPolyTaps}, inR{kPolyTaps};
     int nextPh = 0;
     // the lookahead limiter at 228 kHz on max(|L|, |R|): gain from a running minimum over 2 n, averaged over n; the programme delayed 1.5 n
     static constexpr int kLook = 456;
@@ -208,16 +268,20 @@ struct KaalFmModulator::Impl {
     double diff = 1;
     uint64_t group = 0, rtSent = 0;
     // 228 -> 456 kHz and the channel filter
-    std::vector<double> hI, hC;
-    Hist<double> mpxH{(kInterpTaps + 1) / 2};
-    Hist<std::complex<double>> chan{kChanTaps};
-    double fmPh = 0;
+    std::vector<float> iRev[2], hCf;   // 228 -> 456 kHz by phase (reversed, oldest first) and the channel filter
+    Hist<float> mpxH{(kInterpTaps + 1) / 2};
+    Hist<float> chI{kChanTaps}, chQ{kChanTaps};
+    uint32_t fmPh = 0;
     Hist<float> lagMpx{kMpxDelay + 1}, lagMono{kMpxDelay + 1};
     std::vector<float> lastMpx, lastMono;
 
     Impl(double us, unsigned sd) : emphasisUs(us), sides(sd) {
-        hI = kaiserLowpass(90000, kKaalFmRate, kInterpTaps, 8.0, 2.0);
-        hC = kaiserLowpass(104000, kKaalFmRate, kChanTaps, 8.0, 1.0);
+        const std::vector<double> hI = kaiserLowpass(90000, kKaalFmRate, kInterpTaps, 8.0, 2.0);
+        const std::vector<double> hC = kaiserLowpass(104000, kKaalFmRate, kChanTaps, 8.0, kKaalFmOutScale);
+        const int nw = (kInterpTaps + 1) / 2;
+        for (int ph = 0; ph < 2; ph++)
+            for (int j = 0; j < nw; j++) { const int k = nw - 1 - j; iRev[ph].push_back(ph + 2 * k < kInterpTaps ? (float)hI[(size_t)(ph + 2 * k)] : 0.f); }
+        for (double v : hC) hCf.push_back((float)v);
         // the biphase symbol: +h half a bit early, -h half a bit late, centred in a table 6 bits long; scaled so no bit pattern exceeds 1
         rdsW.resize((size_t)kBitSamples * kRdsSpan);
         const double td = 1 / kKaalFmRdsBaud;
@@ -251,7 +315,7 @@ struct KaalFmModulator::Impl {
         minQ.clear(); std::fill(avgBuf.begin(), avgBuf.end(), 1.0); avgSum = kLook; avgPos = 0;
         std::fill(delL.begin(), delL.end(), 0.0); std::fill(delR.begin(), delR.end(), 0.0); delPos = 0; t = 0; pilotPh = 0;
         bits.clear(); bitPos = 0; bitPh = 0; for (double& v : sym) v = 0; diff = 1; group = 0; rtSent = 0;
-        mpxH.clear(); chan.clear(); fmPh = 0; lagMpx.clear(); lagMono.clear();
+        mpxH.clear(); chI.clear(); chQ.clear(); fmPh = 0; lagMpx.clear(); lagMono.clear();
     }
 
     // one stereo frame of the broadcast processing at 48 kHz, pre-emphasised
@@ -343,36 +407,35 @@ struct KaalFmModulator::Impl {
         mpx = std::max(-1.0, std::min(1.0, mpx));
         lastMpx.push_back(lagMpx.push((float)mpx)[0]);
         lastMono.push_back(lagMono.push((float)M)[0]);
-        const double* w = mpxH.push(mpx);   // (kInterpTaps + 1) / 2 = 32 MPX samples, oldest first
-        const int nw = (kInterpTaps + 1) / 2;
+        const float* w = mpxH.push((float)mpx);   // (kInterpTaps + 1) / 2 = 32 MPX samples, oldest first
+        static const double kTurn = 4294967296.0 * kKaalFmDeviationHz / kKaalFmRate;   // phase step (2^32 a turn) per unit of MPX
         for (int ph = 0; ph < 2; ph++) {
-            double y = 0;   // zero-stuffed output 2 j + ph - 1 ... the newest input sits at tap ph
-            for (int k = 0; ph + 2 * k < kInterpTaps; k++) y += hI[(size_t)(ph + 2 * k)] * w[nw - 1 - k];
-            fmPh = std::remainder(fmPh + 2 * kPi * kKaalFmDeviationHz / kKaalFmRate * y, 2 * kPi);
-            const std::complex<double>* c = chan.push(std::polar(1.0, fmPh));
-            std::complex<double> z = 0;
-            for (int k = 0; k < kChanTaps; k++) z += hC[(size_t)k] * c[k];
-            z *= kKaalFmOutScale;
+            const float y = dot(iRev[ph].data(), w, (kInterpTaps + 1) / 2);   // zero-stuffed output: the newest input sits at tap ph
+            fmPh += (uint32_t)(int32_t)std::lrint((double)y * kTurn);
+            float co, si;
+            sinCos().at(fmPh, co, si);
+            const float* ci = chI.push(co);
+            const float* cq = chQ.push(si);
+            std::complex<float> z(dot(hCf.data(), ci, kChanTaps), dot(hCf.data(), cq, kChanTaps));   // symmetric taps: no reversal needed
             for (int k = 0; k < 2; k++) if (sides & (1u << k) && !side[k].q.empty()) { z += side[k].q.front(); side[k].q.pop_front(); }
-            out.emplace_back((float)z.real(), (float)z.imag());
+            out.emplace_back(z.real(), z.imag());
         }
     }
 
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* c, const dect2::cf32* d) {
         lastMpx.clear(); lastMono.clear();
         out.reserve(out.size() + frames * 10);
-        const std::vector<double>& h = proto();
+        const float* h = polyRev().data();
         for (size_t i = 0; i < frames; i++) {
             double L, R;
             processFrame(lr[2 * i], lr[2 * i + 1], L, R);
             if (sides & kKaalFmSideC) side[0].frame(c ? c + i : nullptr);
             if (sides & kKaalFmSideD) side[1].frame(d ? d + i : nullptr);
-            const double* wl = inL.push(L);
-            const double* wr = inR.push(R);
+            const float* wl = inL.push((float)L);
+            const float* wr = inR.push((float)R);
             for (; nextPh < kUp; nextPh += kDown) {
-                double yl = 0, yr = 0;
-                for (int k = 0; k < kPolyTaps; k++) { const double c = h[(size_t)(nextPh + kUp * k)]; yl += c * wl[kPolyTaps - 1 - k]; yr += c * wr[kPolyTaps - 1 - k]; }
-                mpxSample(yl * kUp, yr * kUp, out);
+                const float* hp = h + (size_t)nextPh * kPolyTaps;
+                mpxSample(dot(hp, wl, kPolyTaps), dot(hp, wr, kPolyTaps), out);
             }
             nextPh -= kUp;
         }
