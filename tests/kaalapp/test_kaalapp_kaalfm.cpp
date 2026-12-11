@@ -334,7 +334,9 @@ static std::vector<dect2::cf32> txWav(bool sides, double seconds) {
     tx.stop();
     std::ifstream f(path, std::ios::binary);
     std::vector<char> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    std::filesystem::remove_all(dir);
+    f.close();   // Windows will not delete a folder with an open file in it
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
     uint16_t ch = 0; uint32_t rate = 0, data = 0;
     if (b.size() >= 44) { std::memcpy(&ch, &b[22], 2); std::memcpy(&rate, &b[24], 4); std::memcpy(&data, &b[40], 4); }
     const double len = data / 4.0 / rate;
