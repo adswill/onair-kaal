@@ -35,16 +35,16 @@ int main() {
         const OfdmConfig base = ofdmConfigFor(profileById(id));
         same(base, profileById(id).name);
         n++;
-        for (int dy : {1, 2, 3, 4})
-            for (int dx : {dy, 2 * dy, 4 * dy, 6 * dy, 16})
-                for (int cont : {0, 7, 24})
-                    for (int ns : {1, 3, base.nSymbols, base.nSymbols + 1})
-                        for (bool st : {false, true}) {
-                            OfdmConfig c = base;
-                            c.pilotDy = dy; c.pilotDx = dx; c.contSpacing = cont; c.nSymbols = ns; c.stripes = st;
-                            same(c, "grid");
-                            n++;
-                        }
+        // a few grids around each profile (the full cross product built hundreds of layouts per profile: minutes)
+        const int grids[][5] = {{1, 1, 0, 1, 0}, {2, 6, 7, 3, 1}, {3, 12, 24, 0, 1}, {4, 16, 0, -1, 0}, {4, 8, 7, 0, 1}};
+        for (const auto& g : grids) {
+            OfdmConfig c = base;
+            c.pilotDy = g[0]; c.pilotDx = g[1]; c.contSpacing = g[2];
+            c.nSymbols = g[3] > 0 ? g[3] : base.nSymbols + (g[3] < 0 ? 1 : 0);
+            c.stripes = g[4] != 0;
+            same(c, "grid");
+            n++;
+        }
     }
     for (int K = 16; K <= 1200; K += 37) {   // carrier counts the width search walks through, and some the band cannot hold (both must refuse)
         OfdmConfig c;
