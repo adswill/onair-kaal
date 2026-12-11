@@ -3,6 +3,7 @@
 // KAAL-AM and plain USB: the broadcast processing, the modulator and the KAAL receiver's demodulator (layout in kaal_am.h).
 #include "kaal_am.h"
 #include <algorithm>
+#include <atomic>
 #include <bitset>
 #include <cmath>
 #include <ctime>
@@ -136,6 +137,39 @@ std::vector<uint8_t> textFrame(uint8_t type, const std::string& payload) {
     return f;
 }
 
+// ---- the waterfall label: "<- USB EXTENSION" in 5 x 7 pixel letters, read top to bottom on a waterfall whose newest row is on top
+const char* glyph(char ch) {   // 7 rows of 5, top row first
+    switch (ch) {
+    case '<': return "...#...#...#...#####.#.....#.....#.";
+    case 'U': return "#...##...##...##...##...##...#.###.";
+    case 'S': return ".#####....#.....###.....#....#####.";
+    case 'B': return "####.#...##...#####.#...##...#####.";
+    case 'E': return "######....#....####.#....#....#####";
+    case 'X': return "#...##...#.#.#...#...#.#.#...##...#";
+    case 'T': return "#####..#....#....#....#....#....#..";
+    case 'N': return "#...###..##.#.##..###...##...##...#";
+    case 'I': return ".###...#....#....#....#....#...###.";
+    case 'O': return ".###.#...##...##...##...##...#.###.";
+    default: return nullptr;
+    }
+}
+std::vector<std::string> labelRows() {   // top to bottom
+    std::vector<std::string> r;
+    const std::string text = "<USB EXTENSION";
+    for (size_t i = 0; i < text.size(); i++) {
+        const char* g = glyph(text[i]);
+        if (!g) { r.insert(r.end(), 3, "....."); continue; }   // the word gap: 3 + 2 rows
+        if (i) r.insert(r.end(), text[i - 1] == '<' ? 3 : 2, ".....");
+        for (int y = 0; y < 7; y++) r.emplace_back(g + 5 * y, 5);
+    }
+    r.insert(r.end(), 7, ".....");   // before the next arrow
+    return r;
+}
+constexpr int kLabelCols = 5, kLabelTones = 32;                         // 32 tones a pixel, 20 Hz apart
+constexpr int kLabelRow = (int)(kKaalAmLabelRowSec * kFs + 0.5);        // 4800 samples a pixel row
+constexpr int kLabelPeriod = 4800;                                      // the tones sit on odd multiples of 10 Hz: they repeat every 0.1 s
+constexpr int kLabelEdge = 480;                                         // half the raised-cosine edge: 20 ms in all
+
 }  // namespace
 
 // ---------------------------------------------------------------- processing + modulation
@@ -170,6 +204,27 @@ struct KaalAmModulator::Impl {
     int symPhase = 0;
     double phData = 0;
     std::vector<double> pulse = rrc(kSps, kSpan);
+    // the label: the pixel rows in the order they are sent (the picture's bottom row first), one bit a column; one period of each column's tones
+    std::vector<uint8_t> labRows;
+    std::vector<std::complex<double>> labTab = std::vector<std::complex<double>>((size_t)kLabelCols * kLabelPeriod);
+    uint64_t labT = 0;
+    std::atomic<bool> labOn{true};
+    double labGain = 1;
+    std::complex<double> labelSample() {
+        const size_t R = labRows.size(), r = (size_t)(labT / kLabelRow), u = (size_t)(labT % kLabelRow), ti = (size_t)(labT % kLabelPeriod);
+        const uint8_t cur = labRows[r], prev = labRows[(r + R - 1) % R], next = labRows[(r + 1) % R];
+        double w = -1;   // inside a raised-cosine edge: from the row before into this one, or from this one into the next
+        uint8_t from = cur, to = cur;
+        if (u < (size_t)kLabelEdge) { from = prev; w = 0.5 - 0.5 * std::cos(kPi * (double)(u + kLabelEdge) / (2 * kLabelEdge)); }
+        else if (u >= (size_t)(kLabelRow - kLabelEdge)) { to = next; w = 0.5 - 0.5 * std::cos(kPi * (double)(u - (kLabelRow - kLabelEdge)) / (2 * kLabelEdge)); }
+        std::complex<double> v = 0;
+        for (int c = 0; c < kLabelCols; c++) {
+            const double a = (from >> c) & 1, b = (to >> c) & 1, e = w < 0 ? a : a + (b - a) * w;
+            if (e > 0) v += e * labTab[(size_t)c * kLabelPeriod + ti];
+        }
+        labT = (labT + 1) % ((uint64_t)R * kLabelRow);
+        return v;
+    }
     void nextFrame() {
         KaalAmText t;
         { std::lock_guard<std::mutex> l(textMu); t = text; }
@@ -206,6 +261,19 @@ struct KaalAmModulator::Impl {
         hExt = complexBand(kKaalAmExtLoHz, kKaalAmExtHiHz);
         hSide = complexBand(kKaalAmSideLoHz, kKaalAmSideHiHz);
         hUsb = complexBand(kKaalUsbLoHz, kKaalUsbHiHz);
+        const std::vector<std::string> pic = labelRows();
+        for (size_t i = pic.size(); i-- > 0;) {
+            uint8_t b = 0;
+            for (int c = 0; c < kLabelCols; c++) if (pic[i][(size_t)c] == '#') b |= (uint8_t)(1 << c);
+            labRows.push_back(b);
+        }
+        // each pixel: 32 tones across its 640 Hz; Newman phases over the whole comb keep the crest factor low, also with several pixels lit
+        const int N = kLabelCols * kLabelTones;
+        const double step = (kKaalAmLabelHiHz - kKaalAmLabelLoHz) / N, amp = kKaalAmLabelLevel / std::sqrt((double)kLabelTones);
+        for (int k = 0; k < N; k++) {
+            const double f = kKaalAmLabelLoHz + step * (k + 0.5), ph = kPi * k * k / N;
+            for (int i = 0; i < kLabelPeriod; i++) labTab[(size_t)(k / kLabelTones) * kLabelPeriod + (size_t)i] += amp * std::polar(1.0, ph + 2 * kPi * f / kFs * i);
+        }
         reset();
     }
     void reset() {
@@ -232,6 +300,7 @@ struct KaalAmModulator::Impl {
         std::fill(delL.begin(), delL.end(), 0.f); std::fill(delR.begin(), delR.end(), 0.f); delPos = 0;
         t = 0; lineM.clear(); lineS.clear(); phSide = 0;
         bits.clear(); bitPos = 0; rot = 0; for (double& v : sym) v = 0; dstate = 1; symPhase = 0; phData = 0;
+        labT = 0; labGain = labOn ? 1 : 0;
     }
 
     // one stereo frame of broadcast processing; the result is 1.5 n late (the limiter's lookahead)
@@ -301,6 +370,9 @@ struct KaalAmModulator::Impl {
                 m = std::max(-0.96, std::min(1.30, m));
                 z = 1.0 + m + e + (std::conj(s) + kKaalAmPilotLevel) * std::polar(1.0, phSide)   // the pilot is the side's carrier
                     + kKaalAmDataLevel * dataSample() * std::polar(1.0, phData);
+                labGain += 0.001 * ((labOn ? 1.0 : 0.0) - labGain);   // fades in or out over about 20 ms
+                const std::complex<double> lab = labelSample();      // always: the label keeps its place in time
+                if (labGain > 1e-6) z += labGain * lab;
                 phSide = std::remainder(phSide + wSide, 2 * kPi);
                 phData = std::remainder(phData + wData, 2 * kPi);
             }
@@ -313,6 +385,8 @@ KaalAmModulator::KaalAmModulator(KaalAmMode mode) : p_(new Impl(mode)) {}
 KaalAmModulator::~KaalAmModulator() = default;
 void KaalAmModulator::reset() { p_->reset(); }
 void KaalAmModulator::setText(const KaalAmText& t) { std::lock_guard<std::mutex> l(p_->textMu); p_->text = t; }
+void KaalAmModulator::setLabel(bool on) { p_->labOn = on; }
+std::vector<std::string> KaalAmModulator::labelPicture() { return labelRows(); }
 void KaalAmModulator::process(const float* lr, size_t frames, std::vector<dect2::cf32>& out) { p_->process(lr, frames, out); }
 const std::vector<float>& KaalAmModulator::lastM() const { return p_->lastM; }
 const std::vector<float>& KaalAmModulator::lastS() const { return p_->lastS; }
