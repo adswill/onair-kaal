@@ -54,7 +54,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch offsets livetx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalfm nowplaying)
+foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch offsets livetx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalfm kaalfmauto nowplaying)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -92,7 +92,7 @@ set_tests_properties(kaalapp_txstall kaalapp_slowlink kaalapp_kaalm_tx_lag kaala
 # The fast lane (.github/workflows/quick.yml, every push): the logic tests that take a second or two, plus the ones that guard the
 # window against waits (rxfreeze), the decode threads (async) and the snapshot the window reads. About 30 s on one machine with -j 4.
 # Everything else (the radio simulations, 15 s to 2 min each) runs in the full run on all three systems (release.yml).
-set(KAAL_QUICK_TESTS settings link rtl view playlist picture stations_ui live update remote info sound cover lyrics qr links sendfile log web kaalam kaalfm nowplaying
+set(KAAL_QUICK_TESTS settings link rtl view playlist picture stations_ui live update remote info sound cover lyrics qr links sendfile log web kaalam kaalfm kaalfmauto nowplaying
     rxfreeze async snapshot)
 set(KAAL_QUICK_TARGETS)
 foreach(t ${KAAL_QUICK_TESTS})
