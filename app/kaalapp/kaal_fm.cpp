@@ -34,7 +34,7 @@ const std::complex<double>* sideCarrier() {   // D's (+125 kHz); C's is its conj
     static const std::vector<std::complex<double>> t = [] { std::vector<std::complex<double>> v; for (int i = 0; i < kSideCycle; i++) v.push_back(std::polar(1.0, 2 * kPi * kKaalFmSideHz / kKaalFmRate * i)); return v; }();
     return t.data();
 }
-// the stairs of D: 0 dB below -3 kHz (next to the FM signal), -3 dB to +3 kHz, -6 dB above (the outer side), a short linear-phase filter at
+// the stairs of D: 0 dB below -3 kHz (next to the FM signal), -5 dB to +3 kHz, -10 dB above (the outer side), a short linear-phase filter at
 // 48 kHz (a KAAL-M receiver equalises it like any channel). C's are the mirror image (conjugate taps: H(-f)), brightest on its upper side.
 const std::vector<std::complex<double>>& stairs(bool left) {
     static const std::vector<std::complex<double>> d = [] {
@@ -44,7 +44,7 @@ const std::vector<std::complex<double>>& stairs(bool left) {
             std::complex<double> a = 0;
             for (int k = 0; k < nf; k++) {
                 const double f = (k - nf / 2) * (double)kKaalFmAudioRate / nf;
-                const double g = f < -kKaalFmStairHz ? 1.0 : f < kKaalFmStairHz ? 0.7071 : 0.5;
+                const double g = std::pow(10.0, -kKaalFmStairDb / 20 * (f < -kKaalFmStairHz ? 0 : f < kKaalFmStairHz ? 1 : 2));
                 a += g * std::polar(1.0, 2 * kPi * f / kKaalFmAudioRate * (n - (kStairTaps - 1) / 2));
             }
             v[(size_t)n] = a / (double)nf * (0.5 - 0.5 * std::cos(2 * kPi * (n + 1) / (kStairTaps + 1)));

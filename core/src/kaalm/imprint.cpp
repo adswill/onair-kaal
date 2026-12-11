@@ -9,9 +9,6 @@
 namespace dect2::kaalm {
 namespace {
 
-constexpr float kDip = 0.75f;          // amplitude inside a letter (-2.5 dB): readable on a waterfall, about 0.4 dB of range
-constexpr double kRowSeconds = 0.55;   // one of the seven rows
-constexpr double kPeriod = 10.0;       // the text comes round this often
 constexpr float kMargin = 0.08f;       // clear space at each edge of the signal
 
 // 5 x 7 font, one byte per row from the top, bit 4 = left
@@ -60,24 +57,24 @@ std::string imprintClean(const std::string& text) {
     return o;
 }
 
-float imprintGain(const std::string& t, float across, double seconds) {
+float imprintGain(const std::string& t, float across, double seconds, const ImprintStyle& st) {
     if (t.empty()) return 1.f;
     const int cols = (int)t.size() * 6 - 1;
     // a short text does not stretch over the whole width: at least as wide as four letters would be
     const int span = std::max(cols, 23);
     const double col = (across - kMargin) / (1 - 2 * kMargin) * span - (span - cols) / 2.0;
-    double in = std::fmod(seconds, kPeriod);
-    if (in < 0) in += kPeriod;
+    double in = std::fmod(seconds, st.period);
+    if (in < 0) in += st.period;
     // a waterfall puts the newest line on top, so the bottom row goes out first
-    const double row = 7 - (in - 1.0) / kRowSeconds;
+    const double row = 7 - (in - st.start) / st.rowSeconds;
     if (row < -1 || row > 8 || col < -1 || col > cols + 1) return 1.f;
     int c0, r0;
     float wc, wr;
-    blend(col, 0.6, c0, wc);
-    blend(row, 0.5, r0, wr);
+    blend(col, st.colRamp, c0, wc);
+    blend(row, st.rowRamp, r0, wr);
     const float top = pixel(t, c0, r0) * (1 - wc) + pixel(t, c0 + 1, r0) * wc;
     const float bot = pixel(t, c0, r0 + 1) * (1 - wc) + pixel(t, c0 + 1, r0 + 1) * wc;
-    return 1.f - (1.f - kDip) * (top * (1 - wr) + bot * wr);
+    return 1.f - (1.f - st.dip) * (top * (1 - wr) + bot * wr);
 }
 
 }  // namespace dect2::kaalm

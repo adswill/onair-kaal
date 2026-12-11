@@ -246,14 +246,15 @@ static void sideGates() {
     std::printf("G12: outside +-100 kHz and the two blocks %.1f dB, C %.1f dB and D %.1f dB to the FM part, peak deviation %.2f kHz, peak IQ %.3f\n",
                 outDb, 10 * std::log10(inC / power(p)), 10 * std::log10(inD / power(p)), pk * 75.0, (double)peakIq);
     CHECK(outDb < -40 && pk * 75.0 <= 75.75, "G12: band or deviation");
-    // G10: the three stairs of each block, brightest next to the FM signal (design: inner - middle 3 dB, middle - outer 3 dB), C mirrored
+    // G10: the three stairs of each block, brightest next to the FM signal (design: inner - middle 5 dB, middle - outer 5 dB), C mirrored
     std::vector<dect2::cf32> a(zs.begin() + 48000, zs.end() - 48000);
     for (const int s : {-1, 1}) {
         const double f0 = s * kKaalFmSideHz;
         auto zone = [&](double lo, double hi) { return s > 0 ? bandDb(a, f0 + lo, f0 + hi) : bandDb(a, f0 - hi, f0 - lo); };   // offsets outwards
         const double inner = zone(-8000, -4000), mid = zone(-2000, 2000), outer = zone(4000, 8000);
-        std::printf("G10 %s: stairs inner - middle %.2f dB, middle - outer %.2f dB (design 3.01 / 3.01)\n", s < 0 ? "C (left)" : "D (right)", inner - mid, mid - outer);
-        CHECK(std::fabs(inner - mid - 3.01) <= 1 && std::fabs(mid - outer - 3.01) <= 1, "G10: stairs of %s", s < 0 ? "C" : "D");
+        std::printf("G10 %s: stairs inner - middle %.2f dB, middle - outer %.2f dB (design %.2f / %.2f)\n", s < 0 ? "C (left)" : "D (right)", inner - mid, mid - outer,
+                    kKaalFmStairDb, kKaalFmStairDb);
+        CHECK(std::fabs(inner - mid - kKaalFmStairDb) <= 1 && std::fabs(mid - outer - kKaalFmStairDb) <= 1, "G10: stairs of %s", s < 0 ? "C" : "D");
     }
     // G9: the KAAL receiver plays C and D (and A) off tune, with noise
     for (const double off : {0.0, 2000.0, -2000.0}) {

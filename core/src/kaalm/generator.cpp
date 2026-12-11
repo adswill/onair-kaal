@@ -272,7 +272,7 @@ std::vector<float> Generator::render() {
         if (!letters.empty()) {
             const double symbolSeconds = (double)mod.layout().symbolLen() / oc.fs;
             const uint64_t first = (sfBase_ + (uint64_t)sf) * (uint64_t)(oc.nSymbols + 1);
-            gain = [&, first, symbolSeconds](int t, int k) { return imprintGain(letters, (k + 0.5f) / (float)oc.numCarriers, (double)(first + (uint64_t)t) * symbolSeconds); };
+            gain = [&, first, symbolSeconds](int t, int k) { return imprintGain(letters, (k + 0.5f) / (float)oc.numCarriers, (double)(first + (uint64_t)t) * symbolSeconds, imprintStyle_); };
         }
         const std::vector<float> fr = mod.modulateFrame(bits, gain);
         out.insert(out.end(), fr.begin(), fr.end());

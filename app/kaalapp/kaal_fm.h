@@ -14,7 +14,7 @@
 // signal, outside it, like HD Radio's two sidebands:
 //   -134 .. -116 kHz   service C: a KAAL-M signal (kKaalFmSideProfile: 32 kbit/s stereo, the weak-signal variant, 18 kHz wide) centred at -125 kHz
 //   +116 .. +134 kHz   service D: the same profile, its own station, centred at +125 kHz
-// Each block is 22 dB below the FM carrier, its spectrum in three stairs (0, -3, -6 dB) brightest next to the FM signal and stepping down
+// Each block is 22 dB below the FM carrier, its spectrum in three stairs (0, -5, -10 dB) brightest next to the FM signal and stepping down
 // outwards (mirrored on the left), with the KAAL imprint letters written into it (Generator::setImprint): on a waterfall, FM in the middle and
 // a stepped, lettered block on each side. An FM receiver's channel filter (+-100 kHz) never passes them, so the MPX is the plain FM stereo + RDS.
 // (A service B inside the multiplex may come later: it gets its own flag next to kKaalFmSideC / kKaalFmSideD.)
@@ -41,7 +41,8 @@ constexpr double kKaalFmRdsHz = 57000, kKaalFmRdsBaud = 1187.5, kKaalFmRdsLevel 
 constexpr double kKaalFmSideHz = 125000;        // each sideband block's centre, from the FM carrier (C at -, D at +)
 constexpr double kKaalFmSideWidthHz = 18023;      // its occupied band (the profile's width)
 constexpr double kKaalFmSideDb = -22;             // each block's power to the FM carrier's
-constexpr double kKaalFmStairHz = 3000;           // the stairs: 0 dB inside -3 kHz (towards the FM signal), -3 dB to +3 kHz, -6 dB outside
+constexpr double kKaalFmStairHz = 3000;           // the stairs: 0 dB inside -3 kHz (towards the FM signal), -5 dB to +3 kHz, -10 dB outside
+constexpr double kKaalFmStairDb = 5;              // each step down
 constexpr int kKaalFmSideProfile = 15;            // dect2::kaalm::ProfileId: 32 kbit/s stereo, weak signal (48 kHz baseband)
 enum : unsigned { kKaalFmSideC = 1, kKaalFmSideD = 2 };   // the sideband services (flags)
 constexpr double kKaalFmEdgeHz = 100000;     // what the FM part occupies on each side of the carrier
