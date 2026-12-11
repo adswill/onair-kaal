@@ -51,6 +51,7 @@ Use it on your own network; the connection is not encrypted.
 | `bitrate` | kbit/s per service, for example `32` |
 | `strong` | `on` for the narrower signal, `off` for the one that copes with weak reception |
 | `level` | Output level, 0.05 to 1 |
+| `imprint` | Text shown on the waterfall, up to 10 characters; empty for none |
 | `host`, `port`, `linkrate`, `match` | The SimTX link |
 
 Changing the signal, the link or where a service gets its sound restarts a running broadcast.

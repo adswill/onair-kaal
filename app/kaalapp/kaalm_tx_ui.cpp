@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
+#include "dect2/kaalm/imprint.h"
 #include "web_source.h"
 #include "data_link.h"
 #include "app_state.h"
@@ -199,6 +200,7 @@ void startMusic(AppState& s, Panel& P) {
     c.level = k.level;
     c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / dect2::kaalm::profileById(c.profile).superframeSeconds()));   // short segments: edits are on air in seconds
     c.sendGuide = k.sendGuide;
+    c.imprint = k.imprint;
     c.toWav = k.toWav;
     c.wavPath = k.wavPath;
     c.seconds = k.toWav ? k.wavSeconds : 0;
@@ -350,6 +352,7 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
             for (const KaalmRow& r : kaalmRows(k.stations, on)) if (r.kbps == kbps) k.profile = (int)r.id;
         } else if (c.key == "level") k.level = (float)atof(c.value.c_str());
         else if (c.key == "guide") k.sendGuide = on;
+        else if (c.key == "imprint") k.imprint = c.value;
         else if (c.key == "titles") k.titlesAsNowPlaying = on;
         else if (c.key == "host") l.host = c.value;
         else if (c.key == "port") l.port = num;
@@ -411,7 +414,7 @@ RemoteState remoteState(AppState& s, Panel& P) {
     const LinkConfig& l = s.settings.link;
     auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
     r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(strong)}, {"level", level},
-                {"guide", flag(k.sendGuide)}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
+                {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
                 {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
     return r;
@@ -671,6 +674,10 @@ void drawKaalmTx(AppState& s) {
             ImGui::Checkbox("Service name follows the song title", &s.settings.kaalmSlots[0].useFileName);
             ImGui::BeginDisabled(run);
             drawGuideOptions(k.sendGuide);
+            ImGui::BeginDisabled(P.ctl.running());
+            inputStr("Waterfall text##imprint", k.imprint, dect2::kaalm::kImprintMaxChars, 160);
+            ImGui::EndDisabled();
+            ImGui::TextDisabled("Shows on anyone's waterfall. Leave empty for none. Signals under 9 kHz wide are too narrow for it.");
             ImGui::Checkbox("Use song titles as the now-playing text", &k.titlesAsNowPlaying);
             ImGui::EndDisabled();
             if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);

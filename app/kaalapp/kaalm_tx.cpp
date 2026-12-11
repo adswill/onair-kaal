@@ -460,6 +460,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             }
             dect2::kaalm::Generator g;
             g.setProfile(c.profile);
+            g.setImprint(c.imprint);
             std::vector<int> rates;
             for (int i = 0; i < prof.slots; i++) rates.push_back(i < 8 && c.slot[i].kbps ? c.slot[i].kbps : prof.netKbps);
             const bool mixed = dect2::kaalm::ratesFit(prof, rates);

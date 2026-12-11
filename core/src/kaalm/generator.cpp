@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/kaalm/imprint.h"
 #include "dect2/kaalm/generator.h"
 #include <algorithm>
 #include <chrono>
@@ -246,6 +247,7 @@ std::vector<float> Generator::render() {
     const OfdmConfig oc = ofdmConfigFor(p_);
     const OfdmModulator mod(oc);
     const size_t bpf = mod.layout().bitsPerFrame();
+    const std::string letters = p_.widthHz() >= kImprintMinWidthHz ? imprintClean(imprint_) : std::string();
     std::vector<float> out;
     out.reserve((size_t)SF * mod.layout().frameSamples());
     for (int sf = 0; sf < SF; sf++) {
@@ -253,7 +255,13 @@ std::vector<float> Generator::render() {
         for (int s = 0; s < p_.slots; s++) {
             st_[s]->mapper->encode(slotLevelBytes(s, sf), bits);
         }
-        const std::vector<float> fr = mod.modulateFrame(bits);
+        std::function<float(int, int)> gain;
+        if (!letters.empty()) {
+            const double symbolSeconds = (double)mod.layout().symbolLen() / oc.fs;
+            const uint64_t first = (sfBase_ + (uint64_t)sf) * (uint64_t)(oc.nSymbols + 1);
+            gain = [&, first, symbolSeconds](int t, int k) { return imprintGain(letters, (k + 0.5f) / (float)oc.numCarriers, (double)(first + (uint64_t)t) * symbolSeconds); };
+        }
+        const std::vector<float> fr = mod.modulateFrame(bits, gain);
         out.insert(out.end(), fr.begin(), fr.end());
     }
     stats_.superframes = SF;

@@ -27,6 +27,7 @@ struct KaalmTxSettings {
     bool broadcastSound = false;   // loudness processing
     bool reconnect = true;         // the connection drops: try again and carry on where it stopped
     bool sendGuide = true;  // send the song guide (now playing clock, upcoming titles)
+    std::string imprint = "KAAL";   // letters the signal shows on a waterfall, up to 10; "" off
     bool titlesAsNowPlaying = true;   // the now-playing text follows the song of station A
     std::string sendFile;                      // a document sent along with the broadcast (path), empty: none
     std::string website, email, social, weather, position, schedule;   // the information card, as typed (schedule: one "HH:MM name" per line)

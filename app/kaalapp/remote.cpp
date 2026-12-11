@@ -45,6 +45,7 @@ function settings(a,s){const v=s.values,f=el('fieldset');f.appendChild(el('legen
  row(t,'Signal',pick([['1','Strong (narrower)'],['0','Weak OK (wider)']],v.strong,x=>set('strong',x)));
  row(t,'Bitrate',pick(s.rates,v.profile,x=>set('profile',x)));
  row(t,'Level (0.05 to 1)',text('level',v.level));
+ row(t,'Waterfall text',text('imprint',v.imprint));
  row(t,'',tick('Send the song guide',v.guide==='1',x=>set('guide',x)));
  f.appendChild(el('small','Changing these while on air restarts the broadcast.'));a.appendChild(f);
  const g=el('fieldset');g.appendChild(el('legend','Station information'));const u=el('table');g.appendChild(u);
@@ -142,7 +143,7 @@ const ApiDoc kApi[] = {
     {"clear", "/api/clear?service=1", "Empty the song list"},
     {"picture", "/api/picture?add=cover.jpg   or   ?remove=1", "Add a picture from the music folder, or remove one"},
 };
-const char* const kSetKeys[] = {"stations", "bitrate", "profile", "strong", "level", "guide", "titles", "host", "port", "linkrate", "match", "stationname", "website",
+const char* const kSetKeys[] = {"stations", "bitrate", "profile", "strong", "level", "imprint", "guide", "titles", "host", "port", "linkrate", "match", "stationname", "website",
                                 "email", "social", "weather", "position", "schedule", "nowplaying", "nowplayingfile", "bio", "country", "language"};
 
 std::vector<std::pair<std::string, std::string>> formPairs(const std::string& form) {

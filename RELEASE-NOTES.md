@@ -6,6 +6,7 @@ Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
+- **Your name on the waterfall:** signals 9 kHz and wider spell **KAAL** on anyone's waterfall, or your own text (up to 10 characters), or nothing. It costs about 0.4 dB of range and no bit rate.
 - **6 to 7 % narrower** from 32 kbit/s up, with the same bit rates, sound and weak-signal reception. Four services at 128 kbit/s take 141 kHz instead of 151.
 - **Up to five services at 72 or 128 kbit/s.**
 - **Auto-centre:** the receiver finds a station tuned up to about 40 kHz off and moves onto it.

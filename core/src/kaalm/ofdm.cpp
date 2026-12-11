@@ -185,7 +185,7 @@ namespace {
 float taperGain(float x) { const float s = std::sin(0.5f * 3.14159265f * x); return s * s; }   // raised cosine, 0 .. 1
 }  // namespace
 
-std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bitsIn) const {
+std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bitsIn, const std::function<float(int, int)>& gain) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, K = c.numCarriers, P = L_.symbolLen(), bps = c.bitsPerCell;
     std::vector<uint8_t> bits = bitsIn;
@@ -202,6 +202,9 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     const float scale = c.outRms / std::sqrt(0.5f * (float)K);
     std::vector<float> out((size_t)(c.nSymbols + 1) * P);
     std::vector<cf> body(N);
+    if (gain)
+        for (int t = 0; t <= c.nSymbols; t++)
+            for (int k = 0; k < K; k++) X[t][k] *= gain(t, k);
     for (int t = 0; t <= c.nSymbols; t++) {
         std::fill(body.begin(), body.end(), cf(0, 0));
         for (int k = 0; k < K; k++) body[L_.firstBin() + k] = X[t][k];

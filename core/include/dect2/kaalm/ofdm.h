@@ -14,6 +14,7 @@
 #pragma once
 #include <complex>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace dect2::kaalm {
@@ -98,7 +99,7 @@ public:
     explicit OfdmModulator(const OfdmConfig& c) : L_(c) {}
     const OfdmLayout& layout() const { return L_; }
     // bits: 0/1 values, length bitsPerFrame() (shorter input is padded with zeros). Returns frameSamples() audio samples.
-    std::vector<float> modulateFrame(const std::vector<uint8_t>& bits) const;
+    std::vector<float> modulateFrame(const std::vector<uint8_t>& bits, const std::function<float(int, int)>& gain = {}) const;   // gain(symbol, carrier): amplitude of each carrier (imprint.h)
     // Peak to average power ratio (dB) of a buffer.
     static float paprDb(const std::vector<float>& x);
 private:

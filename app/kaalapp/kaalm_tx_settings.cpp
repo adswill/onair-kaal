@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/kaalm/imprint.h"
 #include "kaalm_tx_settings.h"
 #include "kaalm_tx.h"
 #include "dect2/kaalm/profile.h"
@@ -44,6 +45,8 @@ void KaalmTxSettings::sanitize() {
     weather = cut(oneLine(weather), 200); position = cut(oneLine(position), 40); schedule = cut(schedule, 1500);
     nowPlaying = cut(oneLine(nowPlaying), 64);
     nowPlayingFile = oneLine(nowPlayingFile);
+    imprint = oneLine(imprint);
+    if (imprint.size() > (size_t)dect2::kaalm::kImprintMaxChars) imprint.resize((size_t)dect2::kaalm::kImprintMaxChars);
     bio = cut(oneLine(bio), 1000);
     country = cut(oneLine(country), 2);
     language = cut(oneLine(language), 2);
@@ -70,6 +73,7 @@ std::string KaalmTxSettings::text() const {
     for (char& ch : sched) if (ch == '\n') ch = '\t';   // one line in the file
     o << "website=" << website << "\nemail=" << email << "\nsocial=" << social << "\nweather=" << weather << "\nposition=" << position << "\nschedule=" << sched << "\nsendfile=" << sendFile << "\n";
     o << "nowPlayingFile=" << nowPlayingFile << "\n";
+    o << "imprint=" << imprint << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
@@ -99,6 +103,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "call_b") s.slot[1].callsign = v;
         else if (k == "nowPlaying") s.nowPlaying = v;
         else if (k == "nowPlayingFile") s.nowPlayingFile = v;
+        else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
         else if (k == "reconnect") s.reconnect = v == "1";

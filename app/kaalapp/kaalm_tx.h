@@ -59,6 +59,7 @@ struct KaalmTxConfig {
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for the now-playing text; else meta.nowPlaying
     float level = 0.8f;                      // times the signal, 0 .. 1
     std::shared_ptr<IAudioSource> mic;       // the presenter's microphone (stereo, 48 kHz, live), mixed in while setTalking(true); null: none
+    std::string imprint;                     // letters shown on a waterfall (dect2/kaalm/imprint.h), "" none
     bool sendGuide = true;                   // the song guide (now playing clock, upcoming titles) in the metadata cells; off: none is sent
     // output: a WAV file (toWav) or the network sink
     bool toWav = false;
