@@ -7,6 +7,7 @@
 //   +7.7 .. +11.75 kHz the USB extension: M from 7.7 to 11.75 kHz, single-sided, so a USB receiver (12 kHz) plays M flat to 11.75 kHz
 //   -8.4 kHz           a quiet pilot (-30 dB of the carrier): the stereo side's own carrier, so the KAAL receiver finds the side and its phase
 //                      (past the end of a 15 kHz AM filter: 7.5 kHz plus its 0.375 kHz slope)
+//   -14.4 .. -15.6 kHz the station text (like RDS): 600 baud DBPSK on a subcarrier at -15 kHz, -30 dB: station name, callsign, now playing, clock
 //   -8.5 .. -14.2 kHz  the stereo side: S = (L - R) / 2 from 0.1 to 5.8 kHz as the lower sideband of that pilot (outside the AM filter, and on
 //                      the side a USB receiver throws away)
 // Nothing is carried in the carrier's phase, so the AM and USB sound stay clean. KaalAmDemodulator undoes it: carrier lock, envelope, extension, side.
@@ -15,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace dect2 { using cf32 = std::complex<float>; }
@@ -27,22 +29,32 @@ constexpr double kKaalAmExtLoHz = 7700, kKaalAmExtHiHz = 11750;
 constexpr double kKaalAmSideCarrierHz = -8400;           // S's subcarrier, sent as the pilot (S is its lower sideband)
 constexpr double kKaalAmSideLoHz = 100, kKaalAmSideHiHz = 5800;
 constexpr double kKaalAmPilotLevel = 0.0316;             // of the carrier: -30 dB
-constexpr double kKaalAmLowEdgeHz = -14300, kKaalAmHighEdgeHz = 11800;   // what the signal occupies around its carrier
+constexpr double kKaalAmDataHz = -15000, kKaalAmDataBaud = 600, kKaalAmDataLevel = 0.0316;
+constexpr double kKaalAmLowEdgeHz = -15700, kKaalAmHighEdgeHz = 11800;   // what the signal occupies around its carrier
 constexpr double kKaalAmWidthHz = kKaalAmHighEdgeHz - kKaalAmLowEdgeHz;
 constexpr double kKaalAmOutScale = 0.33;                 // complex output level: the loudest peaks stay inside +-1
 
 // What the transmitter sends from the processed programme
 enum class KaalAmMode {
     Stereo,   // KAAL-AM: the layout above
-    Usb,      // plain upper sideband, no carrier: M from 50 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
+    Usb,      // plain upper sideband, no carrier: M from 200 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
 };
-constexpr double kKaalUsbLoHz = 50, kKaalUsbHiHz = 11750;
+constexpr double kKaalUsbLoHz = 200, kKaalUsbHiHz = 11750;   // 200 Hz: the filter slope stays above the carrier
+
+// The station text of a KAAL-AM broadcast
+struct KaalAmText {
+    std::string stationName, callsign, nowPlaying;
+    uint32_t utc = 0;   // seconds since 1970 when it was received (0: none yet)
+    bool operator==(const KaalAmText& o) const { return stationName == o.stationName && callsign == o.callsign && nowPlaying == o.nowPlaying; }
+};
 
 class KaalAmModulator {
 public:
     explicit KaalAmModulator(KaalAmMode mode = KaalAmMode::Stereo);
     ~KaalAmModulator();
     void reset();
+    // the station text sent from now on (thread safe). utc 0: the clock goes out as it is when sent; else this fixed value (tests)
+    void setText(const KaalAmText& t);
     // stereo, 48 kHz, interleaved L R -> complex baseband at 48 kHz (appended to out). Any block size; the state carries over.
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out);
     // the processed programme of the last process() call, before modulation (tests): M and S per frame, delayed like the signal
@@ -65,6 +77,8 @@ public:
     bool stereo() const;        // the pilot is there: the side is decoded (else L = R = M)
     double carrierOffsetHz() const;
     float pilotDb() const;      // pilot to carrier, dB
+    KaalAmText text() const;    // the station text received so far (thread safe)
+    uint64_t textFrames() const;   // good text frames received
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

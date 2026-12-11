@@ -3,8 +3,11 @@
 // KAAL-AM and plain USB: the broadcast processing, the modulator and the KAAL receiver's demodulator (layout in kaal_am.h).
 #include "kaal_am.h"
 #include <algorithm>
+#include <bitset>
 #include <cmath>
+#include <ctime>
 #include <deque>
+#include <mutex>
 
 namespace kaalapp {
 namespace {
@@ -96,6 +99,43 @@ template <typename T> struct Line {
     void clear() { std::fill(buf.begin(), buf.end(), T(0)); pos = 0; }
 };
 
+// ---- the station text channel: frames of [sync 0x1ACFFC1D][type][length][payload][CRC-16/CCITT of type, length, payload], bits MSB first
+constexpr uint32_t kSync = 0x1ACFFC1Du;
+constexpr int kSps = (int)(kFs / kKaalAmDataBaud);   // 80 samples a symbol at 48 kHz
+constexpr int kSpan = 8;                              // the pulse spans 8 symbols
+enum : uint8_t { kTypeName = 1, kTypeCall = 2, kTypeNow = 3, kTypeClock = 4 };
+
+uint16_t crc16(const uint8_t* d, size_t n) {
+    uint16_t c = 0xFFFF;
+    for (size_t i = 0; i < n; i++) { c ^= (uint16_t)(d[i] << 8); for (int b = 0; b < 8; b++) c = (uint16_t)((c & 0x8000) ? (c << 1) ^ 0x1021 : c << 1); }
+    return c;
+}
+// root raised cosine, roll-off 0.5, sps samples a symbol, span symbols long, unit energy
+std::vector<double> rrc(int sps, int span) {
+    const double b = 0.5;
+    const int n = sps * span + 1;
+    std::vector<double> h((size_t)n);
+    double e = 0;
+    for (int i = 0; i < n; i++) {
+        const double t = (i - (n - 1) / 2.0) / sps;
+        double v;
+        if (std::fabs(t) < 1e-9) v = 1 - b + 4 * b / kPi;
+        else if (std::fabs(std::fabs(4 * b * t) - 1) < 1e-9) v = b / std::sqrt(2.0) * ((1 + 2 / kPi) * std::sin(kPi / (4 * b)) + (1 - 2 / kPi) * std::cos(kPi / (4 * b)));
+        else v = (std::sin(kPi * t * (1 - b)) + 4 * b * t * std::cos(kPi * t * (1 + b))) / (kPi * t * (1 - (4 * b * t) * (4 * b * t)));
+        h[(size_t)i] = v; e += v * v;
+    }
+    for (double& v : h) v /= std::sqrt(e / sps);   // a symbol of amplitude 1 peaks near 1
+    return h;
+}
+std::vector<uint8_t> textFrame(uint8_t type, const std::string& payload) {
+    const size_t len = std::min<size_t>(payload.size(), 64);
+    std::vector<uint8_t> f = {(uint8_t)(kSync >> 24), (uint8_t)(kSync >> 16), (uint8_t)(kSync >> 8), (uint8_t)kSync, type, (uint8_t)len};
+    f.insert(f.end(), payload.begin(), payload.begin() + (long)len);
+    const uint16_t c = crc16(f.data() + 4, f.size() - 4);
+    f.push_back((uint8_t)(c >> 8)); f.push_back((uint8_t)c);
+    return f;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- processing + modulation
@@ -119,6 +159,47 @@ struct KaalAmModulator::Impl {
     Line<double> lineM, lineS;
     double phSide = 0;
     std::vector<float> lastM, lastS;
+    // the station text: bits waiting, the differential symbol history, the pulse
+    std::mutex textMu;
+    KaalAmText text;
+    std::vector<uint8_t> bits;
+    size_t bitPos = 0;
+    int rot = 0;
+    double sym[kSpan] = {};
+    double dstate = 1;
+    int symPhase = 0;
+    double phData = 0;
+    std::vector<double> pulse = rrc(kSps, kSpan);
+    void nextFrame() {
+        KaalAmText t;
+        { std::lock_guard<std::mutex> l(textMu); t = text; }
+        static const uint8_t order[] = {kTypeName, kTypeNow, kTypeCall, kTypeNow, kTypeClock};
+        std::vector<uint8_t> f;
+        for (int tries = 0; tries < 5 && f.empty(); tries++) {
+            const uint8_t ty = order[rot++ % 5];
+            const std::string& v = ty == kTypeName ? t.stationName : ty == kTypeCall ? t.callsign : t.nowPlaying;
+            if (ty == kTypeClock) {
+                const uint32_t now = t.utc ? t.utc : (uint32_t)std::time(nullptr);
+                f = textFrame(kTypeClock, std::string{(char)(now >> 24), (char)(now >> 16), (char)(now >> 8), (char)now});
+            } else if (!v.empty()) f = textFrame(ty, v);
+        }
+        bits.clear(); bitPos = 0;
+        for (uint8_t b : f) for (int k = 7; k >= 0; k--) bits.push_back((uint8_t)((b >> k) & 1));
+        for (int k = 0; k < 8; k++) bits.push_back(0);   // a short gap between frames
+    }
+    // one sample of the text subcarrier at 0 Hz (shifted to its place by the caller)
+    double dataSample() {
+        if (symPhase == 0) {   // a new symbol: DBPSK, a 1 flips the phase
+            if (bitPos >= bits.size()) nextFrame();
+            if (bits[bitPos++]) dstate = -dstate;
+            for (int k = kSpan - 1; k > 0; k--) sym[k] = sym[k - 1];
+            sym[0] = dstate;
+        }
+        double v = 0;
+        for (int k = 0; k < kSpan; k++) v += sym[k] * pulse[(size_t)(symPhase + k * kSps)];
+        symPhase = (symPhase + 1) % kSps;
+        return v;
+    }
 
     explicit Impl(KaalAmMode md) : mode(md) {
         hM = kaiserLowpass(kKaalAmAudioHz, kTaps, 8.0);
@@ -150,6 +231,7 @@ struct KaalAmModulator::Impl {
         std::fill(avgBuf.begin(), avgBuf.end(), 1.0); avgSum = kLook; avgPos = 0;
         std::fill(delL.begin(), delL.end(), 0.f); std::fill(delR.begin(), delR.end(), 0.f); delPos = 0;
         t = 0; lineM.clear(); lineS.clear(); phSide = 0;
+        bits.clear(); bitPos = 0; rot = 0; for (double& v : sym) v = 0; dstate = 1; symPhase = 0; phData = 0;
     }
 
     // one stereo frame of broadcast processing; the result is 1.5 n late (the limiter's lookahead)
@@ -194,7 +276,7 @@ struct KaalAmModulator::Impl {
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out) {
         lastM.resize(frames); lastS.resize(frames);
         out.reserve(out.size() + frames);
-        const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs;
+        const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs, wData = 2 * kPi * kKaalAmDataHz / kFs;
         for (size_t i = 0; i < frames; i++) {
             double M, S;
             processFrame(lr[2 * i], lr[2 * i + 1], M, S);
@@ -217,8 +299,10 @@ struct KaalAmModulator::Impl {
                     s += hSide[j] * ws[k];
                 }
                 m = std::max(-0.96, std::min(1.30, m));
-                z = 1.0 + m + e + (std::conj(s) + kKaalAmPilotLevel) * std::polar(1.0, phSide);   // the pilot is the side's carrier
+                z = 1.0 + m + e + (std::conj(s) + kKaalAmPilotLevel) * std::polar(1.0, phSide)   // the pilot is the side's carrier
+                    + kKaalAmDataLevel * dataSample() * std::polar(1.0, phData);
                 phSide = std::remainder(phSide + wSide, 2 * kPi);
+                phData = std::remainder(phData + wData, 2 * kPi);
             }
             out.emplace_back((float)(z.real() * kKaalAmOutScale), (float)(z.imag() * kKaalAmOutScale));
         }
@@ -228,6 +312,7 @@ struct KaalAmModulator::Impl {
 KaalAmModulator::KaalAmModulator(KaalAmMode mode) : p_(new Impl(mode)) {}
 KaalAmModulator::~KaalAmModulator() = default;
 void KaalAmModulator::reset() { p_->reset(); }
+void KaalAmModulator::setText(const KaalAmText& t) { std::lock_guard<std::mutex> l(p_->textMu); p_->text = t; }
 void KaalAmModulator::process(const float* lr, size_t frames, std::vector<dect2::cf32>& out) { p_->process(lr, frames, out); }
 const std::vector<float>& KaalAmModulator::lastM() const { return p_->lastM; }
 const std::vector<float>& KaalAmModulator::lastS() const { return p_->lastS; }
@@ -246,6 +331,68 @@ struct KaalAmDemodulator::Impl {
     bool lockedF = false, stereoF = false;
     double pilotDbV = -99;
     Smooth lockQ;
+    // the station text: moved to 0 Hz, low-passed and taken every 10th sample (4800 Hz, 8 a symbol), matched filter, symbol timing from the
+    // strongest of the 8 phases of the differential product, then the frame search
+    static constexpr int kDec = 10, kSpsD = kSps / kDec, kDecTaps = 481;   // 550 Hz, stop by 800 Hz: the stereo side's edge lands at +800 Hz
+    std::vector<double> hDec = kaiserLowpass(550, kDecTaps, 8.0), hMf = rrc(kSpsD, kSpan);
+    std::vector<std::complex<double>> decBuf = std::vector<std::complex<double>>(2 * kDecTaps), mfBuf = std::vector<std::complex<double>>(2 * (size_t)kSpsD * kSpan + 2), hist = std::vector<std::complex<double>>(kSpsD);
+    size_t decPos = 0, mfPos = 0;
+    int decCount = 0, dPhase = 0;
+    double phData = 0, phEnergy[kSpsD] = {};
+    uint32_t shift = 0;
+    int frameBits = -1;   // -1: looking for the sync word; else bits of the frame body gathered
+    std::vector<uint8_t> body;
+    uint8_t cur = 0;
+    mutable std::mutex textMu;
+    KaalAmText text;
+    uint64_t frames = 0;
+    void textBit(int bit) {
+        if (frameBits < 0) {
+            shift = (shift << 1) | (uint32_t)bit;
+            if (std::bitset<32>(shift ^ kSync).count() <= 2) { frameBits = 0; body.clear(); cur = 0; }
+            return;
+        }
+        cur = (uint8_t)((cur << 1) | bit);
+        if (++frameBits % 8) return;
+        body.push_back(cur); cur = 0;
+        if (body.size() >= 2 && (body[1] > 64 || body[0] < kTypeName || body[0] > kTypeClock)) { frameBits = -1; shift = 0; return; }
+        if (body.size() < 2 || body.size() < (size_t)body[1] + 4) return;
+        frameBits = -1; shift = 0;
+        const uint16_t c = (uint16_t)((body[body.size() - 2] << 8) | body.back());
+        if (crc16(body.data(), body.size() - 2) != c) return;
+        const std::string v(body.begin() + 2, body.end() - 2);
+        std::lock_guard<std::mutex> l(textMu);
+        if (body[0] == kTypeName) text.stationName = v;
+        else if (body[0] == kTypeCall) text.callsign = v;
+        else if (body[0] == kTypeNow) text.nowPlaying = v;
+        else if (v.size() == 4) text.utc = (uint32_t)(uint8_t)v[0] << 24 | (uint32_t)(uint8_t)v[1] << 16 | (uint32_t)(uint8_t)v[2] << 8 | (uint8_t)v[3];
+        frames++;
+    }
+    void textSample(const std::complex<double>& y) {
+        const std::complex<double> x = y * std::polar(1.0, phData);
+        phData = std::remainder(phData - 2 * kPi * kKaalAmDataHz / kFs, 2 * kPi);
+        decBuf[decPos] = decBuf[decPos + kDecTaps] = x;
+        decPos = (decPos + 1) % kDecTaps;
+        if (++decCount < kDec) return;
+        decCount = 0;
+        std::complex<double> d = 0;
+        const std::complex<double>* w = decBuf.data() + decPos;
+        for (int k = 0; k < kDecTaps; k++) d += hDec[(size_t)k] * w[k];
+        const size_t L = (size_t)kSpsD * kSpan + 1;
+        mfBuf[mfPos] = mfBuf[mfPos + L] = d;
+        mfPos = (mfPos + 1) % L;
+        std::complex<double> m = 0;
+        const std::complex<double>* u = mfBuf.data() + mfPos;
+        for (size_t k = 0; k < L; k++) m += hMf[k] * u[k];
+        // the differential product with the sample one symbol back; the right phase is where it is largest
+        const std::complex<double> dd = m * std::conj(hist[(size_t)dPhase]);
+        hist[(size_t)dPhase] = m;
+        phEnergy[dPhase] = 0.995 * phEnergy[dPhase] + std::fabs(dd.real());
+        int best = 0;
+        for (int k = 1; k < kSpsD; k++) if (phEnergy[k] > phEnergy[best]) best = k;
+        if (dPhase == best) textBit(dd.real() < 0 ? 1 : 0);
+        dPhase = (dPhase + 1) % kSpsD;
+    }
 
     Impl() {
         hM = kaiserLowpass(kKaalAmAudioHz + 150, kTaps, 8.0);
@@ -258,6 +405,9 @@ struct KaalAmDemodulator::Impl {
         ph = w = phSide = 0; car = pil = 0; prev = 0; diffAcc = 0; blk = 0; coarseN = 0; blkN = 0;
         carLp.set(0.004); amp.set(0.3); pilP.set(0.5); carP.set(0.3); lockQ.set(0.3);
         lockedF = stereoF = false; pilotDbV = -99;
+        std::fill(decBuf.begin(), decBuf.end(), 0.0); std::fill(mfBuf.begin(), mfBuf.end(), 0.0); std::fill(hist.begin(), hist.end(), 0.0);
+        decPos = mfPos = 0; decCount = dPhase = 0; phData = 0; for (double& e : phEnergy) e = 0; shift = 0; frameBits = -1;
+        { std::lock_guard<std::mutex> l(textMu); text = KaalAmText(); frames = 0; }
     }
     void process(const dect2::cf32* iq, size_t n, std::vector<float>& lr) {
         lr.reserve(lr.size() + 2 * n);
@@ -298,6 +448,7 @@ struct KaalAmDemodulator::Impl {
             std::complex<double> s = 0;
             for (int k = 0; k < kTaps; k++) s += hSide[(size_t)(kTaps - 1 - k)] * ws[k];
             const double S = 2 * std::conj(s).real() / A;
+            if (lockedF) textSample(y / A);
             const double pr = pilP.run(std::norm(pil)) / (A * A);
             pilotDbV = (float)(10 * std::log10(pr + 1e-12));
             stereoF = lockedF && pilotDbV > -42;
@@ -316,5 +467,7 @@ bool KaalAmDemodulator::locked() const { return p_->lockedF; }
 bool KaalAmDemodulator::stereo() const { return p_->stereoF; }
 double KaalAmDemodulator::carrierOffsetHz() const { return p_->w * kFs / (2 * kPi); }
 float KaalAmDemodulator::pilotDb() const { return (float)p_->pilotDbV; }
+KaalAmText KaalAmDemodulator::text() const { std::lock_guard<std::mutex> l(p_->textMu); return p_->text; }
+uint64_t KaalAmDemodulator::textFrames() const { std::lock_guard<std::mutex> l(p_->textMu); return p_->frames; }
 
 }  // namespace kaalapp

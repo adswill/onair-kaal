@@ -717,7 +717,7 @@ void drawKaalmTx(AppState& s) {
         if (k.kind == (int)TxKind::KaalAm)
             ImGui::TextWrapped("Service A as AM: an AM radio plays it in mono with sound to 7.3 kHz, USB mode adds the top to 11.75 kHz, and this app plays it in stereo. Occupies %.1f to +%.1f kHz around the carrier.", kKaalAmLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
         else
-            ImGui::TextWrapped("Service A as upper sideband, 50 Hz to 11.75 kHz, no carrier: set the receiver to USB with a 12 kHz filter.");
+            ImGui::TextWrapped("Service A as upper sideband, 200 Hz to 11.75 kHz, no carrier: set the receiver to USB with a 12 kHz filter.");
         if (k.stations > 1) ImGui::TextDisabled("Only service A is sent.");
     }
     if (!analogKind) {

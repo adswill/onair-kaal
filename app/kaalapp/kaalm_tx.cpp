@@ -647,6 +647,18 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
             std::vector<float> pcm = leadIn && src.isLive() ? std::vector<float>(frames * 2, 0.f) : pull(src, frames, 2);
             if (c.mic && !leadIn) { const std::vector<float> voice = pull(*c.mic, frames, 2); talk.mix(pcm.data(), voice.data(), frames, 2, talking_); }
             if (c.slot[0].songFn) followSong(0, c.slot[0].songFn(), c.slot[0].songNumberFn ? c.slot[0].songNumberFn() : 0);
+            if (c.kind == TxKind::KaalAm) {   // the station text (KAAL-AM's RDS), after the pull: it follows the song that fills this piece
+                KaalAmText t;
+                {
+                    std::lock_guard<std::mutex> l(mu_);
+                    if (haveText_) { c.slot[0].name = text_.name[0]; c.slot[0].callsign = text_.callsign[0]; c.meta = text_.meta; }
+                }
+                t.stationName = c.slot[0].nameFn ? c.slot[0].nameFn() : c.slot[0].name;
+                if (t.stationName.empty()) t.stationName = c.meta.stationName;
+                t.callsign = c.slot[0].callsign.empty() ? c.meta.callsign : c.slot[0].callsign;
+                t.nowPlaying = c.slot[0].nowPlayingFn ? c.slot[0].nowPlayingFn() : c.nowPlayingFn ? c.nowPlayingFn() : c.meta.nowPlaying;
+                mod.setText(t);
+            }
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
             iq.clear();

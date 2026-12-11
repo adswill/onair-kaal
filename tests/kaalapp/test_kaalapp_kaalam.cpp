@@ -4,6 +4,7 @@
 // (12 kHz) hear, that neither hears the stereo side, that the KAAL demodulator gives back left and right (also off tune), and the plain USB mode.
 #include "kaal_am.h"
 #include "kaalm_tx.h"
+#include "auto_rx.h"
 #include "dect2/dsp/fftutil.h"
 #include <cmath>
 #include <complex>
@@ -125,7 +126,10 @@ int main() {
     const size_t frames = in.size() / 2;
 
     // the modulator, in uneven blocks (the state must carry over exactly)
+    KaalAmText sent;
+    sent.stationName = "Kaal Radio"; sent.callsign = "PA3NL"; sent.nowPlaying = "Jamiroquai - Virtual Insanity"; sent.utc = 1765440000;
     KaalAmModulator mod;
+    mod.setText(sent);
     std::vector<dect2::cf32> z;
     std::vector<float> M, S;
     {
@@ -139,6 +143,7 @@ int main() {
             at += b;
         }
         KaalAmModulator one;
+        one.setText(sent);
         std::vector<dect2::cf32> z1;
         one.process(in.data(), frames, z1);
         double d = 0;
@@ -221,6 +226,9 @@ int main() {
         CHECK(dem.locked() && dem.stereo(), "the demodulator did not lock or did not find the pilot (off %.0f Hz)", off);
         CHECK(std::fabs(dem.carrierOffsetHz() - off) < 2, "carrier offset %.1f Hz, expected %.0f", dem.carrierOffsetHz(), off);
         CHECK(lL - lR > 25 && rR - rL > 25, "stereo separation below 25 dB (off %.0f Hz)", off);
+        const KaalAmText got = dem.text();
+        std::printf("  text: %llu frames, '%s' '%s' '%s' utc %u\n", (unsigned long long)dem.textFrames(), got.stationName.c_str(), got.callsign.c_str(), got.nowPlaying.c_str(), got.utc);
+        CHECK(got == sent && got.utc == sent.utc, "the station text did not arrive (off %.0f Hz)", off);
     }
     // 6. plain USB: one sideband from 50 Hz to 11.75 kHz, nothing below the carrier
     {
@@ -236,6 +244,20 @@ int main() {
         std::vector<float> re(kN);
         for (size_t i = 0; i < kN; i++) re[i] = (float)uu[i].real();
         CHECK(toneDb(re, 0, kN, 1, 0, 9500) > toneDb(re, 0, kN, 1, 0, 3000) - 12, "USB mode lost the top");
+    }
+    // 7. the app's receiver finds KAAL-AM by itself, says stereo, and plays it
+    {
+        AutoReceiver rx;
+        rx.setSilent(true);
+        rx.configure(kFs);
+        size_t tapped = 0;
+        rx.setAudioTap([&](const int16_t*, size_t n) { tapped += n; });
+        for (size_t at = 0; at < z.size(); at += 4096) rx.feed(z.data() + at, std::min<size_t>(4096, z.size() - at));
+        const AutoView v = rx.view();
+        std::printf("auto receiver: kind %d, station '%s', %s, %zu samples played\n", (int)v.kind, v.stationName.c_str(), v.quality.c_str(), tapped);
+        CHECK(v.kind == AutoKind::Music && v.stationName == sent.stationName && v.callsign == sent.callsign && v.nowPlaying == sent.nowPlaying && v.quality == "Stereo",
+              "the auto receiver did not pick KAAL-AM with its text");
+        CHECK(tapped > 48000, "KAAL-AM was not played");
     }
     if (fails) { std::printf("%d failed\n", fails); return 1; }
     std::puts("OK");
