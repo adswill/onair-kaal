@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// KAAL-AM (app/kaalapp/kaal_am.h): where every part of the signal sits, what a plain AM receiver (15 kHz filter, envelope) and a plain USB receiver
+// (12 kHz) hear, that neither hears the stereo side, that the KAAL demodulator gives back left and right (also off tune), and the plain USB mode.
+#include "kaal_am.h"
+#include "dect2/dsp/fftutil.h"
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <vector>
+
+using namespace kaalapp;
+using cd = std::complex<double>;
+
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); fails++; } } while (0)
+
+constexpr double kFs = kKaalAmRate;
+constexpr double kPi = 3.14159265358979323846;
+constexpr size_t kN = 1 << 17;   // the analysed piece: 2.7 s
+
+// zero-phase brick-wall band [lo, hi] Hz on a complex piece of kN samples
+static std::vector<cd> brick(const std::vector<cd>& x, double lo, double hi) {
+    std::vector<dect2::cf32> f(kN);
+    for (size_t i = 0; i < kN; i++) f[i] = dect2::cf32((float)x[i].real(), (float)x[i].imag());
+    dect2::Fft fft((int)kN);
+    fft.forward(f.data());
+    for (size_t k = 0; k < kN; k++) {
+        const double hz = (k < kN / 2 ? (double)k : (double)k - (double)kN) * kFs / (double)kN;
+        if (hz < lo || hz > hi) f[k] = 0;
+    }
+    fft.inverse(f.data());
+    std::vector<cd> y(kN);
+    for (size_t i = 0; i < kN; i++) y[i] = cd(f[i].real(), f[i].imag()) / (double)kN;
+    return y;
+}
+static double power(const std::vector<cd>& x) { double p = 0; for (const cd& v : x) p += std::norm(v); return p / (double)x.size(); }
+static std::vector<cd> realOf(const std::vector<double>& v) { std::vector<cd> o(v.size()); for (size_t i = 0; i < v.size(); i++) o[i] = v[i]; return o; }
+// how well y follows the reference r (best gain, no lag): 10 log10(signal / rest), the first and last 0.2 s left out
+static double matchDb(const std::vector<double>& y, const std::vector<double>& r) {
+    const size_t a = 10000, b = y.size() - 10000;
+    double my = 0, mr = 0;
+    for (size_t i = a; i < b; i++) { my += y[i]; mr += r[i]; }
+    my /= (double)(b - a); mr /= (double)(b - a);
+    double yr = 0, rr = 0;
+    for (size_t i = a; i < b; i++) { yr += (y[i] - my) * (r[i] - mr); rr += (r[i] - mr) * (r[i] - mr); }
+    const double k = yr / rr;
+    double e = 0, s = 0;
+    for (size_t i = a; i < b; i++) { const double d = (y[i] - my) - k * (r[i] - mr); e += d * d; s += k * k * (r[i] - mr) * (r[i] - mr); }
+    return 10 * std::log10(s / (e + 1e-30));
+}
+// the level of one tone in a real signal (Goertzel over the middle of it), dB of full scale
+static double toneDb(const std::vector<float>& x, size_t from, size_t n, int stride, int ch, double hz) {
+    cd acc = 0;
+    for (size_t i = 0; i < n; i++) acc += (double)x[(from + i) * (size_t)stride + (size_t)ch] * std::polar(1.0, -2 * kPi * hz / kFs * (double)i);
+    return 20 * std::log10(2 * std::abs(acc) / (double)n + 1e-15);
+}
+
+// music-like stereo: tones that belong to one side each, one in the middle, and a little noise on both
+static std::vector<float> programme(double seconds) {
+    const size_t n = (size_t)(seconds * kFs);
+    std::vector<float> lr(2 * n);
+    std::mt19937 rng(3);
+    std::normal_distribution<float> nd(0.f, 0.02f);
+    for (size_t i = 0; i < n; i++) {
+        const double t = (double)i / kFs;
+        const float mid = (float)(0.10 * std::sin(2 * kPi * 3000 * t) + 0.05 * std::sin(2 * kPi * 9500 * t));
+        lr[2 * i] = (float)(0.25 * std::sin(2 * kPi * 400 * t)) + mid + nd(rng);     // left only: 400 Hz
+        lr[2 * i + 1] = (float)(0.25 * std::sin(2 * kPi * 1000 * t)) + mid + nd(rng); // right only: 1 kHz
+    }
+    return lr;
+}
+
+int main() {
+    const std::vector<float> in = programme(6.0);
+    const size_t frames = in.size() / 2;
+
+    // the modulator, in uneven blocks (the state must carry over exactly)
+    KaalAmModulator mod;
+    std::vector<dect2::cf32> z;
+    std::vector<float> M, S;
+    {
+        std::mt19937 rng(5);
+        size_t at = 0;
+        while (at < frames) {
+            const size_t b = std::min(frames - at, (size_t)(1 + rng() % 7000));
+            mod.process(in.data() + 2 * at, b, z);
+            M.insert(M.end(), mod.lastM().begin(), mod.lastM().end());
+            S.insert(S.end(), mod.lastS().begin(), mod.lastS().end());
+            at += b;
+        }
+        KaalAmModulator one;
+        std::vector<dect2::cf32> z1;
+        one.process(in.data(), frames, z1);
+        double d = 0;
+        for (size_t i = 0; i < frames; i++) d = std::max(d, (double)std::abs(z1[i] - z[i]));
+        CHECK(z.size() == frames && d < 1e-6, "block sizes change the signal: %g", d);
+    }
+    float peak = 0;
+    for (const auto& v : z) peak = std::max({peak, std::fabs(v.real()), std::fabs(v.imag())});
+    CHECK(peak <= 1.0f, "the output leaves +-1: %.3f", (double)peak);
+
+    // the analysed piece: after the levellers settled
+    const size_t from = frames - kN - 4000;
+    std::vector<cd> zz(kN);
+    std::vector<double> m(kN), s(kN);
+    for (size_t i = 0; i < kN; i++) { zz[i] = cd(z[from + i].real(), z[from + i].imag()); m[i] = M[from + i]; s[i] = S[from + i]; }
+    std::vector<cd> ac = zz;
+    { cd mean = 0; for (const cd& v : zz) mean += v; mean /= (double)kN; for (cd& v : ac) v -= mean; }   // the sidebands, without the carrier
+    const double total = power(ac);
+
+    // 1. nothing outside the occupied band
+    {
+        const double inside = power(brick(ac, kKaalAmLowEdgeHz - 50, kKaalAmHighEdgeHz + 50));
+        const double out = 10 * std::log10(std::max(1e-30, total - inside) / total);
+        std::printf("outside %.0f .. %.0f Hz: %.1f dB of the sidebands\n", kKaalAmLowEdgeHz, kKaalAmHighEdgeHz, out);
+        CHECK(out < -50, "power outside the band: %.1f dB", out);
+    }
+    // 2. a 15 kHz AM receiver (+-7.5 kHz, envelope): plays M, nothing of S, nothing of the pilot
+    {
+        const std::vector<cd> am = brick(zz, -7500, 7500);
+        std::vector<double> env(kN);
+        for (size_t i = 0; i < kN; i++) env[i] = std::abs(am[i]);
+        std::vector<double> ref(kN);
+        const std::vector<cd> mb = brick(realOf(m), -kKaalAmAudioHz, kKaalAmAudioHz);
+        for (size_t i = 0; i < kN; i++) ref[i] = mb[i].real();
+        const double db = matchDb(env, ref);
+        std::printf("AM receiver vs M: %.1f dB\n", db);
+        CHECK(db > 30, "the AM receiver does not play M cleanly: %.1f dB", db);
+        // the 400 Hz tone (left) and the 1 kHz tone (right) come out equally loud: the envelope is mono
+        std::vector<float> e(kN);
+        for (size_t i = 0; i < kN; i++) e[i] = (float)env[i];
+        const double l = toneDb(e, 0, kN, 1, 0, 400), r = toneDb(e, 0, kN, 1, 0, 1000);
+        std::printf("AM receiver: 400 Hz %.1f dB, 1 kHz %.1f dB\n", l, r);
+        CHECK(std::fabs(l - r) < 1.5, "the AM envelope is not mono: %.1f vs %.1f dB", l, r);
+    }
+    // 3. a 12 kHz USB receiver: plays M flat to 11.75 kHz, nothing of S
+    {
+        const std::vector<cd> usb = brick(zz, 0, 12000);
+        std::vector<double> y(kN), ref(kN);
+        const std::vector<cd> mb = brick(realOf(m), -kKaalAmExtHiHz, kKaalAmExtHiHz);
+        for (size_t i = 0; i < kN; i++) { y[i] = usb[i].real(); ref[i] = mb[i].real(); }
+        const double db = matchDb(y, ref);
+        std::printf("USB receiver vs M (to 11.75 kHz): %.1f dB\n", db);
+        CHECK(db > 20, "the USB receiver does not play M: %.1f dB", db);
+        const std::vector<cd> sb = brick(zz, -14300, -8450);
+        const std::vector<cd> sInUsb = brick(sb, 0, 12000);
+        CHECK(power(sInUsb) < 1e-6 * power(sb) + 1e-20, "the stereo side reaches the USB receiver");
+    }
+    // 4. the stereo side and the pilot are there, at the planned level
+    {
+        const double side = power(brick(zz, -14300, -8450)), pil = power(brick(zz, kKaalAmSideCarrierHz - 30, kKaalAmSideCarrierHz + 30));
+        const double car = std::norm(zz[0] - ac[0]);
+        const double pdb = 10 * std::log10(pil / car);
+        std::printf("pilot %.1f dB of the carrier, side %.1f dB of the sidebands\n", pdb, 10 * std::log10(side / total));
+        CHECK(std::fabs(pdb - 20 * std::log10(kKaalAmPilotLevel)) < 1.0, "pilot at %.1f dB", pdb);
+        CHECK(side > 0.01 * total, "the stereo side is missing");
+    }
+    // 5. the KAAL demodulator: left and right back, also 150 Hz off tune and with noise 40 dB under the carrier
+    for (const double off : {0.0, 150.0}) {
+        std::vector<dect2::cf32> rx(z.size());
+        std::mt19937 rng(9);
+        std::normal_distribution<float> nd(0.f, 0.0025f);
+        for (size_t i = 0; i < z.size(); i++) rx[i] = z[i] * std::polar(1.f, (float)(2 * kPi * off / kFs * (double)i)) + dect2::cf32(nd(rng), nd(rng));
+        KaalAmDemodulator dem;
+        std::vector<float> lr;
+        for (size_t at = 0; at < rx.size(); at += 4800) dem.process(rx.data() + at, std::min<size_t>(4800, rx.size() - at), lr);
+        const size_t a = frames - 96000, n = 72000;
+        const double lL = toneDb(lr, a, n, 2, 0, 400), lR = toneDb(lr, a, n, 2, 0, 1000), rL = toneDb(lr, a, n, 2, 1, 400), rR = toneDb(lr, a, n, 2, 1, 1000);
+        std::printf("off %.0f Hz: locked %d stereo %d offset %.1f Hz pilot %.1f dB | left: 400 Hz %.1f, 1 kHz %.1f | right: 400 Hz %.1f, 1 kHz %.1f dB\n",
+                    off, dem.locked(), dem.stereo(), dem.carrierOffsetHz(), (double)dem.pilotDb(), lL, lR, rL, rR);
+        CHECK(dem.locked() && dem.stereo(), "the demodulator did not lock or did not find the pilot (off %.0f Hz)", off);
+        CHECK(std::fabs(dem.carrierOffsetHz() - off) < 2, "carrier offset %.1f Hz, expected %.0f", dem.carrierOffsetHz(), off);
+        CHECK(lL - lR > 25 && rR - rL > 25, "stereo separation below 25 dB (off %.0f Hz)", off);
+    }
+    // 6. plain USB: one sideband from 50 Hz to 11.75 kHz, nothing below the carrier
+    {
+        KaalAmModulator usb(KaalAmMode::Usb);
+        std::vector<dect2::cf32> u;
+        usb.process(in.data(), frames, u);
+        std::vector<cd> uu(kN);
+        for (size_t i = 0; i < kN; i++) uu[i] = cd(u[from + i].real(), u[from + i].imag());
+        const double all = power(uu), neg = power(brick(uu, -24000, 0)), up = power(brick(uu, 0, kKaalUsbHiHz + 50));
+        std::printf("USB mode: below the carrier %.1f dB, inside 0 .. 11.8 kHz %.2f of it\n", 10 * std::log10(neg / all), up / all);
+        CHECK(neg < 1e-5 * all, "USB mode sends below the carrier");
+        CHECK(up > 0.999 * all, "USB mode sends outside its band");
+        std::vector<float> re(kN);
+        for (size_t i = 0; i < kN; i++) re[i] = (float)uu[i].real();
+        CHECK(toneDb(re, 0, kN, 1, 0, 9500) > toneDb(re, 0, kN, 1, 0, 3000) - 12, "USB mode lost the top");
+    }
+    if (fails) { std::printf("%d failed\n", fails); return 1; }
+    std::puts("OK");
+    return 0;
+}
