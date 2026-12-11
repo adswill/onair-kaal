@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The one receiver of the onair-kaal app: the same IQ goes to the voice and data decoder and to a music receiver for each of the five old profiles, all in
+// The one receiver of the onair-kaal app: the same IQ goes to a music receiver for each of the five old profiles and to the KAAL-AM lane, all in
 // parallel; the width variants get a receiver only when the cheap detector (width_detect.h) names them. The best lock drives the view; it switches only when another receiver is clearly better for a few seconds (no flip-flopping).
 #pragma once
 #include "thumbs.h"
@@ -15,7 +15,7 @@
 
 namespace kaalapp {
 
-enum class AutoKind { Searching, VoiceData, Music };
+enum class AutoKind { Searching, Music };
 
 // One channel (slot) of the signal. Every slot of the locked signal is decoded for its metadata and guide, not only the one that is playing.
 struct AutoStationTab {
@@ -33,7 +33,7 @@ struct AutoView {
     std::string stationName, callsign, nowPlaying, bio, country, language;
     std::string format;                 // of the station being heard: "32 kbit/s stereo"
     std::string status;                 // while nothing is picked: "Searching..." / "Found signal, syncing..."; picked but silent yet: "Locked, buffering..."
-    std::string quality;                // "Mono" / "Stereo" / "Full quality" (music), "Voice and data"
+    std::string quality;                // "Mono" / "Stereo" / "Full quality"
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar
     uint64_t concealed = 0;
     double bandwidthHz = 0;
@@ -75,7 +75,7 @@ public:
     void setMuted(bool m) override;
     void setSilent(bool s) override;
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
-    // The audio of the picked receiver with its sample rate (16000 voice, 48000 music); the receivers that are not picked deliver nothing.
+    // The audio of the picked receiver with its sample rate (48000); the receivers that are not picked deliver nothing.
     void setRatedTap(std::function<void(const int16_t*, size_t, int)> cb);
     void setDataSink(KaalmRx::DataSink cb);   // the data services of the picked receiver
     void setRecordDir(const std::string& dir);
@@ -93,7 +93,7 @@ public:
     int variantReceivers() const;
     std::vector<dect2::kaalm::ProfileId> detectorCandidates() const;
 
-    // The switching rule (pure). Index 0 is the voice decoder, 1.. the music receivers; active -1 is none. Returns the index to use now.
+    // The switching rule (pure). Index 0 is unused (never locked), 1.. the music receivers; active -1 is none. Returns the index to use now.
     struct Cand { bool locked = false; float snr = 0; double lockedFor = 0; };
     static int choose(int active, const std::vector<Cand>& c, double activeLostFor, double& betterFor, int& betterIdx, double dt);
 

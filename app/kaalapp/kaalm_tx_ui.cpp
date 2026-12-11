@@ -38,7 +38,6 @@
 namespace kaalapp {
 
 void drawKaalmTx(AppState& s);
-void drawVoiceData(AppState& s);   // ui.cpp
 LiveAudioSource& liveInput(int station);      // live_audio_ui.cpp
 void drawLiveInput(AppState& s, int station);
 void stopLiveInput(int station);
@@ -789,8 +788,6 @@ void drawKaalmTx(AppState& s) {
                     ImGui::InputInt("Seconds", &k.wavSeconds);
                 }
                 ImGui::EndDisabled();
-                ImGui::SeparatorText("Sweep ID and voice and data mode");
-                drawVoiceData(s);
             }
     endColumn(false);
     ImGui::EndChild();

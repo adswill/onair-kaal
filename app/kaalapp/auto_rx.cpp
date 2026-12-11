@@ -56,41 +56,6 @@ constexpr double kCentreAgree = 800.0; // two estimates in a row must agree this
 constexpr double kFreezeAfter = 5.0;   // the shown receiver has held its lock this long: the variant receivers are not needed
 }  // namespace
 
-// Runs the voice decoder's feed() on its own thread in async mode (its frequency sweep takes ~100 ms): the blocks are queued in order, flush() waits for them.
-struct VoiceWorker {
-    std::mutex m;
-    std::condition_variable cv, idle;
-    std::deque<std::vector<dect2::cf32>> q;
-    size_t queued = 0, cap = 0;
-    bool busy = false, stop = false;
-    std::thread th;
-    void start(dect2::KaalDecoder* d, size_t capSamples) {
-        cap = capSamples;
-        th = std::thread([this, d] {
-            for (;;) {
-                std::vector<dect2::cf32> b;
-                {
-                    std::unique_lock<std::mutex> lk(m);
-                    busy = false; idle.notify_all();
-                    cv.wait(lk, [&] { return stop || !q.empty(); });
-                    if (q.empty()) return;
-                    b = std::move(q.front()); q.pop_front(); queued -= b.size(); busy = true;
-                }
-                { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Voice); d->feed(b.data(), b.size()); }
-            }
-        });
-    }
-    void push(const dect2::cf32* iq, size_t n) {
-        { std::lock_guard<std::mutex> lk(m); q.emplace_back(iq, iq + n); queued += n; while (queued > cap && q.size() > 1) { queued -= q.front().size(); q.pop_front(); } }
-        cv.notify_one();
-    }
-    void flush() { if (!th.joinable()) return; std::unique_lock<std::mutex> lk(m); idle.wait(lk, [&] { return q.empty() && !busy; }); }
-    // Throws the queued blocks away and waits only for the one being decoded (a reset or a new rate makes them useless).
-    void discard() { if (!th.joinable()) return; std::unique_lock<std::mutex> lk(m); q.clear(); queued = 0; idle.wait(lk, [&] { return !busy; }); }
-    void join() { if (!th.joinable()) return; { std::lock_guard<std::mutex> lk(m); stop = true; } cv.notify_all(); th.join(); }
-    ~VoiceWorker() { join(); }
-};
-
 // The music receivers: the ten old profiles run all the time (unchanged); the width variants get a receiver only while the detector names them
 // as candidates (cyclic-prefix peak at their sample-rate class plus a matching occupied width), so 26 variants never run in parallel.
 // KAAL-AM (kaal_am.h): the input at 48 kHz into the demodulator. It takes the speaker when the carrier is held and the stereo pilot is heard for
@@ -146,22 +111,18 @@ struct AmLane {
 struct AutoReceiver::Impl {
     AmLane am;
     mutable std::mutex mu;
-    VoiceWorker vw;
-    bool async = false, asyncWanted = false;
-    std::unique_ptr<dect2::KaalDecoder> voice;
+    bool asyncWanted = false;
     struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; bool hold = false; };
     std::vector<std::unique_ptr<KaalmRx>> dead;   // released receivers, destroyed by the next feed() outside mu (a click must never wait for a receiver to stop)
     std::vector<Music> music;               // legacy first, then every width variant (receiver null while not a candidate)
-    std::vector<double> lockedFor;          // index 0 = voice, 1.. = music
+    std::vector<double> lockedFor;          // index 0 unused (it was the voice decoder), 1.. = music
     WidthDetector det;
     uint64_t seenSeq = 0;
-    dect2::KaalDecoderStatus voiceSt;
     double searchFor = 0;                   // stream seconds with no receiver picked
     double inRate = 250000, lostFor = 0, betterFor = 0, streamSec = 0;
-    int active = -1, betterIdx = -1, slot = 0;    // 0 = voice, 1.. = music
+    int active = -1, betterIdx = -1, slot = 0;    // 1.. = music (0 is never picked)
     float volume = 0.8f;
     bool muted = false, silent = false, rec = false;
-    std::atomic<int> activeA{-1};   // active, readable from the voice decoder's thread
     std::string recDir;
     std::function<void(const int16_t*, size_t)> tap;
     std::function<void(const int16_t*, size_t, int)> ratedTap;
@@ -173,11 +134,7 @@ struct AutoReceiver::Impl {
     mutable std::mutex vmu;   // guards snap only, held for a pointer copy: the window thread never waits on mu (feed() holds it while it asks the receivers)
     std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
 
-    // The voice worker stops first (its queue thrown away), while the decoder it feeds still exists: vw is declared before voice, so the
-    // members alone would free the decoder under a running worker.
-    ~Impl() { vw.discard(); vw.join(); }
     Impl() {
-        voice = dect2::makeKaalVoiceDecoder();
         for (ProfileId id : kLegacy) { Music m; m.id = id; m.rx = std::make_unique<KaalmRx>(id); music.push_back(std::move(m)); }
         for (int st = 1; st <= dect2::kaalm::kMaxVariantStations; st++)
             for (ProfileId id : dect2::kaalm::profileList(st)) { Music m; m.id = id; m.variant = true; music.push_back(std::move(m)); }
@@ -195,9 +152,7 @@ struct AutoReceiver::Impl {
         return n;
     }
     void applyAudio() {
-        activeA = active;
         const int act = am.active ? -2 : active;   // KAAL-AM playing: no other receiver is heard
-        voice->setSilent(silent || act != 0); voice->setVolume(volume); voice->setMuted(muted);
         for (size_t i = 0; i < music.size(); i++) {
             if (!music[i].rx) continue;
             const int a = (int)i + 1;
@@ -304,19 +259,15 @@ int AutoReceiver::choose(int active, const std::vector<Cand>& c, double lostFor,
 
 void AutoReceiver::configure(double r) {
     Impl& m = *p_;
-    m.vw.discard();
     std::lock_guard<std::mutex> lk(m.mu);
     m.inRate = r;
     m.am.configure(r);
-    m.voice->reset(); m.voice->configure(r);
     for (auto& k : m.music) if (k.rx) k.rx->configure(r);
     m.det.configure(r);
 }
 void AutoReceiver::reset() {
     Impl& m = *p_;
-    m.vw.discard();
     std::lock_guard<std::mutex> lk(m.mu);
-    m.voice->reset();
     m.am.configure(m.inRate);
     for (size_t i = 0; i < m.music.size(); i++) {
         if (m.music[i].variant) m.release(i); else m.music[i].rx->reset();
@@ -333,8 +284,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         std::vector<std::unique_ptr<KaalmRx>> bury;
         { std::lock_guard<std::mutex> lk(m.mu); bury.swap(m.dead); }
     }
-    // Steady state: the picked receiver is locked and the stream carries one signal, so the others (an OFDM acquisition search each, and the voice
-    // decoder's sweep) only burn CPU. They are fed again in a short probe window every kProbePeriod, and at once when the lock is lost or the radio retunes.
+    // Steady state: the picked receiver is locked and the stream carries one signal, so the others (an OFDM acquisition search each) only burn CPU.
+    // They are fed again in a short probe window every kProbePeriod, and at once when the lock is lost or the radio retunes.
     bool steady, amOn = false;
     int act;
     {
@@ -344,7 +295,6 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         steady = ((act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active) && !probe;
         amOn = m.am.active;
     }
-    if (!steady || act == 0) { if (m.async) m.vw.push(iq, n); else { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Voice); m.voice->feed(iq, n); } }
     if (!steady) { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Detect); m.det.feed(iq, n); }   // locked: the width is known, the probe windows keep it fresh
     double shift;
     {
@@ -377,23 +327,18 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         if (take || drop) { m.am.active = take; if (take) m.active = -1; m.applyAudio(); }
     }
     if (steady && act >= 0) {   // only the picked receiver ran: its lock time and the view still advance, the switching rule has nothing new to compare
-        dect2::KaalDecoderStatus vs;
-        if (act == 0 && m.voice->status(vs)) m.voiceSt = vs;
         float s = 0;
-        const bool locked = act == 0 ? m.voiceSt.state == 2 : m.music[(size_t)act - 1].rx->lockInfo(s);
+        const bool locked = act > 0 && m.music[(size_t)act - 1].rx->lockInfo(s);
         m.lockedFor[(size_t)act] = locked ? m.lockedFor[(size_t)act] + dt : 0;
         m.lostFor = locked ? 0 : m.lostFor + dt;
     }
     if (!steady) {
-        dect2::KaalDecoderStatus vs;
-        if (m.voice->status(vs)) m.voiceSt = vs;
-        std::vector<Cand> c(m.music.size() + 1);
-        c[0].locked = m.voiceSt.state == 2; c[0].snr = m.voiceSt.snrDb;
+        std::vector<Cand> c(m.music.size() + 1);   // c[0] stays unlocked: the voice decoder's place, gone
         for (size_t i = 0; i < m.music.size(); i++) { float s = 0; c[i + 1].locked = m.music[i].rx && m.music[i].rx->lockInfo(s); c[i + 1].snr = s; }
         for (size_t i = 0; i < c.size(); i++) { m.lockedFor[i] = c[i].locked ? m.lockedFor[i] + dt : 0; c[i].lockedFor = m.lockedFor[i]; }
         m.lostFor = m.active >= 0 && !c[(size_t)m.active].locked ? m.lostFor + dt : 0;
         const int pick = choose(m.active, c, m.lostFor, m.betterFor, m.betterIdx, dt);
-        if (pick != m.active && !(m.am.active && pick == 0)) { m.active = pick; m.lostFor = 0; m.applyAudio(); }   // KAAL-AM is not given up for the voice decoder
+        if (pick != m.active) { m.active = pick; m.lostFor = 0; m.applyAudio(); }
     }
     m.updateVariants(dt);
     m.autoCentre();
@@ -435,9 +380,6 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         for (int i = 0; i < 8; i++) { v.lyrics[i] = k.lyrics[i]; v.thumbs[i] = k.thumbs[i]; }
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;
         v.recording = k.recording; v.recordPath = k.recordPath;
-    } else if (m.active == 0 && m.lostFor <= kHoldLost) {
-        v.kind = AutoKind::VoiceData; v.profileText = m.voiceSt.summary; v.callsign = m.voiceSt.callsign; v.stationName = m.voiceSt.callsign;
-        v.nowPlaying = m.voiceSt.text; v.quality = "Voice and data"; v.snrDb = m.voiceSt.snrDb; v.bandwidthHz = 10000;
     }
     if (v.kind == AutoKind::Searching) {
         int cand = 0;
@@ -478,7 +420,6 @@ bool AutoReceiver::status(dect2::KaalDecoderStatus& o) {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);
     o = dect2::KaalDecoderStatus();
-    if (m.active == 0) { o = m.voiceSt; return true; }
     if (m.active > 0) { m.music[(size_t)m.active - 1].rx->status(o); o.cfoHz += (float)m.shiftHz; return true; }
     o.state = 1;
     return true;
@@ -486,25 +427,22 @@ bool AutoReceiver::status(dect2::KaalDecoderStatus& o) {
 std::vector<dect2::KaalSlotInfo> AutoReceiver::slots() const {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);
-    if (m.active == 0) return m.voice->slots();
     if (m.active > 0) return m.music[(size_t)m.active - 1].rx->slots();
     return {};
 }
 int AutoReceiver::slotCount() const { return (int)slots().size(); }
-void AutoReceiver::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->slot = std::max(0, s); p_->voice->setPlaySlot(s); p_->applyAudio(); }
+void AutoReceiver::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->slot = std::max(0, s); p_->applyAudio(); }
 void AutoReceiver::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); p_->volume = v; p_->applyAudio(); }
 void AutoReceiver::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
 void AutoReceiver::setSilent(bool s) { std::lock_guard<std::mutex> lk(p_->mu); p_->silent = s; p_->applyAudio(); }
 void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
     std::lock_guard<std::mutex> lk(p_->mu);
-    p_->voice->setAudioTap(cb);
     p_->tap = cb;
     for (auto& k : p_->music) if (k.rx) k.rx->setAudioTap(cb);
 }
 void AutoReceiver::setRatedTap(std::function<void(const int16_t*, size_t, int)> cb) {
     Impl* m = p_.get();
     std::lock_guard<std::mutex> lk(m->mu);
-    m->voice->setAudioTap([m, cb](const int16_t* p, size_t n) { if (m->activeA.load() == 0) cb(p, n, 16000); });   // the voice decoder talks all the time
     m->ratedTap = cb;
     for (auto& k : m->music) if (k.rx) k.rx->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); });
 }
@@ -548,10 +486,8 @@ void AutoReceiver::setAsync(bool on) {
     Impl& m = *p_;
     m.asyncWanted = on;
     for (auto& k : m.music) if (k.rx) k.rx->setAsync(on);
-    if (on && !m.async) { m.async = true; m.vw.start(m.voice.get(), (size_t)(12.0 * m.inRate)); }
-    if (!on && m.async) { m.vw.join(); m.async = false; }
 }
-void AutoReceiver::flush() { p_->vw.flush(); for (auto& k : p_->music) if (k.rx) k.rx->flush(); }
+void AutoReceiver::flush() { for (auto& k : p_->music) if (k.rx) k.rx->flush(); }
 std::shared_ptr<const AutoView> AutoReceiver::viewShared() const { std::lock_guard<std::mutex> lk(p_->vmu); return p_->snap; }
 std::vector<AutoStationTab> channelTabs(const AutoView& v) {
     if (v.stations.size() > 1) return v.stations;

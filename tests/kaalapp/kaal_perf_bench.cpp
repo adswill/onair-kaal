@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
     printf("profile %d rate %.0f: stream %.1f s wall %.1f s | feed thread %.1f %% of a core, process %.1f %% | feed mean %.1f ms max %.1f ms at %.1f s, after 12 s max %.1f ms at %.1f s (%ld calls) | view() wait mean %.3f p99 %.3f max %.3f ms | locked: %s, snr %.1f\n",
            (int)id, rate, streamSec, wall, 100 * cpu / wall, 100 * pcpu / wall, sumFeed / (double)calls, maxFeed, maxFeedAt, maxSteady, maxSteadyAt, calls, mean,
            waits.empty() ? 0.0 : waits[(size_t)((double)waits.size() * 0.99)], waits.empty() ? 0.0 : waits.back(),
-           v.kind == kaalapp::AutoKind::Music ? "music" : v.kind == kaalapp::AutoKind::VoiceData ? "voice" : "no", (double)v.snrDb);
+           v.kind == kaalapp::AutoKind::Music ? "music" : "no", (double)v.snrDb);
     if (prof) dect2::kaalm::rxprof::print(secs);
     return 0;
 }

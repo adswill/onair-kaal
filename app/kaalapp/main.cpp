@@ -27,7 +27,7 @@
 #include <thread>
 
 int main(int argc, char** argv) {
-    bool hidden = false, send = false;
+    bool hidden = false;
     double quitAfter = 0;
     const char* shot = nullptr;
     int winW = 1100, winH = 700;   // --size W H overrides (a tall window shows the whole page in a screenshot)
@@ -38,7 +38,6 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--mute")) app.mute = true;
         else if (!strcmp(argv[i], "--quit-after") && i + 1 < argc) quitAfter = atof(argv[++i]);   // seconds
         else if (!strcmp(argv[i], "--expand")) app.expandAll = true;
-        else if (!strcmp(argv[i], "--send")) send = true;   // start transmitting at once with the saved settings
         else if (!strcmp(argv[i], "--tab") && i + 1 < argc) app.startTab = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--size") && i + 2 < argc) { winW = atoi(argv[++i]); winH = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
@@ -79,7 +78,6 @@ int main(int argc, char** argv) {
     app.backend = gfxb;
     kaalapp::loadSettings(app);
     if (app.settings.checkUpdates && !hidden) kaalapp::startUpdateCheck(KAAL_APP_VERSION);
-    if (send && !(app.mute && app.settings.tx.audioSrc == 0)) app.tx.start(app.settings, app.message);
     int frame = 0;
     int scale = 0;
     const double t0 = glfwGetTime();
@@ -136,7 +134,6 @@ int main(int argc, char** argv) {
         }
         if (last) break;
     }
-    if (send) fprintf(stderr, "onair-kaal: %s, %.1f s sent\n", app.tx.status().c_str(), app.tx.seconds());
     app.tx.stop();
     rxPanelShutdown();
     gfxb->shutdown();
