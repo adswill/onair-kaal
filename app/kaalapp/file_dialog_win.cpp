@@ -4,6 +4,7 @@
 // onair-kaal: the file panels on Windows (the system's own, IFileDialog). Paths in and out are UTF-8.
 #include "file_dialog.h"
 #include "file_dialog_images.h"
+#include "app_log.h"
 #include <windows.h>
 #include <shobjidl.h>
 #include <thread>
@@ -46,7 +47,10 @@ std::vector<std::string> showHere(Kind kind, const wchar_t* title, const wchar_t
             d->SetFileTypes(2, types);
         }
         if (kind == Kind::Save) { d->SetFileName(L"playlist.m3u8"); d->SetDefaultExtension(L"m3u8"); }
-        if (SUCCEEDED(d->Show(owner))) {
+        logLine("file window: showing");
+        const HRESULT shown = d->Show(owner);
+        logLine("file window: closed, code " + std::to_string((long)shown));
+        if (SUCCEEDED(shown)) {
             if (kind == Kind::OpenMany) {
                 IFileOpenDialog* od = nullptr;
                 IShellItemArray* all = nullptr;
@@ -75,6 +79,7 @@ std::vector<std::string> showHere(Kind kind, const wchar_t* title, const wchar_t
 // (the audio library sets that), where the panel stops responding. Meanwhile this thread keeps answering the window's messages.
 std::vector<std::string> show(Kind kind, const wchar_t* title, const wchar_t* typeName, const wchar_t* pattern) {
     const HWND owner = GetActiveWindow();
+    logLine("file window: opening \"" + utf8(title) + "\"");
     const HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::vector<std::string> out;
     std::thread t([&] { out = showHere(kind, title, typeName, pattern, owner); SetEvent(done); });
@@ -84,6 +89,7 @@ std::vector<std::string> show(Kind kind, const wchar_t* title, const wchar_t* ty
     }
     t.join();
     CloseHandle(done);
+    logLine("file window: " + std::to_string(out.size()) + " file(s) chosen");
     return out;
 }
 

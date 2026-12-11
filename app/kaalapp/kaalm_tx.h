@@ -6,6 +6,7 @@
 // (dect2::makeNetTxSink: complex baseband, written at the pace of its sample rate) or a 16-bit WAV file of the real passband (48 kHz).
 // The sources loop: an end of file continues at its start.
 #pragma once
+#include "app_log.h"
 #include "audio_source.h"
 #include "send_file.h"
 #include "dect2/kaalm/generator.h"
@@ -220,7 +221,7 @@ private:
     std::atomic<uint64_t> carouselSf_{0}, startSf_{0};
     std::vector<Segment> queue_;   // at most 2 finished segments waiting, and the sender does not start before both are there
     std::condition_variable cv_;
-    void setStatus(const std::string& t) { std::lock_guard<std::mutex> l(mu_); status_ = t; }
+    void setStatus(const std::string& t) { logLine("broadcast: " + t); std::lock_guard<std::mutex> l(mu_); status_ = t; }
     void fail(const std::string& why);
 };
 

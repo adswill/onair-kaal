@@ -346,6 +346,7 @@ std::vector<dect2::kaalm::Picture> KaalmTxController::carousel() const {
 }
 
 void KaalmTxController::fail(const std::string& why) {
+    logLine("broadcast failed: " + why);
     { std::lock_guard<std::mutex> l(mu_); err_ = why; status_ = why; }
     stopReq_ = true;
     cv_.notify_all();
@@ -353,6 +354,7 @@ void KaalmTxController::fail(const std::string& why) {
 
 void KaalmTxController::stopAsync() {
     if (!running()) return;
+    logLine("broadcast: Stop pressed");
     stopReq_ = true;
     setStatus("stopping");
     cv_.notify_all();
@@ -378,6 +380,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     // narrow cuts the signal's edges (the panel says so) but never stops Start
     const double genRate = (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
+    logLine("broadcast: start, " + std::string(p.name) + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
     occupiedHz_ = p.widthHz();

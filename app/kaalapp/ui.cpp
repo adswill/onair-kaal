@@ -3,6 +3,7 @@
 
 // onair-kaal: the panels. Plain English texts, no translations (this program is not part of the main app's catalogues). The KAAL transmit
 // choices are the ones of the main app's KAAL panel (app/kaal/kaal_ui.cpp).
+#include "app_log.h"
 #include "ui.h"
 #include "file_dialog.h"
 #include "rx_panel.h"
@@ -184,7 +185,14 @@ void settingsTab(AppState& s) {
     ImGui::Checkbox("Tell me when a new version is out", &s.settings.checkUpdates);
     drawRemoteSettings(s);
     if (s.expandAll) ImGui::SetNextItemOpen(true);
-    if (ImGui::CollapsingHeader("Advanced")) ImGui::TextDisabled("Settings file: %s", settingsPath().c_str());
+    if (ImGui::CollapsingHeader("Advanced")) {
+        ImGui::TextDisabled("Settings file: %s", settingsPath().c_str());
+        if (!logPath().empty()) {
+            ImGui::TextDisabled("Log file: %s", logPath().c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy path##log")) ImGui::SetClipboardText(logPath().c_str());
+        }
+    }
     ImGui::Spacing();
     if (ImGui::CollapsingHeader("About and credits", ImGuiTreeNodeFlags_DefaultOpen)) release::drawAbout();
 }

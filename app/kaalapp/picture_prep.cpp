@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // onair-kaal station picture preparation, see picture_prep.h. stb_image / stb_image_write (public domain) are compiled in here, file-local.
+#include "app_log.h"
 #include "dect2/common/u8file.h"
 #include "picture_prep.h"
 #include <algorithm>
@@ -210,8 +211,11 @@ void PictureSet::sanitize() {
 bool PictureSet::add(const std::string& path, std::string& err) {
     if (items.size() >= size_t(kPicMaxItems)) { err = "Up to 8 pictures fit in the carousel."; return false; }
     Bitmap b;
-    if (!loadImage(path, b, err)) return false;
+    logLine("picture: reading");
+    if (!loadImage(path, b, err)) { logLine("picture: " + err); return false; }
+    logLine("picture: preparing " + std::to_string(b.w) + " x " + std::to_string(b.h));
     PreparedPicture p = preparePicture(b, fit, targetBytes);
+    logLine("picture: added");
     p.source = path;
     items.push_back(std::move(p));
     if (logoIndex < 0) logoIndex = 0;   // the first picture is the logo until the user picks another

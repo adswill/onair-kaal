@@ -12,6 +12,8 @@
 #include "kaal_style.h"
 #include "gl_fallback.h"
 #include "update_check.h"
+#include "app_log.h"
+#include "settings.h"
 #include "gfx/gfx.h"
 #include "release/about.h"
 #include "imgui.h"
@@ -39,6 +41,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--size") && i + 2 < argc) { winW = atoi(argv[++i]); winH = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
     }
+    kaalapp::logStart(kaalapp::configDir(), KAAL_APP_VERSION);
     if (!glfwInit()) { fprintf(stderr, "onair-kaal: cannot start the window system\n"); return 1; }
     GLFWwindow* window = nullptr;
     for (int lv = 0; lv < gfx::levelCount() && !window; lv++) {
@@ -58,12 +61,15 @@ int main(int argc, char** argv) {
     ImGui::CreateContext();
     gfx::Backend* gfxb = gfx::create(window);
     if (!gfxb) { fprintf(stderr, "onair-kaal: cannot start the graphics (%s)\n", gfx::levelName()); return 1; }
+    kaalapp::logLine(std::string("window open, graphics: ") + gfx::levelName() + (getenv("ONAIR_KAAL_SOFTWARE_GL") ? " (software)" : ""));
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     kaalapp::setupStyle(io);
     ImGui_ImplGlfw_InitForOther(window, true);
     rxPanelSetBackend(gfxb);
+    kaalapp::logLine("opening the sound output");
     kaalapp::SharedAudio::instance().start();   // the one sound output: opened now, never again (a station or tab switch does not touch it)
+    kaalapp::logLine("loading settings");
     app.backend = gfxb;
     kaalapp::loadSettings(app);
     if (app.settings.checkUpdates && !hidden) kaalapp::startUpdateCheck(KAAL_APP_VERSION);
@@ -76,6 +82,7 @@ int main(int argc, char** argv) {
         // key event wakes the wait at once, so the window stays as quick to react. A window in the background or minimised draws much less.
         const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
         if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(minimised ? 0.5 : !app.live ? (focused ? 0.1 : 0.25) : focused ? 1.0 / 30 : 0.1);
+        kaalapp::logAlive();
         if (minimised && !shot) continue;
         app.live = false;
         int w = 0, h = 0;
@@ -131,5 +138,6 @@ int main(int argc, char** argv) {
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
+    kaalapp::logStop();
     return 0;
 }
