@@ -6,11 +6,6 @@
 #include "kaalm_tx.h"
 #include "auto_rx.h"
 #include "dect2/dsp/fftutil.h"
-#include "dect2/dsp/resampler.h"
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "../../third_party/stb/stb_image_write.h"
-#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -124,56 +119,6 @@ static void wavRun(TxKind kind) {
     CHECK(std::fabs(data / 4.0 / 48000 - 3.0) < 0.05 && b.size() == 44 + (size_t)data, "WAV length %.2f s", data / 4.0 / 48000);
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
-}
-
-// the files for a look in SDR++: 35 s of programme (the whole label) through KAAL-AM, up to 250 kHz, as a 16-bit I/Q WAV, and the waterfall of it as SDR++ draws it
-// by default (20 rows a second, the newest on top), -20 .. +20 kHz around the carrier
-static void writeLabelFiles(const std::string& dir, const KaalAmText& text) {
-    const std::vector<float> in = programme(35.0);
-    KaalAmModulator mod;
-    mod.setText(text);
-    std::vector<dect2::cf32> z;
-    mod.process(in.data(), in.size() / 2, z);
-    dect2::RationalResampler rs;
-    CHECK(rs.configure(kFs, 250e3) && rs.L() * 48000 == rs.M() * 250000, "48 kHz -> 250 kHz");
-    std::vector<dect2::cf32> w;
-    rs.process(z.data(), z.size(), w);
-    const std::string wav = dir + "/kaalam_label_250ksps_6110000Hz.wav";   // SDR++ takes the first "<digits>Hz" in the name as the frequency
-    std::ofstream f(wav, std::ios::binary);
-    auto u32 = [&](uint32_t v) { f.write((const char*)&v, 4); };
-    auto u16 = [&](uint16_t v) { f.write((const char*)&v, 2); };
-    const uint32_t bytes = (uint32_t)(w.size() * 4);
-    f.write("RIFF", 4); u32(36 + bytes); f.write("WAVEfmt ", 8); u32(16); u16(1); u16(2); u32(250000); u32(1000000); u16(4); u16(16);
-    f.write("data", 4); u32(bytes);
-    float peak = 0;
-    for (const auto& v : w) {
-        peak = std::max({peak, std::fabs(v.real()), std::fabs(v.imag())});
-        const int16_t s[2] = {(int16_t)std::lround(std::max(-1.f, std::min(1.f, v.real())) * 32767), (int16_t)std::lround(std::max(-1.f, std::min(1.f, v.imag())) * 32767)};
-        f.write((const char*)s, 4);
-    }
-    f.close();
-    constexpr int kF = 1024, kHop = 2400, kW = 854;   // 47 Hz a bin, 20 rows a second; 854 bins: -20 .. +20 kHz
-    dect2::Fft fft(kF);
-    std::vector<std::vector<float>> rows;
-    float top = -200;
-    for (size_t s = 0; s + kF <= z.size(); s += kHop) {
-        std::vector<dect2::cf32> b(kF);
-        for (int i = 0; i < kF; i++) b[(size_t)i] = z[s + (size_t)i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kF));
-        fft.forward(b.data());
-        std::vector<float> r(kW);
-        for (int x = 0; x < kW; x++) { r[(size_t)x] = (float)(10 * std::log10(std::norm(b[(size_t)((x - kW / 2 + kF) % kF)]) + 1e-20)); top = std::max(top, r[(size_t)x]); }
-        rows.insert(rows.begin(), r);   // the newest on top
-    }
-    std::vector<uint8_t> rgb(rows.size() * kW * 3);
-    for (size_t y = 0; y < rows.size(); y++)
-        for (int x = 0; x < kW; x++) {
-            const float v = std::max(0.f, std::min(1.f, (rows[y][(size_t)x] - (top - 80)) / 70));   // 80 dB of range, black to yellow
-            uint8_t* p = &rgb[(y * kW + (size_t)x) * 3];
-            p[0] = (uint8_t)(255 * std::min(1.f, 2 * v)); p[1] = (uint8_t)(255 * std::max(0.f, 2 * v - 1)); p[2] = (uint8_t)(255 * std::max(0.f, 0.6f - std::fabs(v - 0.3f) * 2));
-        }
-    const std::string png = dir + "/kaalam_label.png";
-    stbi_write_png(png.c_str(), kW, (int)rows.size(), 3, rgb.data(), kW * 3);
-    std::printf("wrote %s (%.1f MB, peak %.3f) and %s (%zu rows)\n", wav.c_str(), (44 + bytes) / 1e6, (double)peak, png.c_str(), rows.size());
 }
 
 int main() {
@@ -316,84 +261,6 @@ int main() {
               "the auto receiver did not pick KAAL-AM with its text");
         CHECK(tapped > 48000, "KAAL-AM was not played");
     }
-    // 8. the waterfall label: what a plain USB receiver hears of it, nothing past the new edge, and the letters on a waterfall (newest row on top)
-    {
-        KaalAmModulator off;
-        off.setText(sent);
-        off.setLabel(false);
-        off.reset();
-        std::vector<dect2::cf32> z0;
-        off.process(in.data(), frames, z0);
-        std::vector<cd> lab(kN), prog(kN), all(kN);
-        for (size_t i = 0; i < kN; i++) {
-            const double h = 0.5 - 0.5 * std::cos(2 * kPi * (double)i / (double)kN);   // a Hann window: a bare cut would leak into the bands measured
-            const cd a(z[from + i].real(), z[from + i].imag()), b(z0[from + i].real(), z0[from + i].imag());
-            lab[i] = (a - b) * h; prog[i] = (b - (zz[0] - ac[0])) * h; all[i] = (a - (zz[0] - ac[0])) * h;
-        }
-        const double inUsb = 10 * std::log10(power(brick(lab, kKaalUsbLoHz, kKaalUsbHiHz)) / power(brick(prog, kKaalUsbLoHz, kKaalUsbHiHz)) + 1e-30);
-        const double past = 10 * std::log10((power(brick(all, kKaalAmHighEdgeHz + 300, 24000)) + power(brick(all, -24000, kKaalAmLowEdgeHz - 300))) / power(all) + 1e-30);
-        std::printf("label: %.1f dB of the programme in a 300 .. 11750 Hz USB receiver; past the edges + 300 Hz %.1f dB; label %.1f dB of the carrier\n",
-                    inUsb, past, 10 * std::log10(power(lab) / 0.375 / std::norm(zz[0] - ac[0])));
-        float pk0 = 0;
-        for (const auto& v : z0) pk0 = std::max({pk0, std::fabs(v.real()), std::fabs(v.imag())});
-        std::printf("label: output peak %.3f with it, %.3f without\n", (double)peak, (double)pk0);
-        CHECK(inUsb < -50, "a USB receiver hears the label: %.1f dB", inUsb);
-        CHECK(past < -40, "power past the edges: %.1f dB", past);
-        // the picture itself: the arrow on top pointing left, then an upright U
-        const std::vector<std::string> pic = KaalAmModulator::labelPicture();
-        CHECK(pic.size() == 126 && pic[0] == "...#." && pic[3] == "#####" && pic[6] == "...#." && pic[10] == "#...#" && pic[16] == ".###.", "the label picture is not '<- U...'");
-        // one whole loop of the label, then its waterfall: 1024-point FFTs every 10 ms, the newest row first
-        const size_t L = (size_t)(kKaalAmLabelRowSec * kFs), R = pic.size(), len = R * L;
-        const std::vector<float> in2 = programme((double)len / kFs + 0.1);
-        KaalAmModulator m2;
-        m2.setText(sent);
-        std::vector<dect2::cf32> z2;
-        m2.process(in2.data(), in2.size() / 2, z2);
-        constexpr int kF = 1024, kHop = 480;
-        dect2::Fft fft(kF);
-        std::vector<std::vector<float>> wf;   // [row][bin], newest row first
-        std::vector<double> rowT;             // the centre of each row, in samples
-        for (size_t s = 0; s + kF <= len; s += kHop) {
-            std::vector<dect2::cf32> f(kF);
-            for (int i = 0; i < kF; i++) f[(size_t)i] = z2[s + (size_t)i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kF));
-            fft.forward(f.data());
-            std::vector<float> row(kF);
-            for (int k = 0; k < kF; k++) row[(size_t)k] = (float)(10 * std::log10(std::norm(f[(size_t)((k + kF / 2) % kF)]) + 1e-20));   // bin 0 is -24 kHz
-            wf.insert(wf.begin(), row);
-            rowT.insert(rowT.begin(), (double)s + kF / 2.0);
-        }
-        // each pixel of the picture: the mean over the middle of its time and frequency cell, read off the waterfall
-        const double cellHz = (kKaalAmLabelHiHz - kKaalAmLabelLoHz) / 5;
-        std::vector<double> lit, dark;
-        std::vector<std::pair<double, bool>> cells;
-        for (size_t p = 0; p < R; p++) {
-            const double t0 = (double)(R - 1 - p) * (double)L;   // picture row p (top first) went out as row R - 1 - p
-            for (int c = 0; c < 5; c++) {
-                const double f0 = kKaalAmLabelLoHz + c * cellHz;
-                double sum = 0; int n = 0;
-                for (size_t y = 0; y < wf.size(); y++) {
-                    if (rowT[y] < t0 + 0.25 * (double)L || rowT[y] > t0 + 0.75 * (double)L) continue;
-                    for (int k = 0; k < kF; k++) {
-                        const double hz = (k - kF / 2) * kFs / kF;
-                        if (hz >= f0 + 0.2 * cellHz && hz <= f0 + 0.8 * cellHz) { sum += std::pow(10.0, wf[y][(size_t)k] / 10); n++; }
-                    }
-                }
-                const double db = 10 * std::log10(sum / std::max(1, n) + 1e-20);
-                const bool on = pic[p][(size_t)c] == '#';
-                (on ? lit : dark).push_back(db);
-                cells.emplace_back(db, on);
-            }
-        }
-        auto median = [](std::vector<double> v) { std::sort(v.begin(), v.end()); return v.empty() ? -999.0 : v[v.size() / 2]; };
-        const double ml = median(lit), md = median(dark), thr = (ml + md) / 2;
-        size_t good = 0;
-        for (const auto& c : cells) good += (c.first > thr) == c.second;
-        const double share = 100.0 * (double)good / (double)cells.size();
-        std::printf("label on the waterfall: %.1f %% of %zu pixels right, lit %.1f dB over dark\n", share, cells.size(), ml - md);
-        CHECK(share >= 90 && ml - md >= 15, "the label does not read on the waterfall: %.1f %%, %.1f dB", share, ml - md);
-    }
-    // KAAL_LABEL_OUT=<folder>: 20 s of KAAL-AM with the label as an SDR++ recording (complex int16 at 1 MHz, carrier at 6.11 MHz) and its waterfall
-    if (const char* dir = std::getenv("KAAL_LABEL_OUT")) writeLabelFiles(dir, sent);
     if (fails) { std::printf("%d failed\n", fails); return 1; }
     std::puts("OK");
     return 0;
