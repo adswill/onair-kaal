@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 //
-// A frame of pure noise (no information in any soft bit) must not run every level's LDPC decoder when the receiver asks it to stop
+// A frame of pure noise (random soft bits) must not run every level's LDPC decoder when the receiver asks it to stop
 // at the first failed level: that is the cost of every false lock while searching.
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/ofdm.h"
 #include "dect2/kaalm/profile.h"
 #include <cstdio>
+#include <random>
 
 using namespace dect2::kaalm;
 
@@ -18,7 +19,11 @@ int main() {
         const MultilevelMapper m(p, 0);
         if (m.levels().size() < 2) continue;
         OfdmFrame fr;
-        fr.llr.assign(OfdmLayout(ofdmConfigFor(p)).bitsPerFrame(), 0.f);   // no information
+        // random soft bits (all zeros would be a valid all-zero codeword): what a lock on noise hands the decoder
+        std::mt19937 rng(7);
+        std::normal_distribution<float> nd(0.f, 1.f);
+        fr.llr.resize(OfdmLayout(ofdmConfigFor(p)).bitsPerFrame());
+        for (float& v : fr.llr) v = nd(rng);
         fr.snrDb = 0;
         SlotDecodeOptions opt;
         opt.aidedPasses = 0;
