@@ -332,10 +332,12 @@ struct KaalmRx::Impl {
             v.pictures.clear();
             v.info = StationInfo();
             for (auto& l : v.lyrics) l = Lyrics();
+            for (auto& t : v.thumbs) t.clear();
             v.file = KaalmFile();
             for (const auto& p : pics) {
                 if (p.contentType == kContentFile) { const std::string n = safeFileName(p.title); if (documentFile(n)) v.file = {n, p.data}; continue; }
                 if (p.contentType == kContentLyrics) { if (p.owner >= 1 && p.owner <= 8) v.lyrics[p.owner - 1] = unpackLyrics(std::string(p.data.begin(), p.data.end())); continue; }
+                if (p.contentType == kContentThumbs) { if (p.owner >= 1 && p.owner <= 8) v.thumbs[p.owner - 1] = unpackThumbs(p.data); continue; }
                 if (p.contentType == kContentStationInfo) { v.info = StationInfo::parse(std::string(p.data.begin(), p.data.end())); continue; }
                 KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; addPicture(v.pictures, k, p.contentType);
             }

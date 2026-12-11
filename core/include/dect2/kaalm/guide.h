@@ -35,6 +35,7 @@ struct GuideTrack {
     std::string title;
     uint16_t durationSec = 0;    // 0 = unknown
     double startSec = 0;         // start of the track relative to the first superframe of this render (negative: already playing)
+    std::string path;            // the file of an upcoming track, for its cover; not sent
 };
 struct GuideSchedule {
     uint16_t trackCount = 0;                // tracks in the list, 0 unknown

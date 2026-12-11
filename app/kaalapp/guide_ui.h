@@ -5,6 +5,8 @@
 // English only.
 #pragma once
 #include "dect2/kaalm/guide.h"
+#include "imgui.h"
+#include <functional>
 #include <string>
 
 namespace kaalapp {
@@ -12,7 +14,8 @@ namespace kaalapp {
 std::string guideClock(double seconds);   // "3:07", "1:02:03" for an hour or more; negative counts as 0
 // Progress bar with "elapsed / total  -remaining", "Track N of M" and the "Up next" list (8 songs at most, with their lengths). Draws nothing when
 // the station sends no guide.
-void drawGuide(const dect2::kaalm::GuideView& g);
+// cover: the texture of a song's small cover by its title, or 0.
+void drawGuide(const dect2::kaalm::GuideView& g, const std::function<ImTextureID(const std::string&)>& cover = {});
 // The "Send the song guide" checkbox with its one-line explanation; true when it was changed.
 bool drawGuideOptions(bool& sendGuide);
 

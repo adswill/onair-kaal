@@ -17,7 +17,7 @@ std::string guideClock(double seconds) {
     return b;
 }
 
-void drawGuide(const dect2::kaalm::GuideView& g) {
+void drawGuide(const dect2::kaalm::GuideView& g, const std::function<ImTextureID(const std::string&)>& cover) {
     if (!g.valid) return;
     ImGui::Spacing();
     char over[96];
@@ -30,8 +30,18 @@ void drawGuide(const dect2::kaalm::GuideView& g) {
     int n = 0;
     for (const auto& e : g.upcoming) {
         if (++n > dect2::kaalm::kGuideRing) break;
-        if (e.durationSec > 0) ImGui::Text("  %s  %s", e.title.c_str(), guideClock(e.durationSec).c_str());
-        else ImGui::Text("  %s", e.title.c_str());
+        // announcements are the station's own spoken files: their file names carry a code nobody needs to see
+        const std::string title = e.title.rfind("Station announcement", 0) == 0 ? std::string("Station announcement") : e.title;
+        const float side = ImGui::GetTextLineHeight() * 1.6f;
+        const ImTextureID tex = cover ? cover(e.title) : ImTextureID(0);
+        ImGui::Dummy(ImVec2(4, side));
+        ImGui::SameLine(0, 4);
+        if (tex) ImGui::Image(tex, ImVec2(side, side));
+        else ImGui::Dummy(ImVec2(side, side));
+        ImGui::SameLine(0, 8);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (side - ImGui::GetTextLineHeight()) * 0.5f);
+        if (e.durationSec > 0) ImGui::Text("%s  %s", title.c_str(), guideClock(e.durationSec).c_str());
+        else ImGui::TextUnformatted(title.c_str());
     }
 }
 

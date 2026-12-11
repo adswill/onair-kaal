@@ -3,6 +3,7 @@
 
 #include "kaalm_rx_ui.h"
 #include "qr.h"
+#include <map>
 #include <filesystem>
 #include "rich_text.h"
 #include "update_check.h"
@@ -46,6 +47,7 @@ namespace {
 struct Ui {
     gfx::Backend* backend = nullptr;
     std::unique_ptr<gfx::Image> pic;
+    std::map<std::string, std::unique_ptr<gfx::Image>> thumbImages;   // small covers of Up next, by their bytes
     int picW = 0, picH = 0;
     uint64_t picSeq = ~0ull;
     int picIndex = -1;
@@ -64,6 +66,26 @@ void uploadPicture(const KaalmPicture& k) {
     if (!px) { setPicture(nullptr, 0, 0); return; }
     setPicture(px, w, h);
     stbi_image_free(px);
+}
+
+// The texture of a song's small cover, made once and kept.
+ImTextureID thumbTexture(const std::vector<Thumb>& list, const std::string& title) {
+    Ui& u = U();
+    const Thumb* t = thumbFor(list, title);
+    if (!t || !u.backend) return ImTextureID(0);
+    const std::string key(t->jpeg.begin(), t->jpeg.end());
+    auto it = u.thumbImages.find(key);
+    if (it == u.thumbImages.end()) {
+        if (u.thumbImages.size() > 64) return ImTextureID(0);
+        int w = 0, h = 0, n = 0;
+        unsigned char* px = stbi_load_from_memory(t->jpeg.data(), (int)t->jpeg.size(), &w, &h, &n, 4);
+        if (!px) return ImTextureID(0);
+        std::unique_ptr<gfx::Image> img(u.backend->createImage(w, h, 0xff000000u));
+        if (img) img->update(0, 0, w, h, reinterpret_cast<const uint32_t*>(px));
+        stbi_image_free(px);
+        it = u.thumbImages.emplace(key, std::move(img)).first;
+    }
+    return it->second ? (ImTextureID)it->second->texture() : ImTextureID(0);
 }
 
 void uploadStationPicture(const KaalmPicture& k) {
@@ -472,7 +494,8 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
     if (!v.format.empty()) ImGui::TextDisabled("%s", v.format.c_str());   // "32 kbit/s stereo"
-    drawGuide(v.guide);   // progress and the list of the next songs
+    const std::vector<Thumb>* thumbs = v.selected >= 0 && v.selected < 8 ? &v.thumbs[v.selected] : &v.thumbs[0];
+    drawGuide(v.guide, [thumbs](const std::string& title) { return thumbTexture(*thumbs, title); });   // progress and the list of the next songs
     ImGui::EndGroup();
     ImGui::Spacing();
     ImGui::Spacing();

@@ -12,6 +12,7 @@
 #include "dect2/kaalm/generator.h"
 #include "dect2/source/source.h"
 #include "dect2/tx/tx_netsink.h"
+#include <map>
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -214,6 +215,11 @@ private:
     std::vector<dect2::kaalm::Picture> carousel() const;   // the cover pictures, then the pictures with the information card between them; call with mu_ held
     void followSong(int service, const std::string& path, int number);   // producer thread: a new song brings its cover and lyrics
     dect2::kaalm::Picture words_[8];   // the lyrics on air for each service, id 0: none; guarded by mu_
+    void followUpcoming(int service, const dect2::kaalm::GuideSchedule& g);   // producer thread: the covers of the next songs
+    std::string thumbKey_[8];
+    std::map<std::string, std::vector<uint8_t>> thumbCache_;   // by file; producer thread only
+    dect2::kaalm::Picture thumbs_[8];   // the small covers on air for each service, id 0: none; guarded by mu_
+    uint16_t thumbSeq_ = 0;
     dect2::kaalm::Picture art_[8];   // the cover on air for each service, id 0: none yet; guarded by mu_
     std::string artSong_[8];         // producer thread only
     uint16_t artSeq_ = 0;            // producer thread only

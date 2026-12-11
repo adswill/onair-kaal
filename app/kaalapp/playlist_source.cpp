@@ -316,6 +316,7 @@ dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
         t.counter = (uint16_t)(counter + 1 + k);
         t.title = it != probe_.end() ? it->second.label : fileStem(path);
         t.durationSec = it != probe_.end() ? (uint16_t)std::min(65535.0, std::floor(it->second.seconds + 0.5)) : 0;
+        t.path = path;
         t.startSec = blockSec + 1.0 + (double)k;   // after the block: only the order matters
         g.tracks.push_back(std::move(t));
     }

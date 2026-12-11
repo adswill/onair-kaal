@@ -5,6 +5,7 @@
 // KAAL-M receiver (behind the small Engine adapter in kaalm_rx.cpp, so the receiver can be swapped), plays the selected slot, records it to a WAV file and
 // keeps a snapshot the panel reads without blocking the decode thread. The signal is expected at the tuned centre (the receiver tolerates a carrier offset).
 #pragma once
+#include "thumbs.h"
 #include "station_info.h"
 #include "lyrics.h"
 #include "send_file.h"
@@ -86,6 +87,7 @@ struct KaalmRxView {
     uint64_t pictureSeq = 0;        // grows when the picture list changed
     StationInfo info;               // schedule, links, weather, transmitter position (empty when none is sent)
     Lyrics lyrics[8];               // per service, the newest received (empty when none is sent)
+    std::vector<Thumb> thumbs[8];   // per service, the small covers of the next songs
     KaalmFile file;                 // the newest document received (empty when none is sent)
     bool recording = false;
     std::string recordPath;

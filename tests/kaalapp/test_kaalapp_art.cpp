@@ -57,6 +57,14 @@ int main() {
     c.slot[0].songFn = [song] { return song; };
     c.slot[0].songNumberFn = [] { return 1; };
     c.meta.stationName = "Art";
+    c.slot[0].guideFn = [song] {   // two songs coming up, with the cover beside them
+        dect2::kaalm::GuideSchedule g;
+        g.trackCount = 3;
+        g.tracks.push_back({1, "Now", 200, 0, ""});
+        g.tracks.push_back({2, "The first song coming up", 180, 100, song});
+        g.tracks.push_back({3, "Another one", 150, 101, song});
+        return g;
+    };
     c.toWav = true;
     c.wavPath = (dir / "out.wav").string();
     c.seconds = 40;
@@ -88,6 +96,13 @@ int main() {
     Bitmap out;
     assert(decodeImage(got[(size_t)shown].jpeg.data(), got[(size_t)shown].jpeg.size(), out, err));
     printf("cover received: %zu bytes, %d x %d\n", got[(size_t)shown].jpeg.size(), out.w, out.h);
+    std::vector<Thumb> thumbs;
+    for (const auto& p : rx.pictures()) if (p.contentType == kContentThumbs && p.owner == 1) thumbs = unpackThumbs(p.data);
+    assert(thumbs.size() == 2);
+    const Thumb* t = thumbFor(thumbs, "The first song coming up");
+    assert(t && thumbFor(thumbs, "Another one") && !thumbFor(thumbs, "Not in the list"));
+    assert(decodeImage(t->jpeg.data(), t->jpeg.size(), out, err) && out.w == kThumbSide && out.h == kThumbSide);
+    printf("small covers received: %zu songs, %zu bytes each\n", thumbs.size(), t->jpeg.size());
     f.close();   // Windows does not delete an open file
     fs::remove_all(dir);
     puts("OK");

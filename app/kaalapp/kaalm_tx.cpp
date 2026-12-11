@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "thumbs.h"
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../../third_party/stb/stb_image_write.h"
 #include "kaalm_tx.h"
 #include "station_info.h"
 #include "cover_art.h"
@@ -280,6 +284,35 @@ void KaalmTxController::setStationInfo(const std::string& text) {
     infoId_++;
 }
 
+namespace {
+void appendBytes(void* to, void* data, int n) {
+    auto* v = (std::vector<uint8_t>*)to;
+    v->insert(v->end(), (uint8_t*)data, (uint8_t*)data + n);
+}
+// A kThumbSide square from the middle of the cover; empty when it cannot be read.
+std::vector<uint8_t> thumbnailJpeg(const std::vector<uint8_t>& cover) {
+    Bitmap b;
+    std::string err;
+    std::vector<uint8_t> out;
+    if (cover.empty() || !decodeImage(cover.data(), cover.size(), b, err) || b.empty()) return out;
+    const int side = std::min(b.w, b.h), x0 = (b.w - side) / 2, y0 = (b.h - side) / 2;
+    std::vector<uint8_t> rgb((size_t)kThumbSide * kThumbSide * 3);
+    for (int y = 0; y < kThumbSide; y++)
+        for (int x = 0; x < kThumbSide; x++) {
+            const int ax = x0 + x * side / kThumbSide, bx = std::max(ax + 1, x0 + (x + 1) * side / kThumbSide);
+            const int ay = y0 + y * side / kThumbSide, by = std::max(ay + 1, y0 + (y + 1) * side / kThumbSide);
+            for (int c = 0; c < 3; c++) {
+                unsigned sum = 0, n = 0;
+                for (int yy = ay; yy < by && yy < b.h; yy++)
+                    for (int xx = ax; xx < bx && xx < b.w; xx++) { sum += b.px[((size_t)yy * b.w + xx) * 4 + c]; n++; }
+                rgb[((size_t)y * kThumbSide + x) * 3 + c] = (uint8_t)(n ? sum / n : 0);
+            }
+        }
+    stbi_write_jpg_to_func(appendBytes, &out, kThumbSide, kThumbSide, 3, rgb.data(), 60);
+    return out;
+}
+}  // namespace
+
 void KaalmTxController::followSong(int service, const std::string& path, int number) {
     const std::string key = path + "#" + std::to_string(number);
     if (key == artSong_[service]) return;
@@ -316,6 +349,33 @@ void KaalmTxController::followSong(int service, const std::string& path, int num
     now = std::move(p);
 }
 
+void KaalmTxController::followUpcoming(int service, const dect2::kaalm::GuideSchedule& g) {
+    std::string key;
+    for (const auto& t : g.tracks) if (!t.path.empty()) key += t.path + "\n" + t.title + "\n";
+    if (key == thumbKey_[service]) return;
+    thumbKey_[service] = key;
+    std::vector<Thumb> list;
+    for (const auto& t : g.tracks) {
+        if (t.path.empty() || list.size() >= 8) continue;
+        auto it = thumbCache_.find(t.path);
+        if (it == thumbCache_.end()) {
+            if (thumbCache_.size() > 256) thumbCache_.clear();
+            it = thumbCache_.emplace(t.path, thumbnailJpeg(coverFor(t.path))).first;
+        }
+        if (!it->second.empty()) list.push_back({t.title, it->second});
+    }
+    std::lock_guard<std::mutex> l(mu_);
+    dect2::kaalm::Picture& now = thumbs_[service];
+    if (list.empty()) { now = dect2::kaalm::Picture(); return; }
+    std::vector<uint8_t> packed = packThumbs(list);
+    if (now.id && now.data == packed) return;
+    if (!thumbSeq_) thumbSeq_ = (uint16_t)(std::chrono::system_clock::now().time_since_epoch() / std::chrono::seconds(1));
+    now.id = (uint16_t)(kThumbIdBit | (++thumbSeq_ & 0x0FFF));
+    now.owner = (uint8_t)(service + 1);
+    now.contentType = (uint8_t)kContentThumbs;
+    now.data = std::move(packed);
+}
+
 void KaalmTxController::setFile(const KaalmFile& f) {
     std::lock_guard<std::mutex> l(mu_);
     if (f.data == file_.data && f.name == file_.title) return;
@@ -332,6 +392,7 @@ std::vector<dect2::kaalm::Picture> KaalmTxController::carousel() const {
     std::vector<dect2::kaalm::Picture> all;
     for (const auto& w : words_) if (w.id) all.push_back(w);   // first: they are small and wanted at the start of the song
     for (const auto& a : art_) if (a.id) all.push_back(a);
+    for (const auto& t : thumbs_) if (t.id) all.push_back(t);
     all.insert(all.end(), pics_.begin(), pics_.end());
     if (file_.id) all.push_back(file_);
     if (info_.empty()) return all;
@@ -427,7 +488,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const bool liveSrc = !lives.empty();
         std::vector<BroadcastSound> sound(8);
         std::vector<TalkOver> talk(8);
-        for (int i = 0; i < 8; i++) { artSong_[i].clear(); std::lock_guard<std::mutex> l(mu_); art_[i] = words_[i] = dect2::kaalm::Picture(); }
+        for (int i = 0; i < 8; i++) { artSong_[i].clear(); std::lock_guard<std::mutex> l(mu_); art_[i] = words_[i] = thumbs_[i] = dect2::kaalm::Picture(); thumbKey_[i].clear(); }
         const size_t liveSfs = (size_t)std::max(1L, std::lround(kKaalmLiveSegmentSeconds / prof.superframeSeconds()));
         const size_t segSfCount = liveSrc ? liveSfs : (size_t)std::max(1, c.segmentSuperframes);
         for (IAudioSource* a : lives) a->beginLive();
@@ -495,7 +556,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             if (c.sendGuide) {
                 for (int i = 0; i < prof.slots; i++) {
                     dect2::kaalm::GuideSchedule gs;
-                    if (c.slot[i].guideFn && c.slot[i].source && (i == 0 || c.slotB)) gs = c.slot[i].guideFn();
+                    if (c.slot[i].guideFn && c.slot[i].source && (i == 0 || c.slotB)) { gs = c.slot[i].guideFn(); followUpcoming(i, gs); }
                     else { std::lock_guard<std::mutex> l(mu_); gs = guide_[i]; }
                     if (!gs.tracks.empty()) g.setSlotGuide(i, gs);
                 }
