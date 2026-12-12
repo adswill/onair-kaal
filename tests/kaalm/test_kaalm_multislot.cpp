@@ -114,6 +114,37 @@ int main() {
                        (unsigned long long)l0, SF, audio);
             }
     }
+    {   // a station played once and then left must not keep collecting audio nobody takes (it grew by about 1 MB per bad superframe, for good)
+        g_open = false;
+        Generator g;
+        g.setProfile(multiSlotId(2, StationRate::K2));
+        for (int s = 0; s < 2; s++) {
+            SlotInput a;
+            a.pcm = speechLike(2.4 * SF, 40 + s);
+            a.channels = 1;
+            a.name = "Stn" + std::to_string(s + 1);
+            g.setSlot(s, a);
+        }
+        const std::vector<float> tx = g.render();
+        std::vector<float> y(4000, 0.f);
+        y.insert(y.end(), tx.begin(), tx.end());
+        const size_t half = y.size() / 2;
+        kaalmtest::Rng rng(5);
+        for (size_t i = 0; i < 6 * 48000; i++) y.push_back((float)(0.05 * rng.gauss()));   // the station fades out: bad superframes, then gaps
+        y.insert(y.end(), tx.begin(), tx.end());   // and comes back
+        KaalmAutoReceiver rx;
+        rx.selectSlot(0);
+        for (size_t i = 0; i < half; i += 4800) rx.feed(y.data() + i, std::min<size_t>(4800, half - i));
+        CHECK(rx.found() && rx.receiver(), "left slot: layout not found");
+        if (rx.receiver()) {
+            rx.receiver()->takeAudio(0);
+            rx.selectSlot(1);
+            for (size_t i = half; i < y.size(); i += 4800) rx.feed(y.data() + i, std::min<size_t>(4800, y.size() - i));
+            const size_t left = rx.receiver()->takeAudio(0).size();
+            printf("left slot: %zu samples gathered after switching away\n", left);
+            CHECK(left == 0, "the slot left behind gathered %zu samples", left);
+        }
+    }
     printf(g_fail ? "FAILED (%d)\n" : "OK\n", g_fail);
     return g_fail ? 1 : 0;
 }

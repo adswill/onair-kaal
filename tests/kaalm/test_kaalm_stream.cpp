@@ -8,6 +8,7 @@
 #include "dect2/kaalm/ofdm_stream.h"
 #include "hf_channel.h"
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -100,6 +101,42 @@ int main() {
         if (s.gapFrame >= 0) need = NF - 5;
         CHECK((int)got.size() >= need, "%s: decoded %d of %d, need %d", s.name, (int)got.size(), NF, need);
         CHECK(audioSec / std::max(sec, 1e-9) > 5.0, "%s: too slow (%.1fx real time)", s.name, audioSec / std::max(sec, 1e-9));
+    }
+    {   // the AFC must learn a 1.5 Hz error (it reported only the second pass's leftover and kept the error for good)
+        kaalmtest::Rng rng(991);
+        std::vector<float> tx(500, 0.f);
+        for (int f = 0; f < 20; f++) {
+            std::vector<uint8_t> info(code.k()), cw(code.n());
+            for (auto& b : info) b = rng.next() & 1;
+            code.encode(info.data(), cw.data());
+            std::vector<uint8_t> bits(mod.layout().bitsPerFrame(), 0);
+            std::copy(cw.begin(), cw.end(), bits.begin());
+            auto fr = mod.modulateFrame(bits);
+            tx.insert(tx.end(), fr.begin(), fr.end());
+        }
+        kaalmtest::Watterson w;
+        w.fading = false;
+        w.cfoHz = 100;
+        std::vector<float> y = kaalmtest::applyChannel(tx, w, 20, mod.layout().bandwidthHz(), rng, (double)c.outRms * c.outRms);
+        OfdmStream st(c);
+        bool moved = false;
+        for (size_t i = 0; i < y.size(); i += 997) {
+            st.feed(&y[i], std::min<size_t>(997, y.size() - i));
+            OfdmStreamFrame of;
+            while (st.pop(of)) {}
+            if (!moved && i > (size_t)(500 + 5 * F)) { CHECK(st.status().locked, "afc: not locked before the step"); st.retuned(-1.5, false); moved = true; }
+        }
+        {   // one NaN sample before the station: the search must still lock afterwards
+            OfdmStream st2(c);
+            std::vector<float> lead(20000, 0.f);
+            for (auto& v : lead) v = (float)(0.01 * rng.gauss());
+            lead[777] = NAN;
+            st2.feed(lead.data(), lead.size());
+            for (size_t i = 0; i < y.size(); i += 997) { st2.feed(&y[i], std::min<size_t>(997, y.size() - i)); OfdmStreamFrame of; while (st2.pop(of)) {} }
+            CHECK(st2.status().locked && st2.status().frames >= 10, "a NaN sample left the search deaf (%llu frames)", (unsigned long long)st2.status().frames);
+        }
+        printf("KAALM_STREAM afc after a 1.5 Hz step: cfoEst %.2f (true 100)\n", st.status().cfoHz);
+        CHECK(std::fabs(st.status().cfoHz - 100) < 0.4, "afc: estimate %.2f stayed off the true 100 Hz", st.status().cfoHz);
     }
     if (g_fail) { printf("%d FAILED\n", g_fail); return 1; }
     printf("OK\n");

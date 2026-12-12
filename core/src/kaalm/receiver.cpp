@@ -279,7 +279,11 @@ struct KaalmReceiver::Impl {
 
     void pump() {
         OfdmStreamFrame f;
-        while (stream->pop(f)) onFrame(f);
+        while (stream->pop(f)) {
+            onFrame(f);
+            // only the played slot's audio is ever taken: a slot played once kept its decoder and filled its buffer for good (about 1 MB per bad superframe)
+            for (size_t s = 0; s < slots.size(); s++) if ((int)s != sel) slots[s]->audio.clear();
+        }
         if (blind >= kMaxBlind) {   // a station a few kHz off can look locked (the tracker's quality estimate stays just above its floor) and never decode: search again
             stream->reset();
             haveLast = false;

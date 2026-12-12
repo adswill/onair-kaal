@@ -109,7 +109,9 @@ void OfdmStream::retuned(double deltaHz, bool hard) {
 }
 
 void OfdmStream::feed(const float* x, size_t n) {
+    const size_t at = buf_.size();
     buf_.insert(buf_.end(), x, x + n);
+    for (size_t i = at; i < buf_.size(); i++) if (!std::isfinite(buf_[i])) buf_[i] = 0.f;   // one NaN stayed in the search's running sums for good: never a lock again
     process();
 }
 
@@ -117,7 +119,9 @@ void OfdmStream::feed(const float* x, size_t n) {
 // so a band 300 Hz above DC lost half its carriers to its own mirror image at a negative offset).
 void OfdmStream::feedComplex(const cf* z, size_t n) {
     cplx_ = true;
+    const size_t at = cbuf_.size();
     cbuf_.insert(cbuf_.end(), z, z + n);
+    for (size_t i = at; i < cbuf_.size(); i++) if (!std::isfinite(cbuf_[i].real()) || !std::isfinite(cbuf_[i].imag())) cbuf_[i] = cf(0.f, 0.f);
     process();
 }
 

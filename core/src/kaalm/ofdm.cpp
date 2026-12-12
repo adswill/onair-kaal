@@ -388,6 +388,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     const OfdmConfig& c = L_.cfg();
     const int K = c.numCarriers, T = c.nSymbols, P = L_.symbolLen(), bps = c.bitsPerCell;
     OfdmFrame fr;
+    const double cfoIn = cfoHz;   // what the caller asked for: the report below includes the first pass's correction
     double resid = 0;
     std::vector<std::vector<cf>> Y;
     std::vector<std::vector<cf>> Hk;   // time interpolated estimate per symbol at knot carriers (valid where known)
@@ -481,7 +482,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         if (std::abs(resid) < 0.4 || pass == 1) break;
         cfoHz += resid;   // second pass with the corrected offset
     }
-    fr.residualCfoHz = resid;
+    fr.residualCfoHz = (cfoHz - cfoIn) + resid;   // only the second pass's leftover was reported: the AFC never learnt the first correction
     // The window starts cpLen - cpLen / 4 samples before the useful part, which shows up as a constant slope: not a timing error.
     fr.timingSamples = -theta * c.fftSize / (2 * kPi) - (double)(c.cpLen - c.cpLen / 4);
 
