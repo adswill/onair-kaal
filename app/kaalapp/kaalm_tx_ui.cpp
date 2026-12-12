@@ -533,6 +533,10 @@ std::string gRemoteError;
 }  // namespace
 
 void remoteTick(AppState& s) {
+    {   // every frame, whichever tab is open: a web stream of a run that ended stops downloading (it went on until the next start)
+        Panel& P = panel(s);
+        if (!P.ctl.running() && !P.restart) for (auto& w : P.web) if (w) w->requestStop();
+    }
     Settings& g = s.settings;
     RemoteServer& srv = remoteServer();
     static int triedPort = 0;

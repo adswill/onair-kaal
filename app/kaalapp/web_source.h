@@ -17,6 +17,7 @@ public:
     ~WebStreamSource() override { stop(); }
     void start(const std::string& url);
     void stop();
+    void requestStop() { quit_ = true; }   // ends the download without waiting for the thread (stop() or the destructor joins it later)
     std::string status() const;   // "Playing", "Connecting...", or why not
     std::string title() const;    // the station's now-playing text
 private:
