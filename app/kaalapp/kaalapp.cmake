@@ -54,7 +54,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater aac sweepid cleanup settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalfm kaalfmauto nowplaying)
+foreach(t updater aac sweepid cleanup settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_rx kaalfm kaalfmauto nowplaying)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
