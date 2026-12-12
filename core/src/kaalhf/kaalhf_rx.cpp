@@ -119,7 +119,9 @@ struct KaalHfReceiver::Impl {
     double vwS0 = 0, vwS1 = 0, vwS2 = 0, vwSy = 0, vwSxy = 0, vwA = 0, vwB = 0;
     // layout
     std::vector<int> bodyOfData;  // data slot -> body slot
-    int cw = 0, dStart = 0, fails = 0;
+    int cw = 0, dStart = 0, dead = 0;
+    double faint = 0;                  // last codeword: pilot power / noise (OFDM) or tone peak / noise (Very weak)
+    std::map<int, bool> crackleSeen;   // body slot -> crackle found (measured so far, this burst)
     // coherent: residual offset from pilot pairs, grouped by the body-slot distance
     std::map<int, cf> pairSum;
 
@@ -178,7 +180,7 @@ struct KaalHfReceiver::Impl {
         st = St::Search;
         tracker.reset();
         searchFrom = (size_t)std::max(0.0, std::min(atSample, (double)x.size()));
-        fails = 0;
+        dead = 0;
     }
 
     void run() {
@@ -214,7 +216,8 @@ struct KaalHfReceiver::Impl {
                 bodyOfData.clear();
                 if (s != Speed::VeryWeak) tracker = std::make_unique<CrackleTracker>(s, v);
                 vwNext = 0; vwS0 = vwS1 = vwS2 = vwSy = vwSxy = vwA = vwB = 0;
-                cw = 0; dStart = 0; fails = 0;
+                cw = 0; dStart = 0; dead = 0;
+                crackleSeen.clear();
                 pairSum.clear();
                 bursts++;
                 st = St::Data;
@@ -281,6 +284,7 @@ struct KaalHfReceiver::Impl {
                     vwA = vwSy / vwS0;
                 }
             }
+            for (int g = 0; g < kVwGroup; g++) crackleSeen[sched[vwNext + g]] = found;
             vwNext += kVwGroup;
         }
     }
@@ -288,7 +292,8 @@ struct KaalHfReceiver::Impl {
     // Decodes the next codeword if its samples are in. Returns false when it must wait for more input (or the burst ended
     // and nothing more is to be done right now).
     bool dataStep() {
-        if (s == Speed::VeryWeak) vwTrack(); else tracker->run(x);
+        if (s == Speed::VeryWeak) vwTrack();
+        else for (const auto& r : tracker->run(x)) crackleSeen[r.slot] = r.found;
         const auto& c = code(s);
         const int n = c.n();
         std::vector<float> stream(n, 0.f);
@@ -347,11 +352,24 @@ struct KaalHfReceiver::Impl {
             if (std::getenv("KAALHF_DEBUG2")) std::fprintf(stderr, "    pass %d: snr %.1f -> %.1f ok %d\n", pass, snr, 10 * std::log10(ow.P / ow.N0), ok);
         }
         const double endPos = slotStart(bodyOf(dEnd - 1)) + kSlot;
+        // The burst goes on while the signal is there: the cells' power or the crackles of this codeword's span. It ends at the
+        // good last frame, or after two codewords in a row with neither. Every codeword tried while it goes on comes out.
+        int seen = 0, found = 0;
+        for (auto it = crackleSeen.lower_bound(bodyOf(dStart)); it != crackleSeen.end() && it->first <= bodyOf(dEnd - 1); ++it) {
+            seen++;
+            found += it->second;
+        }
+        crackleSeen.erase(crackleSeen.begin(), crackleSeen.lower_bound(bodyOf(dEnd - 1) + 1));
+        const bool alive = ok || present || faint > (s == Speed::VeryWeak ? 3.6 : 1.25) || (found >= 2 && 4 * found >= seen);
+        dead = alive ? 0 : dead + 1;
+        static const bool dbg = std::getenv("KAALHF_DEBUG") != nullptr;
+        if (dbg) std::fprintf(stderr, "    cw %d ok %d present %d faint %.2f crackles %d/%d dead %d\n", cw, ok, present, faint, found, seen, dead);
         RxFrame f;
         f.speed = s;
         f.burst = bursts;
         f.crcOk = ok;
         f.snrDb = snr;
+        f.index = -1;
         if (ok) {
             f.index = info[0];
             f.last = (info[1] & 0x80) != 0;
@@ -360,16 +378,12 @@ struct KaalHfReceiver::Impl {
                 while (!f.payload.empty() && f.payload.back() == 0) f.payload.pop_back();
                 if (!f.payload.empty() && f.payload.back() == 0x80) f.payload.pop_back();
             }
-            fails = 0;
-            out.push_back(std::move(f));
-        } else {
-            fails++;
-            if (present) { f.index = -1; out.push_back(std::move(f)); }
         }
+        const bool lastOk = ok && f.last;
+        if (alive) out.push_back(std::move(f));
         cw++;
         dStart = dEnd;
-        const bool lastOk = ok && out.back().last;
-        if (lastOk || (!present && fails >= 2) || fails >= 4 || cw >= kMaxFrames) {
+        if (lastOk || dead >= 2 || cw >= kMaxFrames) {
             endBurst(endPos);
         }
         return true;
@@ -445,6 +459,7 @@ struct KaalHfReceiver::Impl {
                 for (int b = 0; b < 4; b++) stream[12 * sp + 4 * g + b] = (float)std::clamp(l0[b] - l1[b], -50.0, 50.0);
             }
         }
+        faint = mean / sig2;
         return mean / sig2 > 4.0;
     }
 
@@ -649,6 +664,7 @@ struct KaalHfReceiver::Impl {
         prepare(kn, ep, np);
         snrOut = (float)(10 * std::log10(std::max(1e-3, ow.P / ow.N0)));
         equalise(kn, cells, stream);
+        faint = np ? ep / np / ow.N0 : 0.0;
         return np && ep / np > 1.5 * ow.N0;
     }
     double wN(int i) const { return ow.wN[i]; }

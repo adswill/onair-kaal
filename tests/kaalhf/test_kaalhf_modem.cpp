@@ -22,7 +22,7 @@ const double kTarget[4] = {-12, -3, 8, 18};
 const char* kChanName[3] = {"AWGN", "moderate", "poor"};
 khf_test::Fading chan(int c) { return c == 0 ? khf_test::Fading{} : c == 1 ? khf_test::moderate() : khf_test::poor(); }
 
-struct Result { int ok = 0, sent = 0; double rxSeconds = 0, airSeconds = 0; };
+struct Result { int ok = 0, sent = 0, tried = 0; double rxSeconds = 0, airSeconds = 0; };
 
 // `bursts` bursts of `perBurst` frames each; counts frames received with the right index and payload.
 Result trial(Speed s, int c, double snr, int bursts, int perBurst, uint32_t seed) {
@@ -50,6 +50,7 @@ Result trial(Speed s, int c, double snr, int bursts, int perBurst, uint32_t seed
             std::printf("\n");
         }
         std::vector<char> seen(sent.size(), 0);
+        r.tried += (int)got.size();
         for (const auto& f : got) {
             if (!f.crcOk || f.speed != s || f.index < 0 || f.index >= (int)sent.size() || seen[f.index]) continue;
             const auto& ref = sent[f.index];
@@ -69,11 +70,12 @@ int framesFor(Speed s) { return s == Speed::VeryWeak ? 10 : 15; }
 }  // namespace
 
 int main() {
-    if (const char* e = std::getenv("KAALHF_PROBE")) {   // "speed channel snr [frames]"
-        int si = 0, c = 0, nf = 0;
+    if (const char* e = std::getenv("KAALHF_PROBE")) {   // "speed channel snr [frames [seed [bursts]]]"
+        int si = 0, c = 0, nf = 0, nb = 3;
+        unsigned seed = 77;
         double snr = 0;
-        std::sscanf(e, "%d %d %lf %d", &si, &c, &snr, &nf);
-        const auto r = trial((Speed)si, c, snr, 3, nf ? nf : framesFor((Speed)si), 77);
+        std::sscanf(e, "%d %d %lf %d %u %d", &si, &c, &snr, &nf, &seed, &nb);
+        const auto r = trial((Speed)si, c, snr, nb, nf ? nf : framesFor((Speed)si), seed);
         std::printf("probe %s %s %+.1f dB: %d/%d\n", params((Speed)si).name, kChanName[c], snr, r.ok, r.sent);
         return 0;
     }
@@ -89,6 +91,13 @@ int main() {
             CHECK(r.sent >= 30 && pct >= 90.0, "%s %s at %+.1f dB: %.0f %%", params(s).name, kChanName[c], snr, pct);
             if (c == 0) CHECK(r.rxSeconds / r.airSeconds < 0.2, "%s real-time factor %.3f", params(s).name, r.rxSeconds / r.airSeconds);
         }
+    }
+    // below the threshold the burst still runs to its end: every codeword is tried (bad ones come out with crcOk false)
+    for (int si = 1; si < 4; si++) {
+        const Speed s = (Speed)si;
+        const auto r = trial(s, 0, kTarget[si] - 3, 2, framesFor(s), 3000 + si);
+        std::printf("%-9s below threshold %+5.1f dB: %d/%d frames tried, %d good\n", params(s).name, kTarget[si] - 3, r.tried, r.sent, r.ok);
+        CHECK(r.tried >= r.sent, "%s: only %d of %d codewords tried", params(s).name, r.tried, r.sent);
     }
     // sweep: lowest SNR (0.5 dB steps) from which every point up to target + 12 dB passes 90 %
     if (const char* e = std::getenv("KAALHF_SWEEP"); e && *e == '1') {
