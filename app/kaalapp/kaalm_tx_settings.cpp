@@ -114,7 +114,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "spotifyToken") s.spotifyToken = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
-        else if (k == "kind") s.kind = std::max(0, std::min(3, std::atoi(v.c_str())));
+        else if (k == "kind") s.kind = std::max(0, std::min(4, std::atoi(v.c_str())));
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
         else if (k == "amLoudness") s.amLoudness = std::max(0.f, std::min(1.f, (float)std::atof(v.c_str())));
         else if (k == "reconnect") s.reconnect = v == "1";

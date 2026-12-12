@@ -5,6 +5,7 @@
 #include "dect2/kaalm/imprint.h"
 #include "kaal_am.h"
 #include "kaal_fm.h"
+#include "kaan/kaan.h"
 #include "web_source.h"
 #include "data_link.h"
 #include "app_state.h"
@@ -181,6 +182,7 @@ double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
     // KAAL-AM and USB are centred on the carrier, not on the band: the link has to hold twice the farther edge
     const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmDigitalLowEdgeHz, kKaalAmHighEdgeHz)
                    : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
+                   : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz();
     return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, w);
@@ -624,7 +626,7 @@ void drawKaalmTx(AppState& s) {
     {
         const int n = k.kind == (int)TxKind::KaalFm ? 3 : k.kind == (int)TxKind::KaalM ? k.stations : 1;
         snprintf(musicLabel, sizeof musicLabel, n > 1 ? "Music (%d services)###tmusic" : "Music###tmusic", n);
-        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
+        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
         snprintf(signalLabel, sizeof signalLabel, "Signal: %s%s###tsignal", kind, linkOk ? "" : " (!)");
     }
     ImGui::BeginTabBar("##txtabs");
@@ -846,6 +848,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::RadioButton("KAAL-AM (any AM radio plays it, stereo, text and pictures in this app)", &k.kind, (int)TxKind::KaalAm);
         ImGui::RadioButton("USB (any USB radio plays it, to 11.75 kHz)", &k.kind, (int)TxKind::Usb);
         ImGui::RadioButton("KAAL-FM (any FM radio plays service 1, this app all three)", &k.kind, (int)TxKind::KaalFm);
+        ImGui::RadioButton("KAAN (analog, sounds like noise on other radios, this app plays it)", &k.kind, (int)TxKind::Kaan);
         ImGui::EndDisabled();
     }
     const bool analogKind = k.kind != (int)TxKind::KaalM;
@@ -856,7 +859,10 @@ void drawKaalmTx(AppState& s) {
                                "stations, one on each side, that this app plays. A service without songs is left off.");
             ImGui::Text("Occupies -%.0f to +%.0f kHz around the carrier.", (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000,
                         (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000);
-        } else if (k.kind == (int)TxKind::KaalAm)
+        } else if (k.kind == (int)TxKind::Kaan)
+            ImGui::TextWrapped("Service 1 in mono with sound to 5 kHz, %.0f kHz wide around the frequency. Quiet passages come out much cleaner than "
+                               "on USB. No names or pictures are sent.", kaan::kChannelHz / 1000);
+        else if (k.kind == (int)TxKind::KaalAm)
             ImGui::TextWrapped("Service 1 as AM: any AM radio plays it in mono with sound to 7.3 kHz, and USB mode adds the top to 11.75 kHz. A small digital "
                                "block below the carrier carries it in stereo, with the name, song and pictures, for this app. Occupies %.1f to +%.1f kHz around the carrier.",
                                kKaalAmDigitalLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);

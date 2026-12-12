@@ -16,6 +16,7 @@
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
+#include "kaan/kaan.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -462,11 +463,11 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     const bool fm = c.kind == TxKind::KaalFm;
     const double genRate = fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz
+    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
@@ -626,6 +627,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
 }
 
 // KAAL-AM and USB: service A's sound (stereo, 48 kHz) through the broadcast processing and the modulator, in pieces; the sender is the same as KAAL-M's.
+// KAAN: service A in mono, down to the modem's 24 kHz, through kaan::Modulator (its own compressor), back up to 48 kHz, then as USB.
 // KAAL-AM (1.8 layout) also carries service A as a small KAAL-M block below the carrier, made per piece by its own generator in whole superframes.
 void KaalmTxController::produceAnalog(KaalmTxConfig c) {
     raiseThreadPriority();
@@ -639,6 +641,19 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
         }
         const bool am = c.kind == TxKind::KaalAm;   // from 1.8: the AM part plus a KAAL-M block below the carrier (kaal_am.h)
         KaalAmModulator mod(am ? KaalAmMode::Digital : KaalAmMode::Usb);
+        const bool kaanKind = c.kind == TxKind::Kaan;
+        std::unique_ptr<kaan::Modulator> kaanMod;
+        dect2::RationalResampler kaanDown, kaanUp;   // 48 kHz audio -> the modem's 24 kHz (its low-pass keeps the audio below 12 kHz); 24 kHz baseband -> 48 kHz
+        if (kaanKind) {
+            kaanMod = std::make_unique<kaan::Modulator>();
+            if (!kaanDown.configure((double)kKaalAmRate, kaan::kFs) || !kaanUp.configure(kaan::kFs, (double)kKaalAmRate)) {
+                fail("this sample rate cannot be made");
+                prodDone_ = true; prodAlive_ = false; cv_.notify_all();
+                return;
+            }
+        }
+        std::vector<dect2::cf32> kaanAudio, kaanBb;
+        std::vector<float> kaanMono;
         IAudioSource& src = *c.slot[0].source;
         std::vector<IAudioSource*> lives;
         if (src.isLive()) lives.push_back(&src);
@@ -716,8 +731,20 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                 if (block.size() < frames) block.resize(frames);
             }
             iq.clear();
-            mod.setLoudness(amLoud_.load());
-            mod.process(pcm.data(), frames, iq, am ? block.data() : nullptr);
+            if (kaanKind) {   // mono (L+R)/2 -> 24 kHz -> KAAN baseband -> 48 kHz
+                std::vector<dect2::cf32> mono(frames);
+                for (size_t i = 0; i < frames; i++) mono[i] = dect2::cf32(0.5f * (pcm[2 * i] + pcm[2 * i + 1]), 0.f);
+                kaanAudio.clear();
+                kaanDown.process(mono.data(), frames, kaanAudio);
+                kaanMono.resize(kaanAudio.size());
+                for (size_t i = 0; i < kaanAudio.size(); i++) kaanMono[i] = kaanAudio[i].real();
+                kaanBb.resize(kaanMono.size());
+                kaanMod->process(kaanMono.data(), kaanMono.size(), kaanBb.data());
+                kaanUp.process(kaanBb.data(), kaanBb.size(), iq);
+            } else {
+                mod.setLoudness(amLoud_.load());
+                mod.process(pcm.data(), frames, iq, am ? block.data() : nullptr);
+            }
             if (am) { block.erase(block.begin(), block.begin() + (long)frames); carouselSf_ = blockSf; }
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const double sec = (double)frames / kKaalAmRate;
