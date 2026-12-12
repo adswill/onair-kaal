@@ -24,6 +24,7 @@
 #include <sstream>
 
 #include "update_check.h"
+#include "updater.h"
 #include "remote_ui.h"
 
 namespace kaalapp {
@@ -131,9 +132,30 @@ void drawUi(AppState& s) {
     // --tab: 0 Broadcast, 1 Broadcast on its radio settings, 2 Listen, 3 Settings
     auto sel = [&](bool on) { return on ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     if (const std::string v = newerRelease(); !v.empty()) {
+        const update::Status u = update::status();
         ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.f), "OnAir KAAL %s is out.", v.c_str());
         ImGui::SameLine();
-        if (ImGui::SmallButton("Download it")) openInBrowser(kReleasesPage);
+        if (!update::canUpdate()) {   // a build folder or a place this copy may not change: the release page, as before
+            if (ImGui::SmallButton("Download it")) openInBrowser(kReleasesPage);
+        } else if (u.state == update::State::Idle) {
+            if (ImGui::SmallButton("Update")) update::startDownload(v);
+        } else if (u.state == update::State::Downloading) {
+            s.live = true;
+            if (u.progress > 0) ImGui::TextDisabled("Downloading... %d %%", (int)(u.progress * 100 + 0.5)); else ImGui::TextDisabled("Downloading...");
+        } else if (u.state == update::State::Verifying) {
+            s.live = true;
+            ImGui::TextDisabled("Checking the download...");
+        } else if (u.state == update::State::Ready) {
+            ImGui::TextUnformatted("Ready.");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Restart to update") && update::startInstall()) s.quit = true;
+        } else {
+            ImGui::TextColored(ImVec4(1.f, 0.6f, 0.4f, 1.f), "%s", u.message.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Try again")) update::startDownload(v);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Download page")) openInBrowser(kReleasesPage);
+        }
     }
     if (ImGui::BeginTabBar("tabs")) {
         if (ImGui::BeginTabItem("Listen", nullptr, sel(s.startTab == 2))) { drawRxPanel(s); ImGui::EndTabItem(); }

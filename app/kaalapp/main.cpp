@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     int frame = 0;
     int scale = 0;
     const double t0 = glfwGetTime();
-    while (!glfwWindowShouldClose(window) && !(quitAfter > 0 && glfwGetTime() - t0 > quitAfter)) {
+    while (!glfwWindowShouldClose(window) && !app.quit && !(quitAfter > 0 && glfwGetTime() - t0 > quitAfter)) {
         // A live picture (a receiver, a broadcast) is drawn 30 times a second (the spectrum itself updates 16 times), a still one about 10 times; a mouse or
         // key event wakes the wait at once, so the window stays as quick to react. A window in the background or minimised draws much less.
         const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
