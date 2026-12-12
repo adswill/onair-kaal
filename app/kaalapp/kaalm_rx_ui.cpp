@@ -378,7 +378,13 @@ void drawStationInfo(const StationInfo& i) {
     }
     if (!i.schedule.empty()) {
         const std::time_t t = std::time(nullptr);
-        const std::tm* lt = std::localtime(&t);
+        std::tm ltv{};
+#ifdef _WIN32
+        localtime_s(&ltv, &t);
+#else
+        localtime_r(&t, &ltv);
+#endif
+        const std::tm* lt = &ltv;
         const int on = showAt(i.schedule, lt ? lt->tm_hour * 60 + lt->tm_min : 0);
         ImGui::TextDisabled("Schedule");
         for (size_t n = 0; n < i.schedule.size(); n++) {

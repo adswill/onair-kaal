@@ -13,7 +13,19 @@
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
+
 #endif
+
+// localtime() shares one buffer between threads: use the thread-safe forms
+static std::tm localTm(std::time_t t) {
+    std::tm lt{};
+#ifdef _WIN32
+    localtime_s(&lt, &t);
+#else
+    localtime_r(&t, &lt);
+#endif
+    return lt;
+}
 
 namespace kaalapp {
 namespace {
@@ -37,7 +49,8 @@ void write(const std::string& text, bool remember) {
     if (!file) return;
     const std::time_t t = std::time(nullptr);
     char at[32] = "";
-    std::strftime(at, sizeof at, "%Y-%m-%d %H:%M:%S", std::localtime(&t));
+    const std::tm lt = localTm(t);
+    std::strftime(at, sizeof at, "%Y-%m-%d %H:%M:%S", &lt);
     std::fprintf(file, "%s  %s\n", at, text.c_str());
     std::fflush(file);   // a frozen or crashed program has already written everything
     if (remember) last = text;

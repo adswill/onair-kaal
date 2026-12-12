@@ -468,7 +468,9 @@ struct RemoteServer::Impl {
             std::vector<char> b(65536);
             auto idle = std::chrono::steady_clock::now();
             while (f && !quit && got < length && std::chrono::steady_clock::now() - idle < std::chrono::seconds(10)) {
-                if (dect2::sockWait(c, false, 100) <= 0) continue;
+                const int w = dect2::sockWait(c, false, 100);
+                if (w < 0) break;   // a socket error: it spun at full speed until the idle limit
+                if (w == 0) continue;
                 const long long k = dect2::sockRecv(c, b.data(), (size_t)std::min<unsigned long long>(b.size(), length - got));
                 if (k <= 0) break;
                 f.write(b.data(), (std::streamsize)k);

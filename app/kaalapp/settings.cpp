@@ -114,7 +114,7 @@ Settings Settings::parse(const std::string& src) {
         const double d = strtod(it->second.c_str(), &e);
         if (e != it->second.c_str() && *e == 0) v = d;
     };
-    auto whole = [&](const char* k, int& v) { double d = v; num(k, d); v = (int)std::lround(d); };
+    auto whole = [&](const char* k, int& v) { double d = v; num(k, d); v = std::isfinite(d) ? (int)std::lround(std::max(-2e9, std::min(2e9, d))) : v; };   // a corrupt number must not be UB
     auto str = [&](const char* k, std::string& v) { const auto it = kv.find(k); if (it != kv.end()) v = it->second; };
     auto flag = [&](const char* k, bool& v) { double d = v; num(k, d); v = d != 0; };
     TxSettings& t = s.tx;

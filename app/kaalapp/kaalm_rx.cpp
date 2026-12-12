@@ -21,6 +21,17 @@
 #include <mutex>
 #include <thread>
 
+// localtime() shares one buffer between threads: use the thread-safe forms
+static std::tm localTm(std::time_t t) {
+    std::tm lt{};
+#ifdef _WIN32
+    localtime_s(&lt, &t);
+#else
+    localtime_r(&t, &lt);
+#endif
+    return lt;
+}
+
 namespace kaalapp {
 
 using dect2::kaalm::KaalmReceiver;
@@ -245,7 +256,8 @@ struct KaalmRx::Impl {
     std::string newWavPath() const {
         const std::time_t t = std::time(nullptr);
         char n[64];
-        std::strftime(n, sizeof n, "kaalm-%Y%m%d-%H%M%S.wav", std::localtime(&t));
+        const std::tm lt = localTm(t);
+        std::strftime(n, sizeof n, "kaalm-%Y%m%d-%H%M%S.wav", &lt);
         return recDir.empty() ? std::string(n) : recDir + "/" + n;
     }
     void play(const std::vector<float>& a, int ch) {

@@ -96,8 +96,8 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         if (eq == std::string::npos) continue;
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
         double d = 0;
-        if (k == "profile") { if (num(v, d)) s.profile = (int)d; }
-        else if (k == "stations") { if (num(v, d)) s.stations = (int)d; }
+        if (k == "profile") { if (num(v, d)) s.profile = (int)std::max(-2e9, std::min(2e9, d)); }
+        else if (k == "stations") { if (num(v, d)) s.stations = (int)std::max(-2e9, std::min(2e9, d)); }
         else if (k == "slotB") { if (num(v, d)) s.slotB = d != 0; }
         else if (k == "titlesNow") { if (num(v, d)) s.titlesAsNowPlaying = d != 0; }
         else if (k == "guide") { if (num(v, d)) s.sendGuide = d != 0; }
@@ -130,7 +130,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "language") s.language = v;
         else if (k == "toWav") { if (num(v, d)) s.toWav = d != 0; }
         else if (k == "wavPath") s.wavPath = v;
-        else if (k == "wavSeconds") { if (num(v, d)) s.wavSeconds = (int)d; }
+        else if (k == "wavSeconds") { if (num(v, d)) s.wavSeconds = (int)std::max(-2e9, std::min(2e9, d)); }
         else if (k == "level") { if (num(v, d)) s.level = (float)d; }
     }
     s.sanitize();
