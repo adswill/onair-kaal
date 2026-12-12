@@ -466,7 +466,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz
+    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
@@ -626,6 +626,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
 }
 
 // KAAL-AM and USB: service A's sound (stereo, 48 kHz) through the broadcast processing and the modulator, in pieces; the sender is the same as KAAL-M's.
+// KAAL-AM (1.8 layout) also carries service A as a small KAAL-M block below the carrier, made per piece by its own generator in whole superframes.
 void KaalmTxController::produceAnalog(KaalmTxConfig c) {
     raiseThreadPriority();
     try {
@@ -636,18 +637,29 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
             prodDone_ = true; prodAlive_ = false; cv_.notify_all();
             return;
         }
-        KaalAmModulator mod(c.kind == TxKind::Usb ? KaalAmMode::Usb : KaalAmMode::Stereo);
+        const bool am = c.kind == TxKind::KaalAm;   // from 1.8: the AM part plus a KAAL-M block below the carrier (kaal_am.h)
+        KaalAmModulator mod(am ? KaalAmMode::Digital : KaalAmMode::Usb);
         IAudioSource& src = *c.slot[0].source;
         std::vector<IAudioSource*> lives;
         if (src.isLive()) lives.push_back(&src);
         if (c.mic) lives.push_back(c.mic.get());
         const bool liveSrc = !lives.empty();
-        const size_t frames = (size_t)(kKaalAmRate * (liveSrc ? 0.4 : 1.0));   // a live voice goes out soon after it is spoken
+        // KAAL-AM: whole superframes of the block's profile, as KAAL-FM's blocks; USB: short pieces, a live voice goes out soon after it is spoken
+        const auto blockPid = (dect2::kaalm::ProfileId)kKaalAmBlockProfile;
+        const auto& bp = dect2::kaalm::profileById(blockPid);
+        const size_t sfFrames = (size_t)std::llround(bp.superframeSeconds() * kKaalAmRate);
+        const size_t liveSfs = (size_t)std::max(1L, std::lround(kKaalmLiveSegmentSeconds / bp.superframeSeconds()));
+        const size_t frames = am ? sfFrames * (liveSrc ? liveSfs : (size_t)std::max(1, c.segmentSuperframes))
+                                 : (size_t)(kKaalAmRate * (liveSrc ? 0.4 : 1.0));
+        if (am) for (int i = 0; i < 8; i++) { artSong_[i].clear(); std::lock_guard<std::mutex> l(mu_); art_[i] = words_[i] = thumbs_[i] = dect2::kaalm::Picture(); thumbKey_[i].clear(); }
         for (IAudioSource* a : lives) a->beginLive();
         TalkOver talk;
+        BroadcastSound blockSound;
         bool leadIn = liveSrc;   // the first piece is silence: the sender's head start while the input fills
         double elapsed = 0;
-        std::vector<dect2::cf32> iq, resampled;
+        std::vector<dect2::cf32> iq, resampled, block;   // block: the KAAL-M block's baseband not sent yet
+        uint64_t blockSf = startSf_.load();   // the block's carousel position
+        const uint32_t utc0 = (uint32_t)std::time(nullptr);
         while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
             {
                 std::unique_lock<std::mutex> l(mu_);
@@ -665,23 +677,48 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
             std::vector<float> pcm = leadIn && src.isLive() ? std::vector<float>(frames * 2, 0.f) : pull(src, frames, 2);
             if (c.mic && !leadIn) { const std::vector<float> voice = pull(*c.mic, frames, 2); talk.mix(pcm.data(), voice.data(), frames, 2, talking_); }
             if (c.slot[0].songFn) followSong(0, c.slot[0].songFn(), c.slot[0].songNumberFn ? c.slot[0].songNumberFn() : 0);
-            if (c.kind == TxKind::KaalAm) {   // the station text (KAAL-AM's RDS), after the pull: it follows the song that fills this piece
-                KaalAmText t;
-                {
-                    std::lock_guard<std::mutex> l(mu_);
-                    if (haveText_) { c.slot[0].name = text_.name[0]; c.slot[0].callsign = text_.callsign[0]; c.meta = text_.meta; }
-                }
-                t.stationName = c.slot[0].nameFn ? c.slot[0].nameFn() : c.slot[0].name;
-                if (t.stationName.empty()) t.stationName = c.meta.stationName;
-                t.callsign = c.slot[0].callsign.empty() ? c.meta.callsign : c.slot[0].callsign;
-                t.nowPlaying = c.slot[0].nowPlayingFn ? c.slot[0].nowPlayingFn() : c.nowPlayingFn ? c.nowPlayingFn() : c.meta.nowPlaying;
-                mod.setText(t);
-            }
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
+            if (am) {   // the block: the same programme in digital stereo with the station text, pictures and guide; after the pull, so it follows the song
+                {
+                    std::lock_guard<std::mutex> l(mu_);
+                    if (haveText_) { c.slot[0].name = text_.name[0]; c.slot[0].callsign = text_.callsign[0]; c.slot[0].mono = text_.mono[0]; c.meta = text_.meta; }
+                }
+                dect2::kaalm::Generator g;   // no imprint, as KAAL-FM's blocks
+                g.setProfile(blockPid);
+                g.setSimpleCodec(true);   // as KAAL-FM's blocks: real time on a small machine
+                dect2::kaalm::SlotInput in;
+                in.channels = c.slot[0].mono ? 1 : 2;
+                in.callsign = c.slot[0].callsign;
+                in.name = c.slot[0].nameFn ? c.slot[0].nameFn() : c.slot[0].name;
+                if (in.channels == 2) in.pcm = pcm;
+                else { in.pcm.resize(frames); for (size_t i = 0; i < frames; i++) in.pcm[i] = 0.5f * (pcm[2 * i] + pcm[2 * i + 1]); }
+                if (sound_) blockSound.process(in.pcm.data(), frames, in.channels);   // the AM part has the modulator's own processing
+                g.setSlot(0, in);
+                dect2::kaalm::StationMetadata m = c.meta;
+                m.stationName = in.name.empty() ? (c.slot[0].name.empty() ? c.meta.stationName : c.slot[0].name) : in.name;
+                if (!c.slot[0].callsign.empty()) m.callsign = c.slot[0].callsign;
+                m.nowPlaying = c.slot[0].nowPlayingFn ? c.slot[0].nowPlayingFn() : c.nowPlayingFn ? c.nowPlayingFn() : c.meta.nowPlaying;
+                g.setMetadata(m);
+                g.setSlotMetadata(0, m);
+                if (c.sendGuide) {
+                    dect2::kaalm::GuideSchedule gs;
+                    if (c.slot[0].guideFn) { gs = c.slot[0].guideFn(); followUpcoming(0, gs); }
+                    else { std::lock_guard<std::mutex> l(mu_); gs = guide_[0]; }
+                    if (!gs.tracks.empty()) g.setSlotGuide(0, gs);
+                }
+                g.setCarouselPosition(blockSf);
+                g.setUtcStart(utc0);
+                blockSf += (uint64_t)g.superframes();
+                { std::lock_guard<std::mutex> l(mu_); g.setPictures(carousel()); }   // the station's pictures and card, and service A's covers and lyrics
+                const std::vector<dect2::cf32> bb = g.renderBaseband();
+                block.insert(block.end(), bb.begin(), bb.end());
+                if (block.size() < frames) block.resize(frames);
+            }
             iq.clear();
             mod.setLoudness(amLoud_.load());
-            mod.process(pcm.data(), frames, iq);
+            mod.process(pcm.data(), frames, iq, am ? block.data() : nullptr);
+            if (am) { block.erase(block.begin(), block.begin() + (long)frames); carouselSf_ = blockSf; }
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const double sec = (double)frames / kKaalAmRate;
             cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall / sec : wall / sec;
