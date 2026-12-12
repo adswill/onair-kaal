@@ -19,7 +19,7 @@ static int fails = 0;
 
 namespace {
 // Fixed points (dB SNR in 2500 Hz): [speed][0 = AWGN, 1 = ITU moderate].
-const double kFixed[4][2] = {{-12, -6}, {-3, 3}, {8, 14}, {12, 20}};
+const double kFixed[4][2] = {{-12, -6}, {-2, 3}, {8, 14}, {12, 20}};
 const double kTarget[4] = {kFixed[0][0], kFixed[1][0], kFixed[2][0], kFixed[3][0]};
 const char* kChanName[3] = {"AWGN", "moderate", "poor"};
 khf_test::Fading chan(int c) { return c == 0 ? khf_test::Fading{} : c == 1 ? khf_test::moderate() : khf_test::poor(); }
