@@ -98,7 +98,7 @@ bool OfdmStream::gatePass() {
 }
 
 void OfdmStream::reset() {
-    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; out_.clear();
+    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; out_.clear();
     st_ = OfdmStreamStatus();
 }
 
@@ -172,7 +172,10 @@ void OfdmStream::process() {
             trim(win);
             if (!gatePass()) { st_.gateSkips++; searchedAt_ = bufSize(); break; }
             st_.searches++;
-            const OfdmAcq a = rx_.acquire(z_);
+            const uint64_t now = base_ + bufSize();
+            if (!failingSince_) failingSince_ = now;
+            const uint64_t failing = now - failingSince_;
+            const OfdmAcq a = rx_.acquire(z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0);
             if (!a.found) { searchedAt_ = bufSize(); break; }
             locked_ = true;
             zStale_ = true;
@@ -207,6 +210,7 @@ void OfdmStream::process() {
             drift_ += 0.25 * terr;
             drift_ = std::max(-0.01 * F, std::min(0.01 * F, drift_));
             bad_ = 0;
+            failingSince_ = 0;
         } else {
             nextStart_ += F + drift_;
             std::fill(of.frame.llr.begin(), of.frame.llr.end(), 0.f);   // an unlocked frame carries no information

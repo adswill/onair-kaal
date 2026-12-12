@@ -21,6 +21,7 @@ constexpr float kCpThreshold = 0.08f;        // mean correlation at the symbol p
 constexpr double kEdgeDb = 3.5;              // an occupied bin stands this far above the noise floor
 constexpr double kMinPeakDb = 6.0;           // ... and the strongest part must stand this far above it, else there is no signal
 constexpr double kMinWidthHz = 400;
+constexpr double kOnCentreHz = 500;          // a signal that covers the tuned centre to within this much is the tuned one
 constexpr double kWindowHalfHz = 40000;      // the detector looks this far either side of the tuned centre by default (an 80 kHz window)
 
 // radix-2 FFT, in place
@@ -155,7 +156,7 @@ struct WidthDetector::Impl {
     // Splits one occupied run where it looks like two signals: the deepest notch (a gap too narrow or too shallow to have split the run already) or the biggest
     // level step between the two sides, judged on the median level of 1 kHz blocks. false: it looks like one signal.
     bool splitRun(const std::vector<double>& db, const std::vector<double>& lin, double bin, const Run& r, Run& a, Run& b) const {
-        constexpr double kNotchDb = 5.0, kStepDb = 6.0;
+        constexpr double kNotchDb = 5.0, kStepDb = 6.0, kSmallStepDb = 3.0, kFlatDb = 1.5;
         const int k0 = (int)std::lround(r.lo / bin) + nf / 2, k1 = (int)std::lround(r.hi / bin) + nf / 2;
         const int blk = std::max(1, (int)std::lround(1000.0 / bin));
         const int m = (k1 - k0) / blk;
@@ -175,15 +176,41 @@ struct WidthDetector::Impl {
         };
         double best = 0;
         int cutLo = -1, cutHi = -1;   // the blocks of the left part end at cutLo, the right part starts at cutHi
+        // A smaller step counts when both sides are level in themselves (two signals of different strength: each is flat; one signal in a fading channel is not).
+        auto level = [&](int from, int to, double med) {
+            for (int i = from; i < to; i++) if (std::fabs(bl[(size_t)i] - med) > kFlatDb) return false;
+            return to - from >= 2;
+        };
         for (int s = 2; s <= m - 2; s++) {
-            const double step = std::fabs(median(0, s) - median(s, m));
-            if (step >= kStepDb && step > best) { best = step; cutLo = cutHi = s; }
+            const double ml = median(0, s), mr = median(s, m), step = std::fabs(ml - mr);
+            if (step <= best) continue;
+            // the block at the cut may hold the gap between the two: it is left out of the level test
+            if (step >= kStepDb || (step >= kSmallStepDb && level(0, s - 1, ml) && level(s + 1, m, mr))) { best = step; cutLo = cutHi = s; }
         }
         for (int j = 2; j <= m - 3; j++) {
             const double depth = std::min(median(0, j), median(j + 1, m)) - bl[(size_t)j];
             if (depth >= kNotchDb && depth > best) { best = depth; cutLo = j; cutHi = j + 1; }
         }
-        if (cutLo < 0) return false;
+        if (cutLo < 0) {
+            // A gap narrower than the 1 kHz blocks (two stations a kHz apart): the lowest point of the smoothed spectrum well inside the run, when it lies
+            // this far under the run's usual level. The two parts end where the spectrum is back within 3 dB of that level.
+            constexpr double kGapDb = 8.0;
+            const double med = median(0, m);
+            int kmin = -1;
+            for (int k = k0 + 2 * blk; k < k1 - 2 * blk; k++)
+                if (kmin < 0 || db[(size_t)k] < db[(size_t)kmin]) kmin = k;
+            if (kmin < 0 || med - db[(size_t)kmin] < kGapDb) return false;
+            int cl = kmin, cr = kmin;
+            while (cl > k0 && db[(size_t)cl] < med - 3.0) cl--;
+            while (cr < k1 - 1 && db[(size_t)cr] < med - 3.0) cr++;
+            auto bins = [&](int from, int to, Run& o) {
+                o.lo = ((double)from - nf / 2) * bin; o.hi = ((double)to - nf / 2) * bin; o.energy = 0;
+                for (int k = from; k < to; k++) o.energy += lin[(size_t)k];
+            };
+            bins(k0, cl + 1, a);
+            bins(cr, k1, b);
+            return a.hi - a.lo >= kMinWidthHz && b.hi - b.lo >= kMinWidthHz;
+        }
         auto part = [&](int from, int to, Run& o) {
             o.lo = ((double)(k0 + from * blk) - nf / 2) * bin; o.hi = ((double)(k0 + to * blk) - nf / 2) * bin; o.energy = 0;
             for (int k = k0 + from * blk; k < k0 + to * blk; k++) o.energy += lin[(size_t)k];
@@ -228,28 +255,47 @@ struct WidthDetector::Impl {
         }
         // 2. each coarse run is judged against its OWN level (a robust high percentile, so a single spike such as the tuner's centre spike does not count):
         // a strong narrow neighbour must not hide a weaker wide signal, and the edge is a fixed step below the in-band level, not far down the skirts.
-        for (const Coarse& c : coarse) {
-            const double cLo = ((double)c.lo - nf / 2) * bin, cHi = ((double)c.hi + 1 - nf / 2) * bin;
-            if (cHi < winLo || cLo > winHi) continue;
-            std::vector<double> v(db.begin() + c.lo, db.begin() + c.hi + 1);
+        auto onCentre = [](const Run& x) { return x.lo <= kOnCentreHz && x.hi >= -kOnCentreHz; };
+        // the runs of the bins [from, to], judged against the level of that stretch; `covered` gets the bins they took
+        auto fine = [&](int from, int to, std::vector<std::pair<int, int>>& covered) {
+            std::vector<double> v(db.begin() + from, db.begin() + to + 1);
             std::sort(v.begin(), v.end());
             const double ref = v[(size_t)(0.8 * (double)(v.size() - 1))];
-            if (ref - floorDb < kMinPeakDb) continue;   // a weak bump in the noise is not a signal
+            if (ref - floorDb < kMinPeakDb) return;   // a weak bump in the noise is not a signal
             const double thr = std::max(thr0, ref - kBandEdgeDb);
-            for (int k = c.lo; k <= c.hi;) {
+            for (int k = from; k <= to;) {
                 if (db[(size_t)k] <= thr) { k++; continue; }
                 int lo = k, hi = k, miss = 0;
                 double en = 0;
-                for (int j = k; j <= c.hi && miss <= gap; j++) {
+                for (int j = k; j <= to && miss <= gap; j++) {
                     if (db[(size_t)j] > thr) { hi = j; miss = 0; en += lin[(size_t)j]; } else miss++;
                 }
                 Run r;
                 r.lo = ((double)lo - nf / 2) * bin; r.hi = ((double)hi + 1 - nf / 2) * bin; r.energy = en;
-                if (r.hi - r.lo >= kMinWidthHz && r.hi >= winLo && r.lo <= winHi) out.push_back(r);
+                if (r.hi - r.lo >= kMinWidthHz && r.hi >= winLo && r.lo <= winHi) { out.push_back(r); covered.push_back({lo, hi}); }
                 k = hi + 1;
             }
+        };
+        for (const Coarse& c : coarse) {
+            const double cLo = ((double)c.lo - nf / 2) * bin, cHi = ((double)c.hi + 1 - nf / 2) * bin;
+            if (cHi < winLo || cLo > winHi) continue;
+            std::vector<std::pair<int, int>> covered, more;
+            fine(c.lo, c.hi, covered);
+            // A neighbour well above the tuned station sets the level of their common run, and the tuned station falls under its edge threshold: the stretch
+            // around the tuned centre that no run took is judged again, against its own level.
+            const int kc = nf / 2;
+            if (kc < c.lo || kc > c.hi || covered.empty()) continue;
+            int lo = c.lo, hi = c.hi;
+            bool inside = false;
+            for (const auto& cv : covered) {
+                if (cv.first <= kc && cv.second >= kc) inside = true;
+                if (cv.second < kc) lo = std::max(lo, cv.second + 1);
+                if (cv.first > kc) hi = std::min(hi, cv.first - 1);
+            }
+            if (!inside && hi > lo) fine(lo, hi, more);
         }
         std::sort(out.begin(), out.end(), [](const Run& a, const Run& b) { return a.energy > b.energy; });
+        for (size_t i = 2; i < out.size(); i++) if (onCentre(out[i])) { std::swap(out[1], out[i]); break; }   // the run on the tuned centre is never dropped
         if (out.size() > 2) out.resize(2);
         if (subs)
             for (const Run& r : out) {
@@ -269,7 +315,15 @@ struct WidthDetector::Impl {
             st[c].clearFold();
         }
         std::vector<Run> subs;
-        const std::vector<Run> rs = runs(&subs);
+        std::vector<Run> rs = runs(&subs);
+        // The radio is tuned to a station: of two signals in the window the one on the tuned centre is the one meant, however strong the other is (a stronger
+        // neighbour took the width, the centre and with them the receivers). Only when nothing lies on the centre does the strongest count.
+        auto onCentre = [](const Run& x) { return x.lo <= kOnCentreHz && x.hi >= -kOnCentreHz; };
+        auto centreFirst = [&](std::vector<Run>& v) { std::stable_sort(v.begin(), v.end(), [&](const Run& x, const Run& y) { return onCentre(x) && !onCentre(y); }); };
+        centreFirst(rs);
+        centreFirst(subs);
+        // a run that is really two signals: its part on the centre is the signal, not the pair
+        if (!rs.empty() && !subs.empty() && onCentre(subs[0]) && subs[0].lo >= rs[0].lo - 1 && subs[0].hi <= rs[0].hi + 1) rs.insert(rs.begin(), subs[0]);
         if (!rs.empty()) { r.widthHz = rs[0].hi - rs[0].lo; r.centreHz = 0.5 * (rs[0].hi + rs[0].lo); r.fillsSpan = r.widthHz >= kFillsSpan * inRate; }
         const bool anyClass = std::any_of(r.classFound, r.classFound + kClasses, [](bool b) { return b; });
         // a signal that fills the span leaves no noise floor to measure its edges against: the cyclic prefix still shows it, and no band can be bounded

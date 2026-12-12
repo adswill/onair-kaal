@@ -72,6 +72,7 @@ private:
     std::vector<cf> cbuf_;                         // history (complex input, already analytic)
     bool cplx_ = false;
     uint64_t base_ = 0;                            // absolute index of buf_[0]
+    uint64_t failingSince_ = 0;                    // stream position of the first failed search of this run (0: none): after 1.5 frames of them every other frame's searches use the second timing peak
     bool locked_ = false, tentative_ = false;      // tentative: found in a partial window, not yet confirmed by a good frame
     double nextStart_ = 0;                         // absolute, fractional
     double cfo_ = 0, drift_ = 0;                   // drift in samples per frame

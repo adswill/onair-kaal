@@ -139,7 +139,8 @@ public:
     const OfdmLayout& layout() const { return L_; }
     // Find the first complete frame in z (analytic signal): symbol timing and fractional offset from the cyclic prefix,
     // integer offset and frame start from the preamble. z needs at least two frames of samples when the start is unknown.
-    OfdmAcq acquire(const std::vector<cf>& z) const;
+    // otherTiming: use the second cyclic-prefix timing peak, if there is one (a second signal of the same symbol length beside ours has its own; see acquire)
+    OfdmAcq acquire(const std::vector<cf>& z, bool otherTiming = false) const;
     // Demodulate the frame starting at `start` after removing a carrier offset of cfoHz. Needs frameSamples() samples from start.
     OfdmFrame demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const;
     // The same with the channel estimate refined from decoded (re-encoded) data cells as extra pilots.

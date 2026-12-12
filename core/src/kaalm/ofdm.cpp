@@ -285,7 +285,7 @@ std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart,
     return y;
 }
 
-OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
+OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, cp = c.cpLen, P = L_.symbolLen(), K = c.numCarriers;
     OfdmAcq acq;
@@ -315,7 +315,23 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
         const double mt = std::abs(S[phi]) / (E[phi] + 1e-20);
         if (mt > bm) { bm = mt; best = phi; }
     }
-    const double fFrac = -std::arg(S[best]) * c.fs / (2 * kPi * N);
+    // A second KAAL signal right beside ours (inside the channel filter's offset allowance) has the same symbol length and its own timing. When it is the
+    // stronger one the highest peak is its timing, where our preamble is never found. The caller asks for the second peak (away from the first by more than a prefix) when
+    // its searches keep failing; never at once, because with one signal the second peak is nothing and the preamble test, tolerant of timing, still fires there.
+    int second = -1;
+    {
+        // it must stand out of the correlation's own floor (the median over all timings), however far under the first peak it is
+        std::vector<double> all((size_t)P);
+        for (int phi = 0; phi < P; phi++) all[(size_t)phi] = std::abs(S[phi]) / (E[phi] + 1e-20);
+        std::nth_element(all.begin(), all.begin() + P / 2, all.end());
+        double sm = 3.0 * all[(size_t)(P / 2)];
+        for (int phi = 0; phi < P; phi++) {
+            const int dist = std::min((phi - best + P) % P, (best - phi + P) % P);
+            if (dist <= cp) continue;
+            const double mt = std::abs(S[phi]) / (E[phi] + 1e-20);
+            if (mt > sm) { sm = mt; second = phi; }
+        }
+    }
 
     // frame start (which symbol slot is the preamble) and integer offset from the preamble
     const int Smax = (int)std::ceil(c.maxCfoHz / L_.spacingHz());
@@ -334,8 +350,15 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     }
     const int nsh = 2 * Smax + 1, nb = K + 2 * Smax;
     std::vector<double> ur((size_t)nb), ui((size_t)nb), pa((size_t)nb + 1), pq((size_t)nb + 1), ar((size_t)nsh), ai((size_t)nsh);
+    // A second peak this near the first in height is a signal of its own (one signal's correlation away from its peak stays under a twentieth of it): it is
+    // tried as well, and the better preamble match wins. A fainter one only on the caller's word.
+    const bool secondClear = second >= 0 && std::abs(S[second]) / (E[second] + 1e-20) >= 0.12 * bm;
+    for (int cand = 0; cand < 2; cand++) {
+    const int phase = (cand == 0) != (otherTiming && second >= 0) ? best : second;
+    if (cand && (otherTiming || !secondClear)) break;   // both tried: the better preamble match of the two wins
+    const double fFrac = -std::arg(S[phase]) * c.fs / (2 * kPi * N);
     for (int j = 0; j <= c.nSymbols; j++) {
-        const long d = best + (long)j * P;
+        const long d = phase + (long)j * P;
         if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
         const std::vector<cf> Y = symbolBins(z, (int)d, fFrac, Smax);
         std::vector<double> mag((size_t)nb);
@@ -373,6 +396,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
             const double rk = acc / std::sqrt((pq[(size_t)(i + K - 1)] - pq[(size_t)i]) + 1e-30);
             if (rk > bestRank) { bestRank = rk; bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
         }
+    }
     }
     acq.metric = (float)bestMetric;
     acq.found = bestMetric > 0.3;
