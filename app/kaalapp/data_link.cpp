@@ -3,6 +3,7 @@
 
 #include "data_link.h"
 #include "net/netcompat.h"
+#include "net/tcp_client.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -127,6 +128,7 @@ struct DataOutput::Impl {
             const int one = 1;
             setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
+            dect2::sockSetNonBlocking(c, true);   // a send never waits: a program that stopped reading held the receiver (and the window) on a blocking send
             if (clients.size() < 8) clients.push_back(c); else dect2::sockClose(c);
         }
     }
@@ -166,7 +168,8 @@ void DataOutput::send(const uint8_t* d, size_t n) {
     p_->takeClients();
     for (size_t i = 0; i < p_->clients.size();) {
         // a program that stopped reading is dropped rather than holding up the receiver
-        if (dect2::sockWait(p_->clients[i], true, 20) > 0 && dect2::sockSend(p_->clients[i], d, n) == (long long)n) { i++; continue; }
+        // its socket buffer (hundreds of KB) is full or the send is short: it is far behind, and a cut message would garble the rest
+        if (dect2::sockWait(p_->clients[i], true, 0) > 0 && dect2::sockSend(p_->clients[i], d, n) == (long long)n) { i++; continue; }
         dect2::sockClose(p_->clients[i]);
         p_->clients.erase(p_->clients.begin() + (long)i);
     }
