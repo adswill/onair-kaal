@@ -209,7 +209,7 @@ bool saveM3u8File(const std::string& file, const std::vector<std::string>& track
 bool isAudioFile(const std::string& path) {
     std::string e = str(u8(path).extension());
     for (char& c : e) c = (char)std::tolower((unsigned char)c);
-    return e == ".wav" || e == ".flac" || e == ".mp3" || e == ".ogg" || e == ".oga" || e == ".opus" || e == ".mka" || e == ".aiff" || e == ".aif";
+    return e == ".wav" || e == ".flac" || e == ".mp3" || e == ".ogg" || e == ".oga" || e == ".opus" || e == ".mka" || e == ".aiff" || e == ".aif" || e == ".m4a" || e == ".aac";
 }
 
 std::vector<std::string> listAudioFolder(const std::string& dir) {

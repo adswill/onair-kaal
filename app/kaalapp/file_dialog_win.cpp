@@ -94,7 +94,7 @@ std::vector<std::string> show(Kind kind, const wchar_t* title, const wchar_t* ty
 }
 
 std::string first(const std::vector<std::string>& v) { return v.empty() ? std::string() : v.front(); }
-const wchar_t* const kAudio = L"*.wav;*.flac;*.mp3;*.ogg;*.oga;*.opus;*.mka;*.aiff;*.aif";
+const wchar_t* const kAudio = L"*.wav;*.flac;*.mp3;*.ogg;*.oga;*.opus;*.mka;*.aiff;*.aif;*.m4a;*.aac";
 
 }  // namespace
 

@@ -389,7 +389,7 @@ std::string safeUploadName(const std::string& name) {
     if (dot == std::string::npos || dot == 0 || o.size() > 180) return "";
     std::string e = o.substr(dot + 1);
     for (char& ch : e) ch = (char)std::tolower((unsigned char)ch);
-    for (const char* ok : {"wav", "flac", "mp3", "ogg", "oga", "opus", "mka", "aiff", "aif", "jpg", "jpeg", "png", "bmp", "gif"})
+    for (const char* ok : {"wav", "flac", "mp3", "ogg", "oga", "opus", "mka", "aiff", "aif", "m4a", "aac", "jpg", "jpeg", "png", "bmp", "gif"})
         if (e == ok) return o;
     return "";
 }

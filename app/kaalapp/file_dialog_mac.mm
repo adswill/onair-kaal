@@ -7,7 +7,7 @@
 namespace kaalapp {
 
 namespace {
-NSArray<NSString*>* audioTypes() { return @[ @"wav", @"flac", @"mp3", @"ogg", @"oga", @"opus", @"mka", @"aiff", @"aif" ]; }
+NSArray<NSString*>* audioTypes() { return @[ @"wav", @"flac", @"mp3", @"ogg", @"oga", @"opus", @"mka", @"aiff", @"aif", @"m4a", @"aac" ]; }
 }
 
 std::string pickAudioFile() {
