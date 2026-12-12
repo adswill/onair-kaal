@@ -203,6 +203,7 @@ struct KaalmRx::Impl {
     WavWriter wav;
     double cpuSmooth = 0;
     size_t picCount = 0;
+    uint64_t textKey = ~0ull;   // snapshot(): the superframe, lock and selection the texts were last copied at
     int appliedSlot = -1;
     std::vector<float> tmp, held;
     int heldCh = 0;
@@ -244,7 +245,7 @@ struct KaalmRx::Impl {
         v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate; v.slots = p.slots; v.speech = p.autoLayers;
         v.needDb = p.baseThresholdDb > 0 ? p.baseThresholdDb : needBaseDb(p);
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView()); slotGuideAt.assign((size_t)p.slots, std::chrono::steady_clock::now());
-        v.pictures.clear(); v.pictureSeq++; picCount = 0; appliedSlot = -1;
+        v.pictures.clear(); v.pictureSeq++; picCount = 0; textKey = ~0ull; appliedSlot = -1;
         v.file = KaalmFile();
         for (auto& l : v.lyrics) l = Lyrics();
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
@@ -312,7 +313,11 @@ struct KaalmRx::Impl {
     void snapshot() {
         const auto& st = eng->status();
         const int sel = std::min(st.selectedSlot, (int)st.slots.size() - 1);
-        const auto md = eng->metadata();
+        // the station texts and guides change only when a superframe is read (every 2.4 s): copied then, not after every IQ block
+        const uint64_t key = st.superframes * 4 + (st.locked ? 2 : 0) + ((uint64_t)st.slots.size() << 56) + ((uint64_t)(st.selectedSlot + 1) << 48);
+        const bool fresh = key != textKey;
+        textKey = key;
+        const auto md = fresh ? eng->metadata() : decltype(eng->metadata())();
         // the pictures are put together from their chunks on every call: only when a new one has completed (this runs after every IQ block)
         const size_t picNow = eng->pictureCount();
         const auto pics = picNow != picCount ? eng->pictures() : std::vector<dect2::kaalm::Picture>();
@@ -329,6 +334,7 @@ struct KaalmRx::Impl {
             sv.name = st.slots[i].name; sv.callsign = st.slots[i].callsign; sv.controlOk = st.slots[i].controlOk;
             const int kbps = st.slots[i].kbps ? st.slots[i].kbps : eng->profile().netKbps, ch = eng->channels((int)i);
             sv.format = kbps > 0 && ch > 0 ? std::to_string(kbps) + (ch > 1 ? " kbit/s stereo" : " kbit/s mono") : std::string();
+            if (!fresh) continue;
             const auto m = eng->metadata((int)i);   // every slot's control stream is decoded, so its name, song and guide are known without selecting it
             sv.stationName = m.stationName; sv.nowPlaying = m.nowPlaying; sv.bio = m.bio; sv.country = m.country; sv.language = m.language;
             dect2::kaalm::GuideView g = st.locked ? eng->guide((int)i) : dect2::kaalm::GuideView();
@@ -345,12 +351,12 @@ struct KaalmRx::Impl {
         v.points = st.locked ? eng->points() : Constellations();
         const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
         v.quality = st.locked && ok > 0 && v.speech ? "Speech" : !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
-        {
+        if (fresh) {
             dect2::kaalm::GuideView g = sel >= 0 && st.locked ? eng->guide(sel) : dect2::kaalm::GuideView();
             if (!g.valid) v.guide = g;
             else if (!v.guide.valid || g.superframe != v.guide.superframe || g.counter != v.guide.counter) { v.guide = g; guideAt = std::chrono::steady_clock::now(); }
         }
-        v.broadcastName = md.broadcastName; v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language;
+        if (fresh) { v.broadcastName = md.broadcastName; v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language; }
         if (picNow != picCount) {
             picCount = picNow;
             v.pictures.clear();
