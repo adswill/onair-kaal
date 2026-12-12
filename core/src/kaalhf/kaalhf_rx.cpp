@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <utility>
 
@@ -272,6 +274,8 @@ struct KaalHfReceiver::Impl {
         std::vector<float> stream(n, 0.f);
         int dEnd;
         bool present = true;
+        std::vector<Known> kn;
+        std::vector<std::pair<int, int>> cellsOf;
         float snr = 0;
         if (s == Speed::VeryWeak) {
             dEnd = dStart + 4 * kVwSpecks;
@@ -295,18 +299,32 @@ struct KaalHfReceiver::Impl {
             const double readyPos = slotStart(bodyOf(dEnd + 8)) + 24 * kSlot;
             if (endPos + 2 > (double)x.size()) { if (flushing) endBurst(x.size()); return flushing ? true : false; }
             if (readyPos > (double)x.size() && !flushing) return false;
-            present = demodOfdm(cells, stream, snr);
+            present = demodOfdm(cells, stream, snr, kn);
+            cellsOf = std::move(cells);
         }
         // de-interleave, decode, frame
         const auto& perm = interleaver(s);
         std::vector<float> llr(n);
         for (int j = 0; j < n; j++) llr[j] = stream[perm[j]];
         std::vector<uint8_t> hard(n);
-        c.decode(llr.data(), nullptr, hard.data(), 50);
+        std::vector<float> post(n);
         const int K = frameInfoBytes(s);
-        std::vector<uint8_t> info(K, 0);
-        for (int i = 0; i < c.k(); i++) info[i / 8] |= (uint8_t)(((hard[i] ^ whiten(i)) & 1) << (7 - i % 8));
-        const bool ok = crc16(info.data(), K - 2) == (uint16_t)(info[K - 2] << 8 | info[K - 1]);
+        std::vector<uint8_t> info(K);
+        auto tryDecode = [&] {
+            c.decode(llr.data(), post.data(), hard.data(), 50);
+            std::fill(info.begin(), info.end(), 0);
+            for (int i = 0; i < c.k(); i++) info[i / 8] |= (uint8_t)(((hard[i] ^ whiten(i)) & 1) << (7 - i % 8));
+            return crc16(info.data(), K - 2) == (uint16_t)(info[K - 2] << 8 | info[K - 1]);
+        };
+        bool ok = tryDecode();
+        for (int pass = 0; pass < 2 && !ok && s != Speed::VeryWeak && present; pass++) {
+            std::vector<float> ps(n);
+            for (int j = 0; j < n; j++) ps[perm[j]] = post[j];
+            refineOfdm(cellsOf, ps, kn, stream);
+            for (int j = 0; j < n; j++) llr[j] = stream[perm[j]];
+            ok = tryDecode();
+            if (std::getenv("KAALHF_DEBUG2")) std::fprintf(stderr, "    pass %d: snr %.1f -> %.1f ok %d\n", pass, snr, 10 * std::log10(ow.P / ow.N0), ok);
+        }
         const double endPos = slotStart(bodyOf(dEnd - 1)) + kSlot;
         RxFrame f;
         f.speed = s;
@@ -409,16 +427,164 @@ struct KaalHfReceiver::Impl {
         return mean / sig2 > 4.0;
     }
 
-    // Weak / Normal / Fast: channel from the pilots (time per carrier, then frequency), noise from the off cells.
-    bool demodOfdm(const std::vector<std::pair<int, int>>& cells, std::vector<float>& stream, float& snrOut) {
+    // Weak / Normal / Fast front: FFT of every data slot around the codeword, the residual offset from pilot pairs, the noise
+    // from the off cells. Then the channel by 2-D Wiener smoothing (see estimate()).
+    struct OfdmWin {
+        int D0 = 0, N = 0;
+        std::vector<std::array<cf, kCarriers>> Y, rawY;   // rawY: as received (Y may have the leak taken off)
+        std::vector<double> wN, tSlot;
+        double fres = 0, N0 = 1e-20, slope = 0, P = 1;
+    };
+    OfdmWin ow;
+
+    // Known cells (pilots, later also decided data cells): raw channel h = Y / X with the residual offset and the delay slope
+    // taken out, and its noise variance.
+    struct Known { int i, k; cf h; float nv; };
+
+    // h at (i, k) from the known cells: Wiener weights from r(dt, dk) = exp(-2 pi^2 sd^2 dt^2) * sinc(100 Hz dk W), sized for
+    // <= 1 Hz Doppler spread (sd = 0.6 Hz) and <= 2 ms delay spread (W = 3 ms around the codeword's mean delay). err: MMSE.
+    void estimate(const std::vector<Known>& kn, const std::vector<std::vector<int>>& bySlot, int i, int k, cf& h, float& err) const {
+        constexpr double sd = 0.6, W = 3e-3;
+        constexpr int TW = 16, KW = 5, M = 28;
+        auto rt = [&](double dt) { return std::exp(-2 * kPi * kPi * sd * sd * dt * dt); };
+        auto rf = [&](int dk) {
+            if (dk == 0) return 1.0;
+            const double a = kPi * 100.0 * dk * W;
+            return std::sin(a) / a;
+        };
+        thread_local std::vector<std::pair<double, int>> cand;
+        cand.clear();
+        for (int j = std::max(0, i - TW); j <= std::min(ow.N - 1, i + TW); j++) {
+            const double r1 = rt(ow.tSlot[j] - ow.tSlot[i]);
+            for (int q : bySlot[j]) {
+                const int dk = kn[q].k - k;
+                if (dk < -KW || dk > KW) continue;
+                const double r = r1 * rf(dk);
+                cand.emplace_back(std::fabs(r) * ow.P / (ow.P + kn[q].nv), q);
+            }
+        }
+        const int m = std::min<int>(M, (int)cand.size());
+        if (m == 0) { h = cf(0, 0); err = (float)ow.P; return; }
+        std::partial_sort(cand.begin(), cand.begin() + m, cand.end(), [](auto& a, auto& b) { return a.first > b.first; });
+        thread_local std::vector<double> A, rv, L;
+        A.assign((size_t)m * m, 0); rv.assign(m, 0);
+        for (int a = 0; a < m; a++) {
+            const Known& ka = kn[cand[a].second];
+            rv[a] = ow.P * rt(ow.tSlot[ka.i] - ow.tSlot[i]) * rf(ka.k - k);
+            for (int b = 0; b <= a; b++) {
+                const Known& kb = kn[cand[b].second];
+                double v = ow.P * rt(ow.tSlot[ka.i] - ow.tSlot[kb.i]) * rf(ka.k - kb.k);
+                if (a == b) v += ka.nv;
+                A[(size_t)a * m + b] = v;
+            }
+        }
+        // Cholesky (real symmetric), solve A w = r
+        L = A;
+        for (int a = 0; a < m; a++) {
+            for (int b = 0; b <= a; b++) {
+                double v = L[(size_t)a * m + b];
+                for (int c = 0; c < b; c++) v -= L[(size_t)a * m + c] * L[(size_t)b * m + c];
+                if (a == b) L[(size_t)a * m + a] = std::sqrt(std::max(v, 1e-30));
+                else L[(size_t)a * m + b] = v / L[(size_t)b * m + b];
+            }
+        }
+        thread_local std::vector<double> z;
+        z.assign(m, 0);
+        for (int a = 0; a < m; a++) {
+            double v = rv[a];
+            for (int c = 0; c < a; c++) v -= L[(size_t)a * m + c] * z[c];
+            z[a] = v / L[(size_t)a * m + a];
+        }
+        for (int a = m - 1; a >= 0; a--) {
+            double v = z[a];
+            for (int c = a + 1; c < m; c++) v -= L[(size_t)c * m + a] * z[c];
+            z[a] = v / L[(size_t)a * m + a];
+        }
+        std::complex<double> acc(0, 0);
+        double wr = 0;
+        for (int a = 0; a < m; a++) {
+            const cf hv = kn[cand[a].second].h;
+            acc += z[a] * std::complex<double>(hv.real(), hv.imag());
+            wr += z[a] * rv[a];
+        }
+        h = cf((float)acc.real(), (float)acc.imag());
+        err = (float)std::max(0.0, ow.P - wr);
+    }
+
+    cf undo(int i, int k) const {   // multiply a smoothed h by this to get the channel of cell (i, k)
+        const double ph = 2 * kPi * ow.fres * ow.tSlot[i] + ow.slope * k;
+        return cf((float)std::cos(ph), (float)std::sin(ph));
+    }
+
+    // Channel and LLRs for the codeword cells from the known cells.
+    void equalise(const std::vector<Known>& kn, const std::vector<std::pair<int, int>>& cells, std::vector<float>& stream) const {
+        std::vector<std::vector<int>> bySlot(ow.N);
+        for (int q = 0; q < (int)kn.size(); q++) bySlot[kn[q].i].push_back(q);
+        const int bps = params(s).bitsPerCell;
+        for (size_t c = 0; c < cells.size(); c++) {
+            const int i = cells[c].first - ow.D0, k = cells[c].second;
+            cf h;
+            float e;
+            estimate(kn, bySlot, i, k, h, e);
+            h *= undo(i, k);
+            const float hh = std::max(1e-20f, std::norm(h));
+            kaalm::qamDemap(ow.Y[i][k] / h, (float)(ow.N0 * ow.wN[i] + e) / hh, bps, &stream[c * bps]);
+        }
+    }
+
+    // Noise from the off cells, the pilots (offset and mean delay taken out) as known cells, the channel power.
+    void prepare(std::vector<Known>& kn, double& ep, int& np) {
+        // noise from the off cells, pilot power for the presence check
+        const auto& Y = ow.Y;
+        const int D0 = ow.D0, N = ow.N;
+        auto pil = [&](int i, int k) { return Y[i][k] / (float)(std::sqrt(2.0) * pilotSign(s, k, D0 + i)); };
+        double en = 0;
+        int nn = 0;
+        ep = 0; np = 0;
+        for (int i = 0; i < N; i++)
+            for (int k = 0; k < kCarriers; k++) {
+                if (isPilot(s, k, D0 + i)) { ep += std::norm(Y[i][k]) / wN(i); np++; }
+                else if (!cellOn(s, k, D0 + i)) { en += std::norm(Y[i][k]) / wN(i); nn++; }
+            }
+        ow.N0 = nn ? std::max(1e-20, en / nn) : 1e-20;
+        // pilots, offset taken out; mean delay (phase slope across the band) from pilots two carriers apart, at most 2 slots apart
+        kn.clear();
+        for (int i = 0; i < N; i++)
+            for (int k = 0; k < kCarriers; k += 2)
+                if (isPilot(s, k, D0 + i))
+                    kn.push_back({i, k, pil(i, k) * std::conj(undo(i, 0)), (float)(ow.N0 * ow.wN[i] / 2)});
+        {
+            std::vector<std::vector<int>> at(N);
+            for (int q = 0; q < (int)kn.size(); q++) at[kn[q].i].push_back(q);
+            cf zs(0, 0);
+            for (int i = 0; i < N; i++)
+                for (int q : at[i])
+                    for (int j = std::max(0, i - 2); j <= std::min(N - 1, i + 2); j++)
+                        for (int r : at[j])
+                            if (kn[r].k == kn[q].k + 2) zs += kn[r].h * std::conj(kn[q].h);
+            ow.slope = std::arg(zs) / 2;
+        }
+        double ph = 0, nvm = 0;
+        for (auto& c : kn) {
+            c.h *= std::polar(1.f, (float)(-ow.slope * c.k));
+            ph += std::norm(c.h);
+            nvm += c.nv;
+        }
+        ow.P = kn.empty() ? 1.0 : std::max(0.05 * ph / kn.size(), (ph - nvm) / kn.size());
+    }
+
+    bool demodOfdm(const std::vector<std::pair<int, int>>& cells, std::vector<float>& stream, float& snrOut,
+                   std::vector<Known>& kn) {
         const auto& F = dftTable();
         const int dEnd = cells.back().first + 1;
-        const int D0 = std::max(0, dStart - 8);
-        int D1 = dEnd + 8;
+        ow.D0 = std::max(0, dStart - 16);
+        int D1 = dEnd + 16;
         while (D1 > dEnd && slotStart(bodyOf(D1 - 1)) + kSlot + 1 > (double)x.size()) D1--;
-        const int N = D1 - D0;
-        std::vector<std::array<cf, kCarriers>> Y(N);
-        std::vector<double> wN(N), tSlot(N);
+        ow.N = D1 - ow.D0;
+        const int D0 = ow.D0, N = ow.N;
+        ow.Y.assign(N, {});
+        ow.wN.assign(N, 0);
+        ow.tSlot.assign(N, 0);
         for (int i = 0; i < N; i++) {
             const int b = bodyOf(D0 + i);
             const long n0 = std::lround(slotStart(b)) + kCp - kWinLead;
@@ -430,14 +596,16 @@ struct KaalHfReceiver::Impl {
                 sm[m] = (p >= 0 && p < (long)x.size()) ? derot(p) / g : cf(0, 0);
                 w += 1.0 / (g * g);
             }
-            wN[i] = w / kUseful;
-            tSlot[i] = (double)b * kSlot / kFs;
+            ow.wN[i] = w / kUseful;
+            ow.tSlot[i] = (double)b * kSlot / kFs;
             for (int k = 0; k < kCarriers; k++) {
                 cf acc(0, 0);
                 for (int m = 0; m < kUseful; m++) acc += sm[m] * F[k][m];
-                Y[i][k] = acc / (float)kUseful;
+                ow.Y[i][k] = acc / (float)kUseful;
             }
         }
+        ow.rawY = ow.Y;
+        const auto& Y = ow.Y;
         // residual offset from pilot pairs (first pilot inside this codeword)
         auto pil = [&](int i, int k) { return Y[i][k] / (float)(std::sqrt(2.0) * pilotSign(s, k, D0 + i)); };
         for (int i = dStart - D0; i < dEnd - D0; i++)
@@ -452,60 +620,169 @@ struct KaalHfReceiver::Impl {
             fs += a * std::arg(z) / (2 * kPi * db * kSlot / kFs);
             fw += a;
         }
-        const double fres = fw > 0 ? fs / fw : 0.0;
-        auto rot = [&](int i, double sgn) {
-            const double ph = sgn * 2 * kPi * fres * tSlot[i];
-            return cf((float)std::cos(ph), (float)std::sin(ph));
-        };
-        // per even carrier: pilots in time order, interpolated in time (residual offset taken out and put back)
-        std::vector<std::array<cf, kCarriers>> Hc(N);
-        for (int k = 0; k < kCarriers; k += 2) {
-            std::vector<int> pi;
-            for (int i = 0; i < N; i++) if (isPilot(s, k, D0 + i)) pi.push_back(i);
-            for (int i = 0; i < N; i++) {
-                cf h(0, 0);
-                if (!pi.empty()) {
-                    auto it = std::lower_bound(pi.begin(), pi.end(), i);
-                    if (it == pi.end()) h = pil(pi.back(), k) * rot(pi.back(), -1);
-                    else if (*it == i || it == pi.begin()) h = pil(*it, k) * rot(*it, -1);
-                    else {
-                        const int a = *(it - 1), b = *it;
-                        const double u = (tSlot[i] - tSlot[a]) / (tSlot[b] - tSlot[a]);
-                        h = (float)(1 - u) * pil(a, k) * rot(a, -1) + (float)u * pil(b, k) * rot(b, -1);
-                    }
+        ow.fres = fw > 0 ? fs / fw : 0.0;
+        ow.slope = 0;
+        double ep = 0;
+        int np = 0;
+        prepare(kn, ep, np);
+        snrOut = (float)(10 * std::log10(std::max(1e-3, ow.P / ow.N0)));
+        equalise(kn, cells, stream);
+        return np && ep / np > 1.5 * ow.N0;
+    }
+    double wN(int i) const { return ow.wN[i]; }
+
+    // Mean symbol of a cell from its bit LLRs (positive = 0), Gray QAM as kaalm::qamMap.
+    static cf softSymbol(const float* l, int bps) {
+        const int m = bps / 2, M = 1 << m;
+        float lev[8];
+        uint8_t bb[6] = {0, 0, 0, 0, 0, 0};
+        for (int i = 0; i < M; i++) {
+            const unsigned g = (unsigned)i ^ ((unsigned)i >> 1);
+            for (int b = 0; b < m; b++) bb[b] = (g >> (m - 1 - b)) & 1;
+            lev[i] = kaalm::qamMap(bb, bps).real();
+        }
+        float out[2];
+        for (int axis = 0; axis < 2; axis++) {
+            double num = 0, den = 0;
+            for (int i = 0; i < M; i++) {
+                const unsigned g = (unsigned)i ^ ((unsigned)i >> 1);
+                double lp = 0;
+                for (int b = 0; b < m; b++) {
+                    const double L = std::clamp((double)l[axis * m + b], -30.0, 30.0);
+                    lp += ((g >> (m - 1 - b)) & 1) ? -std::log1p(std::exp(L)) : -std::log1p(std::exp(-L));
                 }
-                Hc[i][k] = h * rot(i, +1);
+                const double pr = std::exp(lp);
+                num += pr * lev[i];
+                den += pr;
             }
+            out[axis] = (float)(num / std::max(den, 1e-30));
         }
-        // frequency: odd carriers between their even neighbours, with the phase slope across the band taken out
-        for (int i = 0; i < N; i++) {
-            cf zs(0, 0);
-            for (int k = 0; k + 2 < kCarriers; k += 2) zs += Hc[i][k + 2] * std::conj(Hc[i][k]);
-            const double slope = std::arg(zs) / 2;   // per carrier
-            std::array<cf, kCarriers> h;
-            for (int k = 0; k < kCarriers; k += 2) h[k] = Hc[i][k] * std::polar(1.f, (float)(-slope * k));
-            for (int k = 1; k < kCarriers; k += 2)
-                h[k] = k + 1 < kCarriers ? 0.5f * (h[k - 1] + h[k + 1]) : 1.5f * h[k - 1] - 0.5f * h[k - 3];
-            for (int k = 1; k < kCarriers; k += 2) Hc[i][k] = h[k] * std::polar(1.f, (float)(slope * k));
-        }
-        // noise from the off cells, pilot power for the presence check
-        double en = 0, ep = 0, eh = 0;
-        int nn = 0, np = 0;
-        for (int i = 0; i < N; i++)
+        return cf(out[0], out[1]);
+    }
+
+    // Decision-aided pass. The buzz is divided out per sample, which is exact for one path only: an echo d samples late carries
+    // g(n - d) / g(n), and where the sawtooth jumps that leaks between carriers. With the mean symbols from the first decode and
+    // the channel as taps (least squares from the per-slot estimate), the leak is rebuilt and taken off; then the channel is
+    // estimated again with the sure data cells as extra pilots.
+    void refineOfdm(const std::vector<std::pair<int, int>>& cells, const std::vector<float>& postStream, std::vector<Known>& kn,
+                    std::vector<float>& stream) {
+        const int bps = params(s).bitsPerCell, D0 = ow.D0, N = ow.N;
+        const auto& F = dftTable();
+        // symbols per window slot (codeword slots only)
+        const int i0 = cells.front().first - D0, i1 = cells.back().first - D0 + 1;
+        std::vector<std::array<cf, kCarriers>> X(N);
+        std::vector<std::array<signed char, kCarriers>> sure(N);
+        for (int i = i0; i < i1; i++)
             for (int k = 0; k < kCarriers; k++) {
-                if (isPilot(s, k, D0 + i)) { ep += std::norm(Y[i][k]) / wN[i]; eh += std::norm(Hc[i][k]); np++; }
-                else if (!cellOn(s, k, D0 + i)) { en += std::norm(Y[i][k]) / wN[i]; nn++; }
+                X[i][k] = isPilot(s, k, D0 + i) ? cf((float)(std::sqrt(2.0) * pilotSign(s, k, D0 + i)), 0) : cf(0, 0);
+                sure[i][k] = 0;
             }
-        const double N0 = nn ? std::max(1e-20, en / nn) : 1e-20;
-        snrOut = (float)(10 * std::log10(std::max(1e-3, (np ? eh / np : 0) / N0)));
-        const int bps = params(s).bitsPerCell;
         for (size_t c = 0; c < cells.size(); c++) {
             const int i = cells[c].first - D0, k = cells[c].second;
-            const cf h = Hc[i][k];
-            const float hh = std::max(1e-20f, std::norm(h));
-            kaalm::qamDemap(Y[i][k] / h, (float)(N0 * wN[i] * 1.15) / hh, bps, &stream[c * bps]);
+            X[i][k] = softSymbol(&postStream[c * bps], bps);
+            bool ok = true;
+            for (int j = 0; j < bps; j++) ok = ok && std::fabs(postStream[c * bps + j]) >= 8.f;
+            sure[i][k] = ok;
         }
-        return np && ep / np > 1.5 * N0;
+        // channel taps per slot and the leak
+        {
+            std::vector<std::vector<int>> bySlot(N);
+            for (int q = 0; q < (int)kn.size(); q++) bySlot[kn[q].i].push_back(q);
+            const double tauMean = -ow.slope / (2 * kPi * 100.0 / kFs);   // samples
+            const int dc = (int)std::lround(tauMean);
+            constexpr int T = 6, NT = 2 * T + 1;
+            // regularised least squares H_k = sum_d c_d exp(-j 2 pi f_k d / fs): (A^H A + lam I)^-1 A^H, fixed per codeword
+            std::vector<std::complex<double>> G((size_t)NT * kCarriers);
+            {
+                std::vector<std::complex<double>> A((size_t)kCarriers * NT), M((size_t)NT * NT);
+                for (int k = 0; k < kCarriers; k++)
+                    for (int t = 0; t < NT; t++)
+                        A[(size_t)k * NT + t] = std::polar(1.0, -2 * kPi * (carrierHz(k) - kCentreHz) * (dc - T + t) / kFs);
+                for (int a = 0; a < NT; a++)
+                    for (int b = 0; b < NT; b++) {
+                        std::complex<double> v = 0;
+                        for (int k = 0; k < kCarriers; k++) v += std::conj(A[(size_t)k * NT + a]) * A[(size_t)k * NT + b];
+                        M[(size_t)a * NT + b] = v + (a == b ? 0.05 * kCarriers : 0.0);
+                    }
+                // invert M (Gauss-Jordan) and form G = M^-1 A^H
+                std::vector<std::complex<double>> I((size_t)NT * NT, 0);
+                for (int a = 0; a < NT; a++) I[(size_t)a * NT + a] = 1;
+                for (int a = 0; a < NT; a++) {
+                    const auto piv = M[(size_t)a * NT + a];
+                    for (int b = 0; b < NT; b++) { M[(size_t)a * NT + b] /= piv; I[(size_t)a * NT + b] /= piv; }
+                    for (int r = 0; r < NT; r++) {
+                        if (r == a) continue;
+                        const auto f = M[(size_t)r * NT + a];
+                        for (int b = 0; b < NT; b++) { M[(size_t)r * NT + b] -= f * M[(size_t)a * NT + b]; I[(size_t)r * NT + b] -= f * I[(size_t)a * NT + b]; }
+                    }
+                }
+                for (int t = 0; t < NT; t++)
+                    for (int k = 0; k < kCarriers; k++) {
+                        std::complex<double> v = 0;
+                        for (int u = 0; u < NT; u++) v += I[(size_t)t * NT + u] * std::conj(A[(size_t)k * NT + u]);
+                        G[(size_t)t * kCarriers + k] = v;
+                    }
+            }
+            for (int i = i0; i < i1; i++) {
+                std::array<std::complex<double>, kCarriers> H;
+                for (int k = 0; k < kCarriers; k++) {
+                    cf h;
+                    float e;
+                    estimate(kn, bySlot, i, k, h, e);
+                    h *= undo(i, k);
+                    H[k] = {h.real(), h.imag()};
+                }
+                std::array<std::complex<double>, NT> c;
+                for (int t = 0; t < NT; t++) {
+                    std::complex<double> v = 0;
+                    for (int k = 0; k < kCarriers; k++) v += G[(size_t)t * kCarriers + k] * H[k];
+                    c[t] = v;
+                }
+                // slot samples n (cyclic symbol) and the buzz around this slot
+                const int b = bodyOf(D0 + i);
+                auto sym = [&](int n) {
+                    std::complex<double> v = 0;
+                    for (int k = 0; k < kCarriers; k++)
+                        if (X[i][k] != cf(0, 0))
+                            v += std::complex<double>(X[i][k].real(), X[i][k].imag()) *
+                                 std::polar(1.0, 2 * kPi * (carrierHz(k) - kCentreHz) * (n - kCp) / kFs);
+                    return v;
+                };
+                std::array<std::complex<double>, kUseful + 2 * T + 64> sv;
+                const int nLo = kCp - kWinLead - (dc + T), nHi = kCp - kWinLead + kUseful - 1 - (dc - T);
+                for (int n = nLo; n <= nHi; n++) sv[n - nLo] = sym(n);
+                auto gain = [&](int n) { return (double)buzzGain(s, (double)(kVLen + b * kSlot + n) / kFs); };
+                std::array<cf, kUseful> leak;
+                for (int m = 0; m < kUseful; m++) {
+                    const int n = kCp - kWinLead + m;
+                    const double gn = gain(n);
+                    std::complex<double> v = 0;
+                    for (int t = 0; t < NT; t++) {
+                        const int d = dc - T + t;
+                        v += c[t] * (gain(n - d) / gn - 1.0) * sv[n - d - nLo];
+                    }
+                    leak[m] = cf((float)v.real(), (float)v.imag());
+                }
+                for (int k = 0; k < kCarriers; k++) {
+                    cf acc(0, 0);
+                    for (int m = 0; m < kUseful; m++) acc += leak[m] * F[k][m];
+                    ow.Y[i][k] = ow.rawY[i][k] - acc / (float)kUseful;
+                }
+            }
+        }
+        // pilots again from the cleaned slots, then the sure data cells
+        double ep;
+        int np;
+        prepare(kn, ep, np);
+        for (size_t c = 0; c < cells.size(); c++) {
+            const int i = cells[c].first - D0, k = cells[c].second;
+            if (!sure[i][k]) continue;
+            uint8_t bb[6];
+            for (int j = 0; j < bps; j++) bb[j] = postStream[c * bps + j] < 0;
+            const cf Xh = kaalm::qamMap(bb, bps);
+            kn.push_back({i, k, ow.Y[i][k] / Xh * std::conj(undo(i, k)), (float)(ow.N0 * ow.wN[i] / std::norm(Xh))});
+        }
+        equalise(kn, cells, stream);
     }
 };
 
