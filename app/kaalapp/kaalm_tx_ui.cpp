@@ -179,7 +179,7 @@ void debugPrint(const KaalmTxConfig& c, int stations) {
 double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
     const LinkConfig& l = s.settings.link;
     // KAAL-AM and USB are centred on the carrier, not on the band: the link has to hold twice the farther edge
-    const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmLowEdgeHz, kKaalAmHighEdgeHz)
+    const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmDigitalLowEdgeHz, kKaalAmHighEdgeHz)
                    : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz();
@@ -843,7 +843,7 @@ void drawKaalmTx(AppState& s) {
     {
         ImGui::BeginDisabled(run);
         ImGui::RadioButton("KAAL-M (digital, best quality, this app receives it)", &k.kind, (int)TxKind::KaalM);
-        ImGui::RadioButton("KAAL-AM (any AM radio plays it, stereo in this app)", &k.kind, (int)TxKind::KaalAm);
+        ImGui::RadioButton("KAAL-AM (any AM radio plays it, stereo, text and pictures in this app)", &k.kind, (int)TxKind::KaalAm);
         ImGui::RadioButton("USB (any USB radio plays it, to 11.75 kHz)", &k.kind, (int)TxKind::Usb);
         ImGui::RadioButton("KAAL-FM (any FM radio plays service 1, this app all three)", &k.kind, (int)TxKind::KaalFm);
         ImGui::EndDisabled();
