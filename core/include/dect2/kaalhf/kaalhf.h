@@ -29,6 +29,7 @@
 //   (dect2::kaalm::LdpcLong(kb, Z, 1)), then codeword bit j is sent at position perm[j] (interleaver(), per speed).
 #pragma once
 #include <complex>
+#include <memory>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -156,6 +157,35 @@ private:
     size_t next_ = 0;
     int misses_ = 0;
     double S0_ = 0, S1_ = 0, S2_ = 0, Sy_ = 0, Sxy_ = 0, a_ = 0, b_ = 0;
+};
+
+
+// ---- receiver: air IQ in (48 kHz complex), frames out ----
+struct RxFrame {
+    Speed speed = Speed::Weak;
+    int burst = 0;               // counts bursts since the receiver started
+    int index = 0;               // frame index from the frame header
+    bool last = false;           // last frame of its burst
+    bool crcOk = false;
+    std::vector<uint8_t> payload;   // last frame: only the data (0x80 end mark and zeros taken off)
+    float snrDb = 0;             // rough per-cell (Weak..Fast) or per-tone (Very weak) SNR
+};
+
+// Streams: push() air samples in any block size, take() the frames decoded so far, flush() at the end of the input.
+// Per burst: V start (KaalHfSync), speed from the buzz, clock from the crackles (one by one for Weak..Fast, in groups of 16
+// for Very weak), then codeword by codeword until a good last frame or the signal is gone.
+class KaalHfReceiver {
+public:
+    KaalHfReceiver();
+    ~KaalHfReceiver();
+    void push(const cf* air, size_t n);
+    void flush();
+    std::vector<RxFrame> take();
+    // The data of one burst from its frames (in index order; false if a frame is missing or bad).
+    static bool assemble(const std::vector<RxFrame>& frames, std::vector<uint8_t>& out);
+    struct Impl;
+private:
+    std::unique_ptr<Impl> p_;
 };
 
 }  // namespace dect2::kaalhf

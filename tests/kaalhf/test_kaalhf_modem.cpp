@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// KAAL-HF data loopback through the receiver: fixed points (frame success >= 90 % over >= 30 frames) in AWGN and ITU moderate
+// fading, with +-50 Hz offset and 50 ppm clock error; the receiver's real-time factor. KAALHF_SWEEP=1 adds the 90 % threshold
+// sweep (AWGN, moderate, poor) per speed.
+#include "dect2/kaalhf/kaalhf.h"
+#include "hf_test_channel.h"
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+
+using namespace dect2::kaalhf;
+
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { std::printf("FAIL: " __VA_ARGS__); std::printf("\n"); fails++; } } while (0)
+
+namespace {
+const double kTarget[4] = {-12, -3, 8, 18};
+const char* kChanName[3] = {"AWGN", "moderate", "poor"};
+khf_test::Fading chan(int c) { return c == 0 ? khf_test::Fading{} : c == 1 ? khf_test::moderate() : khf_test::poor(); }
+
+struct Result { int ok = 0, sent = 0; double rxSeconds = 0, airSeconds = 0; };
+
+// `bursts` bursts of `perBurst` frames each; counts frames received with the right index and payload.
+Result trial(Speed s, int c, double snr, int bursts, int perBurst, uint32_t seed) {
+    std::mt19937 rng(seed);
+    Result r;
+    for (int b = 0; b < bursts; b++) {
+        const int P = framePayloadBytes(s);
+        std::vector<uint8_t> data((size_t)perBurst * P - 1);   // exactly perBurst frames
+        for (auto& v : data) v = (uint8_t)rng();
+        KaalHfModulator mod(s);
+        const auto sent = mod.frames(data);
+        const auto air = mod.modulate(data);
+        const double off = (rng() & 1 ? 50.0 : -50.0), ppm = (rng() & 1 ? 50.0 : -50.0);
+        const auto y = khf_test::hfChannel(air, 12000 + rng() % 24000, 48000, chan(c), ppm, off, snr, rng);
+        KaalHfReceiver rx;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < y.size(); i += 4800) rx.push(y.data() + i, std::min<size_t>(4800, y.size() - i));
+        rx.flush();
+        r.rxSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        r.airSeconds += y.size() / kFsAir;
+        const auto got = rx.take();
+        if (std::getenv("KAALHF_DEBUG")) {
+            std::printf("  burst %d: %zu frames out:", b, got.size());
+            for (const auto& f : got) std::printf(" %d%s(%.1f)", f.index, f.crcOk ? "" : "x", f.snrDb);
+            std::printf("\n");
+        }
+        std::vector<char> seen(sent.size(), 0);
+        for (const auto& f : got) {
+            if (!f.crcOk || f.speed != s || f.index < 0 || f.index >= (int)sent.size() || seen[f.index]) continue;
+            const auto& ref = sent[f.index];
+            std::vector<uint8_t> pay(ref.begin() + 2, ref.end() - 2);
+            if (f.last) {
+                while (!pay.empty() && pay.back() == 0) pay.pop_back();
+                if (!pay.empty() && pay.back() == 0x80) pay.pop_back();
+            }
+            if (pay == f.payload) { seen[f.index] = 1; r.ok++; }
+        }
+        r.sent += (int)sent.size();
+    }
+    return r;
+}
+
+int framesFor(Speed s) { return s == Speed::VeryWeak ? 10 : 15; }
+}  // namespace
+
+int main() {
+    if (const char* e = std::getenv("KAALHF_PROBE")) {   // "speed channel snr [frames]"
+        int si = 0, c = 0, nf = 0;
+        double snr = 0;
+        std::sscanf(e, "%d %d %lf %d", &si, &c, &snr, &nf);
+        const auto r = trial((Speed)si, c, snr, 3, nf ? nf : framesFor((Speed)si), 77);
+        std::printf("probe %s %s %+.1f dB: %d/%d\n", params((Speed)si).name, kChanName[c], snr, r.ok, r.sent);
+        return 0;
+    }
+    // fixed points
+    for (int si = 0; si < 4; si++) {
+        const Speed s = (Speed)si;
+        for (int c = 0; c < 2; c++) {
+            const double snr = kTarget[si] + (c ? 6 : 0);
+            const auto r = trial(s, c, snr, 3, framesFor(s), 1000 + 10 * si + c);
+            const double pct = 100.0 * r.ok / std::max(1, r.sent);
+            std::printf("%-9s %-8s %+5.1f dB: %d/%d frames (%.0f %%), real-time factor %.3f\n", params(s).name, kChanName[c], snr, r.ok,
+                        r.sent, pct, r.rxSeconds / r.airSeconds);
+            CHECK(r.sent >= 30 && pct >= 90.0, "%s %s at %+.1f dB: %.0f %%", params(s).name, kChanName[c], snr, pct);
+            if (c == 0) CHECK(r.rxSeconds / r.airSeconds < 0.2, "%s real-time factor %.3f", params(s).name, r.rxSeconds / r.airSeconds);
+        }
+    }
+    // sweep: lowest SNR (0.5 dB steps) from which every point up to target + 12 dB passes 90 %
+    if (const char* e = std::getenv("KAALHF_SWEEP"); e && *e == '1') {
+        for (int si = 0; si < 4; si++)
+            for (int c = 0; c < 3; c++) {
+                const Speed s = (Speed)si;
+                std::vector<double> snrs;
+                for (double v = kTarget[si] - 6; v <= kTarget[si] + 14; v += 0.5) snrs.push_back(v);
+                std::vector<double> pct(snrs.size());
+                std::atomic<size_t> next{0};
+                std::vector<std::thread> th;
+                for (int t = 0; t < 8; t++)
+                    th.emplace_back([&] {
+                        for (size_t i; (i = next++) < snrs.size();) {
+                            const auto r = trial(s, c, snrs[i], 3, framesFor(s), 5000 + (uint32_t)i * 7 + 100 * si + 1000 * c);
+                            pct[i] = 100.0 * r.ok / std::max(1, r.sent);
+                        }
+                    });
+                for (auto& t : th) t.join();
+                double thr = 1e9;
+                for (int i = (int)snrs.size() - 1; i >= 0 && pct[i] >= 90.0; i--) thr = snrs[i];
+                std::printf("SWEEP %-9s %-8s 90 %% at %+5.1f dB  [", params(s).name, kChanName[c], thr);
+                for (size_t i = 0; i < snrs.size(); i++) std::printf("%s%.0f", i ? " " : "", pct[i]);
+                std::printf("]\n");
+                std::fflush(stdout);
+            }
+    }
+    std::printf(fails ? "FAILED (%d)\n" : "all passed\n", fails);
+    return fails ? 1 : 0;
+}
