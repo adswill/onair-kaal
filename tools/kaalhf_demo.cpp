@@ -4,6 +4,7 @@
 // kaalhf_demo <folder>: writes baseband_14100000Hz_<speed>.wav (20 s, 48 kHz, 16-bit stereo I/Q) per speed at +12 dB SNR (2500 Hz).
 #include "dect2/kaalhf/kaalhf.h"
 #include "../tests/kaalhf/hf_test_channel.h"
+#include "kaalhf_demo_data.h"
 #include <algorithm>
 #include <cstdio>
 #include <random>
@@ -17,24 +18,13 @@ static void wr16(FILE* f, uint16_t v) { std::fputc(v & 255, f); std::fputc(v >> 
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: kaalhf_demo <folder>\n"); return 2; }
     const char* names[4] = {"veryweak", "weak", "normal", "fast"};
-    const size_t total = 48000 * 20, lead = 24000;
+    const size_t total = kDemoTotal, lead = kDemoLead;
     for (int si = 0; si < 4; si++) {
         const Speed s = (Speed)si;
         std::mt19937 rng(100 + si);
-        // the most frames that fit in 19 s
-        const int P = framePayloadBytes(s);
-        int nf = 1, used = 0;
         std::vector<cf> air;
-        for (;;) {
-            std::vector<uint8_t> d((size_t)nf * P - 1);
-            for (auto& b : d) b = (uint8_t)rng();
-            auto a = KaalHfModulator(s).modulate(d);
-            if (lead + a.size() > total - 24000 && !air.empty()) break;
-            air = std::move(a);
-            used = nf;
-            if (lead + air.size() > total - 24000) break;
-            nf++;
-        }
+        int used = 0;
+        demoData(s, rng, air, used);
         auto y = khf_test::channel(air, lead, total - lead - std::min(air.size(), total - lead), 0, 12, khf_test::bodyPower(air), rng);
         y.resize(total);
         const std::string path = std::string(argv[1]) + "/baseband_14100000Hz_" + names[si] + ".wav";
