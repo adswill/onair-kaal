@@ -336,7 +336,7 @@ struct KaalmRx::Impl {
             sv.format = kbps > 0 && ch > 0 ? std::to_string(kbps) + (ch > 1 ? " kbit/s stereo" : " kbit/s mono") : std::string();
             if (!fresh) continue;
             const auto m = eng->metadata((int)i);   // every slot's control stream is decoded, so its name, song and guide are known without selecting it
-            sv.stationName = m.stationName; sv.nowPlaying = m.nowPlaying; sv.bio = m.bio; sv.country = m.country; sv.language = m.language;
+            sv.stationName = m.stationName; sv.nowPlaying = m.nowPlaying; sv.bio = m.bio; sv.serviceBio = m.serviceBio; sv.country = m.country; sv.language = m.language;
             dect2::kaalm::GuideView g = st.locked ? eng->guide((int)i) : dect2::kaalm::GuideView();
             if (!g.valid) sv.guide = g;
             else if (!sv.guide.valid || g.superframe != sv.guide.superframe || g.counter != sv.guide.counter) { sv.guide = g; slotGuideAt[i] = std::chrono::steady_clock::now(); }
@@ -356,7 +356,7 @@ struct KaalmRx::Impl {
             if (!g.valid) v.guide = g;
             else if (!v.guide.valid || g.superframe != v.guide.superframe || g.counter != v.guide.counter) { v.guide = g; guideAt = std::chrono::steady_clock::now(); }
         }
-        if (fresh) { v.broadcastName = md.broadcastName; v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.country = md.country; v.language = md.language; }
+        if (fresh) { v.broadcastName = md.broadcastName; v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.serviceBio = md.serviceBio; v.country = md.country; v.language = md.language; }
         if (picNow != picCount) {
             picCount = picNow;
             v.pictures.clear();

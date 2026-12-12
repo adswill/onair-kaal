@@ -212,6 +212,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     if (sg != slotGuide_.end()) guide = guideChunks(sg->second, (double)sf * p_.superframeSeconds(), guideSettingsFor(p_), p_.autoLayers ? 8 : kMetaChunkPayload);
     if (p_.autoLayers) {   // compact control block: the station name and callsign travel as metadata items
         StationMetadata md = baseMd;
+        md.serviceBio.clear();   // item 16 does not fit the compact control block
         if (!in_[slot].name.empty()) md.stationName = in_[slot].name;
         if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
         scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb, guide);

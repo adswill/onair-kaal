@@ -109,6 +109,17 @@ int main() {
             live.set(k.npText(1), k.npFile(1));
             CHECK(live.text() == "Changed");
         }
+        // service bio: servicebio + service=N; bio stays the station's
+        CHECK(has(get("/api/set?service=2&servicebio=Two+bio&bio=Station+bio"), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 2 && c[0].key == "servicebio" && c[0].station == 1 && c[0].value == "Two bio" && c[1].key == "bio" && c[1].value == "Station bio");
+        {
+            KaalmTxSettings k;
+            k.bio = "Station bio"; k.serviceBio[1] = "Two bio"; k.serviceBio[2] = std::string(300, 'x');
+            const KaalmTxSettings back = KaalmTxSettings::parse(k.text());
+            CHECK(back.bio == "Station bio" && back.serviceBio[1] == "Two bio" && back.serviceBio[0].empty() && back.serviceBioSent(2).size() == kKaalmBioCarried);
+            CHECK(KaalmTxSettings::parse("bio=Old\n").serviceBio[1].empty());
+        }
         CHECK(has(get("/api/service?service=2&name=Rock&mono=yes&repeat=once"), "200 OK"));
         c = srv.takeCommands();
         CHECK(c.size() == 3 && c[0].station == 1 && c[0].action == "name" && c[1].value == "1" && c[2].value == "2");

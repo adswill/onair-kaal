@@ -59,6 +59,7 @@ struct Panel {
     bool loaded = false;
     bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
+    std::shared_ptr<TypedText> typedBio[kKaalmStationSlots];   // each service's own bio, live
     std::shared_ptr<TypedNow> typed[kKaalmStationSlots];   // the typed now-playing text and file of each service, live
     std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
     std::shared_ptr<WebStreamSource> web[kKaalmStationSlots];   // the web streams of the run in progress
@@ -220,6 +221,9 @@ void startMusic(AppState& s, Panel& P) {
         if (!P.typed[i]) P.typed[i] = std::make_shared<TypedNow>();
         const std::shared_ptr<TypedNow> ty = P.typed[i];
         ty->set(k.npText(i), k.npFile(i));
+        if (!P.typedBio[i]) P.typedBio[i] = std::make_shared<TypedText>();
+        P.typedBio[i]->set(k.serviceBioSent(i));
+        c.slot[i].serviceBioFn = [tb = P.typedBio[i]] { return tb->text(); };
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
@@ -342,7 +346,8 @@ void applyLive(AppState& s, Panel& P) {
     if (!P.ctl.running()) return;
     const KaalmTxSettings& k = P.set;
     P.ctl.setAmLoudness(k.amLoudness);
-    for (int i = 0; i < kKaalmStationSlots; i++) if (P.typed[i]) P.typed[i]->set(k.npText(i), k.npFile(i));   // typed now-playing text: on air at once
+    for (int i = 0; i < kKaalmStationSlots; i++) if (P.typed[i]) P.typed[i]->set(k.npText(i), k.npFile(i));
+    for (int i = 0; i < kKaalmStationSlots; i++) if (P.typedBio[i]) P.typedBio[i]->set(k.serviceBioSent(i));   // a service's own bio: on air at once
     KaalmLiveText t;
     for (int i = 0; i < kKaalmStationSlots; i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
@@ -471,6 +476,7 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
                 needsRestart = true;
             }
             else if (c.key == "bio") k.bio = c.value;
+            else if (c.key == "servicebio") k.serviceBio[i] = c.value;   // service= picks the service, 1 when absent
             else if (c.key == "country") k.country = c.value;
             else if (c.key == "language") k.language = c.value;
         }
@@ -522,12 +528,13 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
     const LinkConfig& l = s.settings.link;
     auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
     r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(strong)}, {"level", level},
-                {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
+                {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"servicebio", k.serviceBio[0]}, {"country", k.country},
                 {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
     for (int i = 1; i < 8; i++) {   // services 2 to 8: nowplaying2.., nowplayingfile2.. (set them with /api/set?service=N&nowplaying=...)
         r.values.push_back({"nowplaying" + std::to_string(i + 1), k.npText(i)});
         r.values.push_back({"nowplayingfile" + std::to_string(i + 1), k.npFile(i)});
+        r.values.push_back({"servicebio" + std::to_string(i + 1), k.serviceBio[i]});
     }
     return r;
 }
@@ -675,6 +682,16 @@ void drawKaalmTx(AppState& s) {
                     ImGui::TextDisabled("%s%s", line[i].empty() ? "The file is empty or cannot be read." : "Now: ", line[i].c_str());
                 }
                 ImGui::EndDisabled();
+            }
+            {   // this service's own bio (the station's is on the Station tab); changes while on air
+                char b[1100];
+                snprintf(b, sizeof b, "%s", k.serviceBio[i].c_str());
+                ImGui::TextUnformatted("About this service");
+                ImGui::PushItemFlag(ImGuiItemFlags_AllowDuplicateId, true);
+                if (ImGui::InputTextMultiline("##svcbio", b, 1001, ImVec2(std::min(420.f, ImGui::GetContentRegionAvail().x), 56))) k.serviceBio[i] = b;
+                ImGui::PopItemFlag();
+                if (k.serviceBio[i].size() > kKaalmBioCarried)
+                    ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.serviceBio[i].size());
             }
             {
                 const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);

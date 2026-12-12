@@ -40,6 +40,7 @@ For example:
     curl "http://localhost:8073/api/start?key=PASSWORD"
     curl "http://localhost:8073/api/next?key=PASSWORD&service=2"
     curl -G "http://localhost:8073/api/nowplaying" -d key=PASSWORD --data-urlencode "title=Daft Punk - One More Time"
+    # the bio of service 2 (the station's is bio=), changes on air: curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "servicebio=Late-night jazz, every night from 22:00"
     # fixed text for service 2, changes on air: curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "nowplaying=Late show"
 
 The rules:
@@ -177,7 +178,8 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `country` | Two letters, for example `LT` | 2 |
 | `language` | Two letters, for example `en` | 2 |
 | `schedule` | Programme schedule: one show per line, `HH:MM name` (lines separated by `%0A` in an address) | 1500 |
-| `bio` | About the station (the first 200 characters go on air) | 1000 |
+| `bio` | About the station (the first 200 characters go on air). Always the station's, whatever `service=` says | 1000 |
+| `servicebio` | About one service (the first 200 characters go on air). Add `service=2` (1 to 8) for that service; without it, service 1. Empty sends none, and listeners then see no text for that service. Wide signals only (not the narrow single-service ones) | 1000 |
 | `nowplaying` | A fixed now-playing text, when no song information is sent. Add `service=2` (1 to 8) for that service; without it, service 1 | 64 |
 | `titles` | on / off: use the song titles as now-playing text | |
 | `guide` | on / off: send the song guide (what is playing and what comes next) | |
@@ -194,7 +196,7 @@ These **restart** a running broadcast.
 | `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
-| `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stopAlso takes `service=N`. |
+| `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop. Also takes `service=N`. |
 
 ### SimTX link
 
@@ -231,7 +233,7 @@ These **restart** a running broadcast.
   "values": {
     "stations": "1", "profile": "17", "strong": "1", "level": "0.80", "guide": "1", "imprint": "",
     "titles": "1", "stationname": "Radio Nova", "website": "", "email": "", "social": "", "weather": "Sunny",
-    "position": "", "schedule": "", "nowplaying": "", "bio": "", "country": "", "language": "",
+    "position": "", "schedule": "", "nowplaying": "", "bio": "", "servicebio": "", "country": "", "language": "",
     "nowplayingfile": "", "host": "127.0.0.1", "port": "1234", "match": "1", "linkrate": "250000"
   }
 }

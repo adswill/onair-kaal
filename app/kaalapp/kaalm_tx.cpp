@@ -575,6 +575,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (!c.slot[i].name.empty()) m.stationName = c.slot[i].name;
                 if (!c.slot[i].callsign.empty()) m.callsign = c.slot[i].callsign;
                 if (c.slot[i].nowPlayingFn) m.nowPlaying = c.slot[i].nowPlayingFn();
+                m.serviceBio = c.slot[i].serviceBioFn ? c.slot[i].serviceBioFn() : std::string();
                 g.setSlotMetadata(i, m);
             }
             if (c.sendGuide) {
@@ -866,6 +867,7 @@ void KaalmTxController::produceFm(KaalmTxConfig c) {
                 m.stationName = in.name.empty() ? c.slot[i].name : in.name;
                 m.callsign = c.slot[i].callsign;
                 m.nowPlaying = c.slot[i].nowPlayingFn ? c.slot[i].nowPlayingFn() : std::string();
+                m.serviceBio = c.slot[i].serviceBioFn ? c.slot[i].serviceBioFn() : std::string();
                 g.setMetadata(m);
                 g.setSlotMetadata(0, m);
                 if (c.sendGuide && c.slot[i].guideFn) {

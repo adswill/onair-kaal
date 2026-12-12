@@ -62,4 +62,14 @@ private:
     std::string text_, file_;
 };
 
+// A typed text of one service that can change while on air (the window thread writes, the producer thread reads).
+class TypedText {
+public:
+    void set(const std::string& t) { std::lock_guard<std::mutex> l(mu_); text_ = t; }
+    std::string text() const { std::lock_guard<std::mutex> l(mu_); return text_; }
+private:
+    mutable std::mutex mu_;
+    std::string text_;
+};
+
 }  // namespace kaalapp

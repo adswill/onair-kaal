@@ -185,7 +185,46 @@ static void mapperRoundTrip() {
     }
 }
 
+// The per-service bio (MetaItem 16) rides beside the station bio (item 4), only when set, and an older receiver skips it.
+static void serviceBio() {
+    StationMetadata two;
+    two.stationName = "Two"; two.nowPlaying = "Song"; two.bio = "The station"; two.serviceBio = std::string(150, 's');
+    StationMetadata one = two; one.serviceBio.clear();   // service 1 sends none
+    ControlBlock c;
+    c.profile = 2; c.slots = 2; c.superframe = 1000;
+    MetadataAssembler a2, a1, oldStyle;
+    const auto k2 = metadataChunks(two), k1 = metadataChunks(one);
+    bool any16 = false;
+    for (const auto& ch : k1) any16 = any16 || (int)ch.item == 16;
+    CHECK(!any16, "nothing is sent for an empty service bio");
+    // an older receiver's rule (MetadataAssembler before this item): items above 6 are skipped
+    std::array<std::string, 7> oldBuf;
+    for (uint32_t sf = 0; sf < 80; sf++) {
+        c.slot = 1; scheduleMetadata(k2, sf, c);
+        const auto d2 = c.pack(); ControlBlock r2; CHECK(ControlBlock::unpack(d2.data(), r2), "unpack slot 2");
+        a2.add(r2.meta);
+        const int i = (int)r2.meta.item;
+        if (r2.meta.len > 0 && i <= 6 && (size_t)r2.meta.offset + r2.meta.len <= r2.meta.total) {
+            if (oldBuf[i].size() != r2.meta.total) oldBuf[i].assign(r2.meta.total, '\0');
+            memcpy(&oldBuf[i][r2.meta.offset], r2.meta.data, r2.meta.len);
+        }
+        c.slot = 0; scheduleMetadata(k1, sf, c);
+        const auto d1 = c.pack(); ControlBlock r1; CHECK(ControlBlock::unpack(d1.data(), r1), "unpack slot 1");
+        a1.add(r1.meta);
+    }
+    const StationMetadata m2 = a2.metadata(), m1 = a1.metadata();
+    CHECK(m2.serviceBio == two.serviceBio && m2.bio == "The station" && m2.stationName == "Two" && m2.nowPlaying == "Song", "service 2 gets its own bio, the station bio stays apart");
+    CHECK(m1.serviceBio.empty() && m1.bio == "The station" && m1.nowPlaying == "Song", "a block without a service bio decodes as before");
+    CHECK(oldBuf[4] == "The station" && oldBuf[3] == "Song" && oldBuf[1] == "Two", "an old receiver skips the new item and reads the rest");
+    // the narrow control block has 4 item bits: the item would be read as BroadcastName there, so the generator never puts it in
+    StationMetadata withBio; withBio.stationName = "N"; withBio.serviceBio = "x";
+    bool has16 = false;
+    for (const auto& ch : metadataChunks(withBio, 8)) has16 = has16 || (int)ch.item == 16;
+    CHECK(has16, "the item exists in the chunk list (the generator clears it for the narrow ladder)");
+}
+
 int main() {
+    serviceBio();
     budgets();
     framing();
     mapperRoundTrip();

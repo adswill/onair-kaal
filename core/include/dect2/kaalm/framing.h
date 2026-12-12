@@ -32,12 +32,14 @@ struct StationMetadata {
     std::string stationName;   // the service name, up to 16 characters
     std::string callsign;      // up to 12
     std::string nowPlaying;    // up to 64
-    std::string bio;           // up to 200
+    std::string bio;           // the station's bio, up to 200
+    std::string serviceBio;    // this service's own bio, up to 200; empty = not sent (wide profiles only: the narrow control block has 4 bits for the item)
     std::string country;       // 2 letters
     std::string language;      // 2 letters
     std::vector<uint32_t> alternateFrequenciesHz;   // up to 8, sent as kHz in 24 bits
 };
-enum class MetaItem : uint8_t { BroadcastName = 0, StationName = 1, Callsign = 2, NowPlaying = 3, Bio = 4, CountryLanguage = 5, AltFreq = 6 };
+enum class MetaItem : uint8_t { BroadcastName = 0, StationName = 1, Callsign = 2, NowPlaying = 3, Bio = 4, CountryLanguage = 5, AltFreq = 6,
+                           /* 7..15: the song guide (guide.h) */ ServiceBio = 16 };   // 16 does not fit the narrow control block's 4 item bits
 struct MetaChunk {
     MetaItem item = MetaItem::StationName;
     uint8_t total = 0, offset = 0, len = 0;     // bytes of the item, offset of this chunk, bytes in this chunk (<= 32)
@@ -52,7 +54,7 @@ public:
     void add(const MetaChunk& c);
     StationMetadata metadata() const;
 private:
-    std::array<std::string, 7> buf_;
+    std::array<std::string, 8> buf_;   // 0..6 the items of the same number, 7 = ServiceBio (item 16)
 };
 
 // ---- control block -----------------------------------------------------------------------------------------------

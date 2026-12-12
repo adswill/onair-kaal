@@ -526,7 +526,7 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::Spacing();
     const Lyrics* words = v.selected >= 0 && v.selected < 8 ? &v.lyrics[v.selected] : nullptr;
     if (words && !words->empty() && v.guide.valid && (uint16_t)words->song == v.guide.counter) drawLyrics(*words, v.guide.elapsedSec);
-    else if (!v.bio.empty()) drawRich(v.bio, true);
+    else if (!v.serviceBio.empty()) drawRich(v.serviceBio, true);   // this service's own text; the station's bio is on the Station tab (no repeat here)
 }
 
 }  // namespace kaalapp

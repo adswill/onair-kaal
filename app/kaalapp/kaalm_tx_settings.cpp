@@ -30,6 +30,7 @@ StationInfo KaalmTxSettings::card() const {
 }
 
 std::string KaalmTxSettings::bioSent() const { return cut(bio, kKaalmBioCarried); }
+std::string KaalmTxSettings::serviceBioSent(int i) const { return cut(serviceBio[std::max(0, std::min(i, 7))], kKaalmBioCarried); }
 
 void KaalmTxSettings::sanitize() {
     if (!kaalmIsVariant(profile)) {   // an old saved id becomes the nearest variant of the table (the narrow speech ids 5..10 stay as they are)
@@ -52,6 +53,7 @@ void KaalmTxSettings::sanitize() {
     imprint = oneLine(imprint);
     if (imprint.size() > (size_t)dect2::kaalm::kImprintMaxChars) imprint.resize((size_t)dect2::kaalm::kImprintMaxChars);
     bio = cut(oneLine(bio), 1000);
+    for (auto& b : serviceBio) b = cut(oneLine(b), 1000);
     country = cut(oneLine(country), 2);
     language = cut(oneLine(language), 2);
     wavPath = oneLine(wavPath);
@@ -85,6 +87,7 @@ std::string KaalmTxSettings::text() const {
     }
     o << "songInfo=" << songInfo << "\nspotifyClientId=" << spotifyClientId << "\nspotifyToken=" << spotifyToken << "\n";
     o << "imprint=" << imprint << "\n";
+    for (int i = 0; i < 8; i++) if (!serviceBio[i].empty()) o << "serviceBio" << i + 1 << "=" << serviceBio[i] << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
@@ -133,6 +136,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "position") s.position = v;
         else if (k == "schedule") { s.schedule = v; for (char& ch : s.schedule) if (ch == '\t') ch = '\n'; }
         else if (k == "bio") s.bio = v;
+        else if (k.size() == 11 && k.compare(0, 10, "serviceBio") == 0 && k[10] >= '1' && k[10] <= '8') s.serviceBio[k[10] - '1'] = v;
         else if (k == "country") s.country = v;
         else if (k == "language") s.language = v;
         else if (k == "toWav") { if (num(v, d)) s.toWav = d != 0; }

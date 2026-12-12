@@ -52,6 +52,7 @@ std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkByte
     addItem(out, MetaItem::BroadcastName, bytesOf(m.broadcastName, 32), ck);
     addItem(out, MetaItem::NowPlaying, bytesOf(m.nowPlaying, 64), ck);
     addItem(out, MetaItem::Bio, bytesOf(m.bio, 200), ck);
+    if (!m.serviceBio.empty()) addItem(out, MetaItem::ServiceBio, bytesOf(m.serviceBio, 200), ck);
     std::vector<uint8_t> cl(4, ' ');
     for (size_t i = 0; i < 2 && i < m.country.size(); i++) cl[i] = (uint8_t)m.country[i];
     for (size_t i = 0; i < 2 && i < m.language.size(); i++) cl[2 + i] = (uint8_t)m.language[i];
@@ -66,8 +67,9 @@ std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkByte
 }
 
 void MetadataAssembler::add(const MetaChunk& c) {
-    const int i = (int)c.item;
-    if (i > 6 || c.len == 0 || (size_t)c.offset + c.len > c.total) return;
+    const int raw = (int)c.item;
+    const int i = raw == (int)MetaItem::ServiceBio ? 7 : raw;   // the guide's items 7..15 and anything newer are skipped
+    if ((raw > 6 && raw != (int)MetaItem::ServiceBio) || c.len == 0 || (size_t)c.offset + c.len > c.total) return;
     if (buf_[i].size() != c.total) buf_[i].assign(c.total, '\0');
     std::memcpy(&buf_[i][c.offset], c.data, c.len);
 }
@@ -79,6 +81,7 @@ StationMetadata MetadataAssembler::metadata() const {   // by value: the shared 
     md_.callsign = getStr((const uint8_t*)buf_[2].data(), buf_[2].size());
     md_.nowPlaying = getStr((const uint8_t*)buf_[3].data(), buf_[3].size());
     md_.bio = getStr((const uint8_t*)buf_[4].data(), buf_[4].size());
+    md_.serviceBio = getStr((const uint8_t*)buf_[7].data(), buf_[7].size());
     if (buf_[5].size() == 4) {
         md_.country = std::string(buf_[5].substr(0, 2));
         md_.language = std::string(buf_[5].substr(2, 2));

@@ -46,7 +46,8 @@ struct KaalmTxSettings {
     int songInfo = 0;             // the song information of station A (SongInfoSource): 0 the song list or the text, 1 this computer's player, 2 a Spotify account
     std::string spotifyClientId;  // the owner's own Spotify app (developer.spotify.com)
     std::string spotifyToken;     // the lasting key of the connected account ("" not connected)
-    std::string bio;        // up to 1000 typed, kKaalmBioCarried sent
+    std::string bio;        // up to 1000 typed, kKaalmBioCarried sent (the station's)
+    std::string serviceBio[8];   // each service's own bio, the same limits; empty = none sent for that service (settings keys serviceBio1..8)
     std::string country, language;   // 2 letters each
     bool toWav = false;     // false: SimTX (the link of the SimTX link tab), true: a WAV file
     std::string wavPath;
@@ -55,6 +56,7 @@ struct KaalmTxSettings {
     void sanitize();
     std::string text() const;
     static KaalmTxSettings parse(const std::string& text);   // unknown keys ignored, bad values keep the default
+    std::string serviceBioSent(int i) const;                 // service i's bio as it will be sent (0-based, cut the same way)
     std::string bioSent() const;                             // the bio as it will be sent (cut to kKaalmBioCarried bytes)
 };
 
