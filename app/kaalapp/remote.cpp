@@ -485,8 +485,10 @@ struct RemoteServer::Impl {
             std::filesystem::remove(part, ec);
             return reply(c, "500 Internal Server Error", "text/plain", "The upload did not finish.");
         }
+        uploadCount++;
         reply(c, "200 OK", "text/plain", "ok");
     }
+    std::atomic<uint64_t> uploadCount{0};
 
     void serve(dect2::sock_t c) {
         std::string req;
@@ -615,6 +617,7 @@ void RemoteServer::stop() {
 }
 
 bool RemoteServer::running() const { return p_->listener != dect2::kBadSock; }
+uint64_t RemoteServer::uploads() const { return p_->uploadCount.load(); }
 int RemoteServer::port() const { return p_->port; }
 
 void RemoteServer::setFolder(const std::string& dir) {

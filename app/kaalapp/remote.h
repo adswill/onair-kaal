@@ -4,6 +4,7 @@
 // onair-kaal remote control: a small web page, protected by a password, to change station names and songs and to start or stop the broadcast
 // from another device. The server thread never touches the program's state: the window thread publishes a snapshot and takes the commands.
 #pragma once
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -61,6 +62,7 @@ public:
     void publish(const RemoteState& s);
     void setFolder(const std::string& dir);   // where uploads go ("": uploads are refused)
     std::vector<RemoteCommand> takeCommands();
+    uint64_t uploads() const;   // files received so far: the folder listing is read again when it moves
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

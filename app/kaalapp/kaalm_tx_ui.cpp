@@ -476,7 +476,7 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
     k.sanitize();
 }
 
-RemoteState remoteState(AppState& s, Panel& P) {
+RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
     const KaalmTxSettings& k = P.set;
     RemoteState r;
     r.onAir = P.ctl.running() || P.restart;
@@ -494,9 +494,20 @@ RemoteState remoteState(AppState& s, Panel& P) {
         if (P.ctl.running() && sc.data && P.dataIn[i]) t.status = std::to_string(P.dataIn[i]->packer()->sentBytes()) + " bytes sent";
         r.stations.push_back(std::move(t));
     }
-    if (!s.settings.remoteFolder.empty()) {
-        for (const std::string& f : listAudioFolder(s.settings.remoteFolder)) r.folder.push_back(fileName(f));
-        r.images = imagesIn(s.settings.remoteFolder);
+    if (!s.settings.remoteFolder.empty()) {   // the folder is read again after 10 s, not on every remote state (twice a second, on the window thread)
+        static std::string dir;
+        static std::vector<std::string> folder, images;
+        static double at = -100;
+        static uint64_t seenUploads = 0;
+        const double now = ImGui::GetTime();
+        if (dir != s.settings.remoteFolder || now - at >= 10.0 || uploads != seenUploads) {
+            dir = s.settings.remoteFolder; at = now; seenUploads = uploads;
+            folder.clear();
+            for (const std::string& f : listAudioFolder(dir)) folder.push_back(fileName(f));
+            images = imagesIn(dir);
+        }
+        r.folder = folder;
+        r.images = images;
     }
     for (const auto& p : P.pics.items) r.pictures.push_back(fileName(p.source));
     const bool variant = kaalmIsVariant(k.profile);
@@ -549,7 +560,7 @@ void remoteTick(AppState& s) {
     if (commands.empty() && now - last < std::chrono::milliseconds(500)) return;
     last = now;
     srv.setFolder(g.remoteFolder);
-    srv.publish(remoteState(s, P));
+    srv.publish(remoteState(s, P, srv.uploads()));
 }
 
 void drawRemoteSettings(AppState& s) {
