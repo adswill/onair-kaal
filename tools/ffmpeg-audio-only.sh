@@ -4,7 +4,10 @@
 #
 # Build the FFmpeg libraries the release packages ship: LGPL only, audio only, shared libraries (so users can relink them), built from the
 # official release tarball with a pinned SHA-256. No GPL parts, no non-free parts, no video, and none of the patent-encumbered codecs
-# (no AAC, no MP4/MOV, no H.264/HEVC). The network is on for web streams (http; https on macOS and Windows). Input OnAir KAAL can read: WAV/AIFF (PCM, A-law, mu-law), MP3, FLAC, Ogg (Vorbis, Opus), Matroska audio.
+# (FFmpeg's own AAC decoder and H.264/HEVC are never built). The network is on for web streams (http; https on macOS and Windows), HLS
+# (.m3u8) included. Input OnAir KAAL can read: WAV/AIFF (PCM, A-law, mu-law), MP3, FLAC, Ogg (Vorbis, Opus), Matroska audio, and the
+# containers of AAC (MP4/M4A, MPEG-TS, ADTS). AAC itself is decoded by the system: Apple's AudioToolbox here on macOS (aac_at), Media
+# Foundation in the app on Windows; Linux packages have no AAC decoder.
 #   tools/ffmpeg-audio-only.sh [PREFIX]      default PREFIX: <repo>/build-ffmpeg/install   (or $KAAL_FFMPEG_PREFIX)
 # Works on macOS, Linux and Windows (MSYS2 UCRT64 shell: pacman -S make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf).
 # Afterwards: KAAL_FFMPEG_PREFIX=PREFIX ./build-kaal.sh   (it puts PREFIX on PKG_CONFIG_PATH and the library path).
@@ -24,15 +27,18 @@ if command -v sha256sum >/dev/null 2>&1; then GOT=$(sha256sum "$TAR" | awk '{pri
 [ "$GOT" = "$FFMPEG_SHA256" ] || { echo "FFmpeg tarball checksum mismatch: got $GOT, expected $FFMPEG_SHA256"; rm -f "$TAR"; exit 1; }
 SRC="$WORK/ffmpeg-${FFMPEG_VERSION}"
 rm -rf "$SRC"; tar -xf "$TAR" -C "$WORK"
-DEMUX="wav,aiff,mp3,flac,ogg,matroska"
+DEMUX="wav,aiff,mp3,flac,ogg,matroska,hls,mpegts,mov,aac,webvtt"   # webvtt: HLS subtitle renditions (text), so a master playlist that lists one still opens
 DEC="pcm_s16le,pcm_s24le,pcm_s32le,pcm_u8,pcm_s8,pcm_f32le,pcm_f64le,pcm_s16be,pcm_s24be,pcm_s32be,pcm_alaw,pcm_mulaw,mp3float,mp3,flac,vorbis,opus"
-PARSE="mpegaudio,flac,vorbis,opus"
+PARSE="mpegaudio,flac,vorbis,opus,aac,aac_latm"
 EXTRA=()
-PROTO="file,http,tcp"
+PROTO="file,http,tcp,crypto"   # crypto: HLS segments sent with AES-128
 # https uses the system's own TLS where this FFmpeg has it (Linux would need a library under a licence this build does not take)
 case "$(uname -s)" in
   Darwin) if grep -q -- '--enable-securetransport' "$SRC/configure" || grep -q 'securetransport' "$SRC/configure"; then EXTRA+=(--enable-securetransport); PROTO="$PROTO,https,tls"; fi ;;
   MINGW*|MSYS*) EXTRA+=(--enable-schannel); PROTO="$PROTO,https,tls" ;;
+esac
+case "$(uname -s)" in
+  Darwin) EXTRA+=(--enable-audiotoolbox); DEC="$DEC,aac_at" ;;   # AAC through the system's own decoder
 esac
 case "$(uname -s)" in
   Darwin) EXTRA+=(--extra-cflags="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-11.0}" --extra-ldflags="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-11.0}") ;;
@@ -48,8 +54,8 @@ CONFIGURE=(./configure --prefix="$PREFIX" --enable-shared --disable-static --ena
 # Refuse to continue if the configuration is not LGPL-only.
 grep -q '^#define CONFIG_GPL 0' "$SRC/config.h" && grep -q '^#define CONFIG_NONFREE 0' "$SRC/config.h" && grep -q '^#define CONFIG_VERSION3 0' "$SRC/config.h" \
   || { echo "FFmpeg was not configured as LGPL-only (see $SRC/config.h)"; exit 1; }
-for bad in AAC H264 HEVC MOV MP4; do
-  if grep -qE "^#define CONFIG_${bad}_(DECODER|DEMUXER) 1" "$SRC/config_components.h"; then echo "unexpected $bad in the configuration"; exit 1; fi
+for bad in AAC AAC_FIXED AAC_LATM H264 HEVC; do   # the readers (mov, mpegts, aac) are containers; aac_at is the system's decoder
+  if grep -qE "^#define CONFIG_${bad}_DECODER 1" "$SRC/config_components.h"; then echo "unexpected $bad decoder in the configuration"; exit 1; fi
 done
 ( cd "$SRC" && make -j"$JOBS" > "$WORK/make.log" 2>&1 && make install >> "$WORK/make.log" 2>&1 ) || { tail -30 "$WORK/make.log"; exit 1; }
 # The licence texts and the build record that travel with the libraries in every package.
