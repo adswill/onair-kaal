@@ -22,7 +22,8 @@ inline const char* creditsLine() {
            "FFmpeg libavformat/libavcodec/libavutil/libswresample (LGPL-2.1 or later, audio-only build, shared libraries you can replace).";
 }
 inline const char* kavaLine() {
-    return "KAVA audio codec library: closed-source, not covered by the GPL, bundled under KAAL-EXCEPTION.md (licence: LICENSE-KAVA).";
+    return "KAVA audio codec library: closed-source, not covered by the GPL, bundled under KAAL-EXCEPTION.md (licence: LICENSE-KAVA).\n"
+           "KAAN analog audio mode library: closed-source, not covered by the GPL, bundled under KAAL-EXCEPTION.md (licence: LICENSE-KAAN).";
 }
 inline const char* ffmpegSource() { return "FFmpeg source: https://ffmpeg.org/releases/  (build recipe: tools/ffmpeg-audio-only.sh)"; }
 
@@ -41,7 +42,7 @@ inline void drawAbout() {
     ImGui::TextWrapped("%s", contributors());
     ImGui::Spacing();
     ImGui::TextWrapped("%s", licenceLine());
-    ImGui::TextWrapped("Home: https://on-air.dev   Source and licence texts: the onair-kaal repository (LICENSE, ADDITIONAL-TERMS.md, THIRD_PARTY.md, LICENSE-KAVA, KAAL-EXCEPTION.md).");
+    ImGui::TextWrapped("Home: https://on-air.dev   Source and licence texts: the onair-kaal repository (LICENSE, ADDITIONAL-TERMS.md, THIRD_PARTY.md, LICENSE-KAVA, LICENSE-KAAN, KAAL-EXCEPTION.md).");
     ImGui::Spacing();
     ImGui::TextDisabled("Credits");
     ImGui::TextWrapped("%s", kavaLine());

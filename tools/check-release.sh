@@ -17,7 +17,7 @@ grep -q 'inline void drawAbout' app/release/about.h || bad "app/release/about.h 
 grep -qF "return \"$LINE\"" app/release/about.h || bad "the attribution line is missing from app/release/about.h: $LINE"
 grep -q 'ImGui::TextWrapped("%s", attribution())' app/release/about.h || bad "drawAbout() does not show attribution()"
 grep -q 'printVersion' app/kaalapp/main.cpp || bad "--version no longer prints the notices (printVersion)"
-for f in LICENSE ADDITIONAL-TERMS.md THIRD_PARTY.md LICENSES/Zlib.txt LICENSE-KAVA KAAL-EXCEPTION.md; do [ -s "$f" ] || bad "missing $f"; done
+for f in LICENSE ADDITIONAL-TERMS.md THIRD_PARTY.md LICENSES/Zlib.txt LICENSE-KAVA LICENSE-KAAN KAAL-EXCEPTION.md; do [ -s "$f" ] || bad "missing $f"; done
 grep -qF "$LINE" ADDITIONAL-TERMS.md || bad "ADDITIONAL-TERMS.md does not contain the attribution line"
 grep -qF "$LINE" README.md || bad "README.md does not contain the attribution line"
 
@@ -27,10 +27,15 @@ src=$(find app core tests tools cmake kava \( -name kaalvoice -o -name 'music_co
 [ -z "$src" ] || bad "KAVA codec source is present, remove it: $(echo $src)"
 for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kava/lib/$p/libkava.a" ] || bad "missing kava/lib/$p/libkava.a"; done
 [ -s kava/include/kava.h ] || bad "missing kava/include/kava.h"
+# KAAN the same way: prebuilt only, its source (modulator, demodulator, spread, dsp) never in this repository
+ksrc=$(find kaan -name '*.cpp' 2>/dev/null)
+[ -z "$ksrc" ] || bad "KAAN source is present, remove it: $(echo $ksrc)"
+for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kaan/lib/$p/libkaan.a" ] || bad "missing kaan/lib/$p/libkaan.a"; done
+[ -s kaan/include/kaan/kaan.h ] || bad "missing kaan/include/kaan/kaan.h"
 # The closed-source library is named on the About screen, and its licence and the linking permission travel with every package.
 grep -q 'KAVA audio codec library: closed-source.*KAAL-EXCEPTION\.md' app/release/about.h || bad "the About text does not say that KAVA is closed-source, bundled under KAAL-EXCEPTION.md"
 grep -q 'ImGui::TextWrapped("%s", kavaLine())' app/release/about.h || bad "drawAbout() does not show kavaLine()"
-for f in LICENSE-KAVA KAAL-EXCEPTION.md; do grep -qE "^[[:space:]]*cp .*\\\$HERE/$f\"" tools/package.sh || bad "tools/package.sh does not copy $f into the packages"; done
+for f in LICENSE-KAVA LICENSE-KAAN KAAL-EXCEPTION.md; do grep -qE "^[[:space:]]*cp .*\\\$HERE/$f\"" tools/package.sh || bad "tools/package.sh does not copy $f into the packages"; done
 
 [ "$fail" = 0 ] && echo "check-release: ok"
 exit "$fail"

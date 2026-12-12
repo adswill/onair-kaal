@@ -10,6 +10,7 @@ set(KL ${ONAIR_ROOT})
 file(GLOB KL_KAAL_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaal/*.cpp)
 file(GLOB KL_KAALM_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalm/*.cpp)
 include(${KL}/cmake/kava.cmake)
+include(${KL}/cmake/kaan.cmake)
 set(KL_CORE_SRC
   ${KL}/core/src/common/diag.cpp ${KL}/core/src/common/inflate.cpp ${KL}/core/src/dsp/resampler.cpp ${KL}/core/src/dsp/dsp_compat.cpp
   ${KL}/core/src/tx/tx_netsink.cpp ${KL}/core/src/tx/tx_iqstream.cpp
@@ -44,7 +45,7 @@ pkg_check_modules(KL_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec liba
 target_link_libraries(kaal_lean PUBLIC PkgConfig::KL_FFMPEG)
 find_package(Threads REQUIRED)
 target_link_libraries(kaal_lean PUBLIC Threads::Threads)
-target_link_libraries(kaal_lean PUBLIC kava)
+target_link_libraries(kaal_lean PUBLIC kava kaan)
 if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings folder; as in the main app
   target_link_libraries(kaal_lean PUBLIC ws2_32 iphlpapi shell32 crypt32 winhttp advapi32 winmm ole32 oleaut32 bcrypt wtsapi32 mfplat mfuuid)   # mfplat: AAC through Media Foundation (aac_mf.cpp)
   target_compile_definitions(kaal_lean PUBLIC _USE_MATH_DEFINES NOMINMAX)

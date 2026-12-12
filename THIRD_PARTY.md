@@ -30,6 +30,10 @@ The FFmpeg libraries are LGPL-2.1-or-later and are linked dynamically, so you ca
 
 `kava/include/kava.h` and `kava/lib/<platform>/libkava.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAVA](LICENSE-KAVA). Linking permission: [KAAL-EXCEPTION.md](KAAL-EXCEPTION.md).
 
+## KAAN analog audio mode library
+
+`kaan/include/kaan/kaan.h` and `kaan/lib/<platform>/libkaan.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAAN](LICENSE-KAAN). Linking permission: [KAAL-EXCEPTION.md](KAAL-EXCEPTION.md).
+
 ## Mesa (Windows package only)
 
 The folder `software-graphics` of the Windows package holds Mesa's software OpenGL (MIT licence) and the LLVM libraries it uses (Apache 2.0 with LLVM exceptions), as built by MSYS2. It is used only when the computer's own graphics cannot open the window. Licence texts are in `licenses/`.

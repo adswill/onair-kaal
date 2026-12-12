@@ -35,6 +35,7 @@ notices() {   # notices DIR
   mkdir -p "$1/licenses/ffmpeg"
   cp "$HERE/LICENSE" "$HERE/ADDITIONAL-TERMS.md" "$HERE/THIRD_PARTY.md" "$HERE/README.md" "$HERE/RELEASE-NOTES.md" "$1/"
   cp "$HERE/LICENSE-KAVA" "$1/LICENSE-KAVA"
+  cp "$HERE/LICENSE-KAAN" "$1/LICENSE-KAAN"
   cp "$HERE/KAAL-EXCEPTION.md" "$1/KAAL-EXCEPTION.md"
   cp -R "$HERE/LICENSES/." "$1/licenses/"
   cp "$FF"/share/onair-kaal-ffmpeg/* "$1/licenses/ffmpeg/"
