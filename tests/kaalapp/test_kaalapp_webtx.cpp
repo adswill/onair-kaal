@@ -42,6 +42,7 @@ int main() {
     put("RIFF"); u32(36 + bytes); put("WAVE"); put("fmt "); u32(16); u16(1); u16(2); u32(48000); u32(48000 * 4); u16(4); u16(16); put("data"); u32(bytes);
     for (uint32_t i = 0; i < frames; i++) { const int16_t v = (int16_t)(10000 * std::sin(2 * 3.14159265358979 * 440 * i / 48000.0)); u16((uint16_t)v); u16((uint16_t)v); }
 
+    dect2::netInit();   // Windows: sockets need WSAStartup first
     const dect2::sock_t s = socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;

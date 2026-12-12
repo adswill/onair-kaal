@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "playlist_source.h"
+#include "aac_adts.h"
 #include "aac_mf.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -41,12 +42,19 @@ struct TrackDecoder::Impl {
     bool sysAac = false;
     std::unique_ptr<SysAacDecoder> sys;
     std::vector<float> sysOut;
+    std::vector<std::pair<size_t, size_t>> adtsFrames;
     bool sysPacket(const AVPacket* p) {
         const AVCodecParameters* cp = fmt->streams[si]->codecpar;
+        // MPEG-TS / HLS: ADTS frames. Their headers are taken off and give the rate, channels and AudioSpecificConfig, which the container
+        // does not (FFmpeg has no AAC decoder to probe with); the decoder then gets plain frames as from an .m4a.
+        AdtsInfo ai;
+        adtsFrames.clear();
+        const bool adts = adtsSplit(p->data, (size_t)std::max(0, p->size), ai, adtsFrames);
         if (!sys) {
-            const bool adts = p->size > 2 && p->data[0] == 0xFF && (p->data[1] & 0xF6) == 0xF0;
             sys = std::make_unique<SysAacDecoder>();
-            if (!sys->open(cp->extradata, (size_t)std::max(0, cp->extradata_size), cp->sample_rate, std::max(1, cp->ch_layout.nb_channels), adts)) return false;
+            const bool ok = adts ? ai.rate > 0 && ai.channels > 0 && sys->open(ai.asc, 2, ai.rate, ai.channels, false)
+                                 : sys->open(cp->extradata, (size_t)std::max(0, cp->extradata_size), cp->sample_rate, std::max(1, cp->ch_layout.nb_channels), false);
+            if (!ok) return false;
             AVChannelLayout inL{};
             av_channel_layout_default(&inL, sys->channels());
             swr_alloc_set_opts2(&swr, &outL, AV_SAMPLE_FMT_FLT, rate, &inL, AV_SAMPLE_FMT_FLT, sys->rate(), 0, nullptr);
@@ -54,7 +62,8 @@ struct TrackDecoder::Impl {
             if (!swr || swr_init(swr) < 0) return false;
         }
         sysOut.clear();
-        if (!sys->decode(p->data, (size_t)p->size, sysOut)) return false;
+        if (adts) { for (const auto& [o, n] : adtsFrames) if (!sys->decode(p->data + o, n, sysOut)) return false; }
+        else if (!sys->decode(p->data, (size_t)p->size, sysOut)) return false;
         const int frames = (int)(sysOut.size() / (size_t)sys->channels());
         if (frames <= 0) return true;
         const int maxOut = (int)((int64_t)frames * rate / sys->rate() + 256);
@@ -150,11 +159,10 @@ bool TrackDecoder::open(const std::string& path, int rate, std::string& err) {
     if (avformat_find_stream_info(d.fmt, nullptr) < 0) { err = "cannot read " + path; return false; }
     const AVCodec* usable = nullptr;   // the best audio there is a decoder for (an HLS stream may offer AC-3 beside AAC)
     d.si = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &usable, 0);
-#ifdef _WIN32
-    for (unsigned i = 0; d.si < 0 && i < d.fmt->nb_streams; i++)   // AAC has no FFmpeg decoder here: the system's
-        if (d.fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && d.fmt->streams[i]->codecpar->codec_id == AV_CODEC_ID_AAC) d.si = (int)i;
-#endif
-    if (d.si < 0) d.si = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);   // none decodable: the error below names it
+    // None decodable: the first audio stream, by hand. av_find_best_stream passes over audio whose rate and channels are unknown, which is what
+    // MPEG-TS AAC looks like when FFmpeg has no AAC decoder to probe with. On Windows the system decodes it; elsewhere the error below names it.
+    for (unsigned i = 0; d.si < 0 && i < d.fmt->nb_streams; i++)
+        if (d.fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) d.si = (int)i;
     if (d.si < 0) { err = "no audio in " + path; return false; }
     for (unsigned i = 0; i < d.fmt->nb_streams; i++) if ((int)i != d.si) d.fmt->streams[i]->discard = AVDISCARD_ALL;   // HLS then fetches only the audio rendition
     AVStream* st = d.fmt->streams[d.si];
