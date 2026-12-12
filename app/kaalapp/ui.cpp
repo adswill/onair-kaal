@@ -10,6 +10,7 @@
 #include "slot_ui.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
+#include "dect2/common/u8file.h"
 #include "net/tcp_client.h"
 #include "imgui.h"
 #include "release/about.h"   // after imgui.h: drawAbout() exists only where ImGui is included
@@ -157,7 +158,12 @@ void saveSettingsNow(AppState& s) {
         if (!saved.empty()) {
             std::error_code ec;
             std::filesystem::create_directories(configDir(), ec);
-            dect2::SaveStream(settingsPath()) << now;
+            // written beside it and renamed over it: a crash or a full disk in the middle of a save left an empty settings file
+            const std::string tmp = settingsPath() + ".tmp";
+            bool ok;
+            { dect2::SaveStream f(dect2::u8file(tmp)); f << now; f.flush(); ok = f.good(); }
+            if (ok) std::filesystem::rename(dect2::u8file(tmp), dect2::u8file(settingsPath()), ec);
+            if (!ok || ec) { std::filesystem::remove(dect2::u8file(tmp), ec); return; }   // tried again at the next check
         }
         saved = now;
     }
