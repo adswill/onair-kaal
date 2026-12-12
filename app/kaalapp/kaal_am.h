@@ -11,6 +11,14 @@
 //   -8.5 .. -14.2 kHz  the stereo side: S = (L - R) / 2 from 0.1 to 5.8 kHz as the lower sideband of that pilot (outside the AM filter, and on
 //                      the side a USB receiver throws away)
 // Nothing is carried in the carrier's phase, so the AM and USB sound stay clean. KaalAmDemodulator undoes it: carrier lock, envelope, extension, side.
+//
+// KAAL-AM 1.8 (KaalAmMode::Digital, what the transmitter sends from 1.8): the AM part and the USB extension as above; the pilot, the analog side
+// and the text subcarrier are gone, and below the carrier sits one small KAAL-M station instead:
+//   -8.4 .. -13.5 kHz  a KAAL-M block (kKaalAmBlockProfile: 16 kbit/s stereo, the strong-signal variant, 5.1 kHz wide) centred at kKaalAmBlockHz,
+//                      kKaalAmBlockDb under the carrier: the programme in digital stereo, the station's name and text, pictures, the song guide
+// Outside a 15 kHz AM filter, and on the side a USB receiver throws away, as the old side band was. The AM part goes out kKaalAmLeadSec later than
+// the block carries the same sound, so a receiver that plays the block and falls back to AM when it is lost hears no jump. Flat, 2 kHz narrower
+// than 1.7's layout, and no bulge below the carrier.
 #pragma once
 #include <complex>
 #include <cstddef>
@@ -32,12 +40,20 @@ constexpr double kKaalAmPilotLevel = 0.0316;             // of the carrier: -30 
 constexpr double kKaalAmDataHz = -15000, kKaalAmDataBaud = 600, kKaalAmDataLevel = 0.0316;
 constexpr double kKaalAmLowEdgeHz = -15700, kKaalAmHighEdgeHz = 11800;   // what the signal occupies around its carrier
 constexpr double kKaalAmWidthHz = kKaalAmHighEdgeHz - kKaalAmLowEdgeHz;
+constexpr int kKaalAmBlockProfile = 18;                  // dect2::kaalm::ProfileId: 16 kbit/s stereo, strong signal, 48 kHz baseband, 5133 Hz wide
+constexpr double kKaalAmBlockHz = -10970;                // the block's centre: its upper edge at -8.4 kHz
+constexpr double kKaalAmBlockHalfHz = 2570;              // half its occupied width
+constexpr double kKaalAmBlockDb = -20;                   // the block's power to the carrier's
+constexpr double kKaalAmLeadSec = 1.06;                  // the AM part's delay behind the block's sound (set from test_kaalapp_kaalam_block)
+constexpr double kKaalAmDigitalLowEdgeHz = kKaalAmBlockHz - kKaalAmBlockHalfHz - 30;
+constexpr double kKaalAmDigitalWidthHz = kKaalAmHighEdgeHz - kKaalAmDigitalLowEdgeHz;
 constexpr float kKaalAmLoudnessDefault = 0.5f;           // the Loudness slider: 0 natural .. 1 loud and dense
 constexpr double kKaalAmOutScale = 0.33;                 // complex output level: the loudest peaks stay inside +-1
 
 // What the transmitter sends from the processed programme
 enum class KaalAmMode {
-    Stereo,   // KAAL-AM: the layout above
+    Stereo,   // KAAL-AM up to 1.7: the layout above with the analog side, the pilot and the text subcarrier (still received)
+    Digital,  // KAAL-AM from 1.8: the AM part and a KAAL-M block (process() takes the block's baseband)
     Usb,      // plain upper sideband, no carrier: M from 300 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
 };
 constexpr double kKaalUsbLoHz = 300, kKaalUsbHiHz = 11750;   // 300 Hz: the filter slope (480 Hz) stays above the carrier
@@ -58,7 +74,10 @@ public:
     void setText(const KaalAmText& t);
     void setLoudness(float loudness);   // 0 .. 1 (kKaalAmLoudnessDefault); any thread, takes effect at the next process()
     // stereo, 48 kHz, interleaved L R -> complex baseband at 48 kHz (appended to out). Any block size; the state carries over.
-    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out);
+    // Digital: block holds `frames` samples of the KAAL-M block's complex baseband at 48 kHz (dect2::kaalm::Generator::renderBaseband of
+    // kKaalAmBlockProfile, its centre at 0 Hz, its usual level), made from the same sound as lr: the modulator delays the AM part by
+    // kKaalAmLeadSec itself. Null: the block is silent.
+    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* block = nullptr);
     // the processed programme of the last process() call, before modulation (tests): M and S per frame, delayed like the signal
     const std::vector<float>& lastM() const;
     const std::vector<float>& lastS() const;
@@ -81,6 +100,10 @@ public:
     float pilotDb() const;      // pilot to carrier, dB
     // false: only the carrier, the pilot and the text are followed, no sound comes out (cheap: for looking for a signal)
     void setListen(bool on);
+    // the KAAL-M block of a 1.8 signal: when on, each process() also brings the band at kKaalAmBlockHz down to complex baseband at 48 kHz, at about the
+    // level Generator::renderBaseband makes, for a dect2::kaalm::KaalmReceiver of kKaalAmBlockProfile. Off by default (it costs a filter).
+    void setBlock(bool on);
+    void takeBlock(std::vector<dect2::cf32>& out);   // appended, then cleared
     KaalAmText text() const;    // the station text received so far (thread safe)
     uint64_t textFrames() const;   // good text frames received
 private:
