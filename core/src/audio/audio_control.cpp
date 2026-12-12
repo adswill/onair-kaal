@@ -355,6 +355,7 @@ struct AudioControl::Impl {
         std::memset(hbuf, 0, sizeof hbuf); hpos = 0; phase = 0;
         tail.assign((size_t)(0.5f * (float)sr) * 2 + 2, 0.f); tailPos = 0; tailLen = 0;
         agc.prepare((float)sr);
+        ctcssCfg = -1; dcsCfg = -1;   // the tone detectors are set up again at the new rate (they stayed at the old one)
         gen = 0xFFFFFFFFu;
         reset();
     }

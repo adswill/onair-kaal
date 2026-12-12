@@ -20,6 +20,7 @@ struct CaRender {
     double ratio = 1.0;          // our frames per device frame (1: no conversion)
     double pos = 0;              // fractional read position in `src`
     std::vector<float> src;      // pending frames (C channels), src[0..] starting at integer position 0
+    std::vector<float> tmp;      // render scratch: sized once, no allocation on the audio thread
     int C = 2;
 };
 
@@ -31,9 +32,10 @@ static OSStatus renderCb(void* ref, AudioUnitRenderActionFlags*, const AudioTime
     const size_t need = (size_t)(c->pos + nFrames * c->ratio) + 2;
     const size_t have = c->src.size() / C;
     if (have < need) {
-        std::vector<float> t((need - have) * C);
-        c->impl->render(t.data(), (uint32_t)(need - have));
-        c->src.insert(c->src.end(), t.begin(), t.end());
+        const size_t add = (need - have) * C;
+        if (c->tmp.size() < add) c->tmp.resize(add);   // grows only if the device asks for a bigger slice than ever before
+        c->impl->render(c->tmp.data(), (uint32_t)(need - have));
+        c->src.insert(c->src.end(), c->tmp.begin(), c->tmp.begin() + (std::ptrdiff_t)add);
     }
     for (UInt32 i = 0; i < nFrames; i++) {
         const size_t k = (size_t)c->pos;
@@ -164,6 +166,8 @@ bool audioBackendStart(AudioOut::Impl* I, int rate) {
             if (AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &h, sizeof h) == noErr) ca->ratio = (double)rate / h.mSampleRate;
         }
     }
+    ca->src.reserve((size_t)C * 16384);   // room for the largest device slices: the audio thread does not allocate
+    ca->tmp.assign((size_t)C * 16384, 0.f);
     AURenderCallbackStruct cb = {renderCb, ca};
     AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
     if (AudioUnitInitialize(unit) != noErr || AudioOutputUnitStart(unit) != noErr) {

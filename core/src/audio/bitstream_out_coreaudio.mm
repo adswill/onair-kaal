@@ -146,10 +146,16 @@ public:
 
     bool write(const int16_t* words, int frames) override {
         int done = 0;
+        auto lastMove = std::chrono::steady_clock::now();
         while (done < frames) {
             const uint64_t wr = w.load(std::memory_order_relaxed), rd = r.load(std::memory_order_acquire);
             const size_t room = cap - (size_t)(wr - rd);
-            if (!room) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); continue; }
+            if (!room) {   // a device that stopped reading (unplugged) never makes room: give up instead of waiting for good
+                if (failed.load() || std::chrono::steady_clock::now() - lastMove > std::chrono::seconds(2)) { failed = true; return false; }
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                continue;
+            }
+            lastMove = std::chrono::steady_clock::now();
             const size_t n = std::min(room, (size_t)(frames - done));
             for (size_t i = 0; i < n; i++) {
                 const size_t k = (size_t)((wr + i) & (cap - 1)) * 2;
