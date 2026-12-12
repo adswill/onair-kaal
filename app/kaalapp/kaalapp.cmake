@@ -54,7 +54,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch offsets livetx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalfm kaalfmauto nowplaying)
+foreach(t settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalfm kaalfmauto nowplaying)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -88,7 +88,7 @@ endforeach()
 set_tests_properties(kaalapp_txstall kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)
 # The real-time soak tests: they wait on the clock (26 to 58 s each, three of them alone on the machine), so a local run leaves them out
 # (tools/kaal_test.sh, ctest -LE soak) and CI runs them.
-set_tests_properties(kaalapp_txstall kaalapp_slowlink kaalapp_kaalm_tx_lag kaalapp_livetx PROPERTIES LABELS soak)
+set_tests_properties(kaalapp_txstall kaalapp_slowlink kaalapp_kaalm_tx_lag kaalapp_livetx kaalapp_webtx PROPERTIES LABELS soak)
 # The fast lane (.github/workflows/quick.yml, every push): the logic tests that take a second or two, plus the ones that guard the
 # window against waits (rxfreeze), the decode threads (async) and the snapshot the window reads. About 30 s on one machine with -j 4.
 # Everything else (the radio simulations, 15 s to 2 min each) runs in the full run on all three systems (release.yml).

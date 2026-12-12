@@ -48,7 +48,9 @@ void WebStreamSource::run(std::string url) {
         }
         { std::lock_guard<std::mutex> lk(mu_); status_ = "Playing"; }
         while (!quit_) {
-            if (bufferSeconds() > 0.8) { nap(20); continue; }   // the transmitter takes it as fast as it plays; a server that sends ahead waits
+            // The transmitter waits for a whole live segment before it makes one, so keep that much and a little more ready; a server that
+            // sends faster than it plays waits here. (At 0.8 s every segment waited out its timeout and went out almost silent.)
+            if (bufferSeconds() > kKaalmLiveSegmentSeconds + 1.0) { nap(20); continue; }
             const int n = d.read(block.data(), 2400);
             if (n <= 0) break;
             push(block.data(), (size_t)n);
