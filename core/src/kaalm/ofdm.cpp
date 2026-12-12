@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include <cstdlib>
+#include <string>
 #include "dect2/kaalm/ofdm.h"
 #include <algorithm>
 #include <cmath>
@@ -261,6 +263,14 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
 
 // ---- receiver ---------------------------------------------------------------------------------------------------------
 
+// Measurement switches (tests compare the receiver with and without a step); read once.
+static bool rxDebugOff(const char* name) {
+    static const bool noBlank = std::getenv("KAALM_RX_NOBLANK") != nullptr, noCpe = std::getenv("KAALM_RX_NOCPE") != nullptr,
+                      noBurst = std::getenv("KAALM_RX_NOBURST") != nullptr;
+    const std::string n(name);
+    return n == "KAALM_RX_NOBLANK" ? noBlank : n == "KAALM_RX_NOCPE" ? noCpe : noBurst;
+}
+
 std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz, int margin) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, K = c.numCarriers;
@@ -277,6 +287,19 @@ std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart,
             ph *= step;
             if ((i & 255) == 255) ph /= std::abs(ph);
         }
+    }
+    // Impulse noise (static crashes, switching spikes): a burst far above the symbol's own level is set to zero before the FFT. OFDM itself
+    // stays under about 12 dB above its mean power; the threshold is 15 dB above the median based mean, so a clean symbol is never touched,
+    // and a constant interferer raises the median with it.
+    if (!rxDebugOff("KAALM_RX_NOBLANK")) {
+        std::vector<float> p2(N);
+        for (int i = 0; i < N; i++) p2[i] = std::norm(a[i]);
+        std::vector<float> m(p2);
+        std::nth_element(m.begin(), m.begin() + N / 2, m.end());
+        const float thr = 31.6f * m[N / 2] / 0.693f;
+        if (thr > 0)
+            for (int i = 0; i < N; i++)
+                if (p2[i] > thr) for (int j = std::max(0, i - 4); j <= std::min(N - 1, i + 4); j++) a[j] = cf(0, 0);
     }
     fft(a, false);
     std::vector<cf> y((size_t)(K + 2 * margin));
@@ -492,10 +515,22 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     double theta = 0, omega = 0, rho = 0;
     const double kc = 0.5 * (K - 1);
     std::vector<uint8_t> hot(K, 0);   // carriers with far more power than those around them: something else is transmitting there
-
+    // Oscillator phase noise turns every carrier of a symbol by the same random angle. The estimate is smoothed over several symbols and its
+    // phase model only follows a steady drift, so the wander also spoils the model and the noise measure. Each symbol's common angle is
+    // measured after a first estimate (pilots, and data cells decision directed), taken out of the symbol, and the estimate made again.
+    std::vector<cf> cpe(T + 1, cf(1, 0));
+    std::vector<std::vector<cf>> H;
+    const auto& cells = L_.cells();
+    const int side = 1 << (bps / 2);
+    const float qstep = std::sqrt(6.f / (float)(side * side - 1)), qmid = 0.5f * (float)(side - 1);
+    auto nearest = [&](float v) { return (std::clamp(std::round(v / qstep + qmid), 0.f, (float)(side - 1)) - qmid) * qstep; };
+    for (int round = 0; round < 2; round++) {
     for (int pass = 0; pass < 2; pass++) {
         Y.assign(T + 1, {});
-        for (int t = 0; t <= T; t++) Y[t] = symbolBins(z, start + t * P, cfoHz);
+        for (int t = 0; t <= T; t++) {
+            Y[t] = symbolBins(z, start + t * P, cfoHz);
+            if (cpe[t] != cf(1, 0)) for (cf& v : Y[t]) v *= cpe[t];
+        }
         {
             std::vector<float> power(K, 0.f), around;
             for (int t = 1; t <= T; t++)
@@ -582,7 +617,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     fr.timingSamples = -theta * c.fftSize / (2 * kPi) - (double)(c.cpLen - c.cpLen / 4);
 
     // frequency interpolation and equalisation
-    std::vector<std::vector<cf>> H(T + 1, std::vector<cf>(K));
+    H.assign(T + 1, std::vector<cf>(K));
     for (int t = 1; t <= T; t++) {
         std::vector<int> kt;
         for (int k = 0; k < K; k++) if (known[t][k] && !hot[k]) kt.push_back(k);   // a jammed reference tone is bridged from its neighbours
@@ -602,7 +637,6 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
             H[t][k] = h * cf((float)std::cos(theta * k), (float)std::sin(theta * k));
         }
     }
-    const auto& cells = L_.cells();
     if (!aid) smoothEstimate(Y, H, hot, theta, omega, rho);
     if (aid && aid->cells && aid->known) {
         // raw estimates at pilots and known data cells, with the slope and the per symbol rotation removed so they are smooth
@@ -651,23 +685,62 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
             }
         if (nc > 20 && !aid->keepNoise) sigma2 = std::max(ns / nc * 1.1, 1e-9);
     }
+    if (rxDebugOff("KAALM_RX_NOCPE")) break;
+    {   // the common angle of each symbol against the estimate
+        std::vector<std::complex<double>> acc(T + 1, 0.0);
+        for (int s = 0; s < T; s++)
+            for (int k = 0; k < K; k++)
+                if (!hot[k] && L_.isPilot(s, k)) acc[s + 1] += std::complex<double>(Y[s + 1][k] * std::conj(H[s + 1][k] * L_.pilotValue(s, k)));
+        for (size_t j = 0; j < cells.size(); j++) {
+            const int t = cells[j].sym + 1, k = cells[j].car;
+            if (hot[k] || std::norm(H[t][k]) < 1e-20f) continue;
+            const cf x = Y[t][k] / H[t][k];
+            acc[t] += std::complex<double>(Y[t][k] * std::conj(H[t][k] * cf(nearest(x.real()), nearest(x.imag()))));
+        }
+        double worst = 0;
+        std::vector<cf> rot(T + 1, cf(1, 0));
+        for (int t = 1; t <= T; t++) {
+            if (std::abs(acc[t]) <= 0) continue;
+            const std::complex<double> r = acc[t] / std::abs(acc[t]);
+            rot[t] = cf((float)r.real(), (float)r.imag());
+            worst = std::max(worst, std::abs(std::arg(r)));
+        }
+        if (round == 0 && worst > 0.05) {   // a clean signal (under 3 degrees everywhere) is not estimated twice
+            for (int t = 1; t <= T; t++) cpe[t] *= std::conj(rot[t]);
+            continue;
+        }
+        for (int t = 1; t <= T; t++) for (int k = 0; k < K; k++) H[t][k] *= rot[t];
+        break;
+    }
+    }
     fr.llr.assign(cells.size() * bps, 0.f);
     fr.eqCells.resize(cells.size());
     fr.cellNoiseVar.resize(cells.size());
     // Interference: a carrier that something else sits on misses its constellation points by far more than the others do. Its cells get that
     // much more noise, so the error correction leans on the clean carriers instead of believing the damaged ones.
-    std::vector<float> extra(K, 0.f);
+    std::vector<float> extra(K, 0.f), extraT(T + 1, 0.f);
     {
         const int side = 1 << (bps / 2);
         const float step = std::sqrt(6.f / (float)(side * side - 1)), mid = 0.5f * (float)(side - 1);
         auto nearest = [&](float v) { return (std::clamp(std::round(v / step + mid), 0.f, (float)(side - 1)) - mid) * step; };
-        std::vector<float> err(K, 0.f);
-        std::vector<int> num(K, 0);
+        std::vector<float> err(K, 0.f), errT(T + 1, 0.f);
+        std::vector<int> num(K, 0), numT(T + 1, 0);
         for (size_t j = 0; j < cells.size(); j++) {
             const int t = cells[j].sym + 1, k = cells[j].car;
             const cf h = H[t][k], x = Y[t][k] / h;
-            err[k] += std::norm(Y[t][k] - h * cf(nearest(x.real()), nearest(x.imag())));
-            num[k]++;
+            const float e = std::norm(Y[t][k] - h * cf(nearest(x.real()), nearest(x.imag())));
+            err[k] += e; num[k]++;
+            if (!hot[k]) { errT[t] += e; numT[t]++; }
+        }
+        // The same along time: a symbol a burst still got through (one too weak to blank) misses its points on every carrier.
+        if (!rxDebugOff("KAALM_RX_NOBURST")) {
+            std::vector<float> st;
+            for (int t = 1; t <= T; t++) if (numT[t]) { errT[t] /= (float)numT[t]; st.push_back(errT[t]); }
+            if (st.size() >= 8) {
+                std::nth_element(st.begin(), st.begin() + st.size() / 2, st.end());
+                const float typical = st[st.size() / 2];
+                for (int t = 1; t <= T; t++) if (numT[t] && errT[t] > 3.f * typical) extraT[t] = 2.f * (errT[t] - typical);
+            }
         }
         std::vector<float> sorted;
         for (int k = 0; k < K; k++) if (num[k]) { err[k] /= (float)num[k]; sorted.push_back(err[k]); }
@@ -684,7 +757,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         const float h2 = std::max(std::norm(h), 1e-12f);
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
-        fr.cellNoiseVar[j] = ((float)(sigma2 * 1.25) + extra[k]) / h2;
+        fr.cellNoiseVar[j] = ((float)(sigma2 * 1.25) + extra[k] + extraT[t]) / h2;
         qamDemap(x, fr.cellNoiseVar[j], bps, &fr.llr[j * bps]);
         pw += h2;
     }
