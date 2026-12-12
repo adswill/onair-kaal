@@ -18,15 +18,17 @@ struct SharedAudio::Impl {
     std::atomic<bool> stop{false}, on{false};
     std::mutex mu;
     Source src;
+    std::atomic<uint64_t> gen{0};
     ~Impl() { stop = true; if (th.joinable()) th.join(); }
     void run() {
         constexpr int kChunk = 480, kTarget = 2400;   // 10 ms per write, 50 ms kept queued
         std::vector<float> buf((size_t)kChunk * 2);
+        Source s;
+        uint64_t seen = ~0ull;
         while (!stop.load()) {
-            if (out.bufferedFrames() >= kTarget) { std::this_thread::sleep_for(std::chrono::milliseconds(4)); continue; }
+            if (out.bufferedFrames() >= kTarget) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); continue; }   // 50 ms queued: 10 ms naps, not 250 wake-ups a second
             std::fill(buf.begin(), buf.end(), 0.f);
-            Source s;
-            { std::lock_guard<std::mutex> lk(mu); s = src; }
+            if (gen.load() != seen) { std::lock_guard<std::mutex> lk(mu); s = src; seen = gen.load(); }   // copied when it changes, not on every chunk
             if (s) s(buf.data(), kChunk);
             out.write(buf.data(), kChunk);
         }
@@ -45,7 +47,7 @@ bool SharedAudio::start() {
     p_->th = std::thread([this] { p_->run(); });
     return true;
 }
-void SharedAudio::setSource(Source s) { std::lock_guard<std::mutex> lk(p_->mu); p_->src = std::move(s); }
+void SharedAudio::setSource(Source s) { std::lock_guard<std::mutex> lk(p_->mu); p_->src = std::move(s); p_->gen++; }
 bool SharedAudio::running() const { return p_->on.load(); }
 
 }  // namespace kaalapp
