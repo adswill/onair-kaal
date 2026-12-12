@@ -44,6 +44,7 @@ constexpr double kBetterFor = 3.0;     // another receiver must be clearly bette
 constexpr float kBetterDb = 3.f;
 constexpr double kSteadyFor = 2.0;     // the picked receiver has been locked this long without a break: the others stop being fed
 constexpr double kProbePeriod = 10.0;  // ... except for a probe window once in this many seconds of stream,
+constexpr double kLongHold = 60.0, kProbePeriodLong = 30.0;   // ... or once in 30 s after a minute without a break (the probe ran every search 40 % of the time)
 constexpr double kProbeLen = 4.0;      // this long (a superframe is 2.4 s: a better receiver needs one whole frame to lock, then kBetterFor)
 const ProfileId kLegacy[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16,
                              ProfileId::Audio1x12, ProfileId::Audio1x8, ProfileId::Audio1x6, ProfileId::Audio1x4, ProfileId::Audio1x2};
@@ -238,7 +239,7 @@ struct AutoReceiver::Impl {
     WidthDetector det;
     uint64_t seenSeq = 0;
     double searchFor = 0;                   // stream seconds with no receiver picked
-    double inRate = 250000, lostFor = 0, betterFor = 0, streamSec = 0;
+    double inRate = 250000, lostFor = 0, betterFor = 0, streamSec = 0, heldFor = 0;
     int active = -1, betterIdx = -1, slot = 0;    // 1.. = music (0 is never picked)
     float volume = 0.8f;
     bool muted = false, silent = false, rec = false;
@@ -477,7 +478,7 @@ void AutoReceiver::reset() {
     }
     m.det.reset();
     m.shiftHz = 0; m.lastCentre = 1e12;
-    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0;
+    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0; m.heldFor = 0;
     for (double& d : m.lockedFor) d = 0;
 }
 
@@ -489,14 +490,15 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     }
     // Steady state: the picked receiver is locked and the stream carries one signal, so the others (an OFDM acquisition search each) only burn CPU.
     // They are fed again in a short probe window every kProbePeriod, and at once when the lock is lost or the radio retunes.
-    bool steady, amOn = false, fmOn = false, fmSideLocked = false;
+    bool steady, held, amOn = false, fmOn = false, fmSideLocked = false;
     int act;
     {
         std::lock_guard<std::mutex> lk(m.mu);
         if (m.fmRetuned) { m.fmRetuned = false; m.setFm(false); m.fm.configure(m.inRate); }
         act = m.active;
-        const bool probe = std::fmod(m.streamSec, kProbePeriod) < kProbeLen;
-        steady = ((act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active || m.fm.active) && !probe;
+        held = (act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active || m.fm.active;
+        const bool probe = std::fmod(m.streamSec, m.heldFor >= kLongHold ? kProbePeriodLong : kProbePeriod) < kProbeLen;
+        steady = held && !probe;
         amOn = m.am.active;
         fmOn = m.fm.active;
         float s;
@@ -541,6 +543,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     }
     std::lock_guard<std::mutex> lk(m.mu);
     m.streamSec += dt;
+    m.heldFor = held ? m.heldFor + dt : 0;
     {   // KAAL-AM takes the speaker when no KAAL-M station plays, and gives it back when it is gone or one does
         const bool take = !m.am.active && !m.fm.active && m.am.heardFor >= kAmTakeAfter && m.active <= 0;
         const bool drop = m.am.active && (m.am.lostFor >= kAmLoseAfter || m.active > 0);
@@ -718,7 +721,7 @@ void AutoReceiver::retuned(double d) {
     for (auto& k : m.music) if (k.rx) k.rx->retuned(d);
     if (std::fabs(d) < 20000.0) return;   // within the widest box: the shown receiver keeps its lock
     // another station: pick again on its first good superframe
-    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0;
+    m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0; m.heldFor = 0;
     for (double& l : m.lockedFor) l = 0;
     m.applyAudio();
 }
