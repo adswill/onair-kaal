@@ -489,7 +489,9 @@ struct AutoReceiver::Impl {
             v.points = kv.points; v.snrDb = kv.snrDb; v.concealed = kv.groupsConcealed; v.bandwidthHz = kv.bandwidthHz; v.needDb = kv.needDb; v.level = kv.level;
             v.info = kv.info; v.file = kv.file;
             v.recording = kv.recording; v.recordPath = kv.recordPath;
+            if (kv.selected >= 0 && kv.selected < (int)kv.slotInfo.size()) v.sentWith = kv.slotInfo[(size_t)kv.selected].sentWith;
             if (!sel.live) v.status = fmSeen[fmService - 1] ? "Signal lost" : "Locked, buffering...";
+            else if (lockedStatus(kv) != "Locked, buffering...") v.status = lockedStatus(kv);
         }
     }
     // Auto-centre: a station tuned too far off to be found is moved to the middle for the music receivers.
@@ -723,6 +725,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         m.pubAt = m.streamSec;
     }
     AutoView v;
+    std::string locked = "Locked, buffering...";   // or what this build needs to play the station being heard (lockedStatus)
     if (m.fm.active) m.fmView(v);
     else if (m.am.active && m.amBlockLive) {   // KAAL-AM 1.8 with its block decoding: the block's station, in digital stereo
         const KaalmRxView k = m.amBlock->view();
@@ -736,6 +739,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         m.amName = v.stationName; m.amCall = v.callsign;   // kept for the AM fallback
         v.quality = k.audioChannels == 1 ? "Digital mono" : "Digital stereo";
         v.format = "AM + digital stereo";
+        if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) v.sentWith = k.slotInfo[(size_t)k.selected].sentWith;
         v.profileText = "KAAL-AM";
         v.bandwidthHz = kKaalAmDigitalWidthHz;
         v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.needDb = k.needDb; v.level = k.level;
@@ -766,12 +770,13 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         { std::lock_guard<std::mutex> l(m.kn.mx); v.snrDb = m.kn.snrDb; v.level = m.kn.level; }
     } else if (m.active > 0 && m.lostFor <= kHoldLost) {
         const KaalmRxView k = m.music[(size_t)m.active - 1].rx->view();
+        locked = lockedStatus(k);
         v.kind = AutoKind::Music; v.broadcastName = k.broadcastName; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.country = k.country; v.language = k.language;
         v.quality = qualityText(k);
         v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
-        if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) v.format = k.slotInfo[(size_t)k.selected].format;
+        if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) { v.format = k.slotInfo[(size_t)k.selected].format; v.sentWith = k.slotInfo[(size_t)k.selected].sentWith; }
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) {
             const KaalmSlotView& sv = k.slotInfo[(size_t)i];
             AutoStationTab t;
@@ -813,7 +818,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             std::snprintf(w, sizeof w, "This signal is wider than this radio can show (%.0f kHz). Use a wider radio to receive all of it.", m.inRate / 1000.0);
             v.status = w;
             v.kind = AutoKind::Searching;
-        } else v.status = "Locked, buffering...";
+        } else v.status = locked;
     }
     v.detectedWidthHz = m.det.result().widthHz;
     v.signal = v.kind == AutoKind::Searching ? 0.f : std::max(0.f, std::min(1.f, v.snrDb / 30.f));
@@ -922,6 +927,11 @@ void AutoReceiver::flush() {
     if (p_->amBlock) p_->amBlock->flush();
 }
 std::shared_ptr<const AutoView> AutoReceiver::viewShared() const { std::lock_guard<std::mutex> lk(p_->vmu); return p_->snap; }
+std::string lockedStatus(const KaalmRxView& k) {
+    if (k.selected >= 0 && k.selected < (int)k.slotInfo.size() && !k.slotInfo[(size_t)k.selected].needVersion.empty()) return k.slotInfo[(size_t)k.selected].needVersion;
+    return "Locked, buffering...";
+}
+
 std::vector<AutoStationTab> channelTabs(const AutoView& v) {
     if (v.stations.size() > 1) return v.stations;
     AutoStationTab t;

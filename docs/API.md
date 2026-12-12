@@ -206,6 +206,8 @@ These **restart** a running broadcast.
 | `linkrate` | samples per second | The link's sample rate (switches `match` off) |
 | `match` | on / off | The link rate follows the signal |
 
+Every signal also carries the version of the app that sends it (wide signals in every control block, narrow and many-station signals every 16 superframes as a metadata chunk that older receivers skip). Receivers show it as *sent with KAAL 1.8*, and when they cannot play a signal from a newer version they say *This signal needs OnAir KAAL x.y or newer (you have a.b).* instead of *Locked, buffering...*. There is nothing to set.
+
 ## Reading the state: /api/state
 
 `/api/state` answers with everything the remote page shows, as JSON. The app refreshes it twice a second.

@@ -27,6 +27,8 @@ struct KaalmSlotView {
     // What this slot's own metadata says: every slot of the signal is decoded for it, not only the one that is playing.
     std::string stationName, nowPlaying, bio, country, language;
     dect2::kaalm::GuideView guide;  // this slot's song guide (valid = false when none is sent); elapsed time runs on between updates
+    std::string sentWith;           // "sent with KAAL 1.9" once the sender's version is known, else empty
+    std::string needVersion;        // "This signal needs OnAir KAAL 1.9 or newer (you have 1.8)." when this build cannot play it, else empty
 };
 
 // the received points of every station, for the constellation view

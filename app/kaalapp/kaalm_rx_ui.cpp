@@ -518,7 +518,8 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::TextUnformatted(now.empty() ? name.c_str() : now.c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
-    if (!v.format.empty()) ImGui::TextDisabled("%s", v.format.c_str());   // "32 kbit/s stereo"
+    if (!v.format.empty() || !v.sentWith.empty())   // "32 kbit/s stereo  -  sent with KAAL 1.9"
+        ImGui::TextDisabled("%s", (v.format + (v.format.empty() || v.sentWith.empty() ? "" : "  -  ") + v.sentWith).c_str());
     const std::vector<Thumb>* thumbs = v.selected >= 0 && v.selected < 8 ? &v.thumbs[v.selected] : &v.thumbs[0];
     drawGuide(v.guide, [thumbs](const std::string& title) { return thumbTexture(*thumbs, title); });   // progress and the list of the next songs
     ImGui::EndGroup();

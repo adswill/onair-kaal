@@ -10,6 +10,8 @@
 
 **A station from an older version does not work.** 1.5 and older versions do not hear each other. Update both ends.
 
+**"This signal needs OnAir KAAL x.y or newer".** The station was sent by a newer version with something yours cannot play. Update the app.
+
 **No cover, lyrics or file yet.** They arrive more slowly than audio. Wait a minute or two.
 
 ## Broadcasting

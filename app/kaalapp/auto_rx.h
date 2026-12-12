@@ -33,6 +33,7 @@ struct AutoView {
     std::string stationName, callsign, nowPlaying, bio, country, language;
     std::string format;                 // of the station being heard: "32 kbit/s stereo"
     std::string status;                 // while nothing is picked: "Searching..." / "Found signal, syncing..."; picked but silent yet: "Locked, buffering..."
+    std::string sentWith;               // of the station being heard: "sent with KAAL 1.9" (empty: an older sender, or not known yet)
     std::string quality;                // "Mono" / "Stereo" / "Full quality"
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar
     uint64_t concealed = 0;
@@ -54,6 +55,10 @@ struct AutoView {
     std::string recordPath;
     std::string searchNote;             // while Searching: best SNR seen and how many receivers see a signal
 };
+
+// Status of a locked music signal that is not audible yet: "Locked, buffering...", or, when the station being heard uses something this
+// build cannot play, "This signal needs OnAir KAAL 1.9 or newer (you have 1.8)."
+std::string lockedStatus(const KaalmRxView& k);
 
 // The channels of a view for the overview: one entry per slot, or a single entry built from the view's own fields for a one-station signal.
 std::vector<AutoStationTab> channelTabs(const AutoView& v);
