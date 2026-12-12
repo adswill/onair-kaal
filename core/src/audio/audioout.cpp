@@ -150,7 +150,7 @@ void AudioOut::Impl::render(float* out, uint32_t nFrames) {
     const uint64_t avail = wr - rd;
     const int C = channels;
     if (!playing) {
-        if ((int)avail >= startThreshold.load()) { playing = true; startThreshold = 38400; } // resume after an underrun once 0.8 s are buffered
+        if ((int)avail >= startThreshold.load()) { playing = true; startThreshold = resumeThreshold.load(); } // after an underrun: resume once resumeThreshold is buffered (it was always 38400 frames, 4.8 s at 8 kHz, and ignored setStartThreshold)
     }
     uint32_t n = 0;
     if (playing) {
@@ -205,6 +205,7 @@ bool AudioOut::start(int rate, int channels) {
 #endif
     p_->cleanup.prepare(rate);
     p_->control.prepare(rate);
+    p_->resumeThreshold = std::max(480, rate * 8 / 10);
     { const int lat = AudioControlConfig::global().get().latencyMs; if (lat != 300) p_->startThreshold = std::max(480, rate / 1000 * lat); }   // the user's choice; modes that set their own threshold after start() keep it
     p_->vinv.prepare(rate);
     {
@@ -321,6 +322,6 @@ void AudioOut::setVolume(float v) { p_->volume = v; }
 void AudioOut::setMuted(bool m) { p_->muted = m; }
 int AudioOut::underruns() const { return p_->underruns.load(); }
 bool AudioOut::playing() const { return p_->playing.load(); }
-void AudioOut::setStartThreshold(int f) { p_->startThreshold = f; }
+void AudioOut::setStartThreshold(int f) { p_->startThreshold = f; p_->resumeThreshold = f; }
 
 } // namespace dect2

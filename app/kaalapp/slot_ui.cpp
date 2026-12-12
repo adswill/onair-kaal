@@ -29,17 +29,21 @@ std::string clock(double sec) {
     return b;
 }
 
-// which listed files are missing, looked up once a second and after every change of the list
+// which listed files are missing. Checked a slice per frame, round and round (a whole pass at most once a second): checking all of up to
+// 1000 songs in one frame froze the window for seconds when they sit on a disk that has gone to sleep.
 struct MissingCache {
     std::vector<char> gone;
-    double at = -10;
-    size_t size = 0;
+    double passAt = -10;
+    size_t next = 0;
     void refresh(const std::vector<std::string>& t, bool force) {
+        constexpr size_t kPerFrame = 32;
+        if (gone.size() != t.size() || force) { gone.assign(t.size(), 0); next = 0; passAt = -10; }
+        if (t.empty()) return;
         const double now = ImGui::GetTime();
-        if (!force && now - at < 1.0 && size == t.size()) return;
-        gone.assign(t.size(), 0);
-        for (size_t i = 0; i < t.size(); i++) gone[i] = !trackExists(t[i]);
-        at = now; size = t.size();
+        if (next == 0 && now - passAt < 1.0) return;   // the last pass finished less than a second ago
+        if (next == 0) passAt = now;
+        for (size_t k = 0; k < kPerFrame && next < t.size(); k++, next++) gone[next] = !trackExists(t[next]);
+        if (next >= t.size()) next = 0;
     }
 };
 

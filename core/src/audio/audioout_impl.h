@@ -43,6 +43,7 @@ struct AudioOut::Impl {
     std::atomic<bool> muted{false};
     std::atomic<int> underruns{0};
     std::atomic<int> startThreshold{14400};
+    std::atomic<int> resumeThreshold{38400};   // what an underrun waits for before playing again: 0.8 s at the rate, or what a mode set
     std::atomic<bool> playing{false};
     std::atomic<bool> flushReq{false};
     // bitstream passthrough: IEC 61937 words queued by writeIec(), played by the bitstream thread (audioout.cpp) in step with the PCM clock
