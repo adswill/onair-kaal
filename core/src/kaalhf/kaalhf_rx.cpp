@@ -71,6 +71,26 @@ struct VwTables {
 };
 const VwTables& vwTables() { static const VwTables t; return t; }
 
+// Internal-rate response of interpolateToAir then decimateFromAir (symmetric, taps -kFh .. kFh), and its value at each carrier.
+constexpr int kFh = 14;
+struct BandResp {
+    std::array<double, 2 * kFh + 1> f{};
+    std::array<double, kCarriers> F{};
+    BandResp() {
+        std::vector<cf> imp(64, cf(0, 0));
+        imp[32] = cf(1, 0);
+        const auto air = interpolateToAir(imp);
+        const auto y = decimateFromAir(air.data(), air.size());
+        for (int j = -kFh; j <= kFh; j++) f[j + kFh] = y[32 + j].real();
+        for (int k = 0; k < kCarriers; k++) {
+            double v = 0;
+            for (int j = -kFh; j <= kFh; j++) v += f[j + kFh] * std::cos(2 * kPi * (carrierHz(k) - kCentreHz) * j / kFs);
+            F[k] = v;
+        }
+    }
+};
+const BandResp& bandResp() { static const BandResp b; return b; }
+
 double logI0(double x) {
     if (x < 3.75) { const double t = x * x / 4; return std::log1p(t + t * t / 4 + t * t * t / 36 + t * t * t * t / 576); }
     return x - 0.5 * std::log(2 * kPi * x) + std::log1p(1.0 / (8 * x) + 9.0 / (128 * x * x));
@@ -317,7 +337,8 @@ struct KaalHfReceiver::Impl {
             return crc16(info.data(), K - 2) == (uint16_t)(info[K - 2] << 8 | info[K - 1]);
         };
         bool ok = tryDecode();
-        for (int pass = 0; pass < 2 && !ok && s != Speed::VeryWeak && present; pass++) {
+        static const bool forceRefine = std::getenv("KAALHF_DEBUG2") != nullptr;   // measurement: always run both passes
+        for (int pass = 0; pass < 2 && (!ok || forceRefine) && s != Speed::VeryWeak && present; pass++) {
             std::vector<float> ps(n);
             for (int j = 0; j < n; j++) ps[perm[j]] = post[j];
             refineOfdm(cellsOf, ps, kn, stream);
@@ -533,7 +554,8 @@ struct KaalHfReceiver::Impl {
     }
 
     // Noise from the off cells, the pilots (offset and mean delay taken out) as known cells, the channel power.
-    void prepare(std::vector<Known>& kn, double& ep, int& np) {
+    // Noise only from slots [nLo, nHi) when given (after the leak is taken off the codeword's slots).
+    void prepare(std::vector<Known>& kn, double& ep, int& np, int nLo = 0, int nHi = -1) {
         // noise from the off cells, pilot power for the presence check
         const auto& Y = ow.Y;
         const int D0 = ow.D0, N = ow.N;
@@ -544,7 +566,7 @@ struct KaalHfReceiver::Impl {
         for (int i = 0; i < N; i++)
             for (int k = 0; k < kCarriers; k++) {
                 if (isPilot(s, k, D0 + i)) { ep += std::norm(Y[i][k]) / wN(i); np++; }
-                else if (!cellOn(s, k, D0 + i)) { en += std::norm(Y[i][k]) / wN(i); nn++; }
+                else if (!cellOn(s, k, D0 + i) && i >= nLo && (nHi < 0 || i < nHi)) { en += std::norm(Y[i][k]) / wN(i); nn++; }
             }
         ow.N0 = nn ? std::max(1e-20, en / nn) : 1e-20;
         // pilots, offset taken out; mean delay (phase slope across the band) from pilots two carriers apart, at most 2 slots apart
@@ -730,7 +752,7 @@ struct KaalHfReceiver::Impl {
                     float e;
                     estimate(kn, bySlot, i, k, h, e);
                     h *= undo(i, k);
-                    H[k] = {h.real(), h.imag()};
+                    H[k] = std::complex<double>(h.real(), h.imag()) / bandResp().F[k];
                 }
                 std::array<std::complex<double>, NT> c;
                 for (int t = 0; t < NT; t++) {
@@ -738,9 +760,16 @@ struct KaalHfReceiver::Impl {
                     for (int k = 0; k < kCarriers; k++) v += G[(size_t)t * kCarriers + k] * H[k];
                     c[t] = v;
                 }
-                // slot samples n (cyclic symbol) and the buzz around this slot
+                // Leak = full model - clean model, both through the band response f (interpolate then decimate, applied after the
+                // buzz at the sender): full(n) = sum_j ct_j g(n - j) s(n - j) / g(n), clean(n) = sum_j ct_j s(n - j), ct = c * f.
+                const auto& br = bandResp();
+                constexpr int NC = NT + 2 * kFh;
+                std::array<std::complex<double>, NC> ct{};
+                for (int t = 0; t < NT; t++)
+                    for (int j = 0; j < 2 * kFh + 1; j++) ct[t + j] += c[t] * br.f[j];
+                const int j0 = dc - T - kFh;   // delay of ct[0]
                 const int b = bodyOf(D0 + i);
-                auto sym = [&](int n) {
+                auto sym = [&](int n) {   // cyclic symbol of this slot
                     std::complex<double> v = 0;
                     for (int k = 0; k < kCarriers; k++)
                         if (X[i][k] != cf(0, 0))
@@ -748,18 +777,21 @@ struct KaalHfReceiver::Impl {
                                  std::polar(1.0, 2 * kPi * (carrierHz(k) - kCentreHz) * (n - kCp) / kFs);
                     return v;
                 };
-                std::array<std::complex<double>, kUseful + 2 * T + 64> sv;
-                const int nLo = kCp - kWinLead - (dc + T), nHi = kCp - kWinLead + kUseful - 1 - (dc - T);
-                for (int n = nLo; n <= nHi; n++) sv[n - nLo] = sym(n);
-                auto gain = [&](int n) { return (double)buzzGain(s, (double)(kVLen + b * kSlot + n) / kFs); };
+                const int nLo = kCp - kWinLead - (j0 + NC - 1), nHi = kCp - kWinLead + kUseful - 1 - j0;
+                std::array<std::complex<double>, kUseful + NC> sv;
+                std::array<double, kUseful + NC> gv;
+                for (int n = nLo; n <= nHi; n++) {
+                    sv[n - nLo] = sym(n);
+                    gv[n - nLo] = buzzGain(s, (double)(kVLen + b * kSlot + n) / kFs);
+                }
                 std::array<cf, kUseful> leak;
                 for (int m = 0; m < kUseful; m++) {
                     const int n = kCp - kWinLead + m;
-                    const double gn = gain(n);
+                    const double gn = gv[n - nLo];
                     std::complex<double> v = 0;
-                    for (int t = 0; t < NT; t++) {
-                        const int d = dc - T + t;
-                        v += c[t] * (gain(n - d) / gn - 1.0) * sv[n - d - nLo];
+                    for (int t = 0; t < NC; t++) {
+                        const int q = n - (j0 + t) - nLo;
+                        v += ct[t] * (gv[q] / gn - 1.0) * sv[q];
                     }
                     leak[m] = cf((float)v.real(), (float)v.imag());
                 }
@@ -773,7 +805,7 @@ struct KaalHfReceiver::Impl {
         // pilots again from the cleaned slots, then the sure data cells
         double ep;
         int np;
-        prepare(kn, ep, np);
+        prepare(kn, ep, np, i0, i1);
         for (size_t c = 0; c < cells.size(); c++) {
             const int i = cells[c].first - D0, k = cells[c].second;
             if (!sure[i][k]) continue;
