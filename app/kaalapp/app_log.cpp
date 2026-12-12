@@ -44,9 +44,19 @@ struct AtExit { ~AtExit() { logStop(); } } atExit;
 
 double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-void write(const std::string& text, bool remember) {
-    std::lock_guard<std::mutex> l(mu);
+// crash: called from the crash handler, maybe on a thread that holds mu already; it does not wait for the lock (that hung the crash).
+void write(const std::string& text, bool remember, bool crash = false) {
+    std::unique_lock<std::mutex> l(mu, std::defer_lock);
+    if (crash) { if (!l.try_lock()) return; } else l.lock();
     if (!file) return;
+    if (!crash && std::ftell(file) > (long)(4u << 20)) {   // a long run: the log turns over at 4 MB instead of growing for weeks
+        std::fclose(file);
+        std::error_code ec;
+        const std::filesystem::path p = dect2::u8file(path);
+        std::filesystem::rename(p, std::filesystem::path(p).replace_filename("kaal.old.log"), ec);
+        file = dect2::u8fopen(path, "ab");
+        if (!file) return;
+    }
     const std::time_t t = std::time(nullptr);
     char at[32] = "";
     const std::tm lt = localTm(t);
@@ -85,7 +95,7 @@ LONG WINAPI crashed(EXCEPTION_POINTERS* e) {
     const wchar_t* base = wcsrchr(name, L'\\');
     std::snprintf(b, sizeof b, "CRASHED: error 0x%08lX in %ls at offset 0x%llX", (unsigned long)e->ExceptionRecord->ExceptionCode, base ? base + 1 : name,
                   (unsigned long long)((char*)e->ExceptionRecord->ExceptionAddress - (char*)m));
-    write(b, false);
+    write(b, false, true);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 #endif

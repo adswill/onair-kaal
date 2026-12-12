@@ -36,6 +36,16 @@ int main() {
     CHECK(t.find("closed normally") != std::string::npos);
     f.close();
     std::filesystem::remove_all(dir);
+    {   // a long run: the log turns over at 4 MB instead of growing without end
+        logStart(dir.string(), "9.9", 100);
+        const std::string line(1000, 'x');
+        for (int i = 0; i < 6000; i++) logLine(line);   // about 6 MB
+        logStop();
+        std::error_code ec;
+        CHECK(std::filesystem::exists(dir / "kaal.old.log"));
+        CHECK(std::filesystem::file_size(dir / "kaal.log", ec) < (4u << 20));
+        std::filesystem::remove_all(dir);
+    }
     std::puts("ok");
     // ending without logStop() must not abort the program (it did, when the app restarted itself with software graphics)
     kaalapp::logStart((std::filesystem::temp_directory_path() / "kaal_log_exit").string(), "9.9");
