@@ -3,6 +3,7 @@
 
 // A 5 kB picture arrives whole through transmitter and receiver, from 8 kbit/s up, and sooner with more stations.
 #include "dect2/kaalm/generator.h"
+#include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/receiver.h"
 #include <cstdio>
 
@@ -50,6 +51,20 @@ int main() {
         const double t = arrival(c.stations, c.rateIndex, c.within, c.v);
         printf("%s kbit/s: 5 kB picture after %.1f s (limit %.0f s)\n", c.what, t, c.within);
         CHECK(t >= 0, "%s kbit/s: no picture within %.0f s", c.what, c.within);
+    }
+    {   // a station that runs for days sends a new cover and lyrics with every track: the receiver keeps the newest ones only
+        PictureAssembler pa;
+        for (uint16_t id = 1; id <= 300; id++) {
+            Picture pic;
+            pic.id = id;
+            pic.title = "t" + std::to_string(id);
+            pic.data.assign(600, (uint8_t)id);
+            for (const auto& r : pictureRecords({pic})) pa.addRecord(r.data());
+        }
+        const auto got = pa.pictures();
+        CHECK(pa.completeCount() == 300, "completions counted %zu of 300", pa.completeCount());
+        CHECK(got.size() <= 64, "kept %zu pictures (limit 64)", got.size());
+        CHECK(!got.empty() && got.back().id == 300 && got.back().data == std::vector<uint8_t>(600, (uint8_t)300), "the newest picture is missing");
     }
     printf(g_fail ? "FAILED (%d)\n" : "ok\n", g_fail);
     return g_fail ? 1 : 0;

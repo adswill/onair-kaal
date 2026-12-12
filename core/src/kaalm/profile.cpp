@@ -119,7 +119,7 @@ double planLevels(BroadcastProfile& p) {
     double best = 1e9;
     p.numLevels = 1;
     for (int a = 1; a <= 3; a++)
-        for (int kb = 1; kb <= 22; kb++) {
+        for (int kb = 1; kb <= 21; kb++) {   // 22 has no valid code (LdpcLong)
             const LevelCap c = levelCap(cells, a, kb);
             if (c.infoBytes < need) continue;
             const double eta = 2.0 * a * kb / 24.0;

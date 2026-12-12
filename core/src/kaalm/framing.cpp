@@ -72,8 +72,8 @@ void MetadataAssembler::add(const MetaChunk& c) {
     std::memcpy(&buf_[i][c.offset], c.data, c.len);
 }
 
-const StationMetadata& MetadataAssembler::metadata() const {
-    md_ = StationMetadata();
+StationMetadata MetadataAssembler::metadata() const {   // by value: the shared member it filled raced when two threads asked at once
+    StationMetadata md_;
     md_.broadcastName = getStr((const uint8_t*)buf_[0].data(), buf_[0].size());
     md_.stationName = getStr((const uint8_t*)buf_[1].data(), buf_[1].size());
     md_.callsign = getStr((const uint8_t*)buf_[2].data(), buf_[2].size());
@@ -187,6 +187,7 @@ std::vector<std::array<uint8_t, kPictureRecordBytes>> pictureRecords(const std::
     };
     for (const auto& pic : pics) {
         const size_t count = (pic.data.size() + kPictureChunkBytes - 1) / kPictureChunkBytes;
+        if (count > 4096) continue;   // receivers drop more than 4096 chunks (1 MiB): it would only use airtime
         std::array<uint8_t, kPictureRecordBytes> r{};
         put16(&r[0], pic.id); put16(&r[2], kPictureInfoIndex); put16(&r[4], (uint16_t)count);
         putStr(&r[6], pic.title, 64);
@@ -216,8 +217,18 @@ bool parsePictureRecord(const uint8_t* d, PictureRecord& o) {
 
 PictureAssembler::Entry& PictureAssembler::entry(uint16_t id) {
     for (auto& e : e_) if (e.first == id) return e.second;
+    // every track brings new ids (cover, lyrics): without a limit the entries grew for as long as the station was heard. Drop the oldest unfinished one.
+    if (e_.size() >= 2 * kKeep) {
+        for (auto it = e_.begin(); it != e_.end(); ++it)
+            if (std::find(done_.begin(), done_.end(), it->first) == done_.end()) { e_.erase(it); break; }
+    }
     e_.emplace_back(id, Entry());
     return e_.back().second;
+}
+
+void PictureAssembler::forget(uint16_t id) {
+    done_.erase(std::remove(done_.begin(), done_.end(), id), done_.end());
+    e_.erase(std::remove_if(e_.begin(), e_.end(), [&](const std::pair<uint16_t, Entry>& p) { return p.first == id; }), e_.end());
 }
 
 bool PictureAssembler::addRecord(const uint8_t* rec) {
@@ -253,7 +264,11 @@ bool PictureAssembler::addRecord(const uint8_t* rec) {
         e.got++;
     }
     if (!was && e.complete() && e.size <= (uint32_t)e.count * kPictureChunkBytes) {
-        done_.push_back(r.id);
+        const uint16_t id = r.id;   // e may move below
+        done_.erase(std::remove(done_.begin(), done_.end(), id), done_.end());
+        done_.push_back(id);
+        completions_++;
+        while (done_.size() > kKeep) forget(done_.front());   // the newest kKeep pictures only
         return true;
     }
     return false;

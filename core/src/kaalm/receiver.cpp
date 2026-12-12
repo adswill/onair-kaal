@@ -117,7 +117,7 @@ struct KaalmReceiver::Impl {
             ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kNumWidthRates ? kWidthRates[cb.rate - 1] : 0;
             if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
             if (compact) {
-                const StationMetadata& m = sr.meta.metadata();
+                const StationMetadata m = sr.meta.metadata();
                 ss.name = m.stationName;
                 ss.callsign = m.callsign;
             } else {

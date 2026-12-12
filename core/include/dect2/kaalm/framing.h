@@ -50,9 +50,8 @@ std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkByte
 class MetadataAssembler {
 public:
     void add(const MetaChunk& c);
-    const StationMetadata& metadata() const;
+    StationMetadata metadata() const;
 private:
-    mutable StationMetadata md_;
     std::array<std::string, 7> buf_;
 };
 
@@ -110,8 +109,9 @@ class PictureAssembler {
 public:
     // Returns true when this record completed a picture.
     bool addRecord(const uint8_t* rec);
-    size_t completeCount() const { return done_.size(); }
-    // Pictures in the order they completed; data = exactly `size` JPEG bytes.
+    size_t completeCount() const { return completions_; }   // pictures completed so far: it grows with every new one (the list itself keeps the newest kKeep)
+    // Pictures in the order they completed, the newest kKeep only; data = exactly `size` JPEG bytes.
+    static constexpr size_t kKeep = 64;
     std::vector<Picture> pictures() const;
 private:
     struct Entry {
@@ -126,7 +126,9 @@ private:
     };
     std::vector<std::pair<uint16_t, Entry>> e_;
     std::vector<uint16_t> done_;
+    size_t completions_ = 0;
     Entry& entry(uint16_t id);
+    void forget(uint16_t id);
 };
 
 // ---- slot payload ------------------------------------------------------------------------------------------------

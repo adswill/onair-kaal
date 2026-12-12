@@ -25,7 +25,7 @@ LdpcLong::LdpcLong(LdpcRate rate, int Z, uint32_t seed)
 
 LdpcLong::LdpcLong(int infoBlocks, int Z, uint32_t seed) : Z_(Z) {
     if (Z < 8) throw std::invalid_argument("ldpc Z");
-    if (infoBlocks < 1 || infoBlocks > 22) throw std::invalid_argument("ldpc rate");
+    if (infoBlocks < 1 || infoBlocks > 21) throw std::invalid_argument("ldpc rate");   // 22 leaves 2 parity rows for 3 edges per column: no valid code
     kb_ = infoBlocks;
     mb_ = nb_ - kb_;
     const int dv = (kb_ <= 8) ? 4 : 3;
