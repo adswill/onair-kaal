@@ -14,7 +14,7 @@
 
 ## Broadcasting
 
-**"SimTX is not connected".** Start SimTX, then use **Test connection** under **Radio**.
+**"SimTX is not connected".** Start SimTX, then use **Test connection** on the **Signal** tab of **Broadcast**.
 
 **The signal looks cut off.** SimTX's *Bandwidth* must match the link rate the app shows.
 

@@ -1,24 +1,26 @@
 # Tutorial: your first broadcast
 
+The **Broadcast** page has four tabs, one job each: **Music** (what each service plays), **Station** (who you are), **Pictures and more**, and **Signal** (how it is sent). Start and Stop are always at the bottom.
+
 ## 1. Connect to SimTX
 
-1. Open the **Broadcast** tab and find **Radio**.
+1. Open **Broadcast** and its **Signal** tab (it shows **(!)** until SimTX is connected).
 2. Under *Connection to SimTX*, enter the host and port of your SimTX server and press **Test connection**.
 3. Leave **Match to signal** ticked, and set SimTX's *Bandwidth* to the number the app shows.
 
-No SimTX yet? Open **Advanced** and tick **Save to a WAV file instead of sending**.
+No SimTX yet? On the **Signal** tab open **Advanced** and tick **Save to a WAV file instead of sending**.
 
 ## 2. Add your audio
 
-1. Find **Services** on the same page.
+1. Open the **Music** tab.
 2. Give the service a name.
-3. Press **Add songs...** or **Add folder...** (MP3, WAV, FLAC, Ogg and Opus work). **Import list...** reads a text file with one song file per line.
+3. Press **Add songs...** or **Add folder...** (MP3, WAV, FLAC, Ogg, Opus, M4A and AAC work). **Import list...** reads a text file with one song file per line.
 
 To send a microphone or another program's sound instead, tick **Live input instead of songs**.
 
 ## 3. Name your station
 
-Under **Station**, type a station name. Everything else there is optional: see [Station content](Station-Content).
+On the **Station** tab, type a station name. Everything else there is optional: see [Station content](Station-Content).
 
 ## 4. Go on air
 
@@ -30,11 +32,11 @@ With **Reconnect by itself if the connection drops** ticked, the broadcast retri
 
 ## More than one service
 
-Use the **Services** counter to have up to 8 (up to 5 at 72 or 128 kbit/s, 4 at 192 or 256). Each has its own name, callsign, songs and [bit rate](Choosing-the-Quality). More services make the signal wider.
+Use the **Services** counter on the **Music** tab to have up to 8 (up to 5 at 72 or 128 kbit/s, 4 at 192 or 256). Each has its own name, callsign, songs and [bit rate](Choosing-the-Quality). More services make the signal wider. Each service then gets its own small tab.
 
 ## A web stream instead of songs
 
-Tick **Web stream instead of songs** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg or FLAC; not AAC). On Linux only `http://` addresses work.
+Tick **Web stream instead of songs** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg, FLAC or AAC, also HLS `.m3u8` streams). On Linux only `http://` addresses work.
 
 ## Sending data instead of sound
 
@@ -42,11 +44,23 @@ Tick **Data stream instead of sound** and the service carries your own bytes. Se
 
 ## Talking over the music
 
-1. Under **Radio**, tick **Microphone** before you start.
+1. On the **Signal** tab, tick **Microphone** before you start.
 2. While on air, hold **Hold to talk**. The music turns down while you speak.
 
 Your voice goes out a few seconds after you speak, so use headphones.
 
 ## Making it sound even
 
-**Broadcast sound** (under **Radio**) evens out the volume between loud and quiet songs.
+**Broadcast sound** (on the **Signal** tab) evens out the volume between loud and quiet songs.
+
+## Kinds of signal
+
+On the **Signal** tab:
+
+- **KAAL-M**: digital, the best sound, up to 8 services, names, pictures and song guide. This app receives it.
+- **KAAL-AM**: plain AM that any AM radio plays (USB mode adds sound up to 11.75 kHz). A small digital block below the carrier carries the same programme in stereo, with the name, song, pictures and guide, for this app. If the block is lost, the app carries on with the AM sound. About 25 kHz wide. Older apps (1.7 and before) do not pick up this KAAL-AM; any AM radio still plays it.
+- **USB**: upper sideband to 11.75 kHz, for any USB radio.
+- **KAAL-FM**: an FM stereo station with RDS that any FM radio plays, plus two small digital stations beside it.
+- **KAAN**: analog, 12 kHz wide, mono sound to 5 kHz. Other radios hear only noise; this app turns it back into clean sound, with quiet passages much cleaner than USB. No names or pictures.
+
+KAAL-AM, USB and KAAN send the first service only.

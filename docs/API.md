@@ -1,9 +1,9 @@
-# OnAir KAAL API (version 1.7)
+# OnAir KAAL API (version 1.8)
 
 Control a whole KAAL broadcast from a script, another program, a home-automation system or a browser: start and stop it, change songs,
 names and station information, send what is playing, upload files, and send your own data over the air.
 
-This guide describes the API of OnAir KAAL 1.7. It has been the same since 1.4; everything that worked then still works.
+This guide describes the API of OnAir KAAL 1.8. It has been the same since 1.4; everything that worked then still works. 1.8 adds M4A and AAC to the songs you can upload and add.
 
 - [Turning it on](#turning-it-on)
 - [How a request looks](#how-a-request-looks)
@@ -109,7 +109,7 @@ If a start fails (no radio, a file missing, ...), `/api/state` shows why in `mes
 | `/api/move` | `service`, `song`, `to` | Moves song number `song` one place `up` or `down`. |
 | `/api/clear` | `service` | Empties the song list. |
 
-The music folder is the one chosen for remote control in **Settings**. Songs can be WAV, FLAC, MP3, Ogg/Opus, MKA or AIFF.
+The music folder is the one chosen for remote control in **Settings**. Songs can be WAV, FLAC, MP3, Ogg/Opus, MKA, AIFF, and from 1.8 M4A and AAC.
 
 ### One service
 
@@ -264,7 +264,7 @@ header is accepted):
     curl -H "X-Key: PASSWORD" --data-binary @"Blue Monday.flac" "http://localhost:8073/api/upload?name=Blue%20Monday.flac"
 
 - The file lands in the music folder. Choose one in **Settings** first; without it the answer is `409`.
-- Allowed: WAV, FLAC, MP3, Ogg, Opus, MKA, AIFF, and JPEG, PNG, BMP, GIF pictures. Up to 500 MB.
+- Allowed: WAV, FLAC, MP3, Ogg, Opus, MKA, AIFF, M4A, AAC (1.8), and JPEG, PNG, BMP, GIF pictures. Up to 500 MB.
 - An existing file is never overwritten: a second `song.mp3` becomes `song (2).mp3`.
 - The answer is `ok` (200), or a sentence saying what was wrong (400, 409, 413, 500). An interrupted upload leaves nothing behind.
 - Uploading does not add the song to a list. Follow it with `/api/add?file=...` or `/api/picture?add=...`.

@@ -14,7 +14,7 @@ Higher sounds better and needs a wider signal.
 | 8 kbit/s | rough music, clear speech | no |
 | 4, 2, 1 kbit/s | speech only, very narrow | no |
 
-Pick it under **Radio** on the **Broadcast** tab. The list shows how wide each choice is.
+Pick it on the **Signal** tab of **Broadcast**. The list shows how wide each choice is.
 
 ## Strong or weak signal
 
