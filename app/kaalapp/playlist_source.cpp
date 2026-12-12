@@ -2,17 +2,21 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "playlist_source.h"
+#include "aac_mf.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/dict.h>
+#include <libavutil/log.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
 }
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 namespace kaalapp {
@@ -31,6 +35,38 @@ struct TrackDecoder::Impl {
     std::vector<float> buf;   // decoded, not yet handed out
     size_t pos = 0;
     bool drained = false;
+#ifdef _WIN32
+    // AAC on Windows: FFmpeg reads the container, the system decodes (the packages ship no AAC decoder). Opened at the first packet, which
+    // shows whether the packets carry ADTS headers (MPEG-TS, HLS) or not (MP4).
+    bool sysAac = false;
+    std::unique_ptr<SysAacDecoder> sys;
+    std::vector<float> sysOut;
+    bool sysPacket(const AVPacket* p) {
+        const AVCodecParameters* cp = fmt->streams[si]->codecpar;
+        if (!sys) {
+            const bool adts = p->size > 2 && p->data[0] == 0xFF && (p->data[1] & 0xF6) == 0xF0;
+            sys = std::make_unique<SysAacDecoder>();
+            if (!sys->open(cp->extradata, (size_t)std::max(0, cp->extradata_size), cp->sample_rate, std::max(1, cp->ch_layout.nb_channels), adts)) return false;
+            AVChannelLayout inL{};
+            av_channel_layout_default(&inL, sys->channels());
+            swr_alloc_set_opts2(&swr, &outL, AV_SAMPLE_FMT_FLT, rate, &inL, AV_SAMPLE_FMT_FLT, sys->rate(), 0, nullptr);
+            av_channel_layout_uninit(&inL);
+            if (!swr || swr_init(swr) < 0) return false;
+        }
+        sysOut.clear();
+        if (!sys->decode(p->data, (size_t)p->size, sysOut)) return false;
+        const int frames = (int)(sysOut.size() / (size_t)sys->channels());
+        if (frames <= 0) return true;
+        const int maxOut = (int)((int64_t)frames * rate / sys->rate() + 256);
+        const size_t at = buf.size();
+        buf.resize(at + (size_t)maxOut * 2);
+        uint8_t* out[1] = {(uint8_t*)(buf.data() + at)};
+        const uint8_t* in[1] = {(const uint8_t*)sysOut.data()};
+        const int got = swr_convert(swr, out, maxOut, in, frames);
+        buf.resize(at + (size_t)std::max(0, got) * 2);
+        return true;
+    }
+#endif
 
     ~Impl() {
         if (fr) av_frame_free(&fr);
@@ -53,14 +89,19 @@ struct TrackDecoder::Impl {
         if (drained) return false;
         while (av_read_frame(fmt, pk) >= 0) {
             if (pk->stream_index != si) { av_packet_unref(pk); continue; }
+#ifdef _WIN32
+            if (sysAac) { const bool ok = sysPacket(pk); av_packet_unref(pk); if (!ok) { drained = true; return false; } return true; }
+#endif
             if (avcodec_send_packet(ctx, pk) == 0)
                 while (avcodec_receive_frame(ctx, fr) == 0) append(fr);
             av_packet_unref(pk);
             return true;
         }
-        avcodec_send_packet(ctx, nullptr);
-        while (avcodec_receive_frame(ctx, fr) == 0) append(fr);
-        {   // what the resampler still holds
+        if (ctx) {
+            avcodec_send_packet(ctx, nullptr);
+            while (avcodec_receive_frame(ctx, fr) == 0) append(fr);
+        }
+        if (swr) {   // what the resampler still holds
             const size_t at = buf.size();
             buf.resize(at + 8192 * 2);
             uint8_t* out[1] = {(uint8_t*)(buf.data() + at)};
@@ -93,27 +134,45 @@ std::string TrackDecoder::streamTitle() const {
 bool TrackDecoder::open(const std::string& path, int rate, std::string& err) {
     Impl& d = *p_;
     d.rate = rate;
+    static std::once_flag quiet;
+    std::call_once(quiet, [] { av_log_set_level(AV_LOG_ERROR); });   // FFmpeg's notes (HLS names every segment it opens) stay out of the console
     AVDictionary* opts = nullptr;
     if (path.find("://") != std::string::npos) {
         avformat_network_init();
         d.fmt = avformat_alloc_context();
         if (d.fmt && d.stop) d.fmt->interrupt_callback = {[](void* s) -> int { return static_cast<const std::atomic<bool>*>(s)->load() ? 1 : 0; }, (void*)d.stop};
         av_dict_set(&opts, "rw_timeout", "10000000", 0);   // 10 s of silence from the server ends the attempt
-        av_dict_set(&opts, "protocol_whitelist", "http,https,tcp,tls", 0);   // a web address never reads files
+        av_dict_set(&opts, "protocol_whitelist", "http,https,tcp,tls,crypto", 0);   // a web address never reads files (crypto: HLS AES-128 segments)
     }
     const int opened = avformat_open_input(&d.fmt, path.c_str(), nullptr, &opts);
     av_dict_free(&opts);
     if (opened < 0) { d.fmt = nullptr; err = "cannot open " + path; return false; }
     if (avformat_find_stream_info(d.fmt, nullptr) < 0) { err = "cannot read " + path; return false; }
-    d.si = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    const AVCodec* usable = nullptr;   // the best audio there is a decoder for (an HLS stream may offer AC-3 beside AAC)
+    d.si = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &usable, 0);
+#ifdef _WIN32
+    for (unsigned i = 0; d.si < 0 && i < d.fmt->nb_streams; i++)   // AAC has no FFmpeg decoder here: the system's
+        if (d.fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && d.fmt->streams[i]->codecpar->codec_id == AV_CODEC_ID_AAC) d.si = (int)i;
+#endif
+    if (d.si < 0) d.si = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);   // none decodable: the error below names it
     if (d.si < 0) { err = "no audio in " + path; return false; }
+    for (unsigned i = 0; i < d.fmt->nb_streams; i++) if ((int)i != d.si) d.fmt->streams[i]->discard = AVDISCARD_ALL;   // HLS then fetches only the audio rendition
     AVStream* st = d.fmt->streams[d.si];
-    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
-    d.ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
-    if (!d.ctx || avcodec_parameters_to_context(d.ctx, st->codecpar) < 0 || avcodec_open2(d.ctx, codec, nullptr) < 0) { err = "cannot decode " + path; return false; }
+    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);   // AAC: Apple's decoder (aac_at) in the macOS packages
     av_channel_layout_default(&d.outL, 2);
-    swr_alloc_set_opts2(&d.swr, &d.outL, AV_SAMPLE_FMT_FLT, rate, &d.ctx->ch_layout, d.ctx->sample_fmt, d.ctx->sample_rate, 0, nullptr);
-    if (!d.swr || swr_init(d.swr) < 0) { err = "cannot resample " + path; return false; }
+#ifdef _WIN32
+    if (!codec && st->codecpar->codec_id == AV_CODEC_ID_AAC) d.sysAac = true;   // the system's decoder, set up at the first packet
+    else
+#endif
+    {
+        d.ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
+        if (!d.ctx || avcodec_parameters_to_context(d.ctx, st->codecpar) < 0 || avcodec_open2(d.ctx, codec, nullptr) < 0) {
+            err = st->codecpar->codec_id == AV_CODEC_ID_AAC ? "AAC cannot be decoded on this system: " + path : "cannot decode " + path;
+            return false;
+        }
+        swr_alloc_set_opts2(&d.swr, &d.outL, AV_SAMPLE_FMT_FLT, rate, &d.ctx->ch_layout, d.ctx->sample_fmt, d.ctx->sample_rate, 0, nullptr);
+        if (!d.swr || swr_init(d.swr) < 0) { err = "cannot resample " + path; return false; }
+    }
     d.pk = av_packet_alloc();
     d.fr = av_frame_alloc();
     if (!d.pk || !d.fr) { err = "out of memory"; return false; }
