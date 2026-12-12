@@ -956,6 +956,12 @@ void drawKaalmTx(AppState& s) {
     if (savedAt < 0 || (now - savedAt >= 0.5 && !ImGui::IsMouseDown(ImGuiMouseButton_Left))) { savedAt = now; saveTxSettings(P); }
 }
 
-void saveKaalmTxNow(AppState& s) { saveTxSettings(panel(s)); }
+void closeKaalmTx(AppState& s) {
+    Panel& P = panel(s);
+    saveTxSettings(P);
+    // stop the broadcast before the static panel is torn down: its song feed is destroyed before the controller, and the generator thread
+    // still called it (a crash on quit while on air)
+    P.ctl.stop();
+}
 
 }  // namespace kaalapp

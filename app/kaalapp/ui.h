@@ -10,6 +10,6 @@ namespace kaalapp {
 void drawUi(AppState& s);
 void loadSettings(AppState& s);
 void saveSettingsNow(AppState& s);
-void saveKaalmTxNow(AppState& s);   // kaalm_tx_ui.cpp: the Transmit page's settings, if they changed   // writes the settings file if anything changed since the last save
+void closeKaalmTx(AppState& s);   // kaalm_tx_ui.cpp: saves the Transmit page and stops its broadcast (the app is closing)   // writes the settings file if anything changed since the last save
 
 }  // namespace kaalapp

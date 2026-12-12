@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
         if (last) break;
     }
     kaalapp::saveSettingsNow(app);
-    kaalapp::saveKaalmTxNow(app);   // a change made in the last half second before closing
+    kaalapp::closeKaalmTx(app);   // a change made in the last half second before closing
     app.tx.stop();
     rxPanelShutdown();
     gfxb->shutdown();

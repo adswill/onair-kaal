@@ -273,10 +273,12 @@ struct KaalmRx::Impl {
             if (held.size() > cap) held.erase(held.begin(), held.begin() + (long)(held.size() - cap));
             return;
         }
-        if (tap) {
+        std::function<void(const int16_t*, size_t)> t;
+        { std::lock_guard<std::mutex> lk(mu); t = tap; }   // setAudioTap() replaces it under mu from another thread
+        if (t) {
             std::vector<int16_t> m(a.size() / (size_t)ch);
             for (size_t i = 0; i < m.size(); i++) m[i] = (int16_t)std::lround(std::max(-1.f, std::min(1.f, a[i * (size_t)ch])) * 32767.f);
-            tap(m.data(), m.size());
+            t(m.data(), m.size());
         }
         if (firstAudio.load() < 0) { firstAudio = fedSec.load(); lockLog(v.profileName.c_str(), fedSec.load(), "first audio delivered"); }
         if (firstAudible.load() < 0 && peak > 0.02f) { firstAudible = fedSec.load(); lockLog(v.profileName.c_str(), fedSec.load(), "first audible audio delivered"); }
@@ -463,8 +465,9 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
         if (!m.eng->status().slots[s].data) continue;
         const auto msgs = m.eng->data((int)s);
         if (msgs.empty() || m.inactive.load()) continue;
-        std::lock_guard<std::mutex> lk(m.mu);
-        if (m.dataSink) for (const auto& d : msgs) m.dataSink((int)s, d);
+        KaalmRx::DataSink sink;
+        { std::lock_guard<std::mutex> lk(m.mu); sink = m.dataSink; }   // called without mu: a slow data client must not hold up view() and status()
+        if (sink) for (const auto& d : msgs) sink((int)s, d);
     }
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     const double dur = (double)n / m.inRate;
