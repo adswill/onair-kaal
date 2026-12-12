@@ -943,10 +943,19 @@ void drawKaalmTx(AppState& s) {
         if (ImGui::SmallButton("Set it up")) askedRadio = true;
     }
     k.sanitize();
-    P.ctl.setStationInfo(k.card().text());
     updateSendFile(P);
-    applyLive(s, P);
-    saveTxSettings(P);
+    // Copying every song list, building the station card and the settings text every frame cost CPU while on air: hand edits to the
+    // broadcast four times a second and save twice a second, never in the middle of a drag (and once more when the app closes).
+    static double appliedAt = -1, savedAt = -1;
+    const double now = ImGui::GetTime();
+    if (appliedAt < 0 || now - appliedAt >= 0.25) {
+        appliedAt = now;
+        P.ctl.setStationInfo(k.card().text());
+        applyLive(s, P);
+    }
+    if (savedAt < 0 || (now - savedAt >= 0.5 && !ImGui::IsMouseDown(ImGuiMouseButton_Left))) { savedAt = now; saveTxSettings(P); }
 }
+
+void saveKaalmTxNow(AppState& s) { saveTxSettings(panel(s)); }
 
 }  // namespace kaalapp

@@ -47,7 +47,8 @@ namespace {
 struct Ui {
     gfx::Backend* backend = nullptr;
     std::unique_ptr<gfx::Image> pic;
-    std::map<std::string, std::unique_ptr<gfx::Image>> thumbImages;   // small covers of Up next, by their bytes
+    std::map<uint64_t, std::unique_ptr<gfx::Image>> thumbImages;   // small covers of Up next, by a hash of their bytes
+    std::vector<std::pair<int, std::unique_ptr<gfx::Image>>> thumbOld;   // dropped covers: freed two frames later (a draw list may still use them)
     int picW = 0, picH = 0;
     uint64_t picSeq = ~0ull;
     int picIndex = -1;
@@ -73,10 +74,17 @@ ImTextureID thumbTexture(const std::vector<Thumb>& list, const std::string& titl
     Ui& u = U();
     const Thumb* t = thumbFor(list, title);
     if (!t || !u.backend) return ImTextureID(0);
-    const std::string key(t->jpeg.begin(), t->jpeg.end());
+    // keyed by a hash, not a copy of the JPEG made for every entry on every frame
+    uint64_t key = 1469598103934665603ull ^ t->jpeg.size();
+    for (uint8_t b : t->jpeg) key = (key ^ b) * 1099511628211ull;
+    const int frame = ImGui::GetFrameCount();
+    while (!u.thumbOld.empty() && u.thumbOld.front().first < frame - 2) u.thumbOld.erase(u.thumbOld.begin());
     auto it = u.thumbImages.find(key);
     if (it == u.thumbImages.end()) {
-        if (u.thumbImages.size() > 64) return ImTextureID(0);
+        if (u.thumbImages.size() >= 32) {   // a station that sends a cover per song: start over instead of showing none after 64 songs
+            for (auto& e : u.thumbImages) u.thumbOld.emplace_back(frame, std::move(e.second));
+            u.thumbImages.clear();
+        }
         int w = 0, h = 0, n = 0;
         unsigned char* px = stbi_load_from_memory(t->jpeg.data(), (int)t->jpeg.size(), &w, &h, &n, 4);
         if (!px) return ImTextureID(0);

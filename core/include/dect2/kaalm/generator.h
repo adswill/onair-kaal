@@ -51,7 +51,7 @@ public:
     void setSlotMetadata(int i, const StationMetadata& m) { slotMd_[i] = m; }
     // The song guide of one slot (guide.h): the tracks of this render with their start times, then the ones that follow. Not set: no guide.
     void setSlotGuide(int i, const GuideSchedule& g) { slotGuide_[i] = g; }
-    void setPictures(const std::vector<Picture>& p) { pics_ = p; }
+    void setPictures(const std::vector<Picture>& p) { pics_ = p; recs_.clear(); }
     // Letters shown on the waterfall (imprint.h), "" for none. Signals under 9 kHz wide never carry them.
     void setImprint(const std::string& text) { imprint_ = text; }
     // true: the codec's first bit stream even where the profile would use the shared-groups one: about 16x less encoding work for
@@ -83,6 +83,7 @@ private:
     std::map<int, StationMetadata> slotMd_;
     std::map<int, GuideSchedule> slotGuide_;
     std::vector<Picture> pics_;
+    std::vector<std::array<uint8_t, kPictureRecordBytes>> recs_;   // pictureRecords(pics_), cut once (it was cut and CRC'd again for every station in every superframe)
     std::string imprint_;
     uint32_t utc_ = 0;
     uint64_t sfBase_ = 0;   // superframes sent by the renders before the current one

@@ -38,6 +38,7 @@ std::string qualityText(const KaalmRxView& k) {
     return head;
 }
 constexpr double kHoldLost = 3.0;      // the shown receiver may be unlocked this long before the view says "Searching"
+constexpr double kViewEverySec = 0.2;  // the view is rebuilt at most this often (seconds of signal) while the same lane plays
 constexpr double kNeedLocked = 0.0;    // picked on the first CRC-good superframe (the receiver reports locked only after one); the hysteresis is for switching away
 constexpr double kBetterFor = 3.0;     // another receiver must be clearly better for this long to take over
 constexpr float kBetterDb = 3.f;
@@ -228,6 +229,8 @@ struct AutoReceiver::Impl {
     bool fmRetuned = false;
     mutable std::mutex mu;
     bool asyncWanted = false;
+    double pubAt = -1e9;   // stream time of the last published view
+    int pubKey = -100;     // which lane / receiver it showed
     struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; bool hold = false; };
     std::vector<std::unique_ptr<KaalmRx>> dead;   // released receivers, destroyed by the next feed() outside mu (a click must never wait for a receiver to stop)
     std::vector<Music> music;               // legacy first, then every width variant (receiver null while not a candidate)
@@ -564,6 +567,13 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     }
     m.updateVariants(dt);
     m.autoCentre();
+    {   // feed() runs hundreds of times a second: build the view (a deep copy of pictures, file, lyrics, guide) at most 5 times a second
+        // of signal, at once when the playing lane or receiver changes
+        const int key = m.fm.active ? -3 : m.am.active ? -2 : m.active * 2 + (m.lostFor <= kHoldLost ? 1 : 0);
+        if (key == m.pubKey && m.streamSec - m.pubAt < kViewEverySec && m.snap) return;
+        m.pubKey = key;
+        m.pubAt = m.streamSec;
+    }
     AutoView v;
     if (m.fm.active) m.fmView(v);
     else if (m.am.active) {

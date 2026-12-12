@@ -52,6 +52,7 @@ struct Rx {
     float zoom = 1.f;
     bool reconnect = false;   // the sample rate changed while connected
     bool autoTried = false;
+    bool addrLoaded = false;   // the server address was taken from the settings
     kaalapp::AutoReceiver* autoRx = nullptr;   // the decoder inside `in` when the single receiver is on
     kaalapp::AutoView view;
     std::shared_ptr<const kaalapp::AutoView> viewSnap;   // the snapshot `view` was copied from
@@ -159,6 +160,11 @@ void drawRxPanel(kaalapp::AppState& a) {
     // No limit here: the server (a real radio or a simulator) decides what it can tune.
     const double lo = 0.001, hi = 2000.0;
     if (r.backend && !r.wfReady) { r.wf.init(r.backend); r.wfReady = true; }
+    if (!r.addrLoaded) {   // the server used last time: nobody wants to type it again at every start
+        r.addrLoaded = true;
+        snprintf(r.host, sizeof r.host, "%s", rs.host.c_str());
+        r.port = rs.port;
+    }
     if (const char* ac = std::getenv("ONAIR_KAAL_RX_CONNECT"); ac && !r.in.connected() && !r.autoTried) {   // developer: connect at once to host:port (screenshots)
         r.autoTried = true;
         std::string h = ac; const size_t c = h.find(':');
@@ -192,6 +198,8 @@ void drawRxPanel(kaalapp::AppState& a) {
     ImGui::SameLine(); ImGui::SetNextItemWidth(70);
     ImGui::InputInt("##port", &r.port, 0, 0);
     ImGui::EndDisabled();
+    if (rs.host != r.host) rs.host = r.host;   // saved with the other settings
+    rs.port = r.port;
     ImGui::SameLine();
     if (busy) {
         ImGui::BeginDisabled();

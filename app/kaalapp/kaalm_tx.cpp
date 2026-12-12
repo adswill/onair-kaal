@@ -195,10 +195,18 @@ private:
 std::vector<float> pull(IAudioSource& s, size_t frames48, int ch) {
     const int sc = std::max(1, s.channels());
     const double ratio = s.sampleRate() > 0 ? s.sampleRate() / 48000.0 : 1.0;
+    std::vector<float> out(frames48 * ch);
+    if (ratio == 1.0) {   // every source runs at 48 kHz: take exactly the frames needed (the +2 below threw two away per segment, a tiny click)
+        std::vector<float> in(frames48 * sc, 0.f);
+        s.read(in.data(), frames48);
+        for (size_t t = 0; t < frames48; t++)
+            if (ch == 1) { float m = 0; for (int c = 0; c < sc; c++) m += in[t * sc + c]; out[t] = m / sc; }
+            else for (int c = 0; c < ch; c++) out[t * ch + c] = in[t * sc + std::min(c, sc - 1)];
+        return out;
+    }
     const size_t nIn = (size_t)std::ceil(frames48 * ratio) + 2;
     std::vector<float> in(nIn * sc, 0.f);
     s.read(in.data(), nIn);
-    std::vector<float> out(frames48 * ch);
     for (size_t t = 0; t < frames48; t++) {
         const double pos = t * ratio;
         const size_t i0 = std::min(nIn - 2, (size_t)pos);

@@ -85,7 +85,7 @@ void LiveAudioSource::beginLive() {
     primed_ = false;
     rs_.reset();
     resetCounters();
-    trim_ = 0; trimI_ = 0; rsDirty_ = true;
+    trim_ = 0; trimI_ = 0; sinceSteer_ = 0; rsDirty_ = true;
     onAir_ = true;
 }
 
@@ -136,9 +136,9 @@ void LiveAudioSource::process(float* st, size_t frames) {
 
 void LiveAudioSource::steerDrift() {
     const double rate = inRate_.load();
-    const double left = (double)ring_.size() / rate, err = left - kDriftTargetSec;
+    const double target = driftTarget_.load(), left = (double)ring_.size() / rate, err = left - target;
     if (err > kDriftSkipSec) {   // a stall left seconds behind: drop them once (counted) instead of sending late audio for the rest of the broadcast
-        const size_t drop = (size_t)((left - kDriftTargetSec) * rate);
+        const size_t drop = (size_t)((left - target) * rate);
         float f[2];
         for (size_t i = 0; i < drop; i++) ring_.pop(f, 1);
         overruns_ += drop;
@@ -170,7 +170,10 @@ size_t LiveAudioSource::read(float* x, size_t frames) {
         primed_ = false;
         rs_.reset();
     }
-    if (frames >= 24000) steerDrift();   // a segment-sized read (the transmitter takes 4.8 s at a time): the ring now holds the drift
+    // a segment-sized read (KAAL-M takes 4.8 s at a time): the ring now holds the drift. KAAL-AM / USB read 0.4 s pieces: steer once per
+    // segment's worth of them (before, their drift was never corrected and a fast sound card filled the ring in about 10 hours)
+    sinceSteer_ += frames;
+    if (frames >= 24000 || sinceSteer_ >= (size_t)(kKaalmLiveSegmentSeconds * 48000 * 0.95)) { steerDrift(); sinceSteer_ = 0; }
     process(x, frames);
     if (monitor_.load()) {
         if (!mon_) mon_ = std::make_unique<Mon>();

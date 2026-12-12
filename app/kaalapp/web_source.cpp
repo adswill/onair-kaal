@@ -8,6 +8,8 @@
 
 namespace kaalapp {
 
+constexpr double kWebAheadSec = kKaalmLiveSegmentSeconds + 1.0;   // what a web stream keeps ready
+
 std::string webAddress(std::string t) {
     while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) t.pop_back();
     while (!t.empty() && (t.front() == ' ' || t.front() == '\t')) t.erase(t.begin());
@@ -19,6 +21,7 @@ void WebStreamSource::start(const std::string& url) {
     stop();
     quit_ = false;
     setInputRate(48000);
+    setDriftTarget(kWebAheadSec - kKaalmLiveSegmentSeconds);
     { std::lock_guard<std::mutex> lk(mu_); status_ = "Connecting..."; title_.clear(); }
     th_ = std::thread([this, u = webAddress(url)] { run(u); });
 }
@@ -50,7 +53,7 @@ void WebStreamSource::run(std::string url) {
         while (!quit_) {
             // The transmitter waits for a whole live segment before it makes one, so keep that much and a little more ready; a server that
             // sends faster than it plays waits here. (At 0.8 s every segment waited out its timeout and went out almost silent.)
-            if (bufferSeconds() > kKaalmLiveSegmentSeconds + 1.0) { nap(20); continue; }
+            if (bufferSeconds() > kWebAheadSec) { nap(20); continue; }
             const int n = d.read(block.data(), 2400);
             if (n <= 0) break;
             push(block.data(), (size_t)n);

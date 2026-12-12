@@ -127,6 +127,9 @@ public:
     static constexpr double kDriftSkipSec = 1.5;     // more than this above the target (a stall of the link): jump back to the target at once
     static constexpr double kDriftMaxTrim = 0.005;   // at most 0.5 % faster or slower (8.6 cents: not heard)
     double driftTrim() const { return trim_; }       // tests: the current speed correction
+    // What should be left in the ring after a segment is read. A web stream keeps a segment and a second ready (a server that sends ahead
+    // waits at that level), so its target is that second: otherwise the steering would read the head start as a backlog and play 0.5 % fast.
+    void setDriftTarget(double sec) { driftTarget_.store(sec); }
     double liveDelaySeconds() const { return bufferSeconds() + kKaalmLiveSegmentSeconds + 1.2; }
     void resetCounters() { underruns_ = 0; silence_ = 0; overruns_ = 0; }
 
@@ -144,6 +147,8 @@ private:
     // backlog creeps up until the ring is full and drops audio for the rest of the broadcast (or runs dry the other way). The step is trimmed
     // by what is left in the ring after each segment-sized read (read thread only).
     double trim_ = 0, trimI_ = 0;
+    std::atomic<double> driftTarget_{kDriftTargetSec};
+    size_t sinceSteer_ = 0;   // frames read in small pieces (KAAL-AM / USB take 0.4 s at a time) since the drift was last steered
     void steerDrift();
     float gateGain_ = 1.f;
     std::thread cap_;

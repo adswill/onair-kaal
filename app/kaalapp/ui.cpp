@@ -142,10 +142,18 @@ void drawUi(AppState& s) {
     }
     s.startTab = -1;   // the tab asked for at the start is selected once
     ImGui::End();
+    // Turning the whole settings file into text and writing it every frame cost CPU and, while a slider was dragged, a disk write per frame:
+    // look twice a second, never in the middle of a drag, and once more when the app closes (saveSettingsNow).
+    static double checkedAt = -1;
+    const double t = ImGui::GetTime();
+    if (checkedAt < 0 || (t - checkedAt >= 0.5 && !ImGui::IsMouseDown(ImGuiMouseButton_Left))) { checkedAt = t; saveSettingsNow(s); }
+}
+
+void saveSettingsNow(AppState& s) {
     s.settings.sanitize();
     static std::string saved;
     const std::string now = s.settings.text();
-    if (now != saved) {   // save when something changed (the first frame writes the loaded settings back, which is harmless)
+    if (now != saved) {   // save when something changed (the first check only remembers the loaded settings)
         if (!saved.empty()) {
             std::error_code ec;
             std::filesystem::create_directories(configDir(), ec);

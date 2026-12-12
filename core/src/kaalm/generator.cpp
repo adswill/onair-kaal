@@ -238,7 +238,8 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     }
     const std::vector<size_t> recOff = st.rate ? sharedPictureOffsets(p_, st.budget) : st.layout.pictureRecOff;
     if (!recOff.empty() && !pics_.empty()) {
-        const auto recs = pictureRecords(pics_);
+        if (recs_.empty()) recs_ = pictureRecords(pics_);
+        const auto& recs = recs_;
         const size_t nrec = recOff.size();
         for (size_t i = 0; i < nrec; i++) {
             const auto& r = recs[(((size_t)gsf * (size_t)p_.slots + (size_t)slot) * nrec + i) % recs.size()];   // each station sends its own pieces
