@@ -54,9 +54,10 @@ struct OfdmConfig {
     // Both stay inside what the receiver never reads: its FFT window starts cpLen / 4 into the symbol and ends before the last cpLen * 3 / 4.
     int taperHead = 0, taperTail = 0;
     // Overlapped symbol joins (0 = off): each data symbol fades in over wolaLen samples of its prefix extended further back, added on top of the
-    // previous symbol's last wolaLen samples while that one fades out, so every join is a smooth cross-fade instead of a dip. Only the earlier
-    // symbol's tail carries it (keep wolaLen <= cpLen * 3 / 4); the frame's preamble keeps taperHead and its last symbol fades out over wolaLen.
+    // previous symbol's last wolaLen samples while that one fades out, so every join is a smooth cross-fade instead of a dip (keep wolaLen
+    // <= cpLen * 3 / 4); the frame's preamble keeps taperHead and its last symbol fades out over wolaLen.
     int wolaLen = 0;
+    int wolaHead = 0;   // and the cross-fade goes on wolaHead samples into the symbol's own prefix (keep it <= cpLen / 4, like taperHead)
     // Active constellation extension before the clip (0 = off): the outer points of the data cells move outward only, away from the decision
     // borders, where it lowers the peaks; pilots and the preamble keep their values. aceDb: target peak above the data RMS, aceCap: the
     // farthest an outer point moves, in times its own axis value.

@@ -44,15 +44,18 @@ void fft(std::vector<cf>& a, bool inverse) {
         if (i < j) std::swap(a[i], a[j]);
     }
     const std::vector<cf>& w = twiddles(n);
+    const float sg = inverse ? -1.f : 1.f;   // the inverse uses the conjugate twiddles
     for (size_t len = 2; len <= n; len <<= 1) {
         const size_t half = len / 2, step = n / len;
         for (size_t i = 0; i < n; i += len)
             for (size_t k = 0; k < half; k++) {
-                cf t = w[k * step];
-                if (inverse) t = std::conj(t);
-                const cf u = a[i + k], v = a[i + k + half] * t;
-                a[i + k] = u + v;
-                a[i + k + half] = u - v;
+                // written out: std::complex's operator* checks for infinities and NaN on every multiply
+                const float tr = w[k * step].real(), ti = sg * w[k * step].imag();
+                const float br = a[i + k + half].real(), bi = a[i + k + half].imag();
+                const float vr = br * tr - bi * ti, vi = br * ti + bi * tr;
+                const float ur = a[i + k].real(), ui = a[i + k].imag();
+                a[i + k] = cf(ur + vr, ui + vi);
+                a[i + k + half] = cf(ur - vr, ui - vi);
             }
     }
 }
@@ -227,6 +230,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     const int fb = L_.firstBin(), W = c.wolaLen;
     std::vector<float> out((size_t)(c.nSymbols + 1) * P);
     std::vector<cf> body(N), C, dx, d;
+    std::vector<float> carry((size_t)std::max(0, c.wolaHead));
     // outer constellation points (an axis value at the edge of the QAM grid), for the extension
     const int mh = bps / 2;
     const float amax = (float)((1 << mh) - 1) * qamNorm(mh) - 1e-4f;
@@ -250,36 +254,51 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
             // active constellation extension: the clipped-off part, projected on the allowed moves (outer points, outward), step chosen by the peak
             C.resize(N); dx.resize(N); d.resize(K);
             std::vector<cf> Xc(X[t]);
-            const float A = (float)std::sqrt(dataPow) * std::pow(10.f, c.aceDb / 20.f);
+            const float A = (float)std::sqrt(dataPow) * std::pow(10.f, c.aceDb / 20.f), A2 = A * A;
             for (int it = 0; it < c.aceIterations; it++) {
-                for (int n = 0; n < N; n++) { const float a = std::abs(body[n]); C[n] = a > A ? body[n] * (A / a - 1.f) : cf(0, 0); }
+                bool over = false;
+                for (int n = 0; n < N; n++) {
+                    const float q = std::norm(body[n]);
+                    if (q > A2) { C[n] = body[n] * (A / std::sqrt(q) - 1.f); over = true; } else C[n] = cf(0, 0);
+                }
+                if (!over) break;   // every peak is under the target: nothing more to move
                 fft(C, false);
                 std::fill(dx.begin(), dx.end(), cf(0, 0));
+                bool any = false;
                 for (int k = 0; k < K; k++) {
                     d[k] = cf(0, 0);
                     if (!outer[t][k]) continue;
                     const cf v = C[fb + k] / (float)N, x0 = X[t][k];
                     d[k] = cf((outer[t][k] & 1) && v.real() * x0.real() > 0 ? v.real() : 0.f, (outer[t][k] & 2) && v.imag() * x0.imag() > 0 ? v.imag() : 0.f);
                     dx[fb + k] = d[k];
+                    any = any || d[k] != cf(0, 0);
                 }
+                if (!any) break;    // no allowed move left: later passes would repeat this one
                 fft(dx, true);
+                float pk[4] = {0, 0, 0, 0};
+                const float mus[4] = {0.5f, 1.f, 2.f, 4.f};
+                for (int n = 0; n < N; n++)
+                    for (int m = 0; m < 4; m++) pk[m] = std::max(pk[m], std::norm(body[n] + mus[m] * dx[n]));
                 float best = 0, bestPk = 1e30f;
-                for (float mu : {0.5f, 1.f, 2.f, 4.f}) {
-                    float pk = 0;
-                    for (int n = 0; n < N; n++) pk = std::max(pk, std::norm(body[n] + mu * dx[n]));
-                    if (pk < bestPk) { bestPk = pk; best = mu; }
-                }
+                for (int m = 0; m < 4; m++) if (pk[m] < bestPk) { bestPk = pk[m]; best = mus[m]; }
+                // the new symbol is body + best dx, plus the transform of what the cap took back (usually nothing)
+                for (int n = 0; n < N; n++) body[n] += best * dx[n];
+                bool capped = false;
+                std::fill(C.begin(), C.end(), cf(0, 0));
                 for (int k = 0; k < K; k++) {
                     if (!outer[t][k]) continue;
-                    cf nx = Xc[k] + best * d[k];
+                    const cf want = Xc[k] + best * d[k];
+                    cf nx = want;
                     const cf x0 = X[t][k];
                     if (std::fabs(nx.real()) > c.aceCap * std::fabs(x0.real())) nx.real(std::copysign(c.aceCap * std::fabs(x0.real()), x0.real()));
                     if (std::fabs(nx.imag()) > c.aceCap * std::fabs(x0.imag())) nx.imag(std::copysign(c.aceCap * std::fabs(x0.imag()), x0.imag()));
                     Xc[k] = nx;
+                    if (nx != want) { C[fb + k] = nx - want; capped = true; }
                 }
-                std::fill(body.begin(), body.end(), cf(0, 0));
-                for (int k = 0; k < K; k++) body[fb + k] = Xc[k];
-                fft(body, true);
+                if (capped) {
+                    fft(C, true);
+                    for (int n = 0; n < N; n++) body[n] += C[n];
+                }
             }
         }
         if (c.clipRatioDb > 0) {
@@ -290,10 +309,13 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
                 const float ratioDb = t == 0 && c.preambleBoost > 1.f ? c.clipRatioDb - 2.f : c.clipRatioDb;
                 const float amp = t == 0 && c.preambleAbsClip ? (float)std::sqrt(dataPow) * std::pow(10.f, c.clipRatioDb / 20.f)
                                                               : (float)std::sqrt(e / N) * std::pow(10.f, ratioDb / 20.f);
+                const float amp2 = amp * amp;
+                bool clipped = false;
                 for (cf& v : body) {
-                    const float m = std::abs(v);
-                    if (m > amp) v *= amp / m;
+                    const float q = std::norm(v);
+                    if (q > amp2) { v *= amp / std::sqrt(q); clipped = true; }
                 }
+                if (!clipped) break;   // nothing over the level: the in-band filter would give the same symbol back
                 fft(body, false);
                 for (int b = 0; b < N; b++)
                     if (b < L_.firstBin() || b >= L_.firstBin() + K || L_.isEmpty(b - L_.firstBin())) body[b] = cf(0, 0); else body[b] /= (float)N;
@@ -304,10 +326,26 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
         for (int i = 0; i < c.cpLen; i++) o[i] = body[N - c.cpLen + i].real() * scale;
         for (int i = 0; i < N; i++) o[c.cpLen + i] = body[i].real() * scale;
         if (W > 0) {
+            // cross-fade over [-W, Wh) around each data symbol's start: the symbol's prefix extended back by W samples fades in on top of the
+            // previous symbol, whose fade out continues cyclically (carry) over the first Wh samples of this one
+            const int Wh = c.wolaHead, Wx = W + Wh;
             if (t == 0) for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
-            for (int i = 0; i < W; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)W);
-            if (t > 0)   // fade in over the prefix extended back by W samples, on top of the previous symbol's fade out
-                for (int i = 0; i < W; i++) o[i - W] += body[N - c.cpLen - W + i].real() * scale * taperGain((i + 0.5f) / (float)W);
+            else
+                for (int i = 0; i < Wx; i++) {
+                    const int j = i - W;
+                    const float g = taperGain((i + 0.5f) / (float)Wx);
+                    if (j < 0) o[j] += body[N - c.cpLen + j].real() * scale * g;
+                    else o[j] = o[j] * g + carry[j];
+                }
+            if (t < c.nSymbols) {
+                for (int i = 0; i < Wx; i++) {
+                    const int j = P - W + i;
+                    const float g = taperGain((Wx - i - 0.5f) / (float)Wx);
+                    if (j < P) o[j] *= g; else carry[j - P] = body[j - P].real() * scale * g;   // sample P + m of this symbol is body[m]
+                }
+            } else {   // the frame's last symbol fades out inside its own tail
+                for (int i = 0; i < W; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)W);
+            }
         } else {
             for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
             for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);

@@ -377,12 +377,13 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     c.stripes = false;   // 1.5: the two empty stripes of 1.2 to 1.4 now carry data, so the signal is a little narrower
     c.taperHead = c.cpLen * 3 / 16;   // 48 of the 64 samples before the receiver's window
     c.taperTail = c.cpLen * 5 / 8;    // 160 of the 192 samples after it
-    // 1.9: data symbols join by an overlapped cross-fade over the same tail samples (the head stays clean), and the outer constellation points
+    // 1.9: data symbols join by an overlapped cross-fade across the start of each symbol, outside the receiver's window, and the outer constellation points
     // move outward to lower the peaks; QPSK and 16-QAM, which have the margin, are clipped 1 dB harder. The receiver needs no change.
-    c.wolaLen = c.taperTail;
-    c.aceIterations = 12;
+    c.wolaLen = c.cpLen * 3 / 8;   // 96 of the 192 samples after the window (a longer one cost the 192 kbit/s service its clean-channel MER)
+    c.wolaHead = c.cpLen / 8;      // 32 of the 64 before it
+    c.aceIterations = 6;
     c.preambleAbsClip = true;
-    if (c.bitsPerCell <= 4) { c.clipRatioDb = 5.5f; c.clipIterations = 6; }
+    if (c.bitsPerCell <= 4) { c.clipRatioDb = 5.5f; c.clipIterations = 4; }
     return c;
 }
 

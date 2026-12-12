@@ -3,8 +3,8 @@
 
 // KAAL-M sender peaks and shoulders (1.9): the generator's signal has lower peaks (active constellation extension, QPSK / 16-QAM clipped
 // 1 dB harder) and lower shoulders (overlapped symbol joins) than 1.8 sent, and today's receiver, which is 1.8's, still decodes every
-// superframe. Limits from tests/kaalm/kaalm_papr_bench.cpp (1.8 -> 1.9): PAPR at 99.9 % 7.64 -> 6.74 dB (72 kbit/s strong),
-// 7.65 -> 5.66 dB (32 kbit/s weak); worst shoulder 3..6 % outside the band 35.7 -> 45.3 and 35.6 -> 47.5 dBc.
+// superframe. Limits from tests/kaalm/kaalm_papr_bench.cpp (1.8 -> 1.9): PAPR at 99.9 % 7.64 -> 6.76 dB (72 kbit/s strong),
+// 7.65 -> 5.74 dB (32 kbit/s weak); worst shoulder 3..6 % outside the band 35.7 -> 43.4 and 35.6 -> 43.1 dBc.
 #include "dect2/kaalm/generator.h"
 #include "dect2/kaalm/receiver.h"
 #include "hf_channel.h"

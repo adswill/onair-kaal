@@ -35,6 +35,7 @@ struct Method {
     float aceDb = 4.f;       // ACE target peak above RMS
     float aceCap = 2.f;      // outer points move out to at most this times their axis value
     int wola = 0;            // overlapped symbol joins of this many samples (0 = today's taper)
+    int wolaHead = 0;        // and this many into the symbol's own prefix
 };
 
 struct Sig {
@@ -87,6 +88,7 @@ static std::vector<float> modulate(const Sig& s, const Method& m) {
     const float scale = c.outRms / std::sqrt(0.5f * (float)K);
     std::vector<float> out;
     std::vector<cf> body(N), dx(N), C(N);
+    std::vector<float> carry((size_t)std::max(1, m.wolaHead));
     for (int f = 0; f < s.frames; f++) {
         const auto& X = s.X[f];
         double dataPow = 0;   // nominal sum |X|^2 of a data symbol (= body RMS^2)
@@ -154,11 +156,22 @@ static std::vector<float> modulate(const Sig& s, const Method& m) {
             float* o = &out[o0 + (size_t)t * P];
             for (int i = 0; i < c.cpLen; i++) o[i] = body[N - c.cpLen + i].real() * scale;
             for (int i = 0; i < N; i++) o[c.cpLen + i] = body[i].real() * scale;
-            const int W = m.wola;
+            const int W = m.wola, Wh = m.wolaHead, Wx = W + Wh;   // as the generator: cross-fade over [-W, Wh) around each data symbol's start
             if (W > 0) {
                 if (t == 0) for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
-                for (int i = 0; i < W; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)W);
-                if (t > 0) for (int i = 0; i < W; i++) o[i - W] += body[N - c.cpLen - W + i].real() * scale * taperGain((i + 0.5f) / (float)W);
+                else
+                    for (int i = 0; i < Wx; i++) {
+                        const int j = i - W;
+                        const float g = taperGain((i + 0.5f) / (float)Wx);
+                        if (j < 0) o[j] += body[N - c.cpLen + j].real() * scale * g; else o[j] = o[j] * g + carry[j];
+                    }
+                if (t < c.nSymbols)
+                    for (int i = 0; i < Wx; i++) {
+                        const int j = P - W + i;
+                        const float g = taperGain((Wx - i - 0.5f) / (float)Wx);
+                        if (j < P) o[j] *= g; else carry[j - P] = body[j - P].real() * scale * g;
+                    }
+                else for (int i = 0; i < W; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)W);
             } else {
                 for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
                 for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
@@ -343,15 +356,15 @@ int main() {
         const OfdmLayout L(s.oc);
         const int cp = s.oc.cpLen;
         const bool low = s.oc.bitsPerCell <= 4;   // QPSK / 16-QAM: ACE + the 5.5 dB clip
-        auto ace = [&](const char* nm, int wola) { Method m{nm}; m.aceIters = 12; m.preAbs = true; m.wola = wola; if (low) { m.clipDb = 5.5f; m.iters = 6; } return m; };
+        auto ace = [&](const char* nm, int wola) { Method m{nm}; m.aceIters = 6; m.preAbs = true; m.wola = wola; m.wolaHead = cp / 8; if (low) { m.clipDb = 5.5f; m.iters = 4; } return m; };
         std::vector<Method> ms;
         { Method m{"none"}; m.clip = false; ms.push_back(m); }
         ms.push_back(Method{"today"});
         ms.push_back(ace("ace", 0));
-        { Method m{"wola5/8"}; m.wola = cp * 5 / 8; ms.push_back(m); }
-        { Method m{"wola3/4"}; m.wola = cp * 3 / 4; ms.push_back(m); }
-        ms.push_back(ace("ace+wola5/8", cp * 5 / 8));   // what the generator sends
-        ms.push_back(ace("ace+wola3/4", cp * 3 / 4));
+        { Method m{"wola3/8"}; m.wola = cp * 3 / 8; m.wolaHead = cp / 8; ms.push_back(m); }
+        { Method m{"wola5/8"}; m.wola = cp * 5 / 8; m.wolaHead = cp / 8; ms.push_back(m); }
+        ms.push_back(ace("ace+wola3/8", cp * 3 / 8));   // what the generator sends
+        ms.push_back(ace("ace+wola5/8", cp * 5 / 8));
         // threshold of today's signal (no amplifier): lowest band SNR (0.5 dB steps) at which every level of every superframe decodes
         const std::vector<float> today = modulate(s, ms[1]);
         const std::vector<float> cur = modulate(s, ms[5]);
