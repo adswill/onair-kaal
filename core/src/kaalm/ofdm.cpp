@@ -224,22 +224,72 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     for (size_t j = 0; j < cells.size(); j++) X[cells[j].sym + 1][cells[j].car] = qamMap(&bits[j * bps], bps);
 
     const float scale = c.outRms / std::sqrt(0.5f * (float)K);
+    const int fb = L_.firstBin(), W = c.wolaLen;
     std::vector<float> out((size_t)(c.nSymbols + 1) * P);
-    std::vector<cf> body(N);
+    std::vector<cf> body(N), C, dx, d;
+    // outer constellation points (an axis value at the edge of the QAM grid), for the extension
+    const int mh = bps / 2;
+    const float amax = (float)((1 << mh) - 1) * qamNorm(mh) - 1e-4f;
+    std::vector<std::vector<uint8_t>> outer;
+    if (c.aceIterations > 0) {
+        outer.assign(c.nSymbols + 1, std::vector<uint8_t>(K, 0));
+        for (const auto& cl : cells)
+            outer[cl.sym + 1][cl.car] = (uint8_t)((std::fabs(X[cl.sym + 1][cl.car].real()) > amax ? 1 : 0) | (std::fabs(X[cl.sym + 1][cl.car].imag()) > amax ? 2 : 0));
+    }
     if (gain)
         for (int t = 0; t <= c.nSymbols; t++)
             for (int k = 0; k < K; k++) X[t][k] *= gain(t, k);
+    double dataPow = 0;   // mean sum |X|^2 of a data symbol (the body's mean power times N)
+    for (int t = 1; t <= c.nSymbols; t++) for (int k = 0; k < K; k++) dataPow += std::norm(X[t][k]);
+    dataPow /= std::max(1, c.nSymbols);
     for (int t = 0; t <= c.nSymbols; t++) {
         std::fill(body.begin(), body.end(), cf(0, 0));
-        for (int k = 0; k < K; k++) body[L_.firstBin() + k] = X[t][k];
+        for (int k = 0; k < K; k++) body[fb + k] = X[t][k];
         fft(body, true);   // z[n] = sum X_k exp(+j 2 pi bin n / N)
+        if (c.aceIterations > 0 && t > 0) {
+            // active constellation extension: the clipped-off part, projected on the allowed moves (outer points, outward), step chosen by the peak
+            C.resize(N); dx.resize(N); d.resize(K);
+            std::vector<cf> Xc(X[t]);
+            const float A = (float)std::sqrt(dataPow) * std::pow(10.f, c.aceDb / 20.f);
+            for (int it = 0; it < c.aceIterations; it++) {
+                for (int n = 0; n < N; n++) { const float a = std::abs(body[n]); C[n] = a > A ? body[n] * (A / a - 1.f) : cf(0, 0); }
+                fft(C, false);
+                std::fill(dx.begin(), dx.end(), cf(0, 0));
+                for (int k = 0; k < K; k++) {
+                    d[k] = cf(0, 0);
+                    if (!outer[t][k]) continue;
+                    const cf v = C[fb + k] / (float)N, x0 = X[t][k];
+                    d[k] = cf((outer[t][k] & 1) && v.real() * x0.real() > 0 ? v.real() : 0.f, (outer[t][k] & 2) && v.imag() * x0.imag() > 0 ? v.imag() : 0.f);
+                    dx[fb + k] = d[k];
+                }
+                fft(dx, true);
+                float best = 0, bestPk = 1e30f;
+                for (float mu : {0.5f, 1.f, 2.f, 4.f}) {
+                    float pk = 0;
+                    for (int n = 0; n < N; n++) pk = std::max(pk, std::norm(body[n] + mu * dx[n]));
+                    if (pk < bestPk) { bestPk = pk; best = mu; }
+                }
+                for (int k = 0; k < K; k++) {
+                    if (!outer[t][k]) continue;
+                    cf nx = Xc[k] + best * d[k];
+                    const cf x0 = X[t][k];
+                    if (std::fabs(nx.real()) > c.aceCap * std::fabs(x0.real())) nx.real(std::copysign(c.aceCap * std::fabs(x0.real()), x0.real()));
+                    if (std::fabs(nx.imag()) > c.aceCap * std::fabs(x0.imag())) nx.imag(std::copysign(c.aceCap * std::fabs(x0.imag()), x0.imag()));
+                    Xc[k] = nx;
+                }
+                std::fill(body.begin(), body.end(), cf(0, 0));
+                for (int k = 0; k < K; k++) body[fb + k] = Xc[k];
+                fft(body, true);
+            }
+        }
         if (c.clipRatioDb > 0) {
             for (int it = 0; it < c.clipIterations; it++) {
                 double e = 0;
                 for (const cf& v : body) e += std::norm(v);
                 // the boosted preamble is clipped harder, so its peaks stay near those of the data
                 const float ratioDb = t == 0 && c.preambleBoost > 1.f ? c.clipRatioDb - 2.f : c.clipRatioDb;
-                const float amp = (float)std::sqrt(e / N) * std::pow(10.f, ratioDb / 20.f);
+                const float amp = t == 0 && c.preambleAbsClip ? (float)std::sqrt(dataPow) * std::pow(10.f, c.clipRatioDb / 20.f)
+                                                              : (float)std::sqrt(e / N) * std::pow(10.f, ratioDb / 20.f);
                 for (cf& v : body) {
                     const float m = std::abs(v);
                     if (m > amp) v *= amp / m;
@@ -253,8 +303,15 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
         float* o = &out[(size_t)t * P];
         for (int i = 0; i < c.cpLen; i++) o[i] = body[N - c.cpLen + i].real() * scale;
         for (int i = 0; i < N; i++) o[c.cpLen + i] = body[i].real() * scale;
-        for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
-        for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
+        if (W > 0) {
+            if (t == 0) for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
+            for (int i = 0; i < W; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)W);
+            if (t > 0)   // fade in over the prefix extended back by W samples, on top of the previous symbol's fade out
+                for (int i = 0; i < W; i++) o[i - W] += body[N - c.cpLen - W + i].real() * scale * taperGain((i + 0.5f) / (float)W);
+        } else {
+            for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
+            for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
+        }
     }
     return out;
 }

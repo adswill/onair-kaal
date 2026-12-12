@@ -34,6 +34,7 @@ struct Method {
     int aceIters = 0;        // active constellation extension iterations before the clip (0 = none)
     float aceDb = 4.f;       // ACE target peak above RMS
     float aceCap = 2.f;      // outer points move out to at most this times their axis value
+    int wola = 0;            // overlapped symbol joins of this many samples (0 = today's taper)
 };
 
 struct Sig {
@@ -153,8 +154,15 @@ static std::vector<float> modulate(const Sig& s, const Method& m) {
             float* o = &out[o0 + (size_t)t * P];
             for (int i = 0; i < c.cpLen; i++) o[i] = body[N - c.cpLen + i].real() * scale;
             for (int i = 0; i < N; i++) o[c.cpLen + i] = body[i].real() * scale;
-            for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
-            for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
+            const int W = m.wola;
+            if (W > 0) {
+                if (t == 0) for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
+                for (int i = 0; i < W; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)W);
+                if (t > 0) for (int i = 0; i < W; i++) o[i - W] += body[N - c.cpLen - W + i].real() * scale * taperGain((i + 0.5f) / (float)W);
+            } else {
+                for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
+                for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
+            }
         }
     }
     return out;
@@ -328,23 +336,27 @@ static double lossDb(double snrTh, double merDb) {   // threshold loss of an add
 int main() {
     const bool quick = std::getenv("KAALM_PAPR_QUICK") != nullptr;
     const std::vector<ProfileId> ids = {ProfileId::Layered2x24, widthProfileId(1, 0, SignalVariant::Strong), widthProfileId(1, 1, SignalVariant::Weak), ProfileId::Audio1x8};
-    std::vector<Method> ms;
-    { Method m{"none"}; m.clip = false; ms.push_back(m); }
-    ms.push_back(Method{"today"});
-    { Method m{"today+pre"}; m.preAbs = true; ms.push_back(m); }
-    { Method m{"clip5.5x6"}; m.clipDb = 5.5f; m.iters = 6; m.preAbs = true; ms.push_back(m); }
-    { Method m{"clip4.5x8"}; m.clipDb = 4.5f; m.iters = 8; m.preAbs = true; ms.push_back(m); }
-    { Method m{"ace+clip6.5"}; m.aceIters = 12; m.preAbs = true; ms.push_back(m); }
-    { Method m{"ace+clip5.5"}; m.aceIters = 12; m.clipDb = 5.5f; m.iters = 6; m.preAbs = true; ms.push_back(m); }
     const int U = 4, SF = quick ? 3 : 6;
     for (ProfileId id : ids) {
         std::vector<float> gen;
         const Sig s = buildSig(id, SF, &gen);
         const OfdmLayout L(s.oc);
+        const int cp = s.oc.cpLen;
+        const bool low = s.oc.bitsPerCell <= 4;   // QPSK / 16-QAM: ACE + the 5.5 dB clip
+        auto ace = [&](const char* nm, int wola) { Method m{nm}; m.aceIters = 12; m.preAbs = true; m.wola = wola; if (low) { m.clipDb = 5.5f; m.iters = 6; } return m; };
+        std::vector<Method> ms;
+        { Method m{"none"}; m.clip = false; ms.push_back(m); }
+        ms.push_back(Method{"today"});
+        ms.push_back(ace("ace", 0));
+        { Method m{"wola5/8"}; m.wola = cp * 5 / 8; ms.push_back(m); }
+        { Method m{"wola3/4"}; m.wola = cp * 3 / 4; ms.push_back(m); }
+        ms.push_back(ace("ace+wola5/8", cp * 5 / 8));   // what the generator sends
+        ms.push_back(ace("ace+wola3/4", cp * 3 / 4));
         // threshold of today's signal (no amplifier): lowest band SNR (0.5 dB steps) at which every level of every superframe decodes
         const std::vector<float> today = modulate(s, ms[1]);
+        const std::vector<float> cur = modulate(s, ms[5]);
         double maxd = 0;
-        for (size_t i = 0; i < gen.size(); i++) maxd = std::max(maxd, (double)std::fabs(gen[i] - today[i]));
+        for (size_t i = 0; i < gen.size(); i++) maxd = std::max(maxd, (double)std::fabs(gen[i] - cur[i]));
         double th = s.p->fullThresholdDb > 0 ? s.p->fullThresholdDb + 3.5 : 15;
         if (!quick) {
             int b, f;
