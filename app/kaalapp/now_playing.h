@@ -108,11 +108,15 @@ public:
     // A song path whose cover is the current song's picture ("<dir>/np<n>.song" with "<dir>/np<n>.jpg" beside it), or "" without one.
     std::string coverSong() const;
 private:
-    void run();
-    void stopThread();
+    void run(uint64_t gen);
+    void startThread();   // under mu_
     std::shared_ptr<ApiSong> song_;
     std::string coverDir_;
-    std::thread th_;
+    // A change of source never waits for the old reader on the window thread (a curl in flight took up to 75 s): the old thread is
+    // told by gen_ that it is out of date, finishes on its own and is joined later.
+    struct Reader { std::thread th; std::shared_ptr<std::atomic<bool>> done; };
+    std::vector<Reader> readers_;   // guarded by mu_; the last one is current
+    uint64_t gen_ = 0;              // guarded by mu_
     mutable std::mutex mu_;
     std::condition_variable cv_;
     bool quit_ = false;

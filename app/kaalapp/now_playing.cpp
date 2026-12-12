@@ -572,22 +572,30 @@ void SpotifyLogin::run(std::string clientId, std::string verifier, std::string s
 
 NowPlayingFeed::NowPlayingFeed(std::shared_ptr<ApiSong> song, std::string coverDir) : song_(std::move(song)), coverDir_(std::move(coverDir)) {}
 
-NowPlayingFeed::~NowPlayingFeed() { stopThread(); }
-
-void NowPlayingFeed::stopThread() {
-    { std::lock_guard<std::mutex> l(mu_); quit_ = true; }
+NowPlayingFeed::~NowPlayingFeed() {
+    std::vector<Reader> rs;
+    { std::lock_guard<std::mutex> l(mu_); quit_ = true; rs.swap(readers_); }
     cv_.notify_all();
-    if (th_.joinable()) th_.join();
-    quit_ = false;
+    for (auto& r : rs) if (r.th.joinable()) r.th.join();
+}
+
+void NowPlayingFeed::startThread() {
+    // join the old readers that have finished; the rest end on their own (they see gen_ moved on)
+    for (auto it = readers_.begin(); it != readers_.end();) {
+        if (*it->done) { if (it->th.joinable()) it->th.join(); it = readers_.erase(it); } else ++it;
+    }
+    if (src_ == SongInfoSource::Off) return;
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    const uint64_t g = gen_;
+    readers_.push_back({std::thread([this, g, done] { run(g); *done = true; }), done});
 }
 
 void NowPlayingFeed::configure(SongInfoSource src, const std::string& clientId, const std::string& refreshToken) {
-    {
-        std::lock_guard<std::mutex> l(mu_);
-        if (src == src_ && clientId == clientId_ && refreshToken == tokens_.refresh && (th_.joinable() || src == SongInfoSource::Off)) return;
-    }
-    stopThread();
     std::lock_guard<std::mutex> l(mu_);
+    const bool running = !readers_.empty() && !*readers_.back().done;
+    if (src == src_ && clientId == clientId_ && refreshToken == tokens_.refresh && (running || src == SongInfoSource::Off)) return;
+    gen_++;   // the reader in flight is now out of date: it writes nothing more and stops
+    cv_.notify_all();
     src_ = src;
     clientId_ = clientId;
     if (refreshToken != tokens_.refresh) tokens_ = SpotifyTokens{};
@@ -597,34 +605,37 @@ void NowPlayingFeed::configure(SongInfoSource src, const std::string& clientId, 
     st_.refreshToken = refreshToken;
     if (setSong_) { song_->set("", 0, 0, {}); setSong_ = false; }
     cover_.clear(); artUrl_.clear();
-    if (src != SongInfoSource::Off) th_ = std::thread(&NowPlayingFeed::run, this);
+    startThread();
 }
 
 NowPlayingFeed::Status NowPlayingFeed::status() const { std::lock_guard<std::mutex> l(mu_); return st_; }
 std::string NowPlayingFeed::coverSong() const { std::lock_guard<std::mutex> l(mu_); return cover_; }
 
-void NowPlayingFeed::run() {
+void NowPlayingFeed::run(uint64_t gen) {
     for (;;) {
         SongInfoSource src;
         std::string clientId;
         SpotifyTokens tok;
         {
             std::lock_guard<std::mutex> l(mu_);
-            if (quit_) return;
+            if (quit_ || gen != gen_) return;
             src = src_; clientId = clientId_; tok = tokens_;
         }
         std::string why;
         const NowPlaying n = src == SongInfoSource::Spotify ? readSpotify(clientId, tok, why) : readThisComputer(why);
         // a new cover: fetched beside a song path of its own, so the transmitter sees a new song and sends the new picture
-        std::string cover;
+        std::string cover, artNow;
+        int k = 0;
         {
             std::lock_guard<std::mutex> l(mu_);
+            if (quit_ || gen != gen_) return;
             cover = n.artUrl == artUrl_ ? cover_ : std::string();
+            artNow = artUrl_;
+            k = coverN_ + 1;
         }
-        if (n.found && !n.artUrl.empty() && n.artUrl != artUrl_) {
+        if (n.found && !n.artUrl.empty() && n.artUrl != artNow) {
             std::error_code ec;
             std::filesystem::create_directories(fsPath(coverDir_), ec);
-            const int k = coverN_ + 1;
             const std::string base = coverDir_ + "/np" + std::to_string(k);
             bool ok = false;
             // curl runs through a shell: inside double quotes it still expands $(...) and `...`, and a web page sets its own artwork
@@ -639,6 +650,8 @@ void NowPlayingFeed::run() {
                 ok = !ec;
             }
             if (ok) {
+                std::lock_guard<std::mutex> l(mu_);
+                if (gen != gen_) { std::filesystem::remove(fsPath(base + ".jpg"), ec); return; }
                 std::filesystem::remove(fsPath(coverDir_ + "/np" + std::to_string(coverN_) + ".jpg"), ec);
                 coverN_ = k;
                 cover = base + ".song";
@@ -646,7 +659,7 @@ void NowPlayingFeed::run() {
         }
         {
             std::lock_guard<std::mutex> l(mu_);
-            if (quit_) return;
+            if (quit_ || gen != gen_) return;
             if (src == SongInfoSource::Spotify && !tok.refresh.empty()) { tokens_ = tok; st_.refreshToken = tok.refresh; }
             st_.now = n;
             st_.why = why;
@@ -667,8 +680,8 @@ void NowPlayingFeed::run() {
 #else
         const int wait = src == SongInfoSource::Spotify ? 5 : 3;
 #endif
-        cv_.wait_for(l, std::chrono::seconds(wait), [&] { return quit_; });
-        if (quit_) return;
+        cv_.wait_for(l, std::chrono::seconds(wait), [&] { return quit_ || gen != gen_; });
+        if (quit_ || gen != gen_) return;
     }
 }
 
