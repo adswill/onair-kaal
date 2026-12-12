@@ -52,11 +52,11 @@ struct KaalmSlotConfig {
     std::function<dect2::kaalm::GuideSchedule()> guideFn;   // when set, asked once per segment right after the pull for this slot's song guide (PlaylistSource::guideSchedule)
 };
 
-// What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), or KAAL-FM (kaal_fm.h): FM stereo
-// with RDS any FM radio plays, and two small KAAL-M stations beside it
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3 };
+// What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
+// with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4 };
 struct KaalmTxConfig {
-    TxKind kind = TxKind::KaalM;            // KaalAm / Usb: service A's sound only (stereo), at 48 kHz; the KAAL-M fields below are not used
+    TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
                                             // block), each a KAAL-M station of kKaalFmSideProfile; a slot without a source has its block off
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
