@@ -33,7 +33,7 @@ const SpeedParams kParams[4] = {
     {"Very weak", 45.0, 0.15f, 1.85f, 0, 8, 96, 1.00, 0x4B48A001u},
     {"Weak", 70.0, 0.70f, 1.30f, 2, 6, 96, 0.50, 0x4B48A002u},
     {"Normal", 110.0, 0.70f, 1.30f, 4, 12, 256, 0.75, 0x4B48A003u},
-    {"Fast", 150.0, 0.70f, 1.30f, 6, 18, 256, 0.90, 0x4B48A004u},
+    {"Fast", 150.0, 0.70f, 1.30f, 4, 16, 256, 0.90, 0x4B48A004u},
 };
 
 constexpr int kPatternPeriod = 8192;   // on/off pattern repeats after this many data slots

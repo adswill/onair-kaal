@@ -18,7 +18,9 @@ static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { std::printf("FAIL: " __VA_ARGS__); std::printf("\n"); fails++; } } while (0)
 
 namespace {
-const double kTarget[4] = {-12, -3, 8, 18};
+// Fixed points (dB SNR in 2500 Hz): [speed][0 = AWGN, 1 = ITU moderate].
+const double kFixed[4][2] = {{-12, -6}, {-3, 3}, {8, 14}, {12, 20}};
+const double kTarget[4] = {kFixed[0][0], kFixed[1][0], kFixed[2][0], kFixed[3][0]};
 const char* kChanName[3] = {"AWGN", "moderate", "poor"};
 khf_test::Fading chan(int c) { return c == 0 ? khf_test::Fading{} : c == 1 ? khf_test::moderate() : khf_test::poor(); }
 
@@ -79,11 +81,20 @@ int main() {
         std::printf("probe %s %s %+.1f dB: %d/%d\n", params((Speed)si).name, kChanName[c], snr, r.ok, r.sent);
         return 0;
     }
+    // net rate: payload bits per second of a long burst (V included)
+    for (int si = 0; si < 4; si++) {
+        const Speed s = (Speed)si;
+        const int nf = 40;
+        std::vector<uint8_t> data((size_t)nf * framePayloadBytes(s) - 1, 0x5A);
+        const auto air = KaalHfModulator(s).modulateInternal(data);
+        std::printf("%-9s %d-bit cells, LDPC %d/24, net %.0f bit/s\n", params(s).name, params(s).bitsPerCell, params(s).ldpcKb,
+                    (data.size() + 1) * 8.0 / (air.size() / kFs));
+    }
     // fixed points
     for (int si = 0; si < 4; si++) {
         const Speed s = (Speed)si;
         for (int c = 0; c < 2; c++) {
-            const double snr = kTarget[si] + (c ? 6 : 0);
+            const double snr = kFixed[si][c];
             const auto r = trial(s, c, snr, 3, framesFor(s), 1000 + 10 * si + c);
             const double pct = 100.0 * r.ok / std::max(1, r.sent);
             std::printf("%-9s %-8s %+5.1f dB: %d/%d frames (%.0f %%), real-time factor %.3f\n", params(s).name, kChanName[c], snr, r.ok,

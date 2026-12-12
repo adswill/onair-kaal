@@ -3,6 +3,12 @@
 
 // KAAL-HF: an HF data mode in one USB voice channel ("static hornets" look: buzzing specks, crackles, a "V" start).
 //
+// Speeds (net = payload bit/s of a long burst; buzz = sawtooth rate and range, see below):
+//   Very weak  MFSK, 3 sliding tones per 50 ms speck   LDPC  8/24 (Z  96)              buzz  45 Hz 0.15..1.85    71 bit/s
+//   Weak       QPSK cells, half the cells on           LDPC  6/24 (Z  96)              buzz  70 Hz 0.70..1.30   364 bit/s
+//   Normal     16-QAM cells, 75 % on                   LDPC 12/24 (Z 256)              buzz 110 Hz 0.70..1.30  2277 bit/s
+//   Fast       16-QAM cells, 90 % on                   LDPC 16/24 (Z 256)              buzz 150 Hz 0.70..1.30  3654 bit/s
+//
 // Air signal: 48 kHz complex baseband, band +300 .. +3000 Hz. Inside, everything is made at 4.8 kHz complex centred on 1600 Hz
 // (internal frequency = air frequency - 1600 Hz) and interpolated x10.
 //
