@@ -373,7 +373,7 @@ private:
         // fit and subtract over the tile [swLo, hi)
         const double epsw = per_ / (double)kSwL - 1.0;
         const int64_t lo = std::max<int64_t>(swLo_, 0);
-        const int64_t hi = (int64_t)std::ceil(B_ + per_);
+        const int64_t hi = std::min<int64_t>((int64_t)std::ceil(B_ + per_), rawBase_ + (int64_t)raw_.size());   // B_ and per_ just moved: never past the samples received
         if (hi > lo && lo >= rawBase_) {
             int64_t f0 = lo, f1 = hi;
             if (vs == kSwFast1) f1 = std::min<int64_t>(hi, (int64_t)std::ceil(B_ + per_ / 2));
@@ -1259,18 +1259,19 @@ struct SweepIdScanner::Impl {
 
     void feed48(const cf32* x, size_t n) {
         buf.insert(buf.end(), x, x + n);
-        if (buf.size() > kKeep) buf.erase(buf.begin(), buf.begin() + (std::ptrdiff_t)(buf.size() - kKeep));
+        if (buf.size() > 2 * kKeep) buf.erase(buf.begin(), buf.begin() + (std::ptrdiff_t)(buf.size() - kKeep));   // trim in big steps: trimming every block moved the whole 38 MB each time
         sinceScan += n;
         if (buf.size() < kMin || sinceScan < kEvery) return;
         if (synchronous) {
             sinceScan = 0;
-            publish(scanBuf(buf), generation);
+            jobBuf.assign(buf.end() - (std::ptrdiff_t)std::min(buf.size(), kKeep), buf.end());
+            publish(scanBuf(jobBuf), generation);
             return;
         }
         std::lock_guard<std::mutex> lk(mu);
         if (job || busy) return;   // still working on the last one: try again with the next chunk
         sinceScan = 0;
-        jobBuf = buf;
+        jobBuf.assign(buf.end() - (std::ptrdiff_t)std::min(buf.size(), kKeep), buf.end());   // the newest kKeep samples, as before
         job = true;
         if (!th.joinable()) th = std::thread([this] { worker(); });
         cv.notify_all();
@@ -1318,10 +1319,19 @@ struct SweepIdScanner::Impl {
         scans++;
         if (!o.ok) return;
         lastGate = o.gate;
-        if (o.r.valid) {
-            if (!last.valid || last.callsign != o.r.callsign) { last = o.r; fresh = true; }
-            else last.gateDb = o.r.gateDb;
+        accept(o.r);
+    }
+
+    std::string posPending;   // a start-position ID seen once: shown only when the next scan reads the same text (it has only a CRC-16 against noise)
+    void accept(const SweepIdResult& r) {   // under mu
+        if (!r.valid) return;
+        if (last.valid && last.callsign == r.callsign) { last.gateDb = r.gateDb; return; }
+        if (r.confirmations <= 1 && r.mode >= 1) {
+            if (posPending != r.callsign) { posPending = r.callsign; return; }
         }
+        posPending.clear();
+        last = r;
+        fresh = true;
     }
 
     void worker() {
@@ -1341,10 +1351,7 @@ struct SweepIdScanner::Impl {
                 scans++;
                 if (o.ok) {
                     lastGate = o.gate;
-                    if (o.r.valid) {
-                        if (!last.valid || last.callsign != o.r.callsign) { last = o.r; fresh = true; }
-                        else last.gateDb = o.r.gateDb;
-                    }
+                    accept(o.r);
                 }
             }
             busy = false;
@@ -1375,6 +1382,7 @@ void SweepIdScanner::reset() {
         s.last = SweepIdResult();
         s.fresh = false;
         s.lastGate = 0;
+        s.posPending.clear();
     }
     if (s.resampling) s.rs.reset();
 }

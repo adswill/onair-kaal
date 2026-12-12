@@ -136,7 +136,9 @@ bool attempt(const Search& S, size_t n0, int mode, std::string& out) {
         if ((size_t)best + (size_t)(cyL * 1.01) > S.n) break;
         if (bv >= 5.0 * S.mean) { js.push_back(j); ps.push_back((double)best); }
     }
-    if (js.empty()) return false;
+    int fit = 0;   // cycles that lie in the buffer
+    for (int j = 0; j < kCycles; j++) if ((double)n0 + j * cyL + cyL * 1.01 <= (double)S.n) fit++;
+    if (js.empty() || (fit >= 2 && js.size() < 2)) return false;   // a header in only one of several cycles is noise: skip the costly search
     // least squares line of header position against cycle number: start of cycle j = a + b j, rho = clock error
     double a = ps[0], b = cyL;
     if (js.size() >= 2) {
@@ -221,7 +223,7 @@ bool sweepPosDecode(const cf* x, size_t n, SweepPosResult& r) {
     for (size_t k = 0; k < top && seeds.size() < 8; k++) {
         bool far = true;
         for (size_t s : seeds) if ((size_t)std::labs((long)s - (long)idx[k]) < 3000) far = false;
-        if (far && S.h[idx[k]] > 8.0 * S.mean) seeds.push_back(idx[k]);
+        if (far && S.h[idx[k]] > 12.0 * S.mean) seeds.push_back(idx[k]);   // noise passes 8x about 9 times per 100 s buffer, 12x about once in 250 scans; a real header is hundreds of times the mean
     }
     for (size_t s : seeds) {
         for (int mode = 1; mode <= 2; mode++) {

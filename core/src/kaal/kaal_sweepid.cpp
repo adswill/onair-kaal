@@ -163,6 +163,7 @@ void SweepIdDecoder::reset() {
 }
 
 void SweepIdDecoder::addPeriod(uint64_t k, const double s[4], double gateDb) {
+    if (!std::isfinite(gateDb) || !std::isfinite(s[0] + s[1] + s[2] + s[3])) return;   // one NaN in the running sum would open the gate for good
     const int pos = (int)(k % kIdCycle);
     double sum = s[0] + s[1] + s[2] + s[3];
     if (!(sum > 0)) sum = 1;
