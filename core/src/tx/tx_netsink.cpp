@@ -207,7 +207,10 @@ private:
             qcv_.wait_for(l, std::chrono::milliseconds(20));
         }
         if (queueFailed_ || (cfg_.cancel && cfg_.cancel->load())) return false;
-        queue_.emplace_back(p, p + n);
+        std::vector<char> b;   // a block the feeder has sent, used again: no allocation per block
+        if (!spare_.empty()) { b = std::move(spare_.back()); spare_.pop_back(); }
+        b.assign(p, p + n);
+        queue_.push_back(std::move(b));
         queued_ += n;
         qcv_.notify_all();
         return true;
@@ -216,12 +219,13 @@ private:
         std::unique_lock<std::mutex> l(qmu_);
         while (!quit_) {
             if (queue_.empty()) { qcv_.wait(l); continue; }
-            const std::vector<char> block = std::move(queue_.front());
+            std::vector<char> block = std::move(queue_.front());
             queue_.pop_front();
             l.unlock();
             const bool ok = sendBare(block.data(), block.size());
             l.lock();
             queued_ -= block.size();
+            if (spare_.size() < 8) spare_.push_back(std::move(block));
             if (!ok) queueFailed_ = true;
             qcv_.notify_all();
             if (!ok) return;
@@ -272,6 +276,7 @@ private:
     std::mutex qmu_;
     std::condition_variable qcv_;
     std::deque<std::vector<char>> queue_;
+    std::vector<std::vector<char>> spare_;   // sent blocks kept for reuse (at most 8)
     size_t queued_ = 0, queueMax_ = 0;        // bytes, including the block the feeder is sending
     std::atomic<bool> quit_{false};
     bool queueFailed_ = false;
@@ -300,7 +305,7 @@ public:
         if (cfg_.counters) { cfg_.counters->samples = 0; cfg_.counters->rateHz = rate_; }
         return true;
     }
-    bool write(const cf32* x, size_t n, std::string&) override {
+    bool write(const cf32* x, size_t n, std::string& err) override {
         buf_.resize(n * 2);
         const float g = std::max(0.f, std::min(1.f, cfg_.level));
         for (size_t i = 0; i < n; i++) {
@@ -309,12 +314,19 @@ public:
             buf_[2 * i] = l; buf_[2 * i + 1] = r;
         }
         size_t done = 0;
+        auto lastMove = std::chrono::steady_clock::now();
         while (done < n) {   // the ring takes what fits; the sound card's own clock is the pace
             const int room = (int)(rate_ * 0.4) - out_->bufferedFrames();
-            if (room <= 0) { std::this_thread::sleep_for(std::chrono::milliseconds(4)); continue; }
+            if (room <= 0) {
+                // a device that stopped playing (unplugged) never drains: this waited forever and Stop could not end it
+                if (std::chrono::steady_clock::now() - lastMove > std::chrono::seconds(2)) { err = "the sound card stopped playing (unplugged?)"; return false; }
+                std::this_thread::sleep_for(std::chrono::milliseconds(4));
+                continue;
+            }
             const int m = (int)std::min<size_t>(n - done, (size_t)room);
             out_->write(buf_.data() + 2 * done, m);
             done += (size_t)m;
+            lastMove = std::chrono::steady_clock::now();
         }
         if (cfg_.counters) cfg_.counters->samples += n;
         return true;

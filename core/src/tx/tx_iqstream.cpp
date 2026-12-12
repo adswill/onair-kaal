@@ -129,7 +129,7 @@ sock_t listenOn(const std::string& addr, int port, int& boundPort, std::string& 
 }  // namespace
 
 struct TxIqStream::Impl {
-    struct Client { sock_t s = kBadSock; std::string out; };
+    struct Client { sock_t s = kBadSock; std::string out; size_t off = 0; size_t pending() const { return out.size() - off; } };   // out[off..] still to send
     TxIqStreamConfig cfg;
     std::string json;
     sock_t ls = kBadSock, ms = kBadSock;
@@ -151,16 +151,19 @@ struct TxIqStream::Impl {
     }
     // sends what is pending; false: the client is gone
     bool flush(Client& c) {
-        while (!c.out.empty()) {
+        // a read offset, compacted only when it passes half: erasing the front on every send moved the whole backlog (up to 32 MB) each time
+        while (c.off < c.out.size()) {
 #ifdef MSG_NOSIGNAL
-            const long long r = send(c.s, c.out.data(), c.out.size(), MSG_NOSIGNAL);
+            const long long r = send(c.s, c.out.data() + c.off, c.out.size() - c.off, MSG_NOSIGNAL);
 #else
-            const long long r = sockSend(c.s, c.out.data(), c.out.size());
+            const long long r = sockSend(c.s, c.out.data() + c.off, c.out.size() - c.off);
 #endif
-            if (r > 0) { c.out.erase(0, (size_t)r); continue; }
-            if (r < 0 && wouldBlock()) return true;
+            if (r > 0) { c.off += (size_t)r; continue; }
+            if (r < 0 && wouldBlock()) break;
             return false;
         }
+        if (c.off == c.out.size()) { c.out.clear(); c.off = 0; }
+        else if (c.off > c.out.size() / 2) { c.out.erase(0, c.off); c.off = 0; }
         return true;
     }
     void acceptLoop() {
@@ -247,16 +250,18 @@ void TxIqStream::push(const cf32* x, size_t n) {
         d.buf.resize(n * bps);
         txIqPack(x, n, d.cfg.format, d.buf.data());
     }
+    bool took = false;
     for (size_t i = 0; i < d.cl.size();) {
         auto& c = d.cl[i];
         if (!d.flush(c)) { sockClose(c.s); d.cl.erase(d.cl.begin() + (long)i); continue; }
-        if (c.out.size() + d.buf.size() <= d.cfg.maxPendingBytes) {
+        if (c.pending() + d.buf.size() <= d.cfg.maxPendingBytes) {
             c.out.append((const char*)d.buf.data(), d.buf.size());
-            d.sent += n;
+            took = true;
             if (!d.flush(c)) { sockClose(c.s); d.cl.erase(d.cl.begin() + (long)i); continue; }
         } else d.dropped++;   // a client that cannot keep up loses whole blocks
         i++;
     }
+    if (took) d.sent += n;   // once per block, not once per client
 }
 
 int TxIqStream::clients() const { std::lock_guard<std::mutex> lk(p_->mu); return (int)p_->cl.size(); }
