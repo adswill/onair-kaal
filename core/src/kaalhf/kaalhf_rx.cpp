@@ -336,12 +336,24 @@ struct KaalHfReceiver::Impl {
         const int K = frameInfoBytes(s);
         std::vector<uint8_t> info(K);
         auto tryDecode = [&] {
-            c.decode(llr.data(), post.data(), hard.data(), 50);
+            c.decode(llr.data(), post.data(), hard.data(), s == Speed::VeryWeak ? 20 : 50);   // Very weak: short inner runs, see below
             std::fill(info.begin(), info.end(), 0);
             for (int i = 0; i < c.k(); i++) info[i / 8] |= (uint8_t)(((hard[i] ^ whiten(i)) & 1) << (7 - i % 8));
             return crc16(info.data(), K - 2) == (uint16_t)(info[K - 2] << 8 | info[K - 1]);
         };
         bool ok = tryDecode();
+        // Very weak: iterative demapping, 10 outer x 20 decoder iterations. The decoder's extrinsic LLRs go back into the MFSK
+        // symbol metrics as a priori (about 1 dB in AWGN against one 50-iteration pass).
+        constexpr int vwOuter = 10;
+        if (s == Speed::VeryWeak && present) {
+            std::vector<float> ext(n);
+            for (int it = 0; it < vwOuter && !ok; it++) {
+                for (int j = 0; j < n; j++) ext[perm[j]] = std::clamp(post[j] - llr[j], -30.f, 30.f);
+                vwLlr(ext.data(), stream);
+                for (int j = 0; j < n; j++) llr[j] = stream[perm[j]];
+                ok = tryDecode();
+            }
+        }
         static const bool forceRefine = std::getenv("KAALHF_DEBUG2") != nullptr;   // measurement: always run both passes
         for (int pass = 0; pass < 2 && (!ok || forceRefine) && s != Speed::VeryWeak && present; pass++) {
             std::vector<float> ps(n);
@@ -435,7 +447,9 @@ struct KaalHfReceiver::Impl {
         for (double m : mx) mean += m;
         mean /= mx.size();
         snrOut = (float)(10 * std::log10(std::max(1e-3, mean / sig2 - 1.0)));
+        // Amplitude from the strongest hypothesis per group (tried: the unbiased sum of all 16 minus the noise; worse here).
         const int H = 6;
+        vwMet.assign((size_t)kVwSpecks * 3, {});
         for (int sp = 0; sp < kVwSpecks; sp++) {
             double acc = 0;
             int cnt = 0;
@@ -443,24 +457,41 @@ struct KaalHfReceiver::Impl {
                 for (int g = 0; g < 3; g++) { acc += mx[j * 3 + g]; cnt++; }
             const double a2 = std::max(acc / cnt - sig2, 0.25 * sig2);
             const double kA = 2 * std::sqrt(a2) / sig2;
-            for (int g = 0; g < 3; g++) {
-                double l0[4], l1[4];
-                for (int b = 0; b < 4; b++) l0[b] = l1[b] = -1e300;
+            for (int g = 0; g < 3; g++)
                 for (int dir = 0; dir < 2; dir++)
                     for (int i = 0; i < 8; i++) {
-                        const double met = logI0(kA * std::sqrt((double)E[sp][dir * kCarriers + 3 * i + g]));
                         const int val = (i - specRot(s, speck0 + sp, g)) & 7;
-                        const int bits[4] = {(val >> 2) & 1, (val >> 1) & 1, val & 1, dir};
-                        for (int b = 0; b < 4; b++) {
-                            double& t = bits[b] ? l1[b] : l0[b];
-                            t = t < -1e299 ? met : lse(t, met);
-                        }
+                        vwMet[sp * 3 + g][val * 2 + dir] = (float)logI0(kA * std::sqrt((double)E[sp][dir * kCarriers + 3 * i + g]));
                     }
-                for (int b = 0; b < 4; b++) stream[12 * sp + 4 * g + b] = (float)std::clamp(l0[b] - l1[b], -50.0, 50.0);
-            }
         }
+        vwLlr(nullptr, stream);
         faint = mean / sig2;
         return mean / sig2 > 4.0;
+    }
+
+    // Very weak symbol metrics: per speck and group, log-likelihood of each of the 16 symbols (val * 2 + slide bit).
+    std::vector<std::array<float, 16>> vwMet;
+
+    // Bit LLRs (stream order) from vwMet, with a priori LLRs `pri` (stream order, log P0/P1; null = none) on the other three bits
+    // of the symbol: the extrinsic part only, so the decoder can take it as fresh channel input.
+    void vwLlr(const float* pri, std::vector<float>& stream) const {
+        for (size_t q = 0; q < vwMet.size(); q++) {
+            const float* pa = pri ? pri + 4 * q : nullptr;
+            double l0[4], l1[4];
+            for (int b = 0; b < 4; b++) l0[b] = l1[b] = -1e300;
+            for (int v = 0; v < 16; v++) {
+                const int bits[4] = {(v >> 3) & 1, (v >> 2) & 1, (v >> 1) & 1, v & 1};
+                double ap[4] = {0, 0, 0, 0}, apAll = 0;
+                if (pa)
+                    for (int b = 0; b < 4; b++) { ap[b] = bits[b] ? -0.5 * pa[b] : 0.5 * pa[b]; apAll += ap[b]; }
+                for (int b = 0; b < 4; b++) {
+                    const double met = vwMet[q][v] + apAll - ap[b];
+                    double& t = bits[b] ? l1[b] : l0[b];
+                    t = t < -1e299 ? met : lse(t, met);
+                }
+            }
+            for (int b = 0; b < 4; b++) stream[4 * q + b] = (float)std::clamp(l0[b] - l1[b], -50.0, 50.0);
+        }
     }
 
     // Weak / Normal / Fast front: FFT of every data slot around the codeword, the residual offset from pilot pairs, the noise
