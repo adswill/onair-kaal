@@ -82,6 +82,7 @@ private:
     std::unique_ptr<TrackDecoder> dec_;
     std::vector<char> bad_;
     bool started_ = false;
+    bool freshOpen_ = false;   // dec_ was just opened and has not given a frame yet
     double framesDone_ = 0;
     std::atomic<bool> skipReq_{false}, prevReq_{false};
     mutable std::mutex mu_;

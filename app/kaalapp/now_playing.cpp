@@ -627,7 +627,10 @@ void NowPlayingFeed::run() {
             const int k = coverN_ + 1;
             const std::string base = coverDir_ + "/np" + std::to_string(k);
             bool ok = false;
-            if (n.artUrl.rfind("https://", 0) == 0 && n.artUrl.find_first_of("\"'\\ ") == std::string::npos && dect2::netgate::urlAllowed(n.artUrl)) {
+            // curl runs through a shell: inside double quotes it still expands $(...) and `...`, and a web page sets its own artwork
+            // address (any MPRIS player on Linux). Only the characters an address needs may pass.
+            const bool plain = n.artUrl.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:/._~%?&=+-#,;@") == std::string::npos;
+            if (n.artUrl.rfind("https://", 0) == 0 && plain && dect2::netgate::urlAllowed(n.artUrl)) {
                 runCapture("curl -s -L -m 15 -o \"" + base + ".jpg\" \"" + n.artUrl + "\"");
                 ok = std::filesystem::file_size(fsPath(base + ".jpg"), ec) > 0 && !ec;
             } else if (n.artUrl.rfind("file://", 0) == 0) {

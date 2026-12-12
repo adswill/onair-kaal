@@ -143,6 +143,15 @@ int main() {
         const Settings e;
         CHECK(!e.slots[0].shuffle && e.slots[0].repeat == RepeatMode::List);   // defaults: shuffle off, Repeat list
     }
+    {   // a file that opens but holds no sound is skipped for good: it was reopened (and counted as a track change) up to 64 times a block
+        const std::string e = (dir / "empty.wav").string();
+        wav(e, 48000, 0, 0);
+        SlotConfig sc;
+        sc.tracks = {e};   // Repeat list: the only song has no sound
+        PlaylistSource src(sc);
+        drain(src, 10, 4800);
+        CHECK(src.changeCount() < 6);
+    }
     {   // the gapless source: 1000-frame track "1", 700-frame track "2", a missing file between, Repeat list
         const std::string a = (dir / "a.wav").string(), b = (dir / "b.wav").string(), c = (dir / "c.wav").string();
         wav(a, 48000, 1000, 1000); wav(b, 48000, 700, 2000);

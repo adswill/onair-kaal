@@ -218,6 +218,7 @@ bool PlaylistSource::openCurrent(int idx) {
     std::string err;
     if (!d->open(cfg_.tracks[(size_t)idx], rate_, err)) { bad_[(size_t)idx] = 1; return false; }
     dec_ = std::move(d);
+    freshOpen_ = true;
     return true;
 }
 
@@ -267,6 +268,8 @@ int PlaylistSource::pull(float* stereo, int n) {
         }
         if (i >= n || !dec_) break;
         const int got = dec_->read(stereo + 2 * (size_t)i, n - i);
+        if (got > 0) freshOpen_ = false;
+        else if (freshOpen_ && st_.cur.index >= 0) bad_[(size_t)st_.cur.index] = 1;   // it opened but has no sound: skip it from now on (it was reopened up to 64 times a block)
         i += got;
         framesDone_ += got;
         elapsedFrames_ = framesDone_;
