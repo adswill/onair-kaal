@@ -52,6 +52,7 @@ bool decodeImage(const uint8_t* data, size_t n, Bitmap& out, std::string& err) {
     out = Bitmap();
     int w = 0, h = 0, c = 0;
     if (!data || n == 0 || n > size_t(1) << 30) { err = "The picture file is empty."; return false; }
+    if (stbi_info_from_memory(data, int(n), &w, &h, &c) && size_t(w) * size_t(h) > (size_t(120) << 20)) { err = "The picture is too large (over 120 megapixels)."; return false; }
     uint8_t* p = stbi_load_from_memory(data, int(n), &w, &h, &c, 4);
     if (!p || w <= 0 || h <= 0) { if (p) stbi_image_free(p); err = "This picture could not be read (PNG, JPEG, BMP and GIF work)."; return false; }
     out.w = w; out.h = h;
@@ -64,6 +65,16 @@ bool decodeImage(const uint8_t* data, size_t n, Bitmap& out, std::string& err) {
     }
     return true;
 }
+
+uint8_t* decodeReceived(const uint8_t* data, size_t n, int& w, int& h) {
+    int c = 0;
+    w = h = 0;
+    if (!data || n == 0 || n > size_t(1) << 30) return nullptr;
+    if (!stbi_info_from_memory(data, int(n), &w, &h, &c) || w <= 0 || h <= 0) return nullptr;
+    if (size_t(w) * size_t(h) > kMaxReceivedPixels) return nullptr;
+    return stbi_load_from_memory(data, int(n), &w, &h, &c, 4);
+}
+void freeDecoded(uint8_t* px) { if (px) stbi_image_free(px); }
 
 bool loadImage(const std::string& path, Bitmap& out, std::string& err) {
     out = Bitmap();

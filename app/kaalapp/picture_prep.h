@@ -36,6 +36,11 @@ Rect letterboxRect(int srcW, int srcH, int dstW, int dstH);
 // Decode file bytes / a file (stb_image; alpha is composited over black). false and err (plain words) on failure.
 bool decodeImage(const uint8_t* data, size_t n, Bitmap& out, std::string& err);
 bool loadImage(const std::string& path, Bitmap& out, std::string& err);
+// A picture that came off the air, as RGBA (free it with freeDecoded), or nullptr. A JPEG header may claim any size: a few bytes saying
+// 30000 x 30000 made every receiver allocate gigabytes. Pictures larger than kMaxReceivedPixels are refused before decoding.
+constexpr size_t kMaxReceivedPixels = size_t(16) << 20;
+uint8_t* decodeReceived(const uint8_t* data, size_t n, int& w, int& h);
+void freeDecoded(uint8_t* px);
 
 // Resample the part `from` of src to w x h (triangle filter widened by the shrink factor, i.e. an area average when shrinking).
 Bitmap resample(const Bitmap& src, Rect from, int w, int h);

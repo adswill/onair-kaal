@@ -173,6 +173,24 @@ int main() {
         CHECK(l.items.size() == 2);   // a.bmp is gone now
         CHECK(fs::path(pictureSetPath()) == dir / "cfg" / "pictures.txt");
     }
+    {   // a picture off the air above the limit is refused before it is decoded; a normal one decodes
+        Bitmap big;
+        big.w = 5000; big.h = 4000;   // 20 megapixels, over kMaxReceivedPixels
+        big.px.assign(size_t(big.w) * big.h * 4, 90);
+        const std::vector<uint8_t> j = encodeJpeg(big, 40);
+        big = Bitmap();
+        int w = 0, h = 0;
+        uint8_t* px = decodeReceived(j.data(), j.size(), w, h);
+        CHECK(px == nullptr);
+        freeDecoded(px);
+        Bitmap small;
+        small.w = 320; small.h = 240;
+        small.px.assign(size_t(small.w) * small.h * 4, 200);
+        const std::vector<uint8_t> k = encodeJpeg(small, 80);
+        px = decodeReceived(k.data(), k.size(), w, h);
+        CHECK(px != nullptr && w == 320 && h == 240);
+        freeDecoded(px);
+    }
     fs::remove_all(dir);
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("kaalapp picture: all passed\n");

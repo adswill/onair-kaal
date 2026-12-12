@@ -14,6 +14,7 @@
 #include "kaalm_rx.h"
 #include "perf_timers.h"
 #include "overview_ui.h"
+#include "picture_prep.h"
 #include "settings.h"
 #include "../gfx/gfx.h"
 #include "../ui/theme.h"
@@ -62,11 +63,11 @@ struct Ui {
 Ui& U() { static Ui u; return u; }
 
 void uploadPicture(const KaalmPicture& k) {
-    int w = 0, h = 0, n = 0;
-    unsigned char* px = stbi_load_from_memory(k.jpeg.data(), (int)k.jpeg.size(), &w, &h, &n, 4);
+    int w = 0, h = 0;
+    uint8_t* px = decodeReceived(k.jpeg.data(), k.jpeg.size(), w, h);
     if (!px) { setPicture(nullptr, 0, 0); return; }
     setPicture(px, w, h);
-    stbi_image_free(px);
+    freeDecoded(px);
 }
 
 // The texture of a song's small cover, made once and kept.
@@ -85,12 +86,14 @@ ImTextureID thumbTexture(const std::vector<Thumb>& list, const std::string& titl
             for (auto& e : u.thumbImages) u.thumbOld.emplace_back(frame, std::move(e.second));
             u.thumbImages.clear();
         }
-        int w = 0, h = 0, n = 0;
-        unsigned char* px = stbi_load_from_memory(t->jpeg.data(), (int)t->jpeg.size(), &w, &h, &n, 4);
-        if (!px) return ImTextureID(0);
-        std::unique_ptr<gfx::Image> img(u.backend->createImage(w, h, 0xff000000u));
-        if (img) img->update(0, 0, w, h, reinterpret_cast<const uint32_t*>(px));
-        stbi_image_free(px);
+        int w = 0, h = 0;
+        uint8_t* px = decodeReceived(t->jpeg.data(), t->jpeg.size(), w, h);
+        std::unique_ptr<gfx::Image> img;   // stays empty for a cover that cannot be read: remembered, not decoded again every frame
+        if (px) {
+            img.reset(u.backend->createImage(w, h, 0xff000000u));
+            if (img) img->update(0, 0, w, h, reinterpret_cast<const uint32_t*>(px));
+            freeDecoded(px);
+        }
         it = u.thumbImages.emplace(key, std::move(img)).first;
     }
     return it->second ? (ImTextureID)it->second->texture() : ImTextureID(0);
@@ -98,14 +101,14 @@ ImTextureID thumbTexture(const std::vector<Thumb>& list, const std::string& titl
 
 void uploadStationPicture(const KaalmPicture& k) {
     Ui& u = U();
-    int w = 0, h = 0, n = 0;
-    unsigned char* px = stbi_load_from_memory(k.jpeg.data(), (int)k.jpeg.size(), &w, &h, &n, 4);
+    int w = 0, h = 0;
+    uint8_t* px = decodeReceived(k.jpeg.data(), k.jpeg.size(), w, h);
     if (px && h > 0 && u.backend) {
         u.stationPic.reset(u.backend->createImage(w, h, 0xff000000u));
         u.stationPicW = w; u.stationPicH = h;
         if (u.stationPic) u.stationPic->update(0, 0, w, h, reinterpret_cast<const uint32_t*>(px));
     }
-    if (px) stbi_image_free(px);
+    freeDecoded(px);
 }
 
 // ---- the demo: a synthetic two-station broadcast with metadata, a song guide and a picture, fed in a loop by a thread (screenshots, no radio) ----
