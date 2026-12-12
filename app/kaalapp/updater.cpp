@@ -78,11 +78,13 @@ struct Sha {
     }
 };
 
+#ifndef _WIN32
 std::string q(const std::string& s) {   // a POSIX shell word
     std::string o = "'";
     for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
     return o + "'";
 }
+#endif
 
 std::string exePath() {
 #ifdef _WIN32
