@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <future>
 #include <sstream>
 
 namespace kaalapp {
@@ -47,10 +48,18 @@ LiveSettings LiveSettings::parse(const std::string& text) {
 }
 
 // ---- the source -----------------------------------------------------------------------------------------------------------
-struct LiveAudioSource::Mon { dect2::AudioOut out; bool on = false; };
+// The monitor output. Opening a sound card can take a few hundred ms: it is opened on its own thread, not the generator's (that left a gap on
+// air), and a failed open is tried again after 5 s instead of on every block.
+struct LiveAudioSource::Mon {
+    dect2::AudioOut out;
+    bool on = false;
+    std::chrono::steady_clock::time_point retryAt{};
+    std::future<bool> opening;   // after out: destroyed first, so a pending open finishes before out goes
+    void settle() { if (opening.valid() && opening.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { on = opening.get(); if (!on) retryAt = std::chrono::steady_clock::now() + std::chrono::seconds(5); } }
+};
 
 LiveAudioSource::LiveAudioSource() : ring_(1 << 19) {}   // 10.9 s: a whole live segment and room to spare
-LiveAudioSource::~LiveAudioSource() { stopCapture(); if (mon_) mon_->out.stop(); }
+LiveAudioSource::~LiveAudioSource() { stopCapture(); if (mon_) { if (mon_->opening.valid()) mon_->on = mon_->opening.get(); mon_->out.stop(); } }
 
 bool LiveAudioSource::startCapture(const std::string& deviceId, std::string& err) {
     stopCapture();
@@ -177,9 +186,17 @@ size_t LiveAudioSource::read(float* x, size_t frames) {
     process(x, frames);
     if (monitor_.load()) {
         if (!mon_) mon_ = std::make_unique<Mon>();
-        if (!mon_->on) { mon_->out.setMonitorRole(true); mon_->on = mon_->out.start(48000, 2); }
+        mon_->settle();
+        if (!mon_->on && !mon_->opening.valid() && std::chrono::steady_clock::now() >= mon_->retryAt) {
+            mon_->out.setMonitorRole(true);
+            Mon* m = mon_.get();
+            mon_->opening = std::async(std::launch::async, [m] { return m->out.start(48000, 2); });
+        }
         if (mon_->on) mon_->out.write(x, (int)frames);
-    } else if (mon_ && mon_->on) { mon_->out.stop(); mon_->on = false; }
+    } else if (mon_) {
+        mon_->settle();
+        if (mon_->on) { mon_->out.stop(); mon_->on = false; }
+    }
     return frames;
 }
 
