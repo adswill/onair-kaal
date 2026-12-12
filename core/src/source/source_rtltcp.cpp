@@ -137,8 +137,12 @@ protected:
         std::string e;
         // one retry when nothing answered in time: a local server that is still starting its radio can accept a moment later (#201)
         const int connectMs = isLoopbackHost(host) ? kLocalConnectMs : kConnectMs;
-        sock_t k = tcpConnect(host, port, connectMs, e, &startCancel_);
-        if (k == kBadSock && e.find("no answer") != std::string::npos && !openCancelled()) k = tcpConnect(host, port, connectMs, e, &startCancel_);
+        // a reconnect only watched startCancel_, which stop() never sets: Stop waited the whole connect timeout per address (8 s each).
+        // stop() clears run_ before abortOpen() sets connAbort_, so clearing it here and then checking openCancelled() loses neither order.
+        connAbort_ = false;
+        if (openCancelled()) { err = "rtl_tcp: stopped"; return false; }
+        sock_t k = tcpConnect(host, port, connectMs, e, &connAbort_);
+        if (k == kBadSock && e.find("no answer") != std::string::npos && !openCancelled()) k = tcpConnect(host, port, connectMs, e, &connAbort_);
         if (k == kBadSock && openCancelled()) { err = "rtl_tcp: stopped"; return false; }
         if (k == kBadSock) { DIAG_ERROR(141752, "Connecting to the rtl_tcp server %s failed (%s), so the source stays closed.", addr_.c_str(), e.c_str()); err = "rtl_tcp: " + e; openFailure_ = OpenFailure::Retry; return false; }
         {
@@ -295,7 +299,7 @@ protected:
                 t.valid = true;
                 t.mbitPerSec = winBytes * 8.0 / sec / 1e6;
                 t.achievedHz = winBytes / 2.0 / sec;
-                t.askedHz = asked_;
+                t.askedHz = asked_.load();
                 t.bytes = totalBytes;
                 t.lostBytes = lost_ * 2;
                 publishStat(addr_, t);
@@ -312,6 +316,7 @@ protected:
     void interrupt() override { if (sock_ != kBadSock) sockShutdown(sock_); }
     // stop() while a reconnect waits up to 10 s for the server's greeting (#201): the wait returns at once
     void abortOpen() override {
+        connAbort_ = true;   // a connect in progress gives up at its next 50 ms slice
         std::lock_guard<std::mutex> lk(sendMu_);
         if (sock_ != kBadSock) sockShutdown(sock_);
     }
@@ -320,6 +325,7 @@ public:
     uint64_t lostSamples() const { return lost_; }
 
 private:
+    std::atomic<bool> connAbort_{false};   // set by abortOpen() (stop, cancelStart): a connect under way stops
     bool command(uint8_t cmd, uint32_t v) {
         const std::string c = netp::rtlCommand(cmd, v);
         std::lock_guard<std::mutex> lk(sendMu_);
@@ -346,7 +352,7 @@ private:
     int carry_ = -1;
     std::chrono::steady_clock::time_point lostAt_{};
     std::atomic<uint64_t> lost_{0};
-    double asked_ = 0;   // the rate sent to the server
+    std::atomic<double> asked_{0};   // the rate sent to the server (written on the retune thread, read by the stream thread)
     std::chrono::steady_clock::time_point statT0_{};   // the stream thread only
     std::atomic<bool> statReset_{false};              // set by a retune on another thread
 };

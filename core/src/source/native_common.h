@@ -455,6 +455,7 @@ public:
         if (rateChange && restartForRate()) {   // most radios change their sample rate only while not streaming
             stopStream();
             if (open_ && !configure(s, err, false)) {
+                startStream();   // keep receiving (and reopening if need be): returning here left the radio with no stream thread until Stop and Start
                 return false;
             }
             startStream();
