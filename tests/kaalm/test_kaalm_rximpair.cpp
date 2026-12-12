@@ -9,6 +9,7 @@
 // KAALM_RXIMPAIR_SWEEP=1 prints a table (superframes decoded of those sent) instead of checking.
 #include "dect2/kaalm/generator.h"
 #include "dect2/kaalm/receiver.h"
+#include "dect2/kaalm/rxprof.h"
 #include "hf_channel.h"
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,7 @@
 
 using namespace dect2::kaalm;
 static int g_fail = 0;
+static int g_full = 0;   // superframes with every level decoded, of the last run()
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); g_fail++; } } while (0)
 
 static std::vector<float> tone(double seconds, int ch, uint64_t seed) {
@@ -66,6 +68,10 @@ static int run(ProfileId id, double snrDb, const Impair& im, int sf, uint64_t se
     const double sig = (double)oc.outRms * oc.outRms;
     kaalmtest::Watterson w;
     w.fs = p.sampleRate; w.fading = false;
+    if (const char* f = std::getenv("KAALM_RXIMPAIR_FADE")) {   // "doppler,delayMs": a two-path fading channel
+        w.fading = true;
+        std::sscanf(f, "%lf,%lf", &w.dopplerHz, &w.delayMs);
+    }
     std::vector<float> y = kaalmtest::applyChannel(x, w, snrDb, lay.bandwidthHz(), rng, sig);
     if (im.crashesPerSec > 0) {
         const double amp = std::sqrt(sig * std::pow(10.0, im.crashDb / 10));
@@ -83,6 +89,7 @@ static int run(ProfileId id, double snrDb, const Impair& im, int sf, uint64_t se
                (unsigned long long)st.superframes, (unsigned long long)st.lostSuperframes, (unsigned long long)st.searches, (unsigned long long)st.relocks,
                st.snrDb, st.cfoHz, st.driftPpm, st.slots[0].controlOk, (unsigned long long)st.slots[0].codewordsOk, (unsigned long long)st.slots[0].codewordsBad);
     }
+    g_full = (int)rx.status().slots[0].superframesFull;
     return (int)rx.status().slots[0].levelOkCount[0];
 }
 
@@ -92,6 +99,24 @@ int main() {
     if (const char* one = std::getenv("KAALM_RXIMPAIR_DEBUG")) {   // KAALM_RXIMPAIR_DEBUG=linewidth: one strong 32 kbit/s run at 25 dB
         Impair im; im.linewidthHz = std::atof(one);
         printf("%d of 8\n", run(strong32, 25, im, 8, 11));
+        return 0;
+    }
+    if (std::getenv("KAALM_RXIMPAIR_FADESWEEP")) {   // with KAALM_RXIMPAIR_FADE set: decoded of 20 per SNR
+        namespace rp = dect2::kaalm::rxprof;
+        rp::enable(true);
+        for (ProfileId id : {weak32, def, strong32}) {
+            rp::reset();
+            printf("%-26s:", profileById(id).name);
+            std::string full;
+            for (double snr : {6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0}) {
+                printf("  %2.0f dB %2d", snr, run(id, snr, Impair{}, 20, 21));
+                full += " " + std::to_string(g_full);
+                fflush(stdout);
+            }
+            if (profileById(id).numLevels > 1) printf("   all levels:%s", full.c_str());
+            const double ns = (double)rp::state().ns[rp::Demod] + (double)rp::state().ns[rp::Aided] + (double)rp::state().ns[rp::Llr] + (double)rp::state().ns[rp::Ldpc];
+            printf("   decode %.1f ms/sf\n", ns / 1e6 / (7 * 20));
+        }
         return 0;
     }
     if (std::getenv("KAALM_RXIMPAIR_SWEEP")) {
