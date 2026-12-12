@@ -30,7 +30,7 @@ struct Config {
     int bandLimit = 0;         // > 0: only the first bandLimit bands exist
     bool voiceCore = false;
     bool longBlocks = false;
-    int version = 0;       // 2: the 1.5 bit stream
+    int version = 0;       // 2: the 1.5 bit stream, 3: the 1.8 one (stereo layers share their bytes)
     int shareGroups = 0;   // version 2: this many groups share their bytes and decode together
 };
 
@@ -64,6 +64,14 @@ inline Config fromKava(const kava_music_config& k) {
     c.version = k.version;
     c.shareGroups = k.share_groups;
     return c;
+}
+
+// KAVA version 3 for a service of `kbps` (1.8): two-layer stereo from 128 kbit/s. M and S share the bytes of a superframe, and from 192 kbit/s the M layer
+// codes the top bands too (to 20 kHz; at 128 kbit/s those bytes do more good below 16 kHz). Generator and receiver both go through here.
+inline bool codec3Fits(const Config& c, int kbps) { return kbps >= 128 && c.channels == 2 && c.numLayersOverride == 2; }
+inline void applyCodec3(Config& c, int kbps) {
+    c.version = 3;
+    if (kbps >= 192) c.layerHiBandOverride[0] = c.layerHiBandOverride[1];
 }
 
 // Layered table with a 28 B base layer and totalBytes per 40 ms in three layers.

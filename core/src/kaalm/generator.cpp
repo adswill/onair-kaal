@@ -169,6 +169,8 @@ void Generator::prepare() {
                 if (!simpleCodec_ && newCodec(p_, cc)) {   // a superframe's groups share their bytes
                     cc.version = 2;
                     cc.shareGroups = p_.groupsPerSuperframe();
+                    const int kbps = (st.rate ? rateProfile(p_, st.rate - 1) : p_).netKbps;
+                    if (codec3Fits(cc, kbps)) applyCodec3(cc, kbps);
                 }
                 Encoder enc(cc);
                 st.groups = enc.encode(pcm);
@@ -192,7 +194,12 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slots = (uint8_t)p_.slots;
     cb.audioLayers = (uint8_t)st.layers;
     cb.rate = (uint8_t)st.rate;
-    cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : p_.audioLayers > 0 && !simpleCodec_ && newCodec(p_, codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels)) ? kNewCodecFlag : 0));
+    {
+        const BroadcastProfile& cp = st.rate ? rateProfile(p_, st.rate - 1) : p_;
+        const Config cc = codecConfigFor(cp, st.channels);
+        const bool newer = !st.data && p_.audioLayers > 0 && !simpleCodec_ && newCodec(p_, cc);
+        cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0) | (newer ? kNewCodecFlag : 0) | (newer && codec3Fits(cc, cp.netKbps) ? kCodec3Flag : 0));
+    }
     cb.superframe = (uint32_t)gsf;
     cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
     cb.slotName = in_[slot].name;

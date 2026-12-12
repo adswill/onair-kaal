@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 /* Changes whenever a struct, a function signature or a bit stream changes. Check kava_abi_version() == KAVA_ABI_VERSION at start. */
-#define KAVA_ABI_VERSION 2
+#define KAVA_ABI_VERSION 3
 int kava_abi_version(void);
 
 #define KAVA_OK 0
@@ -43,7 +43,7 @@ typedef struct kava_music_config {
     int32_t band_limit;  /* > 0: only the first band_limit bands exist */
     int32_t voice_core;  /* 0/1: one layer carrying the voice codec */
     int32_t long_blocks; /* 0/1: long transform (tables 12-19) */
-    int32_t version;     /* 0: first bit stream, 2: better coefficient coding */
+    int32_t version;     /* 0: first bit stream, 2: better coefficient coding, 3: as 2 and stereo layers share their bytes */
     int32_t share_groups; /* version 2: > 1 = this many groups share their bytes and decode together (max 128) */
 } kava_music_config;
 

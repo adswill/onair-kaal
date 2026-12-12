@@ -111,7 +111,7 @@ int main() {
                 }
                 ControlBlock cb;
                 CHECK(ControlBlock::unpack(payload.data(), cb) && cb.slot == s && cb.slotName == (s ? "Radio Two" : "Radio One") &&
-                          (cb.audioChannels & ~kNewCodecFlag) == (s ? 1 : 2), "slot %d control block", s);
+                          (cb.audioChannels & ~kChannelFlags) == (s ? 1 : 2), "slot %d control block", s);
             }
         }
     }
