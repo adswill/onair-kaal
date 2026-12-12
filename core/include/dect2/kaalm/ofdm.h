@@ -144,6 +144,7 @@ public:
     OfdmFrame demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const;
     // The same with the channel estimate refined from decoded (re-encoded) data cells as extra pilots.
     OfdmFrame demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid) const;
+    void smoothEstimate(const std::vector<std::vector<cf>>& Y, std::vector<std::vector<cf>>& H, const std::vector<uint8_t>& hot, double theta, double omega, double rho) const;
 private:
     OfdmFrame demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const;
     OfdmLayout L_;

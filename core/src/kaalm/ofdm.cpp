@@ -381,6 +381,77 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z) const {
     return acq;
 }
 
+// The interpolated estimate carries the noise of the two or four reference tones it was drawn between. A channel that changes slowly
+// over time and frequency allows averaging the estimate over a wider area, which removes most of that noise (about 1 dB of sensitivity in
+// plain noise); a fading channel does not. Each superframe tries a few area sizes and keeps the one whose equalised data cells land
+// closest to constellation points (the data cells took no part in making the estimate, so this is a fair test).
+void OfdmReceiver::smoothEstimate(const std::vector<std::vector<cf>>& Y, std::vector<std::vector<cf>>& H, const std::vector<uint8_t>& hot,
+                                  double theta, double omega, double rho) const {
+    const OfdmConfig& c = L_.cfg();
+    const int K = c.numCarriers, T = c.nSymbols, bps = c.bitsPerCell;
+    const double kc = 0.5 * (K - 1);
+    const auto& cells = L_.cells();
+    if (cells.empty() || T < 2 || K < 8) return;
+    const int side = 1 << (bps / 2);
+    const float step = std::sqrt(6.f / (float)(side * side - 1)), mid = 0.5f * (float)(side - 1);
+    auto nearest = [&](float v) { return (std::clamp(std::round(v / step + mid), 0.f, (float)(side - 1)) - mid) * step; };
+    auto score = [&](const std::vector<std::vector<cf>>& h) {
+        double e = 0;
+        for (size_t j = 0; j < cells.size(); j++) {
+            const int t = cells[j].sym + 1, k = cells[j].car;
+            if (hot[k]) continue;
+            const cf hh = h[t][k];
+            if (std::norm(hh) < 1e-20f) { e += std::norm(Y[t][k]); continue; }
+            const cf x = Y[t][k] / hh;
+            e += std::norm(Y[t][k] - hh * cf(nearest(x.real()), nearest(x.imag())));
+        }
+        return e;
+    };
+    // the estimate without the timing slope and the per symbol rotation: smooth where the channel is
+    std::vector<std::vector<cf>> rot(T + 1, std::vector<cf>(K)), G(T + 1, std::vector<cf>(K));
+    for (int t = 1; t <= T; t++)
+        for (int k = 0; k < K; k++) {
+            const double a = theta * k + (omega + rho * (k - kc)) * t;
+            rot[t][k] = cf((float)std::cos(a), (float)std::sin(a));
+            G[t][k] = H[t][k] * std::conj(rot[t][k]);
+        }
+    static const int kTry[][2] = {{1, 2}, {2, 6}, {4, 16}, {8, 40}};   // half sizes in symbols and carriers
+    double best = score(H);
+    std::vector<std::vector<cf>> A(T + 1, std::vector<cf>(K)), B(T + 1, std::vector<cf>(K)), cand(T + 1, std::vector<cf>(K));
+    for (const auto& w : kTry) {
+        const int th = std::min(w[0], T - 1), fh = std::min(w[1], K - 1);
+        for (int t = 1; t <= T; t++)   // along the carriers
+            for (int k = 0; k < K; k++) {
+                cf acc(0, 0);
+                float ws = 0;
+                for (int kk = std::max(0, k - fh); kk <= std::min(K - 1, k + fh); kk++) {
+                    if (hot[kk] || L_.isEmpty(kk)) continue;
+                    const float g = (float)(fh + 1 - std::abs(kk - k));
+                    acc += G[t][kk] * g;
+                    ws += g;
+                }
+                A[t][k] = ws > 0 ? acc / ws : G[t][k];
+            }
+        for (int t = 1; t <= T; t++)   // along the symbols
+            for (int k = 0; k < K; k++) {
+                cf acc(0, 0);
+                float ws = 0;
+                for (int tt = std::max(1, t - th); tt <= std::min(T, t + th); tt++) {
+                    const float g = (float)(th + 1 - std::abs(tt - t));
+                    acc += A[tt][k] * g;
+                    ws += g;
+                }
+                B[t][k] = acc / ws;
+            }
+        for (int t = 1; t <= T; t++)
+            for (int k = 0; k < K; k++) cand[t][k] = B[t][k] * rot[t][k];
+        const double e = score(cand);
+        if (e >= best) break;   // wider areas only get worse once the channel moves inside them
+        best = e;
+        H.swap(cand);
+    }
+}
+
 OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const { return demod(z, start, cfoHz, nullptr); }
 OfdmFrame OfdmReceiver::demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid) const { return demod(z, start, cfoHz, &aid); }
 
@@ -508,6 +579,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         }
     }
     const auto& cells = L_.cells();
+    if (!aid) smoothEstimate(Y, H, hot, theta, omega, rho);
     if (aid && aid->cells && aid->known) {
         // raw estimates at pilots and known data cells, with the slope and the per symbol rotation removed so they are smooth
         std::vector<std::vector<cf>> D(T + 1, std::vector<cf>(K, cf(0, 0)));
