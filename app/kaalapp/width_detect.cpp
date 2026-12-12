@@ -90,7 +90,7 @@ struct CpStage {
                 cnt[ph]++;
             }
         }
-        if (x.size() > keep) {
+        if (x.size() > 4 * keep) {   // trimmed in big steps: trimming on every call moved the whole window each time (about 100 MB/s over all classes)
             pos += x.size() - keep;
             x.erase(x.begin(), x.end() - (long)keep);
         }
@@ -138,16 +138,18 @@ struct WidthDetector::Impl {
     }
     void addFrames() {
         // up to a few frames per call keep the cost low at high input rates: the average only needs a few dozen frames
-        while (pend.size() >= (size_t)nf) {
+        size_t at = 0;   // frames taken from the front, erased once at the end (it erased each frame separately)
+        while (pend.size() - at >= (size_t)nf) {
             if (frames < 48) {
-                fb.assign(pend.begin(), pend.begin() + nf);
+                fb.assign(pend.begin() + (long)at, pend.begin() + (long)at + nf);
                 for (int i = 0; i < nf; i++) fb[(size_t)i] *= win[(size_t)i];
                 fft(fb);
                 for (int i = 0; i < nf; i++) psd[(size_t)i] += (double)std::norm(fb[(size_t)i]);
                 frames++;
             }
-            pend.erase(pend.begin(), pend.begin() + nf);
+            at += (size_t)nf;
         }
+        if (at) pend.erase(pend.begin(), pend.begin() + (long)at);
     }
     struct Run { double lo, hi, energy; };
     // Splits one occupied run where it looks like two signals: the deepest notch (a gap too narrow or too shallow to have split the run already) or the biggest
@@ -164,9 +166,11 @@ struct WidthDetector::Impl {
             for (int j = 0; j < blk; j++) e += lin[(size_t)(k0 + i * blk + j)];
             bl[(size_t)i] = 10 * std::log10(e / blk + 1e-30);
         }
-        auto median = [&](int from, int to) {   // blocks [from, to)
-            std::vector<double> v(bl.begin() + from, bl.begin() + to);
-            std::sort(v.begin(), v.end());
+        std::vector<double> v;
+        v.reserve((size_t)m);
+        auto median = [&](int from, int to) {   // blocks [from, to); nth_element, not a full sort: this runs about 2m times
+            v.assign(bl.begin() + from, bl.begin() + to);
+            std::nth_element(v.begin(), v.begin() + (long)(v.size() / 2), v.end());
             return v[v.size() / 2];
         };
         double best = 0;
