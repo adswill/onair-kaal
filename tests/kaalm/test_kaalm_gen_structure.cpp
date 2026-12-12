@@ -223,23 +223,33 @@ static void serviceBio() {
     CHECK(has16, "the item exists in the chunk list (the generator clears it for the narrow ladder)");
 }
 
-// A 1000-byte bio in parts: it round-trips whole; the first 255 bytes alone are what an older receiver reads; a part still missing leaves the first 255.
+// A 500-byte bio in two parts: it round-trips whole; the first 255 bytes alone are what an older receiver reads; a part still missing leaves the first 255;
+// a longer one is cut to 500.
 static void longBio() {
     StationMetadata md; md.stationName = "S"; md.serviceBio = "svc";
     for (int i = 0; i < 1000; i++) md.bio += (char)('a' + i % 26);
-    md.serviceBio = md.bio.substr(100, 700);
+    md.serviceBio = md.bio.substr(100, 450);
+    const std::string typed = md.bio;
+    md.bio.resize(500);
     const auto all = metadataChunks(md);
     MetadataAssembler full, partial, old;
     int n17 = 0;
     for (const auto& c : all) {
         full.add(c);
-        if ((int)c.item == 19) continue;          // the last part never arrives
+        if ((int)c.item == 17) continue;          // the second part never arrives
         partial.add(c);
         if ((int)c.item == 17) n17++;
         if ((int)c.item <= 6) old.add(c);          // an older receiver: items above 6 are skipped
     }
-    CHECK(full.metadata().bio == md.bio && full.metadata().serviceBio == md.serviceBio, "a 1000-byte bio and a 700-byte service bio round-trip");
-    CHECK(partial.metadata().bio == md.bio.substr(0, 765), "with a part missing, what has arrived is shown");
+    CHECK(full.metadata().bio == md.bio && full.metadata().serviceBio == md.serviceBio, "a 500-byte bio and a 450-byte service bio round-trip");
+    {
+        StationMetadata cut = md; cut.bio = typed;
+        MetadataAssembler a; for (const auto& c : metadataChunks(cut)) a.add(c);
+        CHECK(a.metadata().bio == typed.substr(0, 500), "a 1000-byte bio is cut to 500");
+        bool more = false; for (const auto& c : metadataChunks(cut)) more = more || (int)c.item == 18 || (int)c.item == 19;
+        CHECK(!more, "no third or fourth part is sent");
+    }
+    CHECK(partial.metadata().bio == md.bio.substr(0, 255), "with the second part missing, the first is shown");
     CHECK(old.metadata().bio == md.bio.substr(0, 255), "an old-style parser gets the first 255 bytes");
     MetadataAssembler half;   // a part only half in: not shown yet
     for (const auto& c : all) if ((int)c.item <= 4 || ((int)c.item == 17 && c.offset < 100)) half.add(c);

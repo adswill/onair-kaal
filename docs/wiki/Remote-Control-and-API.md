@@ -184,7 +184,7 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `country` | Two letters, for example `LT` | 2 |
 | `language` | Two letters, for example `en` | 2 |
 | `schedule` | Programme schedule: one show per line, `HH:MM name` (lines separated by `%0A` in an address) | 1500 |
-| `bio` | About the station (all of it goes on air, up to 1000 characters; a longer text takes longer to arrive, and receivers older than this show the first 255) | 1000 |
+| `bio` | About the station (all of it goes on air, up to 500 characters; a longer text takes longer to arrive, and receivers older than this show the first 255) | 500 |
 | `nowplaying` | A fixed now-playing text, when no song information is sent | 64 |
 | `titles` | on / off: use the song titles as now-playing text | |
 | `guide` | on / off: send the song guide (what is playing and what comes next) | |
