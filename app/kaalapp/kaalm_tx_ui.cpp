@@ -785,7 +785,9 @@ void drawKaalmTx(AppState& s) {
             if (!k.nowPlayingFile.empty()) {
                 ImGui::SameLine();
                 if (ImGui::Button("Remove##npfile")) k.nowPlayingFile.clear();
-                const std::string line = nowPlayingFromFile(k.nowPlayingFile);
+                static std::string npPath, line;   // read once a second, not opened on every frame (a network folder stalled the window)
+                static double npAt = -10;
+                if (npPath != k.nowPlayingFile || ImGui::GetTime() - npAt >= 1.0) { npPath = k.nowPlayingFile; npAt = ImGui::GetTime(); line = nowPlayingFromFile(npPath); }
                 ImGui::TextDisabled("%s%s", line.empty() ? "The file is empty or cannot be read." : "Now: ", line.c_str());
             }
             ImGui::EndDisabled();

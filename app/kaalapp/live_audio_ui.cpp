@@ -112,10 +112,12 @@ void drawLiveInput(AppState& s, int station) {
                         src.liveDelaySeconds(), (unsigned long long)src.underruns(), (unsigned long long)src.overruns());
     if (!u.msg.empty()) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "%s", u.msg.c_str());
 
-    const std::string now = k.text();
-    if (now != u.saved) {
-        dect2::SaveStream(path(station)) << now;
-        u.saved = now;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {   // not on every frame of a slider drag (it rewrote the file 30 times a second)
+        const std::string now = k.text();
+        if (now != u.saved) {
+            dect2::SaveStream(path(station)) << now;
+            u.saved = now;
+        }
     }
 }
 

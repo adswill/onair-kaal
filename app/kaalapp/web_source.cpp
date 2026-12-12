@@ -44,8 +44,9 @@ void WebStreamSource::run(std::string url) {
         if (!d.open(url, 48000, err)) {
             if (quit_) break;
             const char* why = url.rfind("https://", 0) == 0 ? "Cannot open this address. If it has an http:// version, try that." : "Cannot open this address (AAC streams are not supported). Trying again...";
-            { std::lock_guard<std::mutex> lk(mu_); status_ = why; }
-            logLine("web stream: cannot open");
+            bool changed;
+            { std::lock_guard<std::mutex> lk(mu_); changed = status_ != why; status_ = why; }
+            if (changed) logLine("web stream: cannot open");   // once, not every 3 s for as long as the station is down
             nap(3000);
             continue;
         }
