@@ -116,6 +116,8 @@ struct KaalmReceiver::Impl {
             sr.lastSf = cb.superframe;
             ss.data = !compact && (cb.audioChannels & kDataServiceFlag) != 0;
             if (!compact) { ss.senderMajor = cb.senderMajor; ss.senderMinor = cb.senderMinor; }
+            uint8_t vma = 0, vmi = 0;
+            if (compact && readVersionChunk(cb.meta, vma, vmi)) { ss.senderMajor = vma; ss.senderMinor = vmi; }   // every 16 superframes: kept in between
             ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kNumWidthRates ? kWidthRates[cb.rate - 1] : 0;
             if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
             if (compact) {

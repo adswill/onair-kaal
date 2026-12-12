@@ -81,6 +81,16 @@ struct ControlBlock {
 };
 // This app's own version (KAAL_APP_VERSION, "1.9") as major / minor: what a sender writes into the control block.
 void appVersion(uint8_t& major, uint8_t& minor);
+// Compact control block (narrow ladder, many-station profiles; no spare byte): the sender's version rides as a metadata chunk of length
+// 0 on superframe 1 of every 16. Receivers 1.5 .. 1.8 drop every chunk of length 0 before looking at it, so they never see it.
+// Layout: item 15, len 0, total 0x56 ('V'), offset 1 (layout version), data[0] major, data[1] minor, data[2-7] zero.
+// The metadata schedule runs on its own counter that skips these superframes (metaSuperframe), so every other chunk is only delayed
+// (by 1/16), never dropped.
+constexpr uint32_t kVersionEvery = 16;
+inline bool versionSuperframe(uint32_t sf) { return sf % kVersionEvery == 1; }
+inline uint32_t metaSuperframe(uint32_t sf) { return sf - (sf + kVersionEvery - 2) / kVersionEvery; }
+MetaChunk versionChunk(uint8_t major, uint8_t minor);
+bool readVersionChunk(const MetaChunk& c, uint8_t& major, uint8_t& minor);   // false: not a version chunk
 
 // Metadata schedule: the chunk of superframe s. Even superframes cycle the now-playing chunks (each at least every 9.6 s), odd ones
 // round-robin over all other chunks (the service table in every control block already repeats slot name and callsign).

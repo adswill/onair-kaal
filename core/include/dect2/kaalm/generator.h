@@ -61,6 +61,8 @@ public:
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
     // Tests: change every full control block before it is packed (to play a future sender: another version, a flag this build does not know).
     void setControlHook(std::function<void(ControlBlock&)> f) { controlHook_ = std::move(f); }
+    // Tests: off = the compact control block without the version chunk (framing.h), scheduled exactly as 1.8 and older send it.
+    void setVersionChunk(bool on) { versionChunk_ = on; }
     int superframes();
     // The picture and metadata carousels, the control block's superframe counter and the UTC time continue across render() calls
     // (a long programme rendered in segments keeps cycling through the records). Superframe index of the first frame of the next /
@@ -80,6 +82,7 @@ public:
     std::vector<std::vector<uint8_t>> slotLevelBytes(int slot, int superframe);
 private:
     std::function<void(ControlBlock&)> controlHook_;
+    bool versionChunk_ = true;
     bool simpleCodec_ = false;
     BroadcastProfile p_;
     std::vector<SlotInput> in_;

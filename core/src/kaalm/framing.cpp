@@ -156,6 +156,19 @@ void appVersion(uint8_t& major, uint8_t& minor) {
     major = (uint8_t)std::min(a, 255); minor = (uint8_t)std::min(b, 255);
 }
 
+MetaChunk versionChunk(uint8_t major, uint8_t minor) {
+    MetaChunk c;
+    c.item = (MetaItem)15; c.len = 0; c.total = 0x56; c.offset = 1;
+    c.data[0] = major; c.data[1] = minor;
+    return c;
+}
+
+bool readVersionChunk(const MetaChunk& c, uint8_t& major, uint8_t& minor) {
+    if ((int)c.item != 15 || c.len != 0 || c.total != 0x56 || c.offset != 1) return false;
+    major = c.data[0]; minor = c.data[1];
+    return true;
+}
+
 void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb, const std::vector<MetaChunk>& guide) {
     if (!guide.empty() && (sf % 8 == 3 || sf % 8 == 7)) {
         cb.meta = guide[((size_t)(sf / 8) * 2 + (sf % 8 == 7)) % guide.size()];

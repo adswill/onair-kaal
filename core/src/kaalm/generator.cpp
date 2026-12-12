@@ -215,7 +215,9 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         StationMetadata md = baseMd;
         if (!in_[slot].name.empty()) md.stationName = in_[slot].name;
         if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
-        scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb, guide);
+        if (!versionChunk_) scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb, guide);   // as 1.8 and older send
+        else if (versionSuperframe((uint32_t)gsf)) cb.meta = versionChunk(cb.senderMajor, cb.senderMinor);
+        else scheduleMetadataCompact(metadataChunks(md, 8), metaSuperframe((uint32_t)gsf), cb, guide);
         const auto ctl = cb.packCompact();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     } else {
