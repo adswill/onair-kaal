@@ -112,7 +112,9 @@ int main(int argc, char** argv) {
         CHECK(r.at.stationName == "Radio Amber", "the block was not playing before the cut");
         CHECK(r.v.kind == AutoKind::Music, "the AM part is not received without the block");
         CHECK(r.others == 0, "another receiver took the station %d times", r.others);
-        CHECK(r.v.stationName == "KAAL-AM" && r.v.quality == "Mono", "station '%s' quality '%s'", r.v.stationName.c_str(), r.v.quality.c_str());
+        // the station keeps its name (learnt from the block) and the 1.8 width; the sound is the AM part, mono
+        CHECK(r.v.stationName == "Radio Amber" && r.v.quality == "Mono" && std::fabs(r.v.bandwidthHz - kKaalAmDigitalWidthHz) < 1,
+              "station '%s' quality '%s' width %.0f", r.v.stationName.c_str(), r.v.quality.c_str(), (double)r.v.bandwidthHz);
         CHECK(r.tappedAfter > (size_t)(sec * 0.3 * 48000), "the AM sound did not go on after the cut");
     }
     if (g_fail) { printf("%d FAILED\n", g_fail); return 1; }

@@ -245,6 +245,7 @@ struct FmLane {
 struct AutoReceiver::Impl {
     AmLane am;
     FmLane fm;
+    std::string amName, amCall;   // the KAAL-AM block's station name and callsign, last seen (view thread only)
     std::unique_ptr<KaalmRx> fmSide[2];   // KAAL-FM services 2 and 3 (blocks C and D), only while the lane plays; fed and released on the feeding thread
     bool fmSeen[2] = {false, false};      // that block has been decoded since the lane took over
     int fmService = 0;                    // 0 the FM programme, 1 C, 2 D
@@ -645,6 +646,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.guide = k.guide; v.info = k.info; v.file = k.file;
         for (int i = 0; i < 8; i++) { v.lyrics[i] = k.lyrics[i]; v.thumbs[i] = k.thumbs[i]; }
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + 999000000ull;
+        m.amName = v.stationName; m.amCall = v.callsign;   // kept for the AM fallback
         v.quality = k.audioChannels == 1 ? "Digital mono" : "Digital stereo";
         v.format = "AM + digital stereo";
         v.profileText = "KAAL-AM";
@@ -653,9 +655,10 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.recording = k.recording; v.recordPath = k.recordPath;
     } else if (m.am.active) {
         v.kind = AutoKind::Music;
-        bool st;
+        bool st, seen;
         KaalAmText tx;
-        { std::lock_guard<std::mutex> l(m.am.mx); st = m.am.dem.stereo(); tx = m.am.dem.text(); }
+        { std::lock_guard<std::mutex> l(m.am.mx); st = m.am.dem.stereo(); tx = m.am.dem.text(); seen = m.am.blockSeen; }
+        if (seen && tx.stationName.empty()) { tx.stationName = m.amName; tx.callsign = m.amCall; }   // a 1.8 station whose block faded: still its name
         v.stationName = tx.stationName.empty() ? std::string("KAAL-AM") : tx.stationName;
         v.broadcastName = v.stationName;
         v.callsign = tx.callsign;
@@ -663,7 +666,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.quality = st ? "Stereo" : "Mono";
         v.format = "AM, sound to 11.75 kHz";
         v.profileText = "KAAL-AM";
-        v.bandwidthHz = kKaalAmWidthHz;
+        v.bandwidthHz = seen ? kKaalAmDigitalWidthHz : kKaalAmWidthHz;
         v.level = m.am.level;
         v.snrDb = 20.f;
     } else if (m.active > 0 && m.lostFor <= kHoldLost) {
