@@ -604,18 +604,31 @@ void drawKaalmTx(AppState& s) {
         if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist); } else sc.nowPlaying.clear();
     }
 
-    // Three columns for the three jobs (what to play, who you are, how to send it), one scrolling page in a narrow window; Start / Stop always in reach at the bottom.
+    // Four tabs, one job each, in the order a station is set up: what to play, who you are, the extras, how it is sent. One tab at a time keeps the
+    // page calm (all three columns at once was too much); Start / Stop and the status stay in reach below the tabs.
     const float barH = 108.f;
-    ImGui::BeginChild("##txbody", ImVec2(0, std::max(200.f, ImGui::GetContentRegionAvail().y - barH)), false);
     static bool askedRadio = false;
-    const bool wide = ImGui::GetContentRegionAvail().x >= 1000.f;
-    const float colW = ImGui::GetContentRegionAvail().x;
-    auto column = [&](const char* id, const char* title, float share) {
-        if (wide) { ImGui::BeginChild(id, ImVec2(share > 0 ? colW * share : 0.f, 0), ImGuiChildFlags_Borders); ImGui::PushTextWrapPos(0.f); }
-        ImGui::SeparatorText(title);
+    const bool linkOk = k.toWav || linkTestState() == 1;
+    auto tab = [&](const char* label, int id, const char* intro) {
+        ImGuiTabItemFlags f = 0;
+        if (askedRadio && id == 3) f |= ImGuiTabItemFlags_SetSelected;
+        if (!ImGui::BeginTabItem(label, nullptr, f)) return false;
+        ImGui::BeginChild("##tabbody", ImVec2(0, std::max(160.f, ImGui::GetContentRegionAvail().y - barH)), false);
+        ImGui::PushTextWrapPos(std::min(ImGui::GetContentRegionAvail().x, 760.f));
+        ImGui::TextDisabled("%s", intro);
+        ImGui::Spacing();
+        return true;
     };
-    auto endColumn = [&](bool more) { if (wide) { ImGui::PopTextWrapPos(); ImGui::EndChild(); if (more) ImGui::SameLine(); } };
-    column("##txservices", "Services", 0.36f);
+    auto endTab = [&] { ImGui::PopTextWrapPos(); ImGui::EndChild(); ImGui::EndTabItem(); };
+    char musicLabel[48], signalLabel[48];
+    {
+        const int n = k.kind == (int)TxKind::KaalFm ? 3 : k.kind == (int)TxKind::KaalM ? k.stations : 1;
+        snprintf(musicLabel, sizeof musicLabel, n > 1 ? "Music (%d services)###tmusic" : "Music###tmusic", n);
+        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
+        snprintf(signalLabel, sizeof signalLabel, "Signal: %s%s###tsignal", kind, linkOk ? "" : " (!)");
+    }
+    ImGui::BeginTabBar("##txtabs");
+    if (tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
             ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
         const bool fmKind = k.kind == (int)TxKind::KaalFm;
@@ -623,12 +636,21 @@ void drawKaalmTx(AppState& s) {
         else if (ImGui::InputInt("Services", &k.stations, 1, 1)) { k.stations = std::max(1, std::min(kKaalmMaxUiStations, k.stations)); k.profile = (int)kaalmWithStations(k.profile, k.stations); k.sanitize(); }
         if (!fmKind) { ImGui::SameLine(); ImGui::TextDisabled("1 to %d, each with its own name, songs and callsign", kKaalmMaxUiStations); }
             ImGui::EndDisabled();
-        for (int i = 0; i < (fmKind ? 3 : k.stations); i++) {
-            char head[24];
-            snprintf(head, sizeof head, "Service %d", i + 1);
+        const int shown = fmKind ? 3 : k.stations;
+        const bool many = shown > 1;   // one small tab per service: the others' songs are out of the way
+        if (many) { ImGui::Spacing(); ImGui::BeginTabBar("##services"); }
+        struct EndItem { bool on; ~EndItem() { if (on) ImGui::EndTabItem(); } };
+        for (int i = 0; i < shown; i++) {
+            char head[80];
+            const std::string& nm = s.settings.kaalmSlots[i].serviceName;
+            if (many && nm.empty()) snprintf(head, sizeof head, "Service %d###svc%d", i + 1, i);
+            else if (many) snprintf(head, sizeof head, "%d: %s###svc%d", i + 1, nm.c_str(), i);
+            else snprintf(head, sizeof head, "Service %d", i + 1);
+            if (many && !ImGui::BeginTabItem(head)) continue;
+            EndItem endItem{many};
             ImGui::PushID(100 + i);
             ImGui::Spacing();
-            ImGui::SeparatorText(head);
+            if (!many) ImGui::SeparatorText(head);
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
             {
                 const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
@@ -737,8 +759,10 @@ void drawKaalmTx(AppState& s) {
             ImGui::PopID();
             ImGui::PopID();
         }
-    endColumn(true);
-    column("##txstation", "Station", 0.29f);
+        if (many) ImGui::EndTabBar();
+        endTab();
+    }
+    if (tab("Station###tstation", 1, "Who you are and what is playing: listeners see this on their screen.")) {
             inputStr("Station name", k.stationName, 32, 420);
     {
         char b[1100];
@@ -754,6 +778,35 @@ void drawKaalmTx(AppState& s) {
             inputStr("Country (2 letters)", k.country, 2, 40);
             ImGui::SameLine(0, 24);
             inputStr("Language (2 letters)", k.language, 2, 40);
+            ImGui::SeparatorText("Song information");
+            ImGui::Checkbox("Service name follows the song title", &s.settings.kaalmSlots[0].useFileName);
+            ImGui::BeginDisabled(run);
+            drawGuideOptions(k.sendGuide);
+            ImGui::BeginDisabled(P.ctl.running());
+            inputStr("Waterfall text##imprint", k.imprint, dect2::kaalm::kImprintMaxChars, 160);
+            ImGui::EndDisabled();
+            ImGui::TextDisabled("Shows on anyone's waterfall. Leave empty for none. Signals under 9 kHz wide are too narrow for it.");
+            ImGui::Checkbox("Use song titles as the now-playing text", &k.titlesAsNowPlaying);
+            ImGui::EndDisabled();
+            if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
+            ImGui::BeginDisabled(run);
+            ImGui::TextUnformatted("Now playing from a text file (first service):");
+            if (ImGui::Button("Choose file...##npfile")) { const std::string f = pickDocument(); if (!f.empty()) k.nowPlayingFile = f; }
+            ImGui::SameLine();
+            inputStr("##npfilepath", k.nowPlayingFile, 500, 320);
+            if (!k.nowPlayingFile.empty()) {
+                ImGui::SameLine();
+                if (ImGui::Button("Remove##npfile")) k.nowPlayingFile.clear();
+                static std::string npPath, line;   // read once a second, not opened on every frame (a network folder stalled the window)
+                static double npAt = -10;
+                if (npPath != k.nowPlayingFile || ImGui::GetTime() - npAt >= 1.0) { npPath = k.nowPlayingFile; npAt = ImGui::GetTime(); line = nowPlayingFromFile(npPath); }
+                ImGui::TextDisabled("%s%s", line.empty() ? "The file is empty or cannot be read." : "Now: ", line.c_str());
+            }
+            ImGui::EndDisabled();
+            drawSongSource(P);
+        endTab();
+    }
+    if (tab("Pictures and more###textras", 2, "Optional: pictures, links, weather, the show schedule and a file for listeners.")) {
             ImGui::SeparatorText("Pictures");
             ImGui::TextDisabled("Album covers and .lrc lyrics next to your songs are sent by themselves.");
             if (drawPictureEditor(P.pics, s.backend, 2000, k.stations)) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // takes effect at the next segment, also while sending
@@ -781,35 +834,9 @@ void drawKaalmTx(AppState& s) {
                 if (!P.fileError.empty()) ImGui::TextColored(kWarn, "%s", P.fileError.c_str());
                 else ImGui::TextDisabled("Listeners can save it from Station info. It takes a minute or two to arrive.");
             } else ImGui::TextDisabled("A small document, such as the programme as a PDF (48 KB at most).");
-            ImGui::SeparatorText("Song information");
-            ImGui::Checkbox("Service name follows the song title", &s.settings.kaalmSlots[0].useFileName);
-            ImGui::BeginDisabled(run);
-            drawGuideOptions(k.sendGuide);
-            ImGui::BeginDisabled(P.ctl.running());
-            inputStr("Waterfall text##imprint", k.imprint, dect2::kaalm::kImprintMaxChars, 160);
-            ImGui::EndDisabled();
-            ImGui::TextDisabled("Shows on anyone's waterfall. Leave empty for none. Signals under 9 kHz wide are too narrow for it.");
-            ImGui::Checkbox("Use song titles as the now-playing text", &k.titlesAsNowPlaying);
-            ImGui::EndDisabled();
-            if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
-            ImGui::BeginDisabled(run);
-            ImGui::TextUnformatted("Now playing from a text file (first service):");
-            if (ImGui::Button("Choose file...##npfile")) { const std::string f = pickDocument(); if (!f.empty()) k.nowPlayingFile = f; }
-            ImGui::SameLine();
-            inputStr("##npfilepath", k.nowPlayingFile, 500, 320);
-            if (!k.nowPlayingFile.empty()) {
-                ImGui::SameLine();
-                if (ImGui::Button("Remove##npfile")) k.nowPlayingFile.clear();
-                static std::string npPath, line;   // read once a second, not opened on every frame (a network folder stalled the window)
-                static double npAt = -10;
-                if (npPath != k.nowPlayingFile || ImGui::GetTime() - npAt >= 1.0) { npPath = k.nowPlayingFile; npAt = ImGui::GetTime(); line = nowPlayingFromFile(npPath); }
-                ImGui::TextDisabled("%s%s", line.empty() ? "The file is empty or cannot be read." : "Now: ", line.c_str());
-            }
-            ImGui::EndDisabled();
-            drawSongSource(P);
-    endColumn(true);
-    column("##txradio", "Radio", 0.f);
-    if (askedRadio) { ImGui::SetScrollHereY(0.f); askedRadio = false; }
+        endTab();
+    }
+    if (tab(signalLabel, 3, "How it is sent: the kind of signal, its quality and the connection to SimTX.")) {
     // A. The rate list (the width-variant table for this number of stations; every row stays visible, a row over the width cap is greyed with its reason)
     // What is sent: KAAL-M (digital), or KAAL-AM / USB, which any radio plays
     ImGui::SeparatorText("Signal");
@@ -830,7 +857,9 @@ void drawKaalmTx(AppState& s) {
             ImGui::Text("Occupies -%.0f to +%.0f kHz around the carrier.", (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000,
                         (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000);
         } else if (k.kind == (int)TxKind::KaalAm)
-            ImGui::TextWrapped("Service A as AM: an AM radio plays it in mono with sound to 7.3 kHz, USB mode adds the top to 11.75 kHz, and this app plays it in stereo. Occupies %.1f to +%.1f kHz around the carrier.", kKaalAmLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
+            ImGui::TextWrapped("Service 1 as AM: any AM radio plays it in mono with sound to 7.3 kHz, and USB mode adds the top to 11.75 kHz. A small digital "
+                               "block below the carrier carries it in stereo, with the name, song and pictures, for this app. Occupies %.1f to +%.1f kHz around the carrier.",
+                               kKaalAmDigitalLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
         else
             ImGui::TextWrapped("Service A as upper sideband, 300 Hz to 11.75 kHz, no carrier: set the receiver to USB with a 12 kHz filter.");
         if (k.stations > 1 && k.kind != (int)TxKind::KaalFm) ImGui::TextDisabled("Only service A is sent.");
@@ -911,8 +940,10 @@ void drawKaalmTx(AppState& s) {
                 }
                 ImGui::EndDisabled();
             }
-    endColumn(false);
-    ImGui::EndChild();
+        endTab();
+    }
+    ImGui::EndTabBar();
+    askedRadio = false;
 
     ImGui::Separator();
     ImGui::PushStyleColor(ImGuiCol_Button, run ? ImVec4(0.72f, 0.26f, 0.22f, 1.f) : ImVec4(0.15f, 0.48f, 0.43f, 1.f));
