@@ -45,6 +45,7 @@ void KaalmTxSettings::sanitize() {
     weather = cut(oneLine(weather), 200); position = cut(oneLine(position), 40); schedule = cut(schedule, 1500);
     nowPlaying = cut(oneLine(nowPlaying), 64);
     nowPlayingFile = oneLine(nowPlayingFile);
+    for (int i = 0; i < 7; i++) { nowPlayingMore[i] = cut(oneLine(nowPlayingMore[i]), 64); nowPlayingFileMore[i] = oneLine(nowPlayingFileMore[i]); }
     songInfo = std::max(0, std::min(2, songInfo));
     spotifyClientId = cut(oneLine(spotifyClientId), 64);
     spotifyToken = oneLine(spotifyToken);
@@ -78,6 +79,10 @@ std::string KaalmTxSettings::text() const {
     for (char& ch : sched) if (ch == '\n') ch = '\t';   // one line in the file
     o << "website=" << website << "\nemail=" << email << "\nsocial=" << social << "\nweather=" << weather << "\nposition=" << position << "\nschedule=" << sched << "\nsendfile=" << sendFile << "\n";
     o << "nowPlayingFile=" << nowPlayingFile << "\n";
+    for (int i = 0; i < 7; i++) {   // services 2 to 8; the keys above stay service 1, so old files load unchanged
+        if (!nowPlayingMore[i].empty()) o << "nowPlaying" << i + 2 << "=" << nowPlayingMore[i] << "\n";
+        if (!nowPlayingFileMore[i].empty()) o << "nowPlayingFile" << i + 2 << "=" << nowPlayingFileMore[i] << "\n";
+    }
     o << "songInfo=" << songInfo << "\nspotifyClientId=" << spotifyClientId << "\nspotifyToken=" << spotifyToken << "\n";
     o << "imprint=" << imprint << "\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
@@ -109,6 +114,8 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "call_b") s.slot[1].callsign = v;
         else if (k == "nowPlaying") s.nowPlaying = v;
         else if (k == "nowPlayingFile") s.nowPlayingFile = v;
+        else if (k.size() == 11 && k.compare(0, 10, "nowPlaying") == 0 && k[10] >= '2' && k[10] <= '8') s.nowPlayingMore[k[10] - '2'] = v;
+        else if (k.size() == 15 && k.compare(0, 14, "nowPlayingFile") == 0 && k[14] >= '2' && k[14] <= '8') s.nowPlayingFileMore[k[14] - '2'] = v;
         else if (k == "songInfo") s.songInfo = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "spotifyClientId") s.spotifyClientId = v;
         else if (k == "spotifyToken") s.spotifyToken = v;

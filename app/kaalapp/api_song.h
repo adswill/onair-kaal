@@ -51,4 +51,15 @@ private:
     Clock::time_point start_{};
 };
 
+// The typed now-playing text and text file of one service, changeable while on air (the window thread writes, the producer thread reads).
+class TypedNow {
+public:
+    void set(const std::string& text, const std::string& file) { std::lock_guard<std::mutex> l(mu_); text_ = text; file_ = file; }
+    std::string text() const { std::lock_guard<std::mutex> l(mu_); return text_; }
+    std::string file() const { std::lock_guard<std::mutex> l(mu_); return file_; }
+private:
+    mutable std::mutex mu_;
+    std::string text_, file_;
+};
+
 }  // namespace kaalapp

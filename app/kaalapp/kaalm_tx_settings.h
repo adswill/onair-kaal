@@ -6,6 +6,7 @@
 // apart from settings.txt.
 #pragma once
 #include "station_info.h"
+#include <algorithm>
 #include <cstddef>
 #include <string>
 
@@ -37,6 +38,11 @@ struct KaalmTxSettings {
     std::string stationName; // the whole station's name, 32 (each service has its own name too)
     std::string nowPlaying; // 64
     std::string nowPlayingFile;   // a text file another program writes the current song into; "" off
+    std::string nowPlayingMore[7], nowPlayingFileMore[7];   // the same for services 2 to 8 (the two above are service 1)
+    std::string& npText(int i) { return i <= 0 ? nowPlaying : nowPlayingMore[std::min(i, 7) - 1]; }
+    const std::string& npText(int i) const { return i <= 0 ? nowPlaying : nowPlayingMore[std::min(i, 7) - 1]; }
+    std::string& npFile(int i) { return i <= 0 ? nowPlayingFile : nowPlayingFileMore[std::min(i, 7) - 1]; }
+    const std::string& npFile(int i) const { return i <= 0 ? nowPlayingFile : nowPlayingFileMore[std::min(i, 7) - 1]; }
     int songInfo = 0;             // the song information of station A (SongInfoSource): 0 the song list or the text, 1 this computer's player, 2 a Spotify account
     std::string spotifyClientId;  // the owner's own Spotify app (developer.spotify.com)
     std::string spotifyToken;     // the lasting key of the connected account ("" not connected)

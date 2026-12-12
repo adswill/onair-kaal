@@ -40,6 +40,7 @@ For example:
     curl "http://localhost:8073/api/start?key=PASSWORD"
     curl "http://localhost:8073/api/next?key=PASSWORD&service=2"
     curl -G "http://localhost:8073/api/nowplaying" -d key=PASSWORD --data-urlencode "title=Daft Punk - One More Time"
+    # fixed text for service 2, changes on air: curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "nowplaying=Late show"
 
 The rules:
 
@@ -177,7 +178,7 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `language` | Two letters, for example `en` | 2 |
 | `schedule` | Programme schedule: one show per line, `HH:MM name` (lines separated by `%0A` in an address) | 1500 |
 | `bio` | About the station (the first 200 characters go on air) | 1000 |
-| `nowplaying` | A fixed now-playing text, when no song information is sent | 64 |
+| `nowplaying` | A fixed now-playing text, when no song information is sent. Add `service=2` (1 to 8) for that service; without it, service 1 | 64 |
 | `titles` | on / off: use the song titles as now-playing text | |
 | `guide` | on / off: send the song guide (what is playing and what comes next) | |
 
@@ -193,7 +194,7 @@ These **restart** a running broadcast.
 | `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
-| `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop |
+| `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stopAlso takes `service=N`. |
 
 ### SimTX link
 

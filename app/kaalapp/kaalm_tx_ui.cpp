@@ -59,6 +59,7 @@ struct Panel {
     bool loaded = false;
     bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
+    std::shared_ptr<TypedNow> typed[kKaalmStationSlots];   // the typed now-playing text and file of each service, live
     std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
     std::shared_ptr<WebStreamSource> web[kKaalmStationSlots];   // the web streams of the run in progress
     std::unique_ptr<DataInput> dataIn[kKaalmStationSlots];   // the ports of the data services of the run in progress
@@ -216,6 +217,9 @@ void startMusic(AppState& s, Panel& P) {
         P.pl[i].reset();
         if (c.kind == TxKind::KaalFm && i > 0 && !fmServiceOn(s, P, i)) continue;   // nothing to play: that block is off
         const SlotConfig sc = s.settings.kaalmSlots[i];
+        if (!P.typed[i]) P.typed[i] = std::make_shared<TypedNow>();
+        const std::shared_ptr<TypedNow> ty = P.typed[i];
+        ty->set(k.npText(i), k.npFile(i));
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
@@ -228,8 +232,7 @@ void startMusic(AppState& s, Panel& P) {
             w->start(sc.url);
             P.web[i] = w;
             c.slot[i].source = w;
-            const std::string typed = i == 0 ? k.nowPlaying : std::string();
-            c.slot[i].nowPlayingFn = [w, typed] { const std::string t = w->title(); return t.empty() ? typed : cutText(t, 64); };
+            c.slot[i].nowPlayingFn = [w, ty] { const std::string t = w->title(); return t.empty() ? ty->text() : cutText(t, 64); };
             if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
             continue;
         }
@@ -246,8 +249,7 @@ void startMusic(AppState& s, Panel& P) {
         const std::shared_ptr<ApiSong> api = P.api[i];
         if (P.src[i] == 1) {
             c.slot[i].guideFn = [api] { return api->schedule(); };
-            const std::string typed = i == 0 ? k.nowPlaying : std::string();
-            c.slot[i].nowPlayingFn = [api, typed] { return api->active() ? api->title() : typed; };
+            c.slot[i].nowPlayingFn = [api, ty] { return api->active() ? api->title() : ty->text(); };
             if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
             LiveAudioSource& lv = liveInput(i);
             std::string err;
@@ -266,12 +268,11 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].guideFn = [pl, api] { return api->active() ? api->schedule() : pl->guideSchedule(8); };
         c.slot[i].nameFn = [pl] { const PlaylistStatus st = pl->status(); return serviceNameFor(pl->config(), st.cur.path, st.cur.title); };   // follows the song when 'Use the song title as the station name' is ticked
         const bool titles = k.titlesAsNowPlaying;
-        const std::string typed = i == 0 ? k.nowPlaying : std::string();
-        const std::string textFile = i == 0 ? k.nowPlayingFile : std::string();
-        c.slot[i].nowPlayingFn = [pl, api, titles, typed, textFile] {
+        const std::string textFile = k.npFile(i);   // a file change restarts, so it is fixed for the run
+        c.slot[i].nowPlayingFn = [pl, api, titles, ty, textFile] {
             if (api->active()) return api->title();
             if (!textFile.empty()) return nowPlayingFromFile(textFile);
-            if (!titles) return typed;
+            if (!titles) return ty->text();
             const PlaylistStatus st = pl->status();
             return nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist);
         };
@@ -341,6 +342,7 @@ void applyLive(AppState& s, Panel& P) {
     if (!P.ctl.running()) return;
     const KaalmTxSettings& k = P.set;
     P.ctl.setAmLoudness(k.amLoudness);
+    for (int i = 0; i < kKaalmStationSlots; i++) if (P.typed[i]) P.typed[i]->set(k.npText(i), k.npFile(i));   // typed now-playing text: on air at once
     KaalmLiveText t;
     for (int i = 0; i < kKaalmStationSlots; i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
@@ -462,10 +464,10 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
             else if (c.key == "weather") k.weather = c.value;
             else if (c.key == "position") k.position = c.value;
             else if (c.key == "schedule") k.schedule = c.value;
-            else if (c.key == "nowplaying") k.nowPlaying = c.value;
+            else if (c.key == "nowplaying") k.npText(i) = c.value;   // service= picks the service, 1 when absent
             else if (c.key == "nowplayingfile") {   // only a plain file name inside the music folder, or empty
-                if (c.value.empty()) k.nowPlayingFile.clear();
-                else if (!dir.empty() && c.value.find_first_of("/\\") == std::string::npos && c.value != "..") k.nowPlayingFile = dir + "/" + c.value;
+                if (c.value.empty()) k.npFile(i).clear();
+                else if (!dir.empty() && c.value.find_first_of("/\\") == std::string::npos && c.value != "..") k.npFile(i) = dir + "/" + c.value;
                 needsRestart = true;
             }
             else if (c.key == "bio") k.bio = c.value;
@@ -523,6 +525,10 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
                 {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"country", k.country},
                 {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
+    for (int i = 1; i < 8; i++) {   // services 2 to 8: nowplaying2.., nowplayingfile2.. (set them with /api/set?service=N&nowplaying=...)
+        r.values.push_back({"nowplaying" + std::to_string(i + 1), k.npText(i)});
+        r.values.push_back({"nowplayingfile" + std::to_string(i + 1), k.npFile(i)});
+    }
     return r;
 }
 
@@ -654,6 +660,22 @@ void drawKaalmTx(AppState& s) {
             ImGui::Spacing();
             if (!many) ImGui::SeparatorText(head);
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
+            {   // this service's own now-playing text and text file (service 1 is the first)
+                inputStr("Now-playing text", k.npText(i), 64, 420);
+                ImGui::BeginDisabled(run);
+                if (ImGui::Button("Now-playing file...##npfile")) { const std::string f = pickDocument(); if (!f.empty()) k.npFile(i) = f; }
+                ImGui::SameLine();
+                inputStr("##npfilepath", k.npFile(i), 500, 320);
+                if (!k.npFile(i).empty()) {
+                    ImGui::SameLine();
+                    if (ImGui::Button("Remove##npfile")) k.npFile(i).clear();
+                    static std::string npPath[8], line[8];   // read once a second, not opened on every frame (a network folder stalled the window)
+                    static double npAt[8] = {-10, -10, -10, -10, -10, -10, -10, -10};
+                    if (npPath[i] != k.npFile(i) || ImGui::GetTime() - npAt[i] >= 1.0) { npPath[i] = k.npFile(i); npAt[i] = ImGui::GetTime(); line[i] = nowPlayingFromFile(npPath[i]); }
+                    ImGui::TextDisabled("%s%s", line[i].empty() ? "The file is empty or cannot be read." : "Now: ", line[i].c_str());
+                }
+                ImGui::EndDisabled();
+            }
             {
                 const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
                 int& own = s.settings.kaalmSlots[i].kbps;
@@ -790,21 +812,7 @@ void drawKaalmTx(AppState& s) {
             ImGui::TextDisabled("Shows on anyone's waterfall. Leave empty for none. Signals under 9 kHz wide are too narrow for it.");
             ImGui::Checkbox("Use song titles as the now-playing text", &k.titlesAsNowPlaying);
             ImGui::EndDisabled();
-            if (!k.titlesAsNowPlaying) inputStr("Now-playing text", k.nowPlaying, 64, 420);
-            ImGui::BeginDisabled(run);
-            ImGui::TextUnformatted("Now playing from a text file (first service):");
-            if (ImGui::Button("Choose file...##npfile")) { const std::string f = pickDocument(); if (!f.empty()) k.nowPlayingFile = f; }
-            ImGui::SameLine();
-            inputStr("##npfilepath", k.nowPlayingFile, 500, 320);
-            if (!k.nowPlayingFile.empty()) {
-                ImGui::SameLine();
-                if (ImGui::Button("Remove##npfile")) k.nowPlayingFile.clear();
-                static std::string npPath, line;   // read once a second, not opened on every frame (a network folder stalled the window)
-                static double npAt = -10;
-                if (npPath != k.nowPlayingFile || ImGui::GetTime() - npAt >= 1.0) { npPath = k.nowPlayingFile; npAt = ImGui::GetTime(); line = nowPlayingFromFile(npPath); }
-                ImGui::TextDisabled("%s%s", line.empty() ? "The file is empty or cannot be read." : "Now: ", line.c_str());
-            }
-            ImGui::EndDisabled();
+            ImGui::TextDisabled("The now-playing text and file of each service are on its tab, under Services.");
             drawSongSource(P);
         endTab();
     }
