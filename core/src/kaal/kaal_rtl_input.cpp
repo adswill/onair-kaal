@@ -86,7 +86,11 @@ struct KaalRtlInput::Impl {
         Fft fft(kFft);
         std::vector<float> win(kFft);
         for (int i = 0; i < kFft; i++) win[i] = 0.5f - 0.5f * std::cos(2.0f * 3.14159265f * (float)i / (float)kFft);
-        std::vector<cf32> blk;
+        // The spectrum picture averages at most kMaxAvg FFTs and skips the rest of its 1/16 s: at 2.4 Msps it ran about 290 FFTs a second
+        // (each with a 64 KB allocation) to draw 16 pictures.
+        constexpr int kMaxAvg = 8;
+        std::vector<cf32> x(kFft);
+        size_t fill = 0, since = 0;
         acc.assign(kFft, 0.f);
         while (run) {
             rg->waitData(4096, std::chrono::milliseconds(50));
@@ -94,15 +98,27 @@ struct KaalRtlInput::Impl {
             if (!n) continue;
             dec->feed(buf.data(), n);
             samples += n;
-            for (size_t i = 0; i < n; i++) {
-                blk.push_back(buf[i]);
-                if ((int)blk.size() < kFft) continue;
-                std::vector<cf32> x(blk.begin(), blk.end());
-                for (int k = 0; k < kFft; k++) x[k] *= win[k];
-                fft.forward(x.data());
-                for (int k = 0; k < kFft; k++) acc[(k + kFft / 2) % kFft] += std::norm(x[k]);
-                blk.clear();
-                if (++accN * (double)kFft >= ts.sampleRate / 16) {   // about 16 pictures a second at any sample rate
+            double rate;
+            { std::lock_guard<std::mutex> lk(mu); rate = ts.sampleRate; }
+            const size_t perPicture = (size_t)std::max(1.0, rate / 16);   // about 16 pictures a second at any sample rate
+            for (size_t i = 0; i < n;) {
+                if (accN < kMaxAvg) {
+                    const size_t take = std::min(n - i, (size_t)kFft - fill);
+                    for (size_t j = 0; j < take; j++) x[fill + j] = buf[i + j] * win[fill + j];
+                    fill += take; i += take; since += take;
+                    if (fill == (size_t)kFft) {
+                        fft.forward(x.data());
+                        for (int k = 0; k < kFft; k++) acc[(k + kFft / 2) % kFft] += std::norm(x[k]);
+                        fill = 0;
+                        accN++;
+                    }
+                } else {
+                    const size_t skip = std::min(n - i, perPicture > since ? perPicture - since : (size_t)0);
+                    i += skip; since += skip;
+                }
+                if (since >= perPicture && accN > 0) {
+                    since = 0;
+                    fill = 0;
                     std::lock_guard<std::mutex> lk(mu);
                     spec.resize(kFft);
                     for (int k = 0; k < kFft; k++) spec[k] = 10.f * std::log10(acc[k] / accN / (float)(kFft * kFft) + 1e-12f);
@@ -157,14 +173,15 @@ bool KaalRtlInput::connect(const KaalRtlConfig& c, std::string& err) {
     if (!src) { err = "no rtl_tcp support in this build"; return false; }
     auto ring = std::make_shared<IqRing>(1u << 22);
     { std::lock_guard<std::mutex> lk(m.smu); m.src = src; m.ring = ring; }
-    m.ts = TuneSettings{};
-    m.ts.centerHz = tunedHz(c);
-    m.ts.radio["ds"] = c.directSampling == 1 ? "i" : c.directSampling == 2 ? "q" : "auto";   // sent before the frequency (source_rtltcp.cpp)
-    m.ts.sampleRate = c.sampleRate;
-    m.ts.rateChosen = true;
-    m.ts.gainDb = c.gainDb;
-    m.ts.radio["ppm"] = std::to_string(c.ppm);
-    if (!src->start(m.ts, *ring, err)) { std::lock_guard<std::mutex> lk(m.smu); m.src.reset(); m.ring.reset(); return false; }
+    TuneSettings ts;   // built here, stored under mu: a window-thread setter may be changing m.ts.radio while a reconnect runs
+    ts.centerHz = tunedHz(c);
+    ts.radio["ds"] = c.directSampling == 1 ? "i" : c.directSampling == 2 ? "q" : "auto";   // sent before the frequency (source_rtltcp.cpp)
+    ts.sampleRate = c.sampleRate;
+    ts.rateChosen = true;
+    ts.gainDb = c.gainDb;
+    ts.radio["ppm"] = std::to_string(c.ppm);
+    { std::lock_guard<std::mutex> lk(m.mu); m.ts = ts; }
+    if (!src->start(ts, *ring, err)) { std::lock_guard<std::mutex> lk(m.smu); m.src.reset(); m.ring.reset(); return false; }
     {
         std::lock_guard<std::mutex> lk(m.mu);
         m.cfg = c;
@@ -210,6 +227,7 @@ void KaalRtlInput::connectAsync(const KaalRtlConfig& c) {
         std::string e;
         const bool ok = connect(c, e);
         if (!ok && p_->cancelReq) { p_->link = (int)Link::Idle; return; }   // cancelled: nothing to show
+        if (ok && p_->cancelReq) { disconnect(); p_->link = (int)Link::Idle; return; }   // Disconnect came just as the server answered: stay disconnected
         if (!ok) { std::lock_guard<std::mutex> lk(p_->mu); p_->linkMsg = e.empty() ? "could not connect" : e; }
         p_->link = (int)(ok ? Link::Connected : Link::Failed);
     });
