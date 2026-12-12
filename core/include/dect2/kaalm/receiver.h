@@ -43,7 +43,14 @@ struct KaalmSlotStatus {
     int kbps = 0;                           // this service's own audio rate when the services differ, else 0
     bool data = false;                      // a data service (data_stream.h): its bytes come from takeData(), it has no audio
     uint64_t dataBytes = 0;                 // received in whole messages so far
+    int senderMajor = 0, senderMinor = 0;   // version of the app that sent it (control block, from 1.9); 0.0 = older or not known yet
+    bool unsupported = false;               // the control block reads but its audio uses something this build cannot play (a newer sender)
 };
+
+// Plain words for the receiver status: "This signal needs OnAir KAAL 1.9 or newer (you have 1.8)." when the slot is unsupported (empty otherwise),
+// and "sent with KAAL 1.9" when the sender's version is known (empty otherwise).
+std::string versionNeededText(const KaalmSlotStatus& s);
+std::string sentWithText(const KaalmSlotStatus& s);
 
 struct KaalmStatus {
     bool locked = false;

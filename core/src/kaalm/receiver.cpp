@@ -6,6 +6,7 @@
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace dect2::kaalm {
 
@@ -114,6 +115,7 @@ struct KaalmReceiver::Impl {
             sr.haveCtl = true;
             sr.lastSf = cb.superframe;
             ss.data = !compact && (cb.audioChannels & kDataServiceFlag) != 0;
+            if (!compact) { ss.senderMajor = cb.senderMajor; ss.senderMinor = cb.senderMinor; }
             ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kNumWidthRates ? kWidthRates[cb.rate - 1] : 0;
             if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
             if (compact) {
@@ -141,8 +143,10 @@ struct KaalmReceiver::Impl {
         if (p.audioLayers == 0) return;
         const int G = p.groupsPerSuperframe();
         const int rate = canShareRates(p) && sr.haveCtl ? sr.ctl.rate : 0;
+        ss.unsupported = rate > kNumWidthRates;   // a rate this build does not know
         if (rate > kNumWidthRates) return;
         const int chans = sr.haveCtl ? sr.ctl.audioChannels & ~kChannelFlags : 0;
+        if (sr.haveCtl && chans != 1 && chans != 2) ss.unsupported = true;   // a flag this build does not know reads as a strange channel count
         const int newer = !sr.haveCtl || p.autoLayers || !(sr.ctl.audioChannels & kNewCodecFlag) ? 0 : sr.ctl.audioChannels & kCodec3Flag ? 3 : 2;   // the KAVA version
         if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate || newer != sr.newer)) {
             sr.newer = newer;
@@ -155,7 +159,7 @@ struct KaalmReceiver::Impl {
                 cc.version = 2;
                 cc.shareGroups = G;
                 if (newer == 3 && codec3Fits(cc, cp.netKbps)) applyCodec3(cc, cp.netKbps);
-                else if (newer == 3) return;   // announced for a service that cannot carry it: not ours to guess at
+                else if (newer == 3) { ss.unsupported = true; return; }   // announced for a service that cannot carry it: not ours to guess at
             }
             sr.dec.reset(new Decoder(cc));
             sr.pi = profileInfo(codecConfigFor(cp, sr.channels));
@@ -303,6 +307,23 @@ struct KaalmReceiver::Impl {
 
 KaalmReceiver::KaalmReceiver(ProfileId id) : p_(new Impl(id)) {}
 KaalmReceiver::~KaalmReceiver() = default;
+std::string versionNeededText(const KaalmSlotStatus& s) {
+    if (!s.unsupported) return std::string();
+    uint8_t ma = 0, mi = 0;
+    appVersion(ma, mi);
+    char t[160];
+    if (s.senderMajor > ma || (s.senderMajor == ma && s.senderMinor > mi))
+        std::snprintf(t, sizeof t, "This signal needs OnAir KAAL %d.%d or newer (you have %d.%d).", s.senderMajor, s.senderMinor, ma, mi);
+    else
+        std::snprintf(t, sizeof t, "This signal needs a newer OnAir KAAL (you have %d.%d).", ma, mi);
+    return t;
+}
+
+std::string sentWithText(const KaalmSlotStatus& s) {
+    if (s.senderMajor == 0 && s.senderMinor == 0) return std::string();
+    return "sent with KAAL " + std::to_string(s.senderMajor) + "." + std::to_string(s.senderMinor);
+}
+
 const BroadcastProfile& KaalmReceiver::profile() const { return p_->p; }
 
 void KaalmReceiver::reset() {

@@ -68,6 +68,10 @@ struct ControlBlock {
     uint16_t pictureBytes = 0;    // bytes of the slot payload holding picture records
     uint8_t rate = 0;             // shared audio space (below): this slot's rate index + 1; 0 = every slot has the channel's rate
     MetaChunk meta;               // one metadata chunk per superframe (len 0 = none)
+    // Version of the app that sent the signal (bytes 82-83, from 1.9): 1.9 = major 1, minor 9; 0.0 = an older sender. Receivers before 1.9 never read
+    // these bytes (they were zero and only the CRC covers them), so a receiver that cannot decode the rest can still say which version it needs.
+    // Full control block only: the compact one has no spare byte.
+    uint8_t senderMajor = 0, senderMinor = 0;
     std::array<uint8_t, kControlBytes> pack() const;                       // with sync word and CRC-16
     static bool unpack(const uint8_t* d, ControlBlock& out);               // false when the sync word or CRC fails
     // Compact form (kCompactControlBytes) of the narrow audio ladder: sync, profile, 24-bit superframe counter, one 8-byte metadata
@@ -75,6 +79,9 @@ struct ControlBlock {
     std::array<uint8_t, kCompactControlBytes> packCompact() const;
     static bool unpackCompact(const uint8_t* d, ControlBlock& out);
 };
+// This app's own version (KAAL_APP_VERSION, "1.9") as major / minor: what a sender writes into the control block.
+void appVersion(uint8_t& major, uint8_t& minor);
+
 // Metadata schedule: the chunk of superframe s. Even superframes cycle the now-playing chunks (each at least every 9.6 s), odd ones
 // round-robin over all other chunks (the service table in every control block already repeats slot name and callsign).
 // guide (guide.h): when not empty, superframes 2 and 3 of every 4 carry its chunks (cycling) instead of the others; items 7 .. 15 are the guide's.

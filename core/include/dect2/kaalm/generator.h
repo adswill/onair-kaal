@@ -13,6 +13,7 @@
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/multilevel.h"
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -58,6 +59,8 @@ public:
     // about 0.6 dB less SNR; every receiver plays both (the control block says which)
     void setSimpleCodec(bool on) { simpleCodec_ = on; }
     void setUtcStart(uint32_t utcSeconds) { utc_ = utcSeconds; }
+    // Tests: change every full control block before it is packed (to play a future sender: another version, a flag this build does not know).
+    void setControlHook(std::function<void(ControlBlock&)> f) { controlHook_ = std::move(f); }
     int superframes();
     // The picture and metadata carousels, the control block's superframe counter and the UTC time continue across render() calls
     // (a long programme rendered in segments keeps cycling through the records). Superframe index of the first frame of the next /
@@ -76,6 +79,7 @@ public:
     // Level byte vectors of one superframe of one slot (what a receiver must recover): for tests.
     std::vector<std::vector<uint8_t>> slotLevelBytes(int slot, int superframe);
 private:
+    std::function<void(ControlBlock&)> controlHook_;
     bool simpleCodec_ = false;
     BroadcastProfile p_;
     std::vector<SlotInput> in_;

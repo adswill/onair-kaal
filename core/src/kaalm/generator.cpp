@@ -194,6 +194,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     cb.slots = (uint8_t)p_.slots;
     cb.audioLayers = (uint8_t)st.layers;
     cb.rate = (uint8_t)st.rate;
+    appVersion(cb.senderMajor, cb.senderMinor);
     {
         const BroadcastProfile& cp = st.rate ? rateProfile(p_, st.rate - 1) : p_;
         const Config cc = codecConfigFor(cp, st.channels);
@@ -219,6 +220,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     } else {
         scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb, guide);
+        if (controlHook_) controlHook_(cb);
         const auto ctl = cb.pack();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     }

@@ -89,7 +89,7 @@ StationMetadata MetadataAssembler::metadata() const {   // by value: the shared 
 }
 
 // Control block bytes: 0-1 sync "KM", 2 profile, 3 slot, 4 slots, 5 audio layers, 6 channels, 7-10 superframe, 11-14 UTC,
-// 15-16 picture bytes, 17-32 slot name, 33-44 callsign, 45-80 metadata chunk (item, total, offset, len, 32 data), 81 rate, 82-83 zero,
+// 15-16 picture bytes, 17-32 slot name, 33-44 callsign, 45-80 metadata chunk (item, total, offset, len, 32 data), 81 rate, 82-83 sender version (major, minor; zero before 1.9),
 // 84-85 CRC-16 of bytes 0-83.
 std::array<uint8_t, kControlBytes> ControlBlock::pack() const {
     std::array<uint8_t, kControlBytes> d{};
@@ -99,6 +99,7 @@ std::array<uint8_t, kControlBytes> ControlBlock::pack() const {
     put32(&d[11], utcSeconds);
     put16(&d[15], pictureBytes);
     d[81] = rate;
+    d[82] = senderMajor; d[83] = senderMinor;
     putStr(&d[17], slotName, 16);
     putStr(&d[33], callsign, 12);
     d[45] = (uint8_t)meta.item; d[46] = meta.total; d[47] = meta.offset; d[48] = meta.len;
@@ -114,6 +115,7 @@ bool ControlBlock::unpack(const uint8_t* d, ControlBlock& o) {
     o.utcSeconds = get32(&d[11]);
     o.pictureBytes = get16(&d[15]);
     o.rate = d[81];
+    o.senderMajor = d[82]; o.senderMinor = d[83];
     o.slotName = getStr(&d[17], 16);
     o.callsign = getStr(&d[33], 12);
     o.meta = MetaChunk();
@@ -141,6 +143,17 @@ bool ControlBlock::unpackCompact(const uint8_t* d, ControlBlock& o) {
     o.meta.item = (MetaItem)(d[5] >> 4); o.meta.len = (uint8_t)std::min<int>(d[5] & 15, 8); o.meta.total = d[6]; o.meta.offset = d[7];
     std::memcpy(o.meta.data, &d[8], 8);
     return true;
+}
+
+#ifndef KAAL_APP_VERSION
+#error "KAAL_APP_VERSION must be defined (CMakeLists.txt): the control block carries it"
+#endif
+void appVersion(uint8_t& major, uint8_t& minor) {
+    const char* v = KAAL_APP_VERSION;
+    int a = 0, b = 0;
+    while (*v >= '0' && *v <= '9') a = a * 10 + (*v++ - '0');
+    if (*v == '.') { v++; while (*v >= '0' && *v <= '9') b = b * 10 + (*v++ - '0'); }
+    major = (uint8_t)std::min(a, 255); minor = (uint8_t)std::min(b, 255);
 }
 
 void scheduleMetadataCompact(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlock& cb, const std::vector<MetaChunk>& guide) {
