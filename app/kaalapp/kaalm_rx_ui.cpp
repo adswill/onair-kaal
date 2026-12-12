@@ -294,7 +294,11 @@ void drawRich(const std::string& s, bool dim) {
     float x = left;
     bool first = true;
     int n = 0;
-    for (const RichPart& part : parseRich(s)) {
+    static std::map<std::string, std::vector<RichPart>> parsed;   // parsed once per text, not every frame
+    if (parsed.size() > 16) parsed.clear();
+    auto it = parsed.find(s);
+    if (it == parsed.end()) it = parsed.emplace(s, parseRich(s)).first;
+    for (const RichPart& part : it->second) {
         for (size_t i = 0; i < part.text.size();) {
             if (part.text[i] == '\n') { if (first) ImGui::NewLine(); first = true; x = left; i++; continue; }
             size_t end = part.text.find_first_of(" \n", i);
@@ -326,7 +330,11 @@ void drawRich(const std::string& s, bool dim) {
 }
 
 void drawQr(const std::string& text) {
-    const Qr q = makeQr(text);
+    static std::map<std::string, Qr> made;   // the code is built once per text, not every frame (it tries all eight masks)
+    if (made.size() > 16) made.clear();
+    auto it = made.find(text);
+    if (it == made.end()) it = made.emplace(text, makeQr(text)).first;
+    const Qr& q = it->second;
     if (!q.size) { ImGui::TextDisabled("Too long for a QR code."); return; }
     const float m = std::max(3.f, std::floor(220.f / (float)(q.size + 8))), side = m * (float)(q.size + 8);
     const ImVec2 p = ImGui::GetCursorScreenPos();
