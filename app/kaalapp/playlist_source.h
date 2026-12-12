@@ -8,10 +8,13 @@
 #include "playlist.h"
 #include "dect2/kaalm/guide.h"
 #include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace kaalapp {
 
@@ -53,6 +56,7 @@ std::string readTitleTag(const std::string& path);   // the title tag, "" when n
 class PlaylistSource : public IAudioSource {
 public:
     explicit PlaylistSource(const SlotConfig& c, int rate = 48000);
+    ~PlaylistSource() override;
     // Always n frames of interleaved stereo (zeros once finished). Called from the transmit thread only.
     int pull(float* stereo, int n);
     size_t read(float* interleaved, size_t frames) override { return (size_t)pull(interleaved, (int)frames); }
@@ -93,7 +97,15 @@ private:
     std::vector<Mark> marks_;      // the tracks of the last pull(), guarded by mu_
     double blockSec_ = 0;
     struct Probe { std::string label; double seconds; };
-    std::map<std::string, Probe> probe_;   // upcoming files read ahead (guideSchedule only)
+    // Upcoming files are read ahead on their own thread: opening them on the transmit thread could stall the sound (a sleeping disk, a network folder).
+    std::mutex pmu_;
+    std::condition_variable pcv_;
+    std::map<std::string, Probe> probe_;   // guarded by pmu_; cleared when it passes kMaxProbes
+    std::deque<std::string> pq_;           // waiting to be read, guarded by pmu_
+    bool pstop_ = false;
+    std::thread probeTh_;
+    static constexpr size_t kMaxProbes = 4096;
+    void probeLoop();
 };
 
 }  // namespace kaalapp

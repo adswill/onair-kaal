@@ -302,19 +302,13 @@ dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
         t.startSec = m.atSec;
         g.tracks.push_back(std::move(t));
     }
-    int probes = 2;   // read at most two files ahead per call: the guide fills up over the first segments without stalling the encoder
     const std::vector<int> ahead = cur_.peekAhead(maxUpcoming);
+    std::lock_guard<std::mutex> pl(pmu_);   // the reader thread fills probe_: the guide shows the file name until a file has been read
+    bool queued = false;
     for (size_t k = 0; k < ahead.size(); k++) {
         const std::string& path = cfg_.tracks[(size_t)ahead[k]];
         auto it = probe_.find(path);
-        if (it == probe_.end() && probes > 0) {
-            probes--;
-            TrackDecoder d;
-            std::string err;
-            Probe p{fileStem(path), 0};
-            if (d.open(path, rate_, err)) { p.label = trackLabel(path, d.title()); p.seconds = d.seconds(); }
-            it = probe_.emplace(path, p).first;
-        }
+        if (it == probe_.end() && std::find(pq_.begin(), pq_.end(), path) == pq_.end()) { pq_.push_back(path); queued = true; }
         dect2::kaalm::GuideTrack t;
         t.counter = (uint16_t)(counter + 1 + k);
         t.title = it != probe_.end() ? it->second.label : fileStem(path);
@@ -323,7 +317,37 @@ dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
         t.startSec = blockSec + 1.0 + (double)k;   // after the block: only the order matters
         g.tracks.push_back(std::move(t));
     }
+    if (queued) {
+        if (!probeTh_.joinable()) probeTh_ = std::thread([this] { probeLoop(); });
+        pcv_.notify_one();
+    }
     return g;
+}
+
+void PlaylistSource::probeLoop() {
+    std::unique_lock<std::mutex> l(pmu_);
+    for (;;) {
+        pcv_.wait(l, [this] { return pstop_ || !pq_.empty(); });
+        if (pstop_) return;
+        const std::string path = pq_.front();
+        l.unlock();
+        Probe p{fileStem(path), 0};
+        if (path.find("://") == std::string::npos) {   // a web address is never opened just for its title (it could take seconds)
+            TrackDecoder d;
+            std::string err;
+            if (d.open(path, rate_, err)) { p.label = trackLabel(path, d.title()); p.seconds = d.seconds(); }
+        }
+        l.lock();
+        if (!pq_.empty() && pq_.front() == path) pq_.pop_front();
+        if (probe_.size() >= kMaxProbes) probe_.clear();   // a list edited for days: the cache starts over instead of growing
+        probe_[path] = std::move(p);
+    }
+}
+
+PlaylistSource::~PlaylistSource() {
+    { std::lock_guard<std::mutex> l(pmu_); pstop_ = true; }
+    pcv_.notify_all();
+    if (probeTh_.joinable()) probeTh_.join();
 }
 
 PlaylistStatus PlaylistSource::status() const {
