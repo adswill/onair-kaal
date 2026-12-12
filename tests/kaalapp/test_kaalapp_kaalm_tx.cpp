@@ -528,7 +528,7 @@ int main(int argc, char** argv) {
         const KaalmTxSettings b = KaalmTxSettings::parse(s.text());
         CHECK(b.text() == s.text());
         CHECK(b.profile == s.profile && b.stations == 3 && !b.slotB && b.slot[0].file == "/tmp/a b.wav" && b.slot[1].callsign == "XY1" && b.toWav && b.wavSeconds == 12);
-        CHECK(b.bio.size() == 500 && b.bioSent().size() == kKaalmBioCarried);
+        CHECK(b.bio.size() == 500 && b.bioSent().size() == 500);
         KaalmTxSettings d;
         d.profile = 200; d.slot[0].name = std::string(40, 'n'); d.level = 7; d.wavSeconds = 0; d.bio = std::string(2000, 'b');
         d.sanitize();

@@ -12,7 +12,7 @@
 
 namespace kaalapp {
 
-constexpr size_t kKaalmBioCarried = 200;   // what the generator carries today (dect2::kaalm::StationMetadata::bio); the panel accepts more and says what is cut
+constexpr size_t kKaalmBioCarried = 1000;   // what the generator carries (dect2::kaalm::kBioMaxBytes): the first 255 bytes in one item, the rest in up to three more. The narrow single-service signals carry 255
 
 struct KaalmSlotSettings {
     std::string file;       // WAV / MP3 / any file the audio reader opens

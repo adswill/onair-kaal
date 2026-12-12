@@ -223,7 +223,34 @@ static void serviceBio() {
     CHECK(has16, "the item exists in the chunk list (the generator clears it for the narrow ladder)");
 }
 
+// A 1000-byte bio in parts: it round-trips whole; the first 255 bytes alone are what an older receiver reads; a part still missing leaves the first 255.
+static void longBio() {
+    StationMetadata md; md.stationName = "S"; md.serviceBio = "svc";
+    for (int i = 0; i < 1000; i++) md.bio += (char)('a' + i % 26);
+    md.serviceBio = md.bio.substr(100, 700);
+    const auto all = metadataChunks(md);
+    MetadataAssembler full, partial, old;
+    int n17 = 0;
+    for (const auto& c : all) {
+        full.add(c);
+        if ((int)c.item == 19) continue;          // the last part never arrives
+        partial.add(c);
+        if ((int)c.item == 17) n17++;
+        if ((int)c.item <= 6) old.add(c);          // an older receiver: items above 6 are skipped
+    }
+    CHECK(full.metadata().bio == md.bio && full.metadata().serviceBio == md.serviceBio, "a 1000-byte bio and a 700-byte service bio round-trip");
+    CHECK(partial.metadata().bio == md.bio.substr(0, 765), "with a part missing, what has arrived is shown");
+    CHECK(old.metadata().bio == md.bio.substr(0, 255), "an old-style parser gets the first 255 bytes");
+    MetadataAssembler half;   // a part only half in: not shown yet
+    for (const auto& c : all) if ((int)c.item <= 4 || ((int)c.item == 17 && c.offset < 100)) half.add(c);
+    CHECK(half.metadata().bio == md.bio.substr(0, 255), "an unfinished part is not shown");
+    StationMetadata s2; s2.bio = std::string(255, 'q');
+    MetadataAssembler e; for (const auto& c : metadataChunks(s2)) e.add(c);
+    CHECK(e.metadata().bio == s2.bio, "exactly 255 bytes");
+}
+
 int main() {
+    longBio();
     serviceBio();
     budgets();
     framing();

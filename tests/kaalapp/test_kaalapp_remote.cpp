@@ -117,7 +117,7 @@ int main() {
             KaalmTxSettings k;
             k.bio = "Station bio"; k.serviceBio[1] = "Two bio"; k.serviceBio[2] = std::string(300, 'x');
             const KaalmTxSettings back = KaalmTxSettings::parse(k.text());
-            CHECK(back.bio == "Station bio" && back.serviceBio[1] == "Two bio" && back.serviceBio[0].empty() && back.serviceBioSent(2).size() == kKaalmBioCarried);
+            CHECK(back.bio == "Station bio" && back.serviceBio[1] == "Two bio" && back.serviceBio[0].empty() && back.serviceBioSent(2).size() == 300);
             CHECK(KaalmTxSettings::parse("bio=Old\n").serviceBio[1].empty());
         }
         CHECK(has(get("/api/service?service=2&name=Rock&mono=yes&repeat=once"), "200 OK"));

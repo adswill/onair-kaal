@@ -42,6 +42,21 @@ void addItem(std::vector<MetaChunk>& out, MetaItem item, const std::vector<uint8
     }
 }
 std::vector<uint8_t> bytesOf(const std::string& s, size_t maxLen) { return std::vector<uint8_t>(s.begin(), s.begin() + std::min(s.size(), maxLen)); }
+// A bio in parts of 255 bytes: the first in `first`, the next ones in `more`, `more`+1, `more`+2.
+void addBio(std::vector<MetaChunk>& out, MetaItem first, MetaItem more, const std::string& bio, size_t chunk) {
+    const std::string s = bio.substr(0, kBioMaxBytes);
+    addItem(out, first, bytesOf(s, kBioItemBytes), chunk);
+    for (int p = 1; p <= 3 && s.size() > p * kBioItemBytes; p++)
+        addItem(out, (MetaItem)((int)more + p - 1), bytesOf(s.substr(p * kBioItemBytes), kBioItemBytes), chunk);
+}
+// The buffer an item is kept in, -1 for items this version does not know (the guide's 7..15 and anything newer).
+int bufOf(int raw) {
+    if (raw >= 0 && raw <= 6) return raw;
+    if (raw == (int)MetaItem::ServiceBio) return 7;
+    if (raw >= (int)MetaItem::BioMore1 && raw <= (int)MetaItem::BioMore3) return 8 + raw - (int)MetaItem::BioMore1;
+    if (raw >= (int)MetaItem::ServiceBioMore1 && raw <= (int)MetaItem::ServiceBioMore3) return 11 + raw - (int)MetaItem::ServiceBioMore1;
+    return -1;
+}
 }  // namespace
 
 std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkBytes) {
@@ -51,8 +66,8 @@ std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkByte
     addItem(out, MetaItem::Callsign, bytesOf(m.callsign, 12), ck);
     addItem(out, MetaItem::BroadcastName, bytesOf(m.broadcastName, 32), ck);
     addItem(out, MetaItem::NowPlaying, bytesOf(m.nowPlaying, 64), ck);
-    addItem(out, MetaItem::Bio, bytesOf(m.bio, 200), ck);
-    if (!m.serviceBio.empty()) addItem(out, MetaItem::ServiceBio, bytesOf(m.serviceBio, 200), ck);
+    addBio(out, MetaItem::Bio, MetaItem::BioMore1, m.bio, ck);
+    if (!m.serviceBio.empty()) addBio(out, MetaItem::ServiceBio, MetaItem::ServiceBioMore1, m.serviceBio, ck);
     std::vector<uint8_t> cl(4, ' ');
     for (size_t i = 0; i < 2 && i < m.country.size(); i++) cl[i] = (uint8_t)m.country[i];
     for (size_t i = 0; i < 2 && i < m.language.size(); i++) cl[2 + i] = (uint8_t)m.language[i];
@@ -67,11 +82,11 @@ std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkByte
 }
 
 void MetadataAssembler::add(const MetaChunk& c) {
-    const int raw = (int)c.item;
-    const int i = raw == (int)MetaItem::ServiceBio ? 7 : raw;   // the guide's items 7..15 and anything newer are skipped
-    if ((raw > 6 && raw != (int)MetaItem::ServiceBio) || c.len == 0 || (size_t)c.offset + c.len > c.total) return;
-    if (buf_[i].size() != c.total) buf_[i].assign(c.total, '\0');
+    const int i = bufOf((int)c.item);   // the guide's items 7..15 and anything newer are skipped
+    if (i < 0 || c.len == 0 || (size_t)c.offset + c.len > c.total) return;
+    if (buf_[i].size() != c.total) { buf_[i].assign(c.total, '\0'); got_[i].assign(c.total, false); }
     std::memcpy(&buf_[i][c.offset], c.data, c.len);
+    for (size_t k = 0; k < c.len; k++) got_[i][c.offset + k] = true;
 }
 
 StationMetadata MetadataAssembler::metadata() const {   // by value: the shared member it filled raced when two threads asked at once
@@ -80,8 +95,20 @@ StationMetadata MetadataAssembler::metadata() const {   // by value: the shared 
     md_.stationName = getStr((const uint8_t*)buf_[1].data(), buf_[1].size());
     md_.callsign = getStr((const uint8_t*)buf_[2].data(), buf_[2].size());
     md_.nowPlaying = getStr((const uint8_t*)buf_[3].data(), buf_[3].size());
-    md_.bio = getStr((const uint8_t*)buf_[4].data(), buf_[4].size());
-    md_.serviceBio = getStr((const uint8_t*)buf_[7].data(), buf_[7].size());
+    // A long bio: the parts in order, each added only when whole and only while the one before it was a full item (255 bytes). Until
+    // the next part arrives, what is there is shown.
+    auto bio = [&](int first, int more) {
+        std::string s = buf_[first];
+        auto whole = [&](int i) { return !buf_[i].empty() && std::find(got_[i].begin(), got_[i].end(), false) == got_[i].end(); };
+        for (int p = 0; p < 3; p++) {
+            const int prev = p == 0 ? first : more + p - 1;
+            if (buf_[prev].size() != kBioItemBytes || !whole(prev) || !whole(more + p)) break;
+            s += buf_[more + p];
+        }
+        return getStr((const uint8_t*)s.data(), s.size());
+    };
+    md_.bio = bio(4, 8);
+    md_.serviceBio = bio(7, 11);
     if (buf_[5].size() == 4) {
         md_.country = std::string(buf_[5].substr(0, 2));
         md_.language = std::string(buf_[5].substr(2, 2));
