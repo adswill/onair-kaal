@@ -73,7 +73,7 @@ private:
         b[4] = (uint8_t)(mf >> 16); b[5] = (uint8_t)(mf >> 8); b[6] = (uint8_t)mf;
         b[7] = (uint8_t)(maxFrame_ >> 16); b[8] = (uint8_t)(maxFrame_ >> 8); b[9] = (uint8_t)maxFrame_;
         // 20 bits rate, 3 bits channels-1, 5 bits bits-1, 36 bits total samples
-        const uint64_t v = ((uint64_t)rate_ << 44) | ((uint64_t)(ch_ - 1) << 41) | ((uint64_t)15 << 36) | (total_ & 0xFFFFFFFFFULL);
+        const uint64_t v = ((uint64_t)rate_ << 44) | ((uint64_t)(ch_ - 1) << 41) | ((uint64_t)15 << 36) | (total_ > 0xFFFFFFFFFULL ? 0 : total_);   // past 36 bits (16.5 days at 48 kHz) 0, "unknown": the masked count wrapped to a wrong length
         for (int i = 0; i < 8; i++) b[10 + i] = (uint8_t)(v >> (56 - 8 * i));
         fwrite(b, 1, 34, f_);
     }
