@@ -214,7 +214,7 @@ void OfdmStream::search() {
         const uint64_t at = base_ + (uint64_t)skip + (uint64_t)u.frameStart;
         const double apart = (double)at - (double)newerAt_;
         if (!newerAt_ || std::abs(std::remainder(apart, (double)F)) > L.cfg().cpLen) newerAt_ = at;
-        else if (apart > F / 2) { st_.newerFormat = true; newerAt_ = at; }
+        else if (apart > F / 2) { st_.newerFormat = true; st_.newerWord = found.unknownWord; newerAt_ = at; }
         if (tentative_ && unsure_ && !far_ && rank_ < u.rank) { locked_ = tentative_ = unsure_ = false; st_.locked = false; }
         return;
     }

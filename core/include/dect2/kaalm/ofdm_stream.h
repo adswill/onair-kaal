@@ -39,6 +39,7 @@ struct OfdmStreamStatus {
     uint64_t frames = 0, searches = 0, relocks = 0, badFrames = 0;
     uint64_t gateSkips = 0;            // search steps the cheap cyclic prefix gate rejected (no analytic signal, no acquire)
     bool newerFormat = false;          // the signal there now has the preamble of a later level or format than the stream's configurations
+    int newerWord = -1;                // ... its code word
     float gateRatio = 0;               // last gate statistic: strongest cyclic prefix correlation peak over the median of all timing phases
 };
 

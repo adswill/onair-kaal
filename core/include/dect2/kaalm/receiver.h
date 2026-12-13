@@ -62,6 +62,7 @@ struct KaalmStatus {
     uint64_t searches = 0, relocks = 0;
     int selectedSlot = 0;
     bool newerFormat = false;               // a KAAL signal is there whose protection level or format this build does not know: it needs a newer version
+    int needsSampleRate = 0;                // a signal of this bitrate is there at a level too wide for this receiver: one opened at this sample rate decodes it (0: none)
     std::vector<KaalmSlotStatus> slots;
 };
 
@@ -69,7 +70,9 @@ struct KaalmStatus {
 // sender changes family or level.
 class KaalmReceiver {
 public:
-    explicit KaalmReceiver(ProfileId id = ProfileId::Layered2x24);
+    // sampleRate: of the input (48000 times a power of two); 0 = the id's own (profileById(id).sampleRate). Levels too wide for it are not looked for
+    // (LevelInfo::sampleRate), so a higher one than the id's own is needed for the widest levels of 32 and 72 kbit/s. Throws std::invalid_argument when the id's own signal does not fit.
+    explicit KaalmReceiver(ProfileId id = ProfileId::Layered2x24, int sampleRate = 0);
     ~KaalmReceiver();
     // The profile with the code family and protection level of the signal last received (the first family until something is). The id is then the one of
     // that level's row, not always the one the receiver was opened with.
@@ -85,7 +88,7 @@ public:
     void setAidedPasses(int n);
 
     void feed(const float* passband, size_t n);
-    // Complex baseband at 48 kHz as produced by Generator::renderBaseband (the channel centre at 0 Hz).
+    // Complex baseband at the receiver's sample rate as produced by Generator::renderBaseband (the channel centre at 0 Hz).
     void feedBaseband(const std::complex<float>* iq, size_t n);
 
     const KaalmStatus& status() const;

@@ -51,10 +51,12 @@ struct OfdmConfig {
     int contSpacing = 24;       // continual pilot spacing in carriers (0 = only the two band edges)
     float pilotBoost = 1.33f;   // pilot amplitude relative to unit-power data
     uint32_t seed = 0x4b41414du;   // pilot / preamble sequence seed
-    // >= 0: the kCoreCarriers carriers around the centre (from carrier numCarriers / 2 - kCoreCarriers / 2) of the preamble are a core shared by all signals
+    // >= 0: the coreCarriers carriers around the centre (from carrier numCarriers / 2 - coreCarriers / 2) of the preamble are a core shared by all signals
     // that have one: the signs of its adjacent carrier products are a fixed sequence times the Walsh word of this number (0..15). So one correlation
     // finds any of them and says which. The other preamble carriers follow the seed. Part of the signal format. -1: no core, all carriers follow the seed.
     int preambleWord = -1;
+    int coreCarriers = 177;         // 16 n + 1: every chip of a word n times, spread over the core
+    uint32_t coreSeed = 0x4b414143u;   // of the core's fixed sequence ("KAAC"): signals with another one do not see each other
     float clipRatioDb = 0;      // PAPR clip level above RMS in dB (0 = no clipping); clip + filter iterations
     int clipIterations = 3;
     // Raised-cosine edges on every symbol (0 = rectangular): the first taperHead and last taperTail samples fade in and out, so the symbol joins
@@ -82,8 +84,8 @@ struct OfdmConfig {
     bool stripes = false;       // two groups of carriers near the lower edge stay empty (24 wide and 10 wide: about 560 and 230 Hz): two dark lines. Bands of 400 carriers (9.4 kHz) up.
 };
 
-constexpr int kCoreWords = 16, kCoreCarriers = 11 * kCoreWords + 1;   // 176 products: every chip of a word 11 times, spread over the core
-int coreSign(int pair);   // the fixed sequence, +1 or -1, pair 0..kCoreCarriers - 2; a word w multiplies it by (-1)^popcount(w & pair % 16)
+constexpr int kCoreWords = 16;
+int coreSign(uint32_t coreSeed, int pair);   // the fixed sequence, +1 or -1, pair 0..coreCarriers - 2; a word w multiplies it by (-1)^popcount(w & pair % 16)
 
 // Presets for the occupied bandwidths of the KAAL-M profiles: 4.5, 9.5 and 18 kHz (spacing 93.75 Hz, N = 512, 2.0 ms cyclic prefix).
 OfdmConfig ofdmPreset(double bandwidthHz, int bitsPerCell, int nSymbols);
@@ -100,7 +102,7 @@ public:
     int frameSamples() const { return (c_.nSymbols + 1) * symbolLen(); }
     double spacingHz() const { return c_.fs / c_.fftSize; }
     double bandwidthHz() const { return c_.numCarriers * spacingHz(); }
-    int coreCarrier() const { return c_.numCarriers / 2 - kCoreCarriers / 2; }   // the first one, of a signal that has a core
+    int coreCarrier() const { return c_.numCarriers / 2 - c_.coreCarriers / 2; }   // the first one, of a signal that has a core
     int firstBin() const { return firstBin_; }                       // FFT bin of carrier 0
     // data symbol s (0..nSymbols-1), carrier k: is it a pilot, and its value
     bool isPilot(int s, int k) const;
@@ -147,6 +149,7 @@ struct OfdmAcq {
 struct OfdmSearch {
     std::vector<OfdmAcq> acq;   // this receiver's signal, then the others'
     OfdmAcq unknown;            // a preamble core with a word that none of them has: a later level or format (no carrier offset: its place is not known)
+    int unknownWord = -1;
 };
 struct OfdmFrame {
     std::vector<float> llr;  // bitsPerFrame() soft bits, transmit code-bit order, > 0 means 0

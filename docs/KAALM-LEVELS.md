@@ -1,7 +1,7 @@
 # Five protection levels for the strong code family
 
-Status: the sender sends all five levels of 16 kbit/s, one station (`Generator::setProfile(id, level)`, `profileWithLevel`, `protectionLevels`).
-`KaalmReceiver` does not look for the three new ones yet: only a demodulator that is told the level decodes them.
+Status: 16 and 8 kbit/s, one station, have all five levels in the sender (`Generator::setProfile(id, level)`, `profileWithLevel`, `protectionLevels`) and in
+`KaalmReceiver`. 4, 32 and 72 kbit/s: not yet.
 
 ## 16 kbit/s
 
@@ -21,6 +21,19 @@ C/N is in the channel width. Fading is two equal paths 1 ms apart, 0.5 Hz Dopple
 - 256 points is out for now: the mapper, demapper and peak reduction know 2, 4 and 6 bits per cell only.
 - QPSK 11/24 (989 carriers, 23.18 kHz) gains 0.9 dB more, but its upper edge passes 20 kHz, so variantSampleRate() moves it to 96 kHz.
   13/24 stays at 48 kHz like the other four levels.
+
+## 8 kbit/s
+
+The preamble core has 81 carriers (every chip of a word 5 times). Core and pilots have sequences of their own for each bitrate. 60 superframes for the C/N; lock:
+50 trials each, from the start of the first whole superframe (2.4 s) to the first decoded one, in noise at the median + 1 dB (audio and baseband the same), with echo and fading at the 90 % figure.
+
+| Level | Carriers | Width | Noise, median | Fading, 50 % / 90 % | Lock in noise, mean / worst | Lock in fading, mean / worst | Wrong picks, no decode |
+|---|---|---|---|---|---|---|---|
+| ExtraStrong | 91 | 2.13 kHz | 17.5 dB | 23.0 / 26.1 dB | 2.82 / 2.83 s | 3.31 / 5.55 s | 0, 0 |
+| Strong | 101 | 2.37 kHz | 15.6 dB | 19.9 / 22.6 dB | 2.82 / 2.83 s | 3.31 / 5.55 s | 0, 0 |
+| Medium | 151 | 3.54 kHz | 10.7 dB | 15.3 / 17.6 dB | 2.82 / 2.83 s | 3.37 / 5.55 s | 0, 0 |
+| Weak (14/24) | 193 | 4.52 kHz | 7.9 dB | 10.4 / 13.2 dB | 2.82 / 2.83 s | 3.42 / 5.55 s | 0, 0 |
+| ExtraWeak | 413 | 9.68 kHz | 1.8 dB | 4.4 / 7.9 dB | 2.82 / 2.83 s | 2.99 / 5.54 s | 0, 0 |
 
 ## Other rates (widths computed, C/N assumed equal to the same code at 16 kbit/s, not measured)
 

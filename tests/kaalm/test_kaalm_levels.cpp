@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The five protection levels of 16 kbit/s (docs/KAALM-LEVELS.md), sender side: the same payload at every level, Strong and Weak the strong family's own
+// The protection levels of every bitrate that has them (docs/KAALM-LEVELS.md), sender side: the same payload at every level, Strong and Weak the strong family's own
 // signals sample for sample, every level's signal, through noise and a carrier offset, decoded by a demodulator that is told the level, and by a receiver that is told
-// 16 kbit/s only: it finds the level, follows a change of it, and says when a signal has a level of a later version.
+// the bitrate only: it finds the level, follows a change of it, and says when a signal has a level of a later version.
 #include "dect2/kaalm/generator.h"
 #include "dect2/kaalm/ofdm_stream.h"
 #include "dect2/kaalm/receiver.h"
@@ -12,6 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <vector>
 
@@ -20,6 +21,9 @@ static int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); g_fail++; } } while (0)
 
 namespace {
+// A bitrate with levels: its index in kWidthRates, the carriers of its levels (0: no such level).
+struct Rate { int kbps, index, carriers[5]; ProfileId strong() const { return widthProfileId(1, index, SignalVariant::Strong); } ProfileId weak() const { return widthProfileId(1, index, SignalVariant::Weak); } };
+const Rate kRates[] = {{16, 3, {183, 203, 304, 455, 837}}, {8, 4, {91, 101, 151, 193, 413}}};
 const ProfileId kStrong16 = widthProfileId(1, 3, SignalVariant::Strong), kWeak16 = widthProfileId(1, 3, SignalVariant::Weak);
 
 void fill(Generator& g, int sf) {
@@ -32,17 +36,19 @@ void fill(Generator& g, int sf) {
     g.setSlot(0, in);
 }
 
-void format() {
-    const std::vector<LevelInfo> all = protectionLevels(kStrong16);
-    const int carriers[5] = {183, 203, 304, 455, 837};
-    CHECK(all.size() == 5 && protectionLevels(kWeak16).size() == 5 && protectionLevels(widthProfileId(1, 1, SignalVariant::Strong)).empty(), "%zu levels", all.size());
-    const BroadcastProfile ref = profileWithFamily(kStrong16, CodeFamily::Strong);
+void format(const Rate& rate) {
+    const ProfileId kStrong = rate.strong(), kWeak = rate.weak();
+    const std::vector<LevelInfo> all = protectionLevels(kStrong);
+    std::vector<int> carriers;
+    for (int k : rate.carriers) if (k) carriers.push_back(k);
+    CHECK(all.size() == carriers.size() && protectionLevels(kWeak).size() == all.size(), "%d kbit/s: %zu levels", rate.kbps, all.size());
+    const BroadcastProfile ref = profileWithFamily(kStrong, CodeFamily::Strong);
     const ProfileBudget rb = computeBudget(ref);
     const SlotPayloadLayout rl = slotPayloadLayout(ref, rb.slots[0]);
-    for (size_t i = 0; i < all.size() && i < 5; i++) {
-        const BroadcastProfile p = profileWithLevel(kStrong16, all[i].level), q = profileWithLevel(kWeak16, all[i].level);
+    for (size_t i = 0; i < all.size() && i < carriers.size(); i++) {
+        const BroadcastProfile p = profileWithLevel(kStrong, all[i].level), q = profileWithLevel(kWeak, all[i].level);
         CHECK(p.level == all[i].level && q.id == p.id && q.numCarriers == p.numCarriers, "%s: not the same from both ids", all[i].name);
-        CHECK(p.numCarriers == carriers[i] && p.sampleRate == 48000 && std::fabs(all[i].widthHz - carriers[i] * 23.4375) < 1e-6, "%s: %d carriers", all[i].name, p.numCarriers);
+        CHECK(p.numCarriers == carriers[i] && p.sampleRate == variantSampleRate(carriers[i]) && all[i].sampleRate == p.sampleRate && all[i].realAudio == (p.sampleRate == 48000) && std::fabs(all[i].widthHz - carriers[i] * 23.4375) < 1e-6, "%s: %d carriers", all[i].name, p.numCarriers);
         CHECK(i == 0 || (all[i].widthHz > all[i - 1].widthHz && all[i].neededCnDb < all[i - 1].neededCnDb), "%s: order", all[i].name);
         const ProfileBudget b = computeBudget(p);
         const SlotPayloadLayout l = slotPayloadLayout(p, b.slots[0]);
@@ -50,14 +56,19 @@ void format() {
         // the core of the preamble: the fixed sequence times the level's word
         const OfdmLayout L(ofdmConfigFor(p));
         if (p.preambleWord < 0) continue;
-        for (int j = 0; j + 1 < kCoreCarriers; j++) {
+        for (int j = 0; j + 1 < p.coreCarriers; j++) {
             const int k = L.coreCarrier() + j, w = std::popcount((unsigned)(p.preambleWord & (j % kCoreWords))) & 1 ? -1 : 1;
-            if ((L.preambleValue(k).real() * L.preambleValue(k + 1).real() > 0 ? 1 : -1) != coreSign(j) * w) { CHECK(false, "%s: core pair %d", all[i].name, j); break; }
+            if ((L.preambleValue(k).real() * L.preambleValue(k + 1).real() > 0 ? 1 : -1) != coreSign(L.cfg().coreSeed, j) * w) { CHECK(false, "%s: core pair %d", all[i].name, j); break; }
         }
     }
-    CHECK(profileWithFamily(kStrong16, CodeFamily::Strong).level == ProtectionLevel::Standard && ofdmConfigFor(ref).preambleWord < 0, "the default changed");
+    CHECK(profileWithFamily(kStrong, CodeFamily::Strong).level == ProtectionLevel::Standard && ofdmConfigFor(ref).preambleWord < 0, "the default changed");
+}
+
+void noLevels() {
+    const ProfileId none = widthProfileId(1, 2, SignalVariant::Strong);   // 24 kbit/s
+    CHECK(protectionLevels(none).empty(), "levels of 24 kbit/s");
     bool threw = false;
-    try { profileWithLevel(widthProfileId(1, 1, SignalVariant::Strong), ProtectionLevel::Medium); } catch (const std::invalid_argument&) { threw = true; }
+    try { profileWithLevel(none, ProtectionLevel::Medium); } catch (const std::invalid_argument&) { threw = true; }
     CHECK(threw, "a level of a rate that has none");
 }
 
@@ -69,10 +80,10 @@ void sameSignal(ProfileId id, ProtectionLevel level) {
     CHECK(a.render() == b.render(), "%s: not the family's own signal", a.profile().name);
 }
 
-void decodes(const LevelInfo& info) {
+void decodes(const Rate& rate, const LevelInfo& info) {
     const int SF = 5;
     Generator g;
-    g.setProfile(kStrong16, info.level);
+    g.setProfile(rate.strong(), info.level);
     const BroadcastProfile p = g.profile();
     fill(g, SF);
     std::vector<float> x = g.render();
@@ -80,6 +91,7 @@ void decodes(const LevelInfo& info) {
     x.insert(x.begin(), 4000, 0.f);
     x.insert(x.end(), frame, 0.f);
     kaalmtest::Watterson w;
+    w.fs = p.sampleRate;
     w.cfoHz = 410;
     kaalmtest::Rng rng(31);
     const double rms = ofdmConfigFor(p).outRms, snr = info.neededCnDb + 2;
@@ -95,13 +107,13 @@ void decodes(const LevelInfo& info) {
         ControlBlock cb;
         if (d.lv[0].allOk() && ControlBlock::unpack(d.lv[0].infoBytes.data(), cb) && cb.slotName == "Levels" && cb.profile == (uint8_t)p.id) right++;
     }
-    CHECK(right >= SF - 1, "%s: %d of %d superframes", info.name, right, SF);
-    printf("%-13s %5.2f kHz at %4.1f dB: %d/%d superframes\n", info.name, info.widthHz / 1e3, snr, right, SF);
+    CHECK(right >= SF - 1, "%d kbit/s, %s: %d of %d superframes", rate.kbps, info.name, right, SF);
+    printf("%2d kbit/s, %-13s %5.2f kHz at %4.1f dB: %d/%d superframes\n", rate.kbps, info.name, info.widthHz / 1e3, snr, right, SF);
 }
 
-std::vector<float> broadcast(ProtectionLevel level, int sf) {
+std::vector<float> broadcast(ProfileId id, ProtectionLevel level, int sf) {
     Generator g;
-    g.setProfile(kStrong16, level);
+    g.setProfile(id, level);
     fill(g, sf);
     return g.render();
 }
@@ -122,10 +134,10 @@ void feedBaseband(KaalmReceiver& rx, const std::vector<float>& x, const Broadcas
     for (size_t i = 0; i < z.size(); i += 4800) rx.feedBaseband(z.data() + i, std::min<size_t>(4800, z.size() - i));
 }
 
-void blind(const LevelInfo& info, ProfileId opened, double cfoHz, bool baseband) {
+void blind(const Rate& rate, const LevelInfo& info, ProfileId opened, double cfoHz, bool baseband) {
     const int SF = 4;
-    const BroadcastProfile p = profileWithLevel(kStrong16, info.level);
-    std::vector<float> x = broadcast(info.level, SF);
+    const BroadcastProfile p = profileWithLevel(rate.strong(), info.level);
+    std::vector<float> x = broadcast(rate.strong(), info.level, SF);
     const size_t frame = x.size() / SF;
     x.erase(x.begin(), x.begin() + (long)(frame / 3));   // tuned in inside a superframe
     x.insert(x.end(), frame / 4, 0.f);
@@ -140,14 +152,14 @@ void blind(const LevelInfo& info, ProfileId opened, double cfoHz, bool baseband)
         feed(rx, kaalmtest::applyChannel(x, w, snr, p.channelHz(), rng, rms * rms));
     }
     const KaalmStatus& st = rx.status();
-    CHECK(rx.profile().level == info.level && rx.profile().id == p.id, "%s, %+.0f Hz, %s: found level %d", info.name, cfoHz, baseband ? "baseband" : "audio", (int)rx.profile().level);
-    CHECK(st.slots[0].superframesDecoded >= SF - 1 && st.slots[0].name == "Levels", "%s, %+.0f Hz, %s: %d superframes", info.name, cfoHz, baseband ? "baseband" : "audio", (int)st.slots[0].superframesDecoded);
-    CHECK(std::fabs(st.cfoHz - cfoHz) < 3 && !st.newerFormat, "%s, %+.0f Hz, %s: offset %.1f, newer %d", info.name, cfoHz, baseband ? "baseband" : "audio", st.cfoHz, st.newerFormat);
+    CHECK(rx.profile().level == info.level && rx.profile().id == p.id, "%d kbit/s, %s, %+.0f Hz, %s: found level %d", rate.kbps, info.name, cfoHz, baseband ? "baseband" : "audio", (int)rx.profile().level);
+    CHECK(st.slots[0].superframesDecoded >= SF - 1 && st.slots[0].name == "Levels", "%d kbit/s, %s, %+.0f Hz, %s: %d superframes", rate.kbps, info.name, cfoHz, baseband ? "baseband" : "audio", (int)st.slots[0].superframesDecoded);
+    CHECK(std::fabs(st.cfoHz - cfoHz) < 3 && !st.newerFormat, "%d kbit/s, %s, %+.0f Hz, %s: offset %.1f, newer %d", rate.kbps, info.name, cfoHz, baseband ? "baseband" : "audio", st.cfoHz, st.newerFormat);
 }
 
 void change() {
-    std::vector<float> x = broadcast(ProtectionLevel::Strong, 3);
-    for (ProtectionLevel l : {ProtectionLevel::ExtraWeak, ProtectionLevel::Weak}) { const std::vector<float> y = broadcast(l, 7); x.insert(x.end(), y.begin(), y.end()); }
+    std::vector<float> x = broadcast(kStrong16, ProtectionLevel::Strong, 3);
+    for (ProtectionLevel l : {ProtectionLevel::ExtraWeak, ProtectionLevel::Weak}) { const std::vector<float> y = broadcast(kStrong16, l, 7); x.insert(x.end(), y.begin(), y.end()); }
     const size_t frame = x.size() / 17;
     KaalmReceiver rx(kStrong16);
     const struct { size_t end; ProtectionLevel level; } part[] = {{3, ProtectionLevel::Strong}, {10, ProtectionLevel::ExtraWeak}, {17, ProtectionLevel::Weak}};
@@ -161,8 +173,8 @@ void change() {
     CHECK(rx.profile().id == kStrong16, "reset: not the id it was opened with");
 }
 
-void laterVersion() {
-    OfdmConfig c = ofdmConfigFor(profileWithLevel(kStrong16, ProtectionLevel::Medium));
+void laterVersion(const Rate& rate) {
+    OfdmConfig c = ofdmConfigFor(profileWithLevel(rate.strong(), ProtectionLevel::Medium));
     for (int word : {0, 9}) {
         c.preambleWord = word;
         const OfdmModulator mod(c);
@@ -177,9 +189,18 @@ void laterVersion() {
         kaalmtest::Watterson w;
         w.cfoHz = 700;
         x = kaalmtest::applyChannel(x, w, 12, c.numCarriers * 23.4375, rng, c.outRms * c.outRms);
-        KaalmReceiver rx(kStrong16);
+        KaalmReceiver rx(rate.strong());
         feed(rx, x);
-        CHECK(rx.status().newerFormat && rx.status().slots[0].superframesDecoded == 0, "word %d: not said to be newer", word);
+        CHECK(rx.status().newerFormat && rx.status().slots[0].superframesDecoded == 0, "%d kbit/s, word %d: not said to be newer", rate.kbps, word);
+    }
+}
+
+// A level of another bitrate with the same symbols is not our signal, and no newer format either.
+void otherRate(const Rate& rate, const Rate& sent) {
+    for (const ProtectionLevel l : {ProtectionLevel::ExtraStrong, ProtectionLevel::Medium, ProtectionLevel::ExtraWeak}) {
+        KaalmReceiver rx(rate.strong());
+        feed(rx, broadcast(sent.strong(), l, 4));
+        CHECK(!rx.status().newerFormat && rx.status().slots[0].superframesDecoded == 0, "%d kbit/s receiver, %d kbit/s level %d: newer %d", rate.kbps, sent.kbps, (int)l, rx.status().newerFormat);
     }
 }
 
@@ -205,18 +226,24 @@ void beside(ProtectionLevel wanted, ProtectionLevel neighbour) {
 }
 }  // namespace
 
-int main() {
-    format();
-    sameSignal(kStrong16, ProtectionLevel::Strong);
-    sameSignal(kWeak16, ProtectionLevel::Weak);
-    for (const LevelInfo& l : protectionLevels(kStrong16)) decodes(l);
-    for (const LevelInfo& l : protectionLevels(kStrong16)) {
-        blind(l, kStrong16, 1210, false);
-        blind(l, kWeak16, -2300, true);
-        blind(l, kStrong16, 4700, true);
+int main(int argc, char** argv) {
+    const int only = argc > 1 ? atoi(argv[1]) : 0;   // one bitrate
+    noLevels();
+    for (const Rate& rate : kRates) {
+        if (only && rate.kbps != only) continue;
+        format(rate);
+        sameSignal(rate.strong(), ProtectionLevel::Strong);
+        sameSignal(rate.weak(), ProtectionLevel::Weak);
+        for (const LevelInfo& l : protectionLevels(rate.strong())) {
+            decodes(rate, l);
+            blind(rate, l, rate.strong(), 1210, false);
+            blind(rate, l, rate.weak(), -2300, true);
+            blind(rate, l, rate.strong(), 4700, true);
+        }
+        laterVersion(rate);
     }
+    if (only && only != 16) return g_fail ? 1 : 0;
     change();
-    laterVersion();
     beside(ProtectionLevel::ExtraStrong, ProtectionLevel::Strong);
     beside(ProtectionLevel::ExtraStrong, ProtectionLevel::Weak);
     beside(ProtectionLevel::Strong, ProtectionLevel::Weak);

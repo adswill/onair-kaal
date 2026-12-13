@@ -11,6 +11,7 @@
 #include <deque>
 #include <cstdio>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -388,32 +389,47 @@ BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family) {
 
 namespace {
 constexpr uint32_t kLevelSeed = 0x4b414130u;   // "KAA0" + the level: pilots and outer preamble carriers of the new levels. Part of the signal format.
-// Widths, codes and preamble words are part of the signal format. word -1: the strong family's own row.
+// Widths, codes, preamble words and the length of the core are part of the signal format. word -1: the strong family's own row. Empty rows: no such level.
 struct LevelRow { ProtectionLevel level; const char* name; const char* text; LevelSpec code; int carriers, word; double cnDb; };
-constexpr LevelRow kLevels16[] = {
-    {ProtectionLevel::ExtraStrong, "extra strong", "16 kbit/s, extra strong signal", {3, 20}, 183, 1, 17.5},
-    {ProtectionLevel::Strong, "strong", "", {3, 18}, 203, -1, 15.6},
-    {ProtectionLevel::Medium, "medium", "16 kbit/s, medium signal", {2, 18}, 304, 2, 10.7},
-    {ProtectionLevel::Weak, "weak", "", {2, 12}, 455, -1, 6.7},
-    {ProtectionLevel::ExtraWeak, "extra weak", "16 kbit/s, extra weak signal", {1, 13}, 837, 3, 1.8},
+struct RateLevels { int kbps, core; LevelRow rows[5]; };
+constexpr RateLevels kLevels[] = {
+    {16, 177, {
+        {ProtectionLevel::ExtraStrong, "extra strong", "16 kbit/s, extra strong signal", {3, 20}, 183, 1, 17.5},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 203, -1, 15.6},
+        {ProtectionLevel::Medium, "medium", "16 kbit/s, medium signal", {2, 18}, 304, 2, 10.7},
+        {ProtectionLevel::Weak, "weak", "", {2, 12}, 455, -1, 6.7},
+        {ProtectionLevel::ExtraWeak, "extra weak", "16 kbit/s, extra weak signal", {1, 13}, 837, 3, 1.8}}},
+    {8, 81, {
+        {ProtectionLevel::ExtraStrong, "extra strong", "8 kbit/s, extra strong signal", {3, 20}, 91, 1, 17.5},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 101, -1, 15.6},
+        {ProtectionLevel::Medium, "medium", "8 kbit/s, medium signal", {2, 18}, 151, 2, 10.7},
+        {ProtectionLevel::Weak, "weak", "", {2, 14}, 193, -1, 7.9},
+        {ProtectionLevel::ExtraWeak, "extra weak", "8 kbit/s, extra weak signal", {1, 13}, 413, 3, 1.8}}},
 };
-bool hasLevels(const BroadcastProfile& p) { return p.variantProfile && p.slots == 1 && p.netKbps == 16; }
-ProfileId rowId(SignalVariant v) { return widthProfileId(1, 3, v); }   // 16 kbit/s, one station
+const RateLevels* levelsOf(const BroadcastProfile& p) {
+    if (p.variantProfile && p.slots == 1) for (const RateLevels& r : kLevels) if (r.kbps == p.netKbps) return &r;
+    return nullptr;
+}
+ProfileId rowId(int kbps, SignalVariant v) { return widthProfileId(1, (int)(std::find(std::begin(kWidthRates), std::end(kWidthRates), kbps) - std::begin(kWidthRates)), v); }   // one station
 }  // namespace
 
 std::vector<LevelInfo> protectionLevels(ProfileId id) {
     std::vector<LevelInfo> out;
-    if (hasLevels(profileById(id)))
-        for (const LevelRow& r : kLevels16) out.push_back({r.level, r.name, profileWithLevel(id, r.level).widthHz(), r.cnDb});
+    if (const RateLevels* rl = levelsOf(profileById(id)))
+        for (const LevelRow& r : rl->rows) {
+            if (r.level == ProtectionLevel::Standard) continue;
+            const BroadcastProfile p = profileWithLevel(id, r.level);
+            out.push_back({r.level, r.name, p.widthHz(), r.cnDb, p.sampleRate, p.sampleRate == 48000});
+        }
     return out;
 }
 
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
     if (level == ProtectionLevel::Standard) return profileWithFamily(id, CodeFamily::Strong);
-    if (hasLevels(profileById(id)))
-        for (const LevelRow& r : kLevels16) {
+    if (const RateLevels* rl = levelsOf(profileById(id)))
+        for (const LevelRow& r : rl->rows) {
             if (r.level != level) continue;
-            BroadcastProfile p = profileWithFamily(rowId(level == ProtectionLevel::Weak ? SignalVariant::Weak : SignalVariant::Strong), CodeFamily::Strong);
+            BroadcastProfile p = profileWithFamily(rowId(rl->kbps, level == ProtectionLevel::Weak ? SignalVariant::Weak : SignalVariant::Strong), CodeFamily::Strong);
             p.level = level;
             if (r.word < 0) return p;
             p.name = r.text;
@@ -421,8 +437,10 @@ BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
             p.numCarriers = r.carriers;
             p.firstCarrier = 13;
             p.sampleRate = variantSampleRate(r.carriers);
+            p.pilotDx = 16;
             p.shaped64 = r.code.axisBits == 3 && r.code.kb >= 17;
             p.preambleWord = r.word;
+            p.coreCarriers = rl->core;
             p.baseThresholdDb = p.fullThresholdDb = p.fadingDb = 0;   // those of another row
             return p;
         }
@@ -442,7 +460,15 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     c.cpLen = p.cpLen * (p.sampleRate / 48000);
     c.numCarriers = p.numCarriers;
     if (p.family == CodeFamily::Strong) c.seed = kStrongSeed;   // the signal says its code family, and with it its width and pilot grid, by its pilots and preamble
-    if (p.preambleWord >= 0) { c.seed = kLevelSeed + (uint32_t)p.level; c.preambleWord = p.preambleWord; }
+    if (p.preambleWord >= 0) {
+        c.seed = kLevelSeed + (uint32_t)p.level;
+        c.preambleWord = p.preambleWord;
+        c.coreCarriers = p.coreCarriers;
+        if (p.netKbps != 16) {   // each bitrate has sequences of its own, so that a receiver of another one does not take its preamble for a newer format
+            c.seed += (uint32_t)p.netKbps << 8;
+            c.coreSeed += (uint32_t)p.netKbps << 8;
+        }
+    }
     const double df = c.fs / c.fftSize;
     c.centerHz = (p.firstCarrier + 0.5 * p.numCarriers) * df;
     c.bitsPerCell = p.bitsPerCell();

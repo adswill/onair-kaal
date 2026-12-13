@@ -98,6 +98,7 @@ struct BroadcastProfile {
     CodeFamily family = CodeFamily::First;   // a flag next to the id, never part of it: a signal says which by its pilots (ofdmConfigFor)
     ProtectionLevel level = ProtectionLevel::Standard;   // set by profileWithLevel only
     int preambleWord = -1;                   // the level's code word in the preamble (OfdmConfig::preambleWord), -1 = a preamble of its own seed
+    int coreCarriers = 177;                  // OfdmConfig::coreCarriers of a signal with such a word
     bool shaped64 = false;                   // 64-QAM with uneven levels and its own bit order: the strong family's 64-QAM with one code of rate 17/24 up (profileWithFamily)
     const char* name = "";
     int numCarriers = 800;      // K at 23.4375 Hz spacing: 800 -> 18.75 kHz, 400, 200, 96
@@ -151,11 +152,14 @@ bool familyAvailable(const BroadcastProfile& p, CodeFamily family);
 // around the same centre and at the same sample rate; always take a strong profile from here. Throws std::invalid_argument when the family is not available for it.
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family);
 // The protection levels a signal of this id's rate and number of stations can be sent with, strongest signal first (empty: none but the id's own).
+// 8 and 16 kbit/s have all five, for one station.
 struct LevelInfo {
     ProtectionLevel level = ProtectionLevel::Standard;
     const char* name = "";      // plain words: "extra strong", "strong", "medium", "weak", "extra weak"
     double widthHz = 0;
     double neededCnDb = 0;      // C/N in the signal's own width at which half the superframes decode, in noise
+    int sampleRate = 48000;     // of the sender's output, and the least a receiver needs
+    bool realAudio = true;      // it fits a 48 kHz sound card (upper edge under 20 kHz); if not, send it as baseband only
 };
 std::vector<LevelInfo> protectionLevels(ProfileId id);
 // The strong family's profile at a protection level. Standard: profileWithFamily(id, Strong). Strong and Weak are the strong family's own strong and weak signal

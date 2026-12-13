@@ -300,7 +300,7 @@ OfdmConfig ofdmPreset(double bandwidthHz, int bitsPerCell, int nSymbols) {
     return c;
 }
 
-int coreSign(int pair) { return hash32(0x4b414143u, (uint32_t)pair, 5u) & 1 ? -1 : 1; }   // "KAAC"
+int coreSign(uint32_t coreSeed, int pair) { return hash32(coreSeed, (uint32_t)pair, 5u) & 1 ? -1 : 1; }
 
 OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     if (c_.bitsPerCell != 2 && c_.bitsPerCell != 4 && c_.bitsPerCell != 6) throw std::invalid_argument("bitsPerCell");
@@ -310,10 +310,10 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     if (firstBin_ < 1 || firstBin_ + c_.numCarriers >= c_.fftSize / 2) throw std::invalid_argument("band outside 0..fs/2");
     const int K = c_.numCarriers;
     if (c_.preambleWord >= 0) {
-        if (c_.preambleWord >= kCoreWords || K < kCoreCarriers || c_.stripes) throw std::invalid_argument("preamble word");
-        core_.assign((size_t)kCoreCarriers, 1);
-        for (int j = 0; j + 1 < kCoreCarriers; j++)
-            core_[(size_t)j + 1] = (int8_t)(core_[(size_t)j] * coreSign(j) * (std::popcount((unsigned)(c_.preambleWord & (j % kCoreWords))) & 1 ? -1 : 1));
+        if (c_.preambleWord >= kCoreWords || c_.coreCarriers % kCoreWords != 1 || K < c_.coreCarriers || c_.stripes) throw std::invalid_argument("preamble word");
+        core_.assign((size_t)c_.coreCarriers, 1);
+        for (int j = 0; j + 1 < c_.coreCarriers; j++)
+            core_[(size_t)j + 1] = (int8_t)(core_[(size_t)j] * coreSign(c_.coreSeed, j) * (std::popcount((unsigned)(c_.preambleWord & (j % kCoreWords))) & 1 ? -1 : 1));
     }
     contMask_.assign(K, 0);
     contMask_[0] = contMask_[K - 1] = 1;
@@ -375,7 +375,7 @@ cf OfdmLayout::pilotValue(int s, int k) const {
 
 cf OfdmLayout::preambleValue(int k) const {
     if (isEmpty(k)) return cf(0.f, 0.f);
-    if (!core_.empty() && k >= coreCarrier() && k < coreCarrier() + kCoreCarriers) return cf(core_[(size_t)(k - coreCarrier())] * c_.preambleBoost, 0.f);
+    if (!core_.empty() && k >= coreCarrier() && k < coreCarrier() + c_.coreCarriers) return cf(core_[(size_t)(k - coreCarrier())] * c_.preambleBoost, 0.f);
     return cf((hash32(c_.seed ^ 2u, (uint32_t)k, 3u) & 1) ? -c_.preambleBoost : c_.preambleBoost, 0.f);
 }
 
@@ -623,6 +623,7 @@ struct PairMatch {
 // 16 words, or one seed at several widths (their preambles begin with the same signs: the narrowest is searched, the wider ones are checked at the place found).
 struct SeedGroup {
     bool core = false;
+    bool unknownOnly = false;      // a core too short to find a signal by: its members have groups of their own, this one is for the words none of them has
     std::vector<size_t> members;   // indices into the others, widest first
     std::vector<float> ws;
     int lo = 0, hi = 0;            // places (FFT bin of the first searched carrier) to try, both included
@@ -631,7 +632,9 @@ struct SeedGroup {
 int rxPlace(const OfdmLayout& L) { return L.firstBin() + L.cfg().rxShiftBins; }   // the bin carrier 0 arrives in when there is no offset
 constexpr double kCheckRank = 3.5;   // a fainter best match is chance (a real one in use is above 4.5): not worth the check
 constexpr int kMinOuter = 64;        // pairs outside the core from which they are checked by themselves
+constexpr int kMinCorePairs = 64;    // a shorter core matches too faintly in noise: those signals are searched over all their carriers, each by itself
 constexpr double kOuterRank = 4;     // the carriers a wider signal has beyond the narrower one match by themselves: chance gives about 1 at the one place tried
+constexpr double kOuterPart = 0.5;   // ... or half of what a clean signal gives there, when that is less (fewer than 64 such carriers)
 }  // namespace
 
 OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const { return search(z, otherTiming, {}).acq[0]; }
@@ -700,16 +703,31 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
     std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) { return others[x]->L_.cfg().numCarriers > others[y]->L_.cfg().numCarriers; });
     for (size_t i : order) {
         const OfdmLayout& L = others[i]->L_;
-        const bool core = L.cfg().preambleWord >= 0;
+        const bool word = L.cfg().preambleWord >= 0, core = word && L.cfg().coreCarriers - 1 >= kMinCorePairs;
+        if (word && !core) {
+            auto h = std::find_if(groups.begin(), groups.end(), [](const SeedGroup& x) { return x.unknownOnly; });
+            const int at = rxPlace(L) + L.coreCarrier();
+            if (h == groups.end()) {
+                groups.emplace_back();
+                h = groups.end() - 1;
+                h->core = h->unknownOnly = true;
+                h->lo = at - Smax;
+                h->hi = at + Smax;
+                for (int j = 0; j + 1 < L.cfg().coreCarriers; j++) h->ws.push_back((float)coreSign(L.cfg().coreSeed, j));
+            }
+            h->members.push_back(i);
+            h->lo = std::min(h->lo, at - Smax);
+            h->hi = std::max(h->hi, at + Smax);
+        }
         SeedGroup* g = nullptr;
-        for (SeedGroup& h : groups) if (h.core == core && (core || others[h.members[0]]->L_.cfg().seed == L.cfg().seed)) g = &h;
+        for (SeedGroup& h : groups) if (!h.unknownOnly && h.core == core && (core || others[h.members[0]]->L_.cfg().seed == L.cfg().seed)) g = &h;
         const int place = rxPlace(L) + (core ? L.coreCarrier() : 0);
         if (!g) { groups.emplace_back(); g = &groups.back(); g->core = core; g->lo = place - Smax; g->hi = place + Smax; }
         g->members.push_back(i);
         g->lo = std::min(g->lo, place - Smax);
         g->hi = std::max(g->hi, place + Smax);
         if (!core) g->ws = pairSigns(L);
-        else if (g->ws.empty()) for (int j = 0; j + 1 < kCoreCarriers; j++) g->ws.push_back((float)coreSign(j));
+        else if (g->ws.empty()) for (int j = 0; j + 1 < L.cfg().coreCarriers; j++) g->ws.push_back((float)coreSign(L.cfg().coreSeed, j));
     }
     const int nsh = 2 * Smax + 1, pairs = (int)ws.size();
     int lowBin = rxPlace(L_) - Smax, endBin = rxPlace(L_) + Smax + K;
@@ -804,6 +822,7 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
                     for (size_t i : g.members) {
                         const OfdmLayout& L = others[i]->L_;
                         if (L.cfg().preambleWord != r) continue;
+                        if (g.unknownOnly) { to = 0; break; }
                         from = rxPlace(L) + L.coreCarrier() - Smax - g.lo;
                         to = from + nsh;
                     }
@@ -850,7 +869,7 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
             const std::vector<cf> Y = symbolBins(z, (int)f.start, f.frac, first, Km);
             if (!g.core && Km - 1 > np) {
                 const PairMatch outer(Y, w, np, Km - 1);
-                if (outer.rank() < kOuterRank) continue;   // the narrower signal
+                if (outer.rank() < std::min(kOuterRank, kOuterPart * std::sqrt((double)(Km - 1 - np)))) continue;   // the narrower signal
             }
             if (g.core && Km - 1 - np >= kMinOuter) {
                 const int c0 = L.coreCarrier();
@@ -866,7 +885,7 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
             put(res.acq[1 + i], std::abs(all.acc) / all.mag, all.rank(), f.start, f.frac + (first - rxPlace(L)) * L_.spacingHz());
             break;
         }
-        if (g.core && !known) put(res.unknown, f.metric, f.rank, f.start, f.frac);
+        if (g.core && !known) { put(res.unknown, f.metric, f.rank, f.start, f.frac); res.unknownWord = f.word; }
     }
     return res;
 }

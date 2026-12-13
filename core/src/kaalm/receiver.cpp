@@ -5,6 +5,7 @@
 #include "dect2/kaalm/receiver.h"
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 
@@ -45,11 +46,13 @@ struct KaalmReceiver::Impl {
     std::unique_ptr<OfdmStream> stream;
     std::vector<std::unique_ptr<SlotRx>> slots;
     const ProfileId opened;
+    const int rate;          // sample rate it was opened with (0: the id's own)
     std::vector<BroadcastProfile> signals;   // what the stream looks for: the first family, then the strong one at each of its levels
     std::vector<std::vector<std::shared_ptr<const SlotCode>>> codes;   // per signal and slot; made when the first signal of the kind arrives
     int signal = 0;          // the one `p` is
     bool baseband = false;   // the stream takes baseband, with the signals of all levels around one centre
     int centreBin = 0;       // that the baseband is moved up to
+    int tooWide[kCoreWords] = {};   // per preamble word: the sample rate of a level that does not fit this receiver's
     KaalmStatus st;
     PictureAssembler pics;   // one for the channel: every station carries different pieces of the same pictures
     int sel = 0;
@@ -64,9 +67,21 @@ struct KaalmReceiver::Impl {
     std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> points;
     std::vector<uint8_t> pointSlot;   // which station each cell of a frame belongs to
 
-    explicit Impl(ProfileId id) : opened(id), p(profileById(id)), oc((requireAvailable(p), ofdmConfigFor(p))) {
+    static BroadcastProfile firstSignal(ProfileId id, int rate) {
+        BroadcastProfile q = profileById(id);
+        requireAvailable(q);
+        if (rate && (rate < q.sampleRate || rate % 48000 || !std::has_single_bit((unsigned)(rate / 48000)))) throw std::invalid_argument("kaalm: receiver sample rate");
+        if (rate) q.sampleRate = rate;
+        return q;
+    }
+    Impl(ProfileId id, int sampleRate) : p(firstSignal(id, sampleRate)), oc(ofdmConfigFor(p)), opened(id), rate(sampleRate) {
         signals.push_back(p);
-        for (const LevelInfo& l : protectionLevels(id)) signals.push_back(profileWithLevel(id, l.level));
+        for (const LevelInfo& l : protectionLevels(id)) {
+            BroadcastProfile q = profileWithLevel(id, l.level);
+            if (q.sampleRate > p.sampleRate) { if (q.preambleWord >= 0) tooWide[(size_t)q.preambleWord] = q.sampleRate; continue; }
+            q.sampleRate = p.sampleRate;   // the same carriers, sampled faster
+            signals.push_back(q);
+        }
         if (signals.size() == 1 && familyAvailable(p, CodeFamily::Strong)) signals.push_back(profileWithFamily(id, CodeFamily::Strong));
         codes.resize(signals.size());
         centreBin = centre(p);
@@ -348,12 +363,13 @@ struct KaalmReceiver::Impl {
         st.driftPpm = os.driftPpm;
         st.searches = os.searches;
         st.relocks = os.relocks;
-        st.newerFormat = os.newerFormat;
+        st.needsSampleRate = os.newerFormat && os.newerWord >= 0 ? tooWide[(size_t)os.newerWord] : 0;
+        st.newerFormat = os.newerFormat && !st.needsSampleRate;
         st.selectedSlot = sel;
     }
 };
 
-KaalmReceiver::KaalmReceiver(ProfileId id) : p_(new Impl(id)) {}
+KaalmReceiver::KaalmReceiver(ProfileId id, int sampleRate) : p_(new Impl(id, sampleRate)) {}
 KaalmReceiver::~KaalmReceiver() = default;
 std::string versionNeededText(const KaalmSlotStatus& s) {
     if (!s.unsupported) return std::string();
@@ -377,7 +393,8 @@ const BroadcastProfile& KaalmReceiver::profile() const { return p_->p; }
 void KaalmReceiver::reset() {
     const int sel = p_->sel;
     const ProfileId id = p_->opened;
-    p_.reset(new Impl(id));
+    const int rate = p_->rate;
+    p_.reset(new Impl(id, rate));
     selectSlot(sel);
 }
 
