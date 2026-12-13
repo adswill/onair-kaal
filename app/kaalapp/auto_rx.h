@@ -7,6 +7,7 @@
 #include "thumbs.h"
 #include "lyrics.h"
 #include "send_file.h"
+#include "hf_lane.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
 #include <memory>
@@ -51,6 +52,7 @@ struct AutoView {
     Lyrics lyrics[8];               // per service
     std::vector<Thumb> thumbs[8];   // per service, the small covers of the next songs
     KaalmFile file;                 // the newest document received
+    KaalHfView hf;                  // KAAL-HF: what was received stays here after the signal is gone
     uint64_t pictureSeq = 0;
     bool recording = false;
     std::string recordPath;

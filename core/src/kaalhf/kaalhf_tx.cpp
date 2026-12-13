@@ -83,12 +83,12 @@ std::vector<cf> sweep(double f0Air, double f1Air, int len, float amp) {
     return v;
 }
 
-// Blackman windowed sinc, 48 kHz, cut-off 2000 Hz: flat over +-1450 Hz, below -70 dB past 2550 Hz.
-constexpr int kTaps = 241, kDelay = (kTaps - 1) / 2;
+// Blackman windowed sinc, 48 kHz, cut-off 1750 Hz: the carriers pass, the skirts outside the voice channel are 4 dB lower than with a wider one. Sharper still costs mid-burst joins at Fast.
+constexpr int kTaps = 321, kDelay = (kTaps - 1) / 2;
 const std::vector<float>& lowpass() {
     static const std::vector<float> h = [] {
         std::vector<float> h(kTaps);
-        const double fc = 2000.0 / kFsAir;
+        const double fc = 1750.0 / kFsAir;
         double sum = 0;
         for (int i = 0; i < kTaps; i++) {
             const double m = i - kDelay;

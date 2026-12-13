@@ -17,6 +17,8 @@
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
 #include "kaan/kaan.h"
+#include "dect2/kaalhf/carousel.h"
+#include "hf_lane.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -400,6 +402,11 @@ void KaalmTxController::setFile(const KaalmFile& f) {
     file_.data = f.data;
 }
 
+void KaalmTxController::setHfText(const std::string& t) {
+    std::lock_guard<std::mutex> l(mu_);
+    hfText_ = t;
+}
+
 std::vector<dect2::kaalm::Picture> KaalmTxController::carousel() const {
     std::vector<dect2::kaalm::Picture> all;
     for (const auto& w : words_) if (w.id) all.push_back(w);   // first: they are small and wanted at the start of the song
@@ -455,6 +462,12 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     bool any = false;
     for (int i = 0; i < p.slots && i < 8; i++) any = any || ((c.slot[i].source || c.slot[i].data) && (i == 0 || c.slotB));
     if (analog) any = c.slot[0].source != nullptr;   // KAAL-FM: A is needed, C and D may be off
+    if (c.kind == TxKind::KaalHf) {
+        std::lock_guard<std::mutex> l(mu_);
+        if (hfText_.empty() && file_.data.empty()) { err = "type a message or choose a file first"; return false; }
+        any = true;
+        hfRounds_ = 0;
+    }
     if (!any) { err = analog ? "choose songs or an input for service A" : "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
@@ -463,15 +476,15 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     const bool fm = c.kind == TxKind::KaalFm;
     const double genRate = fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz
+    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
-    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else produceAnalog(c); });
+    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else produceAnalog(c); });
     cons_ = std::thread([this, c] { consume(c); });
     return true;
 }
@@ -774,6 +787,91 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
         fail(std::string("the AM encoder stopped: ") + e.what());
     }
     for (auto& s : c.slot) if (s.source) s.source->endLive();
+    prodDone_ = true;
+    prodAlive_ = false;
+    cv_.notify_all();
+}
+
+// KAAL-HF: the message and the file as an endless run of bursts (dect2/kaalhf/carousel.h), 300 to 3000 Hz above the carrier as USB, no sound.
+// A burst is made at once and goes out in pieces of a second; a changed message or file is taken from the next burst on.
+void KaalmTxController::produceHf(KaalmTxConfig c) {
+    raiseThreadPriority();
+    namespace hf = dect2::kaalhf;
+    try {
+        dect2::RationalResampler rs;
+        const double linkRate = rate_.load();
+        if (!c.toWav && linkRate != hf::kFsAir && !rs.configure(hf::kFsAir, linkRate)) {
+            fail("this sample rate cannot be made");
+            prodDone_ = true; prodAlive_ = false; cv_.notify_all();
+            return;
+        }
+        const hf::Speed speed = (hf::Speed)std::max(0, std::min(3, c.hfSpeed));
+        const hf::KaalHfModulator mod(speed);
+        hf::Carousel car;
+        const size_t frames = (size_t)hf::kFsAir;
+        constexpr size_t kGap = (size_t)(0.4 * hf::kFsAir);   // silence between bursts
+        std::vector<dect2::cf32> air, iq, resampled;
+        size_t at = 0;
+        double elapsed = 0;
+        while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+            {
+                std::unique_lock<std::mutex> l(mu_);
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                if (stopReq_) break;
+            }
+            const auto t0 = std::chrono::steady_clock::now();
+            iq.clear();
+            while (iq.size() < frames) {
+                if (at >= air.size()) {
+                    std::vector<hf::Item> items;
+                    {
+                        std::lock_guard<std::mutex> l(mu_);
+                        hf::Item it;
+                        it.callsign = haveText_ ? text_.callsign[0] : c.slot[0].callsign;
+                        it.station = haveText_ ? text_.name[0] : c.slot[0].name;
+                        if (!hfText_.empty()) { it.data.assign(hfText_.begin(), hfText_.end()); items.push_back(it); }
+                        if (!file_.data.empty()) { it.type = hf::Item::Type::File; it.name = file_.title; it.data = file_.data; items.push_back(it); }
+                    }
+                    car.set(items);
+                    at = 0;
+                    if (car.empty()) air.assign(frames, dect2::cf32(0, 0));   // all taken away while sending: silence until there is something
+                    else {
+                        air = mod.modulate(car.burst(speed, hf::burstFrames(speed)));
+                        float pk = 1e-6f;
+                        for (const auto& x : air) pk = std::max(pk, std::abs(x));
+                        for (auto& x : air) x *= 0.98f / pk;
+                        air.resize(air.size() + kGap);
+                        double r = 1e9;
+                        for (size_t i = 0; i < items.size(); i++) if (car.symbols(i)) r = std::min(r, (double)car.sent(i) / (double)car.symbols(i));
+                        hfRounds_ = r;
+                    }
+                }
+                const size_t n = std::min(frames - iq.size(), air.size() - at);
+                iq.insert(iq.end(), air.begin() + (long)at, air.begin() + (long)(at + n));
+                at += n;
+            }
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall : wall;
+            Segment seg;
+            if (c.toWav) {
+                seg.real.resize(2 * iq.size());
+                for (size_t i = 0; i < iq.size(); i++) { seg.real[2 * i] = iq[i].real(); seg.real[2 * i + 1] = iq[i].imag(); }
+            } else {
+                if (!rs.passthrough()) { resampled.clear(); rs.process(iq.data(), iq.size(), resampled); seg.iq.swap(resampled); }
+                else seg.iq.swap(iq);
+                for (auto& x : seg.iq) {
+                    x *= c.level;
+                    x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                }
+            }
+            elapsed += 1.0;
+            produced_ = elapsed;
+            { std::lock_guard<std::mutex> l(mu_); queue_.push_back(std::move(seg)); }
+            cv_.notify_all();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the KAAL-HF encoder stopped: ") + e.what());
+    }
     prodDone_ = true;
     prodAlive_ = false;
     cv_.notify_all();

@@ -405,28 +405,52 @@ void drawStationInfo(const StationInfo& i) {
     }
 }
 
+// saved only when asked, never opened by the program
+static void drawFile(const KaalmFile& file) {
+    static std::string saved, savedName;
+    ImGui::Text("%s  (%zu KB)", file.name.c_str(), (file.data.size() + 1023) / 1024);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Save")) {
+        const std::string dir = configDir() + "/downloads";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        dect2::SaveStream f(dir + "/" + file.name, std::ios::trunc | std::ios::binary);
+        if (f) f.write(reinterpret_cast<const char*>(file.data.data()), (std::streamsize)file.data.size());
+        saved = f ? dir + "/" + file.name : "The file could not be saved.";
+        savedName = file.name;
+    }
+    if (!saved.empty() && savedName == file.name) ImGui::TextDisabled("%s", saved.c_str());
+}
+
+void drawHfReceived(const KaalHfView& h) {
+    if (h.texts.empty() && h.file.data.empty() && h.need == 0) return;
+    ImGui::PushTextWrapPos(0);
+    for (size_t i = 0; i < h.texts.size(); i++) {
+        ImGui::PushID((int)i);
+        if (i == 0) { ImGui::PushFont(nullptr, 24.f); ImGui::TextUnformatted(h.texts[i].c_str()); ImGui::PopFont(); }
+        else { if (i == 1) ImGui::SeparatorText("Earlier"); ImGui::TextUnformatted(h.texts[i].c_str()); }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(h.texts[i].c_str());
+        ImGui::PopID();
+    }
+    ImGui::PopTextWrapPos();
+    if (!h.file.data.empty()) { ImGui::SeparatorText("File"); drawFile(h.file); }
+    if (h.need > 0) {
+        ImGui::Spacing();
+        ImGui::TextDisabled("Receiving: %d of %d pieces", h.have, h.need);
+        ImGui::ProgressBar((float)h.have / (float)h.need, ImVec2(std::min(420.f, ImGui::GetContentRegionAvail().x), 0));
+    }
+}
+
 void drawStationTab(const AutoView& v) {
     if (const Ui& u = U(); u.stationPic && u.stationPicH > 0) ImGui::Image(u.stationPic->texture(), ImVec2(96.f * u.stationPicW / u.stationPicH, 96.f));
     if (!v.broadcastName.empty()) { ImGui::PushFont(nullptr, 24.f); ImGui::TextUnformatted(v.broadcastName.c_str()); ImGui::PopFont(); }
     if (!v.country.empty() || !v.language.empty()) ImGui::TextDisabled("%s", (v.country + (v.country.empty() || v.language.empty() ? "" : " / ") + v.language).c_str());
     if (!v.bio.empty()) { ImGui::PushID("about"); drawRich(v.bio, false); ImGui::PopID(); }
-    if (v.info.empty() && v.bio.empty() && v.file.data.empty()) ImGui::TextDisabled("This station has not sent any information.");
+    if (v.profileText == "KAAL-HF") ImGui::TextDisabled("Messages and files over short wave.");
+    else if (v.info.empty() && v.bio.empty() && v.file.data.empty()) ImGui::TextDisabled("This station has not sent any information.");
     else if (!v.info.empty()) { ImGui::Spacing(); drawStationInfo(v.info); }
-    if (!v.file.data.empty()) {   // saved only when asked, never opened by the program
-        static std::string saved;
-        ImGui::SeparatorText("File from the station");
-        ImGui::Text("%s  (%zu KB)", v.file.name.c_str(), (v.file.data.size() + 1023) / 1024);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Save")) {
-            const std::string dir = configDir() + "/downloads";
-            std::error_code ec;
-            std::filesystem::create_directories(dir, ec);
-            dect2::SaveStream f(dir + "/" + v.file.name, std::ios::trunc | std::ios::binary);
-            if (f) f.write(reinterpret_cast<const char*>(v.file.data.data()), (std::streamsize)v.file.data.size());
-            saved = f ? dir + "/" + v.file.name : "The file could not be saved.";
-        }
-        if (!saved.empty()) ImGui::TextDisabled("%s", saved.c_str());
-    }
+    if (!v.file.data.empty() && v.profileText != "KAAL-HF") { ImGui::SeparatorText("File from the station"); drawFile(v.file); }
     Ui& u = U();
     if (!u.played.empty()) {
         ImGui::SeparatorText("Played so far");
@@ -437,6 +461,15 @@ void drawStationTab(const AutoView& v) {
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     Ui& u = U();
     if (v.kind == AutoKind::Searching) return;
+    if (v.profileText == "KAAL-HF") {
+        ImGui::PushFont(nullptr, 30.f);
+        ImGui::TextUnformatted(v.stationName.c_str());
+        ImGui::PopFont();
+        ImGui::TextDisabled("%s%s%s", v.callsign.empty() || v.callsign == v.stationName ? "" : v.callsign.c_str(), v.callsign.empty() || v.callsign == v.stationName ? "" : "  -  ", v.format.c_str());
+        ImGui::Spacing();
+        drawHfReceived(v.hf);
+        return;
+    }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // what is playing: the carrier's now-playing text, else the title of the slot that is playing
     std::string now = v.nowPlaying;

@@ -55,12 +55,13 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4 };
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5 };
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
                                             // block), each a KAAL-M station of kKaalFmSideProfile; a slot without a source has its block off
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
+    int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;
@@ -183,6 +184,8 @@ public:
     void setStationInfo(const std::string& text);
     // A document sent along with the broadcast; empty data: none.
     void setFile(const KaalmFile& f);
+    void setHfText(const std::string& t);              // KAAL-HF: the message, also while sending ("" none)
+    double hfRounds() const { return hfRounds_; }      // KAAL-HF: times the whole message and file have gone out
     // Superframes of signal made since the run started: where the next segment continues the metadata and picture carousels.
     uint64_t carouselPosition() const { return carouselSf_.load(); }
     // Start the carousels at superframe n instead of 0 (call before start()).
@@ -203,6 +206,7 @@ public:
 private:
     void produce(KaalmTxConfig c);
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
+    void produceHf(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void consume(KaalmTxConfig c);
     // iq: finished for the link (resampled to the link rate, level applied, clipped): the sender only copies it to the sink
@@ -219,6 +223,8 @@ private:
     std::string status_ = "stopped", err_;
     std::vector<dect2::kaalm::Picture> pics_;
     std::string info_;
+    std::string hfText_;   // guarded by mu_
+    std::atomic<double> hfRounds_{0};
     dect2::kaalm::Picture file_;   // id 0: none; guarded by mu_
     uint16_t fileSeq_ = 0;
     std::atomic<bool> sound_{false}, talking_{false};

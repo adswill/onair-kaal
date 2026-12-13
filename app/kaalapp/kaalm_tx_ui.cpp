@@ -6,6 +6,8 @@
 #include "kaal_am.h"
 #include "kaal_fm.h"
 #include "kaan/kaan.h"
+#include "dect2/kaalhf/carousel.h"
+#include "hf_lane.h"
 #include "web_source.h"
 #include "data_link.h"
 #include "app_state.h"
@@ -185,6 +187,7 @@ double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
     const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmDigitalLowEdgeHz, kKaalAmHighEdgeHz)
                    : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
+                   : k.kind == (int)TxKind::KaalHf ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz();
     return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, w);
@@ -206,14 +209,66 @@ void updateSendFile(Panel& P) {
     P.ctl.setFile(f);
 }
 
+// "about 40 s", "about 12 min", "about 1.5 h"
+std::string aboutTime(double sec) {
+    char t[32];
+    if (sec < 90) snprintf(t, sizeof t, "about %d s", (int)(std::ceil(sec / 5) * 5));
+    else if (sec < 5400) snprintf(t, sizeof t, "about %d min", (int)std::ceil(sec / 60));
+    else snprintf(t, sizeof t, "about %.1f h", sec / 3600);
+    return t;
+}
+
+// KAAL-HF: what is sent, how fast, and how long a listener needs
+void drawHfSettings(Panel& P, KaalmTxSettings& k, bool run) {
+    namespace hf = dect2::kaalhf;
+    ImGui::TextWrapped("Sends a message and a file again and again in one voice channel (2.7 kHz). Listeners can tune in at any moment. "
+                       "Set an ordinary radio to USB on this frequency; this app receives it by itself.");
+    ImGui::TextUnformatted("Message");
+    char b[1001];
+    snprintf(b, sizeof b, "%s", k.hfText.c_str());
+    ImGui::PushItemFlag(ImGuiItemFlags_AllowDuplicateId, true);
+    if (ImGui::InputTextMultiline("##hftext", b, sizeof b, ImVec2(std::min(520.f, ImGui::GetContentRegionAvail().x), 84))) { k.hfText = b; P.ctl.setHfText(k.hfText); }
+    ImGui::PopItemFlag();
+    if (ImGui::Button("Choose file...##hf")) { const std::string f = pickDocument(); if (!f.empty()) k.sendFile = f; }
+    ImGui::SameLine();
+    inputStr("##hfsendfile", k.sendFile, 500, 320);
+    if (!k.sendFile.empty()) { ImGui::SameLine(); if (ImGui::Button("Remove##hf")) k.sendFile.clear(); }
+    if (!P.fileError.empty()) ImGui::TextColored(kWarn, "%s", P.fileError.c_str());
+    else if (k.sendFile.empty()) ImGui::TextDisabled("A document or picture, 48 KB at most.");
+    size_t fileBytes = 0;
+    if (!k.sendFile.empty() && P.fileError.empty()) {
+        static std::string seen; static size_t bytes = 0;   // not asked of the disk on every frame
+        if (seen != k.sendFile) { seen = k.sendFile; std::error_code ec; const auto n = std::filesystem::file_size(std::filesystem::u8path(seen), ec); bytes = ec ? 0 : (size_t)n; }
+        fileBytes = bytes;
+    }
+    ImGui::SeparatorText("Speed");
+    ImGui::BeginDisabled(run);
+    static const char* kNames[4] = {"Very weak (gets through at -11 dB)", "Weak (from -2 dB)", "Normal (a clear signal)", "Fast (a strong signal)"};
+    for (int i = 0; i < 4; i++) {
+        const hf::Speed sp = (hf::Speed)i;
+        auto airTime = [&](size_t bytes, double share) {   // pieces of 20 bytes, 60 more for the names and the check
+            const double frames = std::ceil((bytes + 60.0) / hf::kSymbolBytes / hf::symbolsPerFrame(sp));
+            return frames * hf::frameSeconds(sp) / share;
+        };
+        ImGui::RadioButton(kNames[i], &k.hfSpeed, i);
+        std::string t;
+        if (!k.hfText.empty()) t = "message " + aboutTime(airTime(k.hfText.size(), 1));
+        if (fileBytes) t += (t.empty() ? "file " : ", file ") + aboutTime(airTime(fileBytes, k.hfText.empty() ? 1 : 0.75));
+        if (!t.empty()) { ImGui::SameLine(330); ImGui::TextDisabled("%s", t.c_str()); }
+    }
+    ImGui::EndDisabled();
+    if (run && P.ctl.hfRounds() > 0) ImGui::Text("Sent in full %.1f times so far.", P.ctl.hfRounds());
+}
+
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
-    if (P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
+    const bool hfKind = k.kind == (int)TxKind::KaalHf;   // a message and a file, no songs
+    if (!hfKind && P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
     KaalmTxConfig c;
     c.kind = (TxKind)k.kind;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
         if (c.kind == TxKind::KaalFm && i > 0 && !fmServiceOn(s, P, i)) continue;   // nothing to play: that block is off
@@ -287,6 +342,7 @@ void startMusic(AppState& s, Panel& P) {
         const auto old = c.slot[0].songFn;
         c.slot[0].songFn = [f, old] { const std::string p = f->coverSong(); return !p.empty() ? p : old ? old() : std::string(); };
     }
+    if (hfKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; }
     c.slotB = stations > 1;
     c.meta.stationName = c.slot[0].name;   // the station name stays the chosen one; only the service table name follows the song
     c.meta.callsign = c.slot[0].callsign;
@@ -313,6 +369,7 @@ void startMusic(AppState& s, Panel& P) {
     P.ctl.setBroadcastSound(k.broadcastSound);
     c.mic = P.mic;
     P.ctl.setAmLoudness(P.set.amLoudness);
+    P.ctl.setHfText(k.hfText);
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
 }
 
@@ -639,11 +696,13 @@ void drawKaalmTx(AppState& s) {
     {
         const int n = k.kind == (int)TxKind::KaalFm ? 3 : k.kind == (int)TxKind::KaalM ? k.stations : 1;
         snprintf(musicLabel, sizeof musicLabel, n > 1 ? "Music (%d services)###tmusic" : "Music###tmusic", n);
-        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
+        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
         snprintf(signalLabel, sizeof signalLabel, "Signal: %s%s###tsignal", kind, linkOk ? "" : " (!)");
     }
     ImGui::BeginTabBar("##txtabs");
-    if (tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
+    const bool hfOnly = k.kind == (int)TxKind::KaalHf;   // messages and files: no songs, services or pictures
+    if (hfOnly && tab("Message and file###thf", 0, "What is sent, and how fast.")) { drawHfSettings(P, k, run); endTab(); }
+    if (!hfOnly && tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
             ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
         const bool fmKind = k.kind == (int)TxKind::KaalFm;
@@ -833,7 +892,7 @@ void drawKaalmTx(AppState& s) {
             drawSongSource(P);
         endTab();
     }
-    if (tab("Pictures and more###textras", 2, "Optional: pictures, links, weather, the show schedule and a file for listeners.")) {
+    if (!hfOnly && tab("Pictures and more###textras", 2, "Optional: pictures, links, weather, the show schedule and a file for listeners.")) {
             ImGui::SeparatorText("Pictures");
             ImGui::TextDisabled("Album covers and .lrc lyrics next to your songs are sent by themselves.");
             if (drawPictureEditor(P.pics, s.backend, 2000, k.stations)) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // takes effect at the next segment, also while sending
@@ -874,10 +933,12 @@ void drawKaalmTx(AppState& s) {
         ImGui::RadioButton("USB (any USB radio plays it, to 11.75 kHz)", &k.kind, (int)TxKind::Usb);
         ImGui::RadioButton("KAAL-FM (any FM radio plays service 1, this app all three)", &k.kind, (int)TxKind::KaalFm);
         ImGui::RadioButton("KAAN (analog, sounds like noise on other radios, this app plays it)", &k.kind, (int)TxKind::Kaan);
+        ImGui::RadioButton("KAAL-HF (messages and files over short wave, no sound)", &k.kind, (int)TxKind::KaalHf);
         ImGui::EndDisabled();
     }
     const bool analogKind = k.kind != (int)TxKind::KaalM;
-    if (analogKind) {
+    if (hfOnly) ImGui::TextDisabled("What is sent and how fast: on the Message and file page.");
+    else if (analogKind) {
         if (k.kind == (int)TxKind::KaalFm) {
             const bool sides = fmServiceOn(s, P, 1) || fmServiceOn(s, P, 2);
             ImGui::TextWrapped("Service 1 as FM stereo: any FM radio plays it and shows its name and song. Services 2 and 3 go out as two small digital "

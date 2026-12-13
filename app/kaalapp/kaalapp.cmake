@@ -9,6 +9,7 @@
 set(KL ${ONAIR_ROOT})
 file(GLOB KL_KAAL_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaal/*.cpp)
 file(GLOB KL_KAALM_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalm/*.cpp)
+file(GLOB KL_KAALHF_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalhf/*.cpp)
 include(${KL}/cmake/kava.cmake)
 include(${KL}/cmake/kaan.cmake)
 set(KL_CORE_SRC
@@ -26,14 +27,14 @@ if(APPLE)
 else()
   list(APPEND KL_CORE_SRC ${KL}/core/src/tx/tx_activity_other.cpp ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
-add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALM_SRC} ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/shared_audio.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/live_audio_source.cpp)
+add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALM_SRC} ${KL_KAALHF_SRC} ${KL}/app/kaalapp/hf_lane.cpp ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/shared_audio.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/live_audio_source.cpp)
 target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/width_detect.cpp ${KL}/app/kaalapp/overview.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp ${KL}/app/kaalapp/update_check.cpp ${KL}/app/kaalapp/updater.cpp ${KL}/app/kaalapp/aac_mf.cpp ${KL}/app/kaalapp/now_playing.cpp ${KL}/app/kaalapp/remote.cpp ${KL}/app/kaalapp/app_log.cpp ${KL}/app/kaalapp/data_link.cpp ${KL}/app/kaalapp/web_source.cpp ${KL}/app/kaalapp/kaal_am.cpp ${KL}/app/kaalapp/kaal_fm.cpp)
 target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp)
 target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/third_party/stb)
 if(APPLE)
   target_link_libraries(kaal_lean PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework AVFoundation" "-framework Foundation")
 endif()
-set_source_files_properties(${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # deterministic float, as in dect2core
+set_source_files_properties(${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} ${KL_KAALHF_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # deterministic float, as in dect2core
 if(WIN32)
   target_link_libraries(kaal_lean PUBLIC shell32)
 endif()
@@ -55,7 +56,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater aac sweepid cleanup settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_rx kaalam_rx kaalfm kaalfmauto nowplaying version)
+foreach(t updater aac sweepid cleanup settings link rtl view playlist picture kaalm_tx stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_rx kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)

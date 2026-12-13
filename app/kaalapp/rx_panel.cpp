@@ -338,6 +338,7 @@ void drawRxPanel(kaalapp::AppState& a) {
                 ImGui::PopFont();
                 ImGui::TextDisabled("%s", !on ? "Then tune to a station. The receiver works out the rest by itself."
                                              : !r.view.searchNote.empty() ? r.view.searchNote.c_str() : "Click on a signal below to tune to it.");
+                if (on && (!r.view.hf.texts.empty() || !r.view.hf.file.data.empty())) { ImGui::SeparatorText("Received over KAAL-HF"); kaalapp::drawHfReceived(r.view.hf); ImGui::Separator(); }
                 KAAL_PERF("rx spectrum+waterfall");
                 spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 8.f));
             } else {

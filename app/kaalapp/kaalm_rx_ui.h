@@ -23,6 +23,7 @@ std::vector<StationView> kaalmRxDemoStations();          // the demo as tuned st
 void setPicture(const unsigned char* rgba, int w, int h);   // the picture area (null: the placeholder)
 void drawSignalLine(const AutoView& v, bool on);        // one line under the spectrum: locked / searching, quality, "Needs about N dB, you have M dB"
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out);   // what is playing: cover, title, progress, lyrics (nothing while searching)
+void drawHfReceived(const KaalHfView& h);                         // KAAL-HF: messages, the file, what is still arriving (nothing when nothing came)
 void drawStationTab(const AutoView& v);                           // about, schedule, links, weather, transmitter, songs played
 
 }  // namespace kaalapp
