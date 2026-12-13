@@ -233,7 +233,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
   "folder": ["Song One.flac", "Song Two.mp3", "Song Three.wav"],
   "images": ["cover.jpg", "logo.png"],
   "pictures": ["cover.jpg"],
-  "rates": [[16, "8 kbit/s"], [17, "16 kbit/s"], [18, "24 kbit/s"]],
+  "rates": [[16, "24 kbit/s x 1 service - 7.4 kHz - 17 dB SNR - old KAVA"], [18, "16 kbit/s x 1 service - 4.8 kHz - 16 dB SNR - new KAVA"]],
   "protections": [[1, "Extra strong: 4.3 kHz, 18 dB SNR"], [2, "Strong: 4.8 kHz, 16 dB SNR"], [3, "Medium: 7.1 kHz, 11 dB SNR"]],
   "values": {
     "stations": "1", "profile": "17", "strong": "1", "protection": "2", "oldsignal": "0", "level": "0.80", "guide": "1", "imprint": "",
@@ -243,6 +243,8 @@ Every signal also carries the version of the app that sends it (wide signals in 
   }
 }
 ```
+
+Each entry of `rates` is the number for `profile` and the text of the list. The text ends with the sound that is sent at that bit rate: `new KAVA` (4, 8, 16 and 32 kbit/s in the new signal, always stereo, heard about 2 seconds later than the old one) or `old KAVA`. A service set to mono always has the old sound.
 
 (The numbers in `rates` above are made up; read them from your own app.)
 
