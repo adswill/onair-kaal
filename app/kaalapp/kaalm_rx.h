@@ -66,6 +66,9 @@ struct KaalmRxView {
     int baseNeedDb = 0, fullNeedDb = 0;   // measured thresholds of the profile (receiver-reported SNR), 0 = unknown
     double bandwidthHz = 0;
     double needDb = 0;              // the signal-to-noise this profile needs (0: not known)
+    std::string levelName;          // the protection level found, "extra weak" (empty: a signal without levels)
+    bool newerFormat = false;       // a station is there that this version cannot read: kept until a lock, a reset or a large retune
+    int needsRate = 0;              // a station is there that needs a radio with at least this sample rate (0: none)
     int sampleRateHz = 48000;       // the profile's OFDM rate
     float snrDb = 0;
     double cfoHz = 0;
@@ -124,6 +127,9 @@ public:
     void setAsync(bool on);
     void flush();
     void setProfile(dect2::kaalm::ProfileId id);   // takes effect at the next feed()
+    // Opens the receiver at a higher sample rate at the next feed(), until a reset. It does so by itself when the signal asks for it (KaalmStatus::needsSampleRate).
+    void openAtRate(int sampleRate);
+    int openedRate() const;
     // Stream time (seconds of IQ fed since the last reset) at which the first audio / the first audible audio (peak above 2 %) reached the output;
     // -1 until then. The output is the sound device, or nothing when silent (tests): the time is the same.
     double firstAudioSec() const;
@@ -137,6 +143,7 @@ public:
     KaalmRxView view() const;
     bool streamLocked() const;           // the frame sync is up (a good superframe may still be missing)
     bool lockInfo(float& snrDb) const;   // cheap: locked now, and the SNR (no picture copies)
+    bool cannotRead(bool& newerFormat, int& needsRate) const;   // cheap: view().newerFormat and needsRate; true when one is set
     bool syncInfo(float& snrDb) const;   // cheap: frame sync only (view().syncing), and the SNR
 
 private:

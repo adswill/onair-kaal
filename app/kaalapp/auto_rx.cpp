@@ -6,6 +6,7 @@
 #include "kaal_am.h"
 #include "kaal_fm.h"
 #include "kaalm_rx.h"
+#include "kaalm_rx_channel.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/dsp/resampler.h"
@@ -13,6 +14,7 @@
 #include <kaan/kaan.h>
 #include <atomic>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <condition_variable>
@@ -334,6 +336,8 @@ struct AutoReceiver::Impl {
     std::vector<double> lockedFor;          // index 0 unused (it was the voice decoder), 1.. = music
     WidthDetector det;
     uint64_t seenSeq = 0;
+    bool newerSeen = false;                 // a receiver met a station this build cannot read (it may be released since): kept until a lock, a reset or a retune
+    int rateSeen = 0;                       // ... one that needs this sample rate
     double searchFor = 0;                   // stream seconds with no receiver picked
     double inRate = 250000, lostFor = 0, betterFor = 0, streamSec = 0, heldFor = 0;
     int active = -1, betterIdx = -1, slot = 0;    // 1.. = music (0 is never picked)
@@ -515,6 +519,9 @@ struct AutoReceiver::Impl {
         std::vector<char> want(music.size(), 0);   // receivers a long search asks for besides the detector's candidates
         if (!frozen && searchFor > kWideAfter) {
             const double w = det.result().widthHz;
+            // One receiver finds every protection level of its rate. The weakest levels hardly stand out of the noise: the detector may see no width at all.
+            for (size_t i = 0; i < music.size(); i++)
+                if (music[i].variant && dect2::kaalm::profileById(music[i].id).variant == dect2::kaalm::SignalVariant::Strong && !dect2::kaalm::protectionLevels(music[i].id).empty()) want[i] = 1;
             if (w > 0) {
                 std::vector<std::pair<double, size_t>> nearby;
                 for (size_t i = 0; i < music.size(); i++) {
@@ -602,6 +609,7 @@ void AutoReceiver::reset() {
         if (m.music[i].variant) m.release(i); else m.music[i].rx->reset();
     }
     m.det.reset();
+    m.newerSeen = false; m.rateSeen = 0;
     m.shiftHz = 0; m.lastCentre = 1e12;
     m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0; m.heldFor = 0;
     for (double& d : m.lockedFor) d = 0;
@@ -720,6 +728,13 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         const int pick = choose(m.active, c, m.lostFor, m.betterFor, m.betterIdx, dt);
         if (pick != m.active) { m.active = pick; m.lostFor = 0; m.applyAudio(); }
     }
+    if (m.active > 0 || m.am.active || m.fm.active || m.kn.active) { m.newerSeen = false; m.rateSeen = 0; }
+    else if (!steady)
+        for (auto& k : m.music) {
+            bool nw = false; int rate = 0;
+            if (!k.rx || !k.rx->cannotRead(nw, rate)) continue;
+            m.newerSeen = m.newerSeen || nw; m.rateSeen = std::max(m.rateSeen, rate);
+        }
     m.updateVariants(dt);
     m.autoCentre();
     {   // feed() runs hundreds of times a second: build the view (a deep copy of pictures, file, lyrics, guide) at most 5 times a second
@@ -779,7 +794,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.kind = AutoKind::Music; v.broadcastName = k.broadcastName; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.serviceBio = k.serviceBio; v.country = k.country; v.language = k.language;
         v.quality = qualityText(k);
-        v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;
+        v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.levelName = k.levelName; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
         if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) { v.format = k.slotInfo[(size_t)k.selected].format; v.sentWith = k.slotInfo[(size_t)k.selected].sentWith; }
         // The station's name rides in every control block, so it is known from the first superframe; the metadata rotation brings the full
@@ -830,7 +845,9 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         bool sync = false;
         for (size_t i = 0; i < m.music.size(); i++) sync = sync || (m.music[i].rx && m.music[i].rx->streamLocked());
         v.status = sync ? "Found signal, syncing..." : "Searching...";
-        if (!sync && m.det.result().fillsSpan && m.det.result().candidates.empty()) {
+        const std::string cannot = cannotReadText(m.newerSeen, m.rateSeen);
+        if (!cannot.empty()) v.status = cannot;
+        else if (!sync && m.det.result().fillsSpan && m.det.result().candidates.empty()) {
             char w[128];
             std::snprintf(w, sizeof w, "This signal is wider than this radio can show (%.0f kHz). Use a wider radio to receive all of it.", m.inRate / 1000.0);
             v.status = w;
@@ -924,6 +941,7 @@ void AutoReceiver::retuned(double d) {
     }
     if (m.shiftHz != 0 && std::fabs(d) < 20000.0) { m.shiftHz -= d; return; }   // auto-centred: the shift follows the dial, the receivers hear no change
     m.shiftHz = 0; m.lastCentre = 1e12;
+    if (std::fabs(d) >= ChannelPlan::kGuardHz) { m.newerSeen = false; m.rateSeen = 0; }   // out of the receivers' reach
     if (std::fabs(d) >= 20000.0) m.fmRetuned = true;   // another station: KAAL-FM is looked for again (by feed(): it owns the block receivers)
     for (auto& k : m.music) if (k.rx) k.rx->retuned(d);
     if (std::fabs(d) < 20000.0) return;   // within the widest box: the shown receiver keeps its lock
@@ -957,6 +975,23 @@ std::shared_ptr<const AutoView> AutoReceiver::viewShared() const { std::lock_gua
 std::string lockedStatus(const KaalmRxView& k) {
     if (k.selected >= 0 && k.selected < (int)k.slotInfo.size() && !k.slotInfo[(size_t)k.selected].needVersion.empty()) return k.slotInfo[(size_t)k.selected].needVersion;
     return "Locked, buffering...";
+}
+
+std::string signalText(const AutoView& v) {
+    if (v.bandwidthHz <= 0) return std::string();
+    char b[64];
+    std::snprintf(b, sizeof b, "%.1f kHz", v.bandwidthHz / 1000.0);
+    std::string t = b;
+    if (v.needDb > 0) { std::snprintf(b, sizeof b, ", %.0f dB SNR", v.needDb); t += b; }
+    if (v.levelName.empty()) return t;
+    std::string l = v.levelName;
+    l[0] = (char)std::toupper((unsigned char)l[0]);
+    return l + ": " + t;
+}
+std::string cannotReadText(bool newerFormat, int needsRate) {
+    if (newerFormat) return "This station uses a newer KAAL signal. Please update KAAL.";
+    if (needsRate > 0) return "This station is too wide for this radio. Set the sample rate to " + std::to_string((needsRate + 999) / 1000) + " kHz or more.";
+    return std::string();
 }
 
 std::vector<AutoStationTab> channelTabs(const AutoView& v) {

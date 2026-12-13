@@ -35,7 +35,8 @@ public:
     void reset();
     void feed(const dect2::cf32* iq, size_t n);
     const WidthResult& result() const;
-    // The pure part: the width variants whose class is in `classFound` and whose width is within the tolerance of `widthHz`.
+    // The pure part: the width variants whose class is in `classFound` and whose width is within the tolerance of `widthHz`,
+    // at most maxCount; after them the strong signal of each rate with a protection level that wide (one receiver finds every level of its rate).
     static std::vector<dect2::kaalm::ProfileId> match(double widthHz, const bool classFound[kClasses], size_t maxCount = 4);
     static int classOf(int sampleRate);   // 0 .. 5 for 48 / 96 / 192 / 384 / 768 / 1536 kHz (the smallest class that holds the rate)
 private:

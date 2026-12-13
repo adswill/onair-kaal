@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "kaalm_rx.h"
+#include "kaalm_rx_channel.h"
 #include "kaalm_tx.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/common/window.h"
@@ -79,9 +80,10 @@ void WavWriter::close() {
 namespace {
 struct Engine {
     std::unique_ptr<KaalmReceiver> rx;
-    explicit Engine(ProfileId id) : rx(new KaalmReceiver(id)) {}
+    Engine(ProfileId id, int sampleRate) : rx(new KaalmReceiver(id, sampleRate)) {}
     void select(int s) { rx->selectSlot(s); }
     void retuned(double d) { rx->retuned(d); }
+    void reset() { rx->reset(); }
     double channelHz() const { return rx->profile().channelHz(); }
     void feedBaseband(const std::complex<float>* iq, size_t n) { rx->feedBaseband(iq, n); }
     std::vector<std::vector<uint8_t>> data(int slot) { return rx->takeData(slot); }
@@ -118,11 +120,16 @@ std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
     const std::string tail = ", " + trimmed(p.widthHz() / 1000.0) + " kHz wide, " + trimmed(p.sampleRate / 1000.0) + " kHz rate";
     return (p.slots > 1 ? std::to_string(p.slots) + " x " : std::string()) + kbit + " kbit/s" + tail;
 }
+// The protection level the signal was sent with (Standard: none, the first code family or a rate without levels).
+dect2::kaalm::LevelInfo levelOf(const dect2::kaalm::BroadcastProfile& p) {
+    if (p.level != dect2::kaalm::ProtectionLevel::Standard)
+        for (const auto& l : dect2::kaalm::protectionLevels(p.id)) if (l.level == p.level) return l;
+    return {};
+}
 // The base threshold the view quotes: measured, else the estimate for a width variant (strong 14 dB, weak 10 dB).
 int needBaseDb(const dect2::kaalm::BroadcastProfile& p) {
+    if (const auto l = levelOf(p); l.level != dect2::kaalm::ProtectionLevel::Standard) return (int)std::ceil(l.neededCnDb);
     if (p.baseThresholdDb > 0) return p.baseThresholdDb;
-    if (p.level != dect2::kaalm::ProtectionLevel::Standard)
-        for (const auto& l : dect2::kaalm::protectionLevels(p.id)) if (l.level == p.level) return (int)std::ceil(l.neededCnDb);
     return p.variantProfile ? (p.variant == dect2::kaalm::SignalVariant::Strong ? 14 : 10) : 0;
 }
 }  // namespace
@@ -191,7 +198,14 @@ struct KaalmRx::Impl {
     dect2::RationalResampler rs;
     double inRate = 250000;
     std::vector<dect2::cf32> bProf;   // the input at the profile rate
-    ChannelFilter chan;
+    ChannelFilter chan;               // a profile with one width
+    ChannelPlan plan;                 // a profile with protection levels: the band follows the signal found
+    BandFilter band;
+    FormatWatch watch;
+    int engRate = 0;                  // the sample rate the receiver was opened at (written under mu)
+    int wantRate = 0;                 // ... and the one it is to be opened at, 0 = the profile's own (under mu)
+    bool rateChanged = false;
+    uint64_t decodedSeen = 0;         // superframes read so far, as plan last saw them
     // commands from the UI thread
     int wantSlot = 0;
     std::atomic<float> volume{0.8f};
@@ -244,7 +258,10 @@ struct KaalmRx::Impl {
     void feedNow(const dect2::cf32* iq, size_t n);   // the blocking receive of one block (the whole of feed() in inline mode)
     std::atomic<double> chanHz{20000.0};
     void build() {
-        eng.reset(new Engine(profile));
+        engRate = wantRate > 0 ? wantRate : dect2::kaalm::profileById(profile).sampleRate;
+        eng.reset(new Engine(profile, engRate));
+        rateChanged = false;
+        watch.clear(); v.newerFormat = false; v.needsRate = 0;
         const auto& p = eng->profile();
         chanHz = p.channelHz();
         describe(p);
@@ -260,11 +277,39 @@ struct KaalmRx::Impl {
     void describe(const dect2::kaalm::BroadcastProfile& p) {
         shownId = p.id; shownFamily = p.family; shownLevel = p.level;
         v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate;
-        v.needDb = p.baseThresholdDb > 0 ? p.baseThresholdDb : needBaseDb(p);
+        v.needDb = needBaseDb(p);
+        v.levelName = levelOf(p).name;
     }
     // each profile receiver is fed at its own OFDM rate (48 / 96 / 192 kHz): the input is brought to that, not to 48 kHz. The width is the opened profile's, not that of
     // the signal found last: the next one may be wider.
-    void rebuildResampler() { rs.configure(inRate, (double)eng->profile().sampleRate); rs.reset(); chan.design((double)eng->profile().sampleRate, dect2::kaalm::profileById(profile).widthHz()); }
+    void rebuildResampler() {
+        const int rate = engRate;
+        rs.configure(inRate, (double)rate); rs.reset();
+        decodedSeen = 0;
+        plan.init(profile, rate);
+        if (plan.on()) { band.init((double)rate); band.setBand(plan.centreHz(), plan.passHalfHz()); }
+        else chan.design((double)rate, dect2::kaalm::profileById(profile).widthHz());
+    }
+    void filter(std::vector<dect2::cf32>& b) { if (plan.on()) band.process(b); else chan.process(b); }
+    void followSignal(double seconds) {
+        const auto& st = eng->status();
+        uint64_t n = 0;
+        for (const auto& s : st.slots) n += s.superframesDecoded;
+        const bool decoded = n > decodedSeen;
+        decodedSeen = n;
+        if (const int r = watch.tick(st.newerFormat, st.needsSampleRate, plan.wide(), decoded, inRate); r > engRate) {
+            std::lock_guard<std::mutex> lk(mu);
+            wantRate = r; rateChanged = true;   // opened at the next block
+        }
+        if (decoded && plan.aside(eng->profile().widthHz(), st.cfoHz) && band.centreBusy(0.5 * plan.narrowestHz(), st.cfoHz, eng->profile().widthHz(), plan.spanHz())) {
+            eng->reset();   // nothing of the neighbour is played or shown
+            decodedSeen = 0;
+            plan.tryCentre();
+            band.setBand(plan.centreHz(), plan.passHalfHz());
+            return;
+        }
+        if (plan.tick(seconds, st.locked, st.relocks, decoded, eng->profile().widthHz(), st.cfoHz)) band.setBand(plan.centreHz(), plan.passHalfHz());
+    }
 
     std::string newWavPath() const {
         const std::time_t t = std::time(nullptr);
@@ -341,6 +386,7 @@ struct KaalmRx::Impl {
         bool anyCtl = false;
         for (const auto& s : st.slots) anyCtl = anyCtl || s.controlOk;
         v.syncing = st.locked; v.locked = st.locked && anyCtl; v.searching = !v.locked;
+        v.newerFormat = watch.newer(); v.needsRate = watch.neededRate();
         v.snrDb = st.snrDb; v.cfoHz = st.cfoHz; v.selected = st.selectedSlot;
         v.superframes = st.superframes; v.lostSuperframes = st.lostSuperframes;
         for (size_t i = 0; i < st.slots.size() && i < v.slotInfo.size(); i++) {
@@ -425,6 +471,8 @@ double KaalmRx::streamSec() const { return p_->fedSec.load(); }
 void KaalmRx::setDataSink(DataSink cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->dataSink = std::move(cb); }
 void KaalmRx::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->tap = std::move(cb); }
 void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu); if (id != p_->profile) { p_->profile = id; p_->profileChanged = true; } }
+void KaalmRx::openAtRate(int r) { std::lock_guard<std::mutex> lk(p_->mu); p_->wantRate = r; p_->rateChanged = true; }
+int KaalmRx::openedRate() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->engRate; }
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
 KaalmRxView KaalmRx::view() const {
@@ -439,6 +487,7 @@ KaalmRxView KaalmRx::view() const {
     return v;
 }
 bool KaalmRx::syncInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.syncing; }
+bool KaalmRx::cannotRead(bool& nw, int& rate) const { std::lock_guard<std::mutex> lk(p_->mu); nw = p_->v.newerFormat; rate = p_->v.needsRate; return nw || rate > 0; }
 bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }
 bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
@@ -469,7 +518,8 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     int slot;
     {
         std::unique_lock<std::mutex> lk(m.mu);
-        if (m.profileChanged || m.resetWanted) { m.profileChanged = false; m.resetWanted = false; m.build(); m.rebuildResampler(); }
+        if (m.profileChanged || m.resetWanted) m.wantRate = 0;
+        if (m.profileChanged || m.resetWanted || m.rateChanged) { m.profileChanged = false; m.resetWanted = false; m.build(); m.rebuildResampler(); }
         slot = m.wantSlot;
         if (m.retunePending) {
             m.retunePending = false;
@@ -478,10 +528,11 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
             lk.unlock();
             m.eng->retuned(d);
             if (std::fabs(d) >= m.eng->channelHz()) {   // another station: nothing of the old one is kept or played
-                m.rs.reset(); m.chan.reset(); m.held.clear(); m.goodSeen = false; m.loggedLock = m.loggedGood = false;
+                m.rs.reset(); m.chan.reset(); m.band.reset(); m.plan.reset(); m.watch.clear(); m.held.clear(); m.goodSeen = false; m.loggedLock = m.loggedGood = false;
                 if (m.out) m.out->flush();
                 lockLog(m.v.profileName.c_str(), m.fedSec.load(), "retuned by %.0f Hz: lock dropped", d);
-            }
+            } else m.plan.retuned(d);
+            if (m.plan.on()) m.band.setBand(m.plan.centreHz(), m.plan.passHalfHz());
             lk.lock();
         }
     }
@@ -491,8 +542,9 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     const auto t0 = std::chrono::steady_clock::now();
     if (slot != m.appliedSlot) { m.eng->select(slot); m.appliedSlot = slot; }
     m.bProf.clear();
-    { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); m.chan.process(m.bProf); }
+    { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); m.filter(m.bProf); }
     if (!m.bProf.empty()) m.eng->feedBaseband(m.bProf.data(), m.bProf.size());
+    m.followSignal((double)n / m.inRate);
     const std::vector<float> a = m.eng->audio();
     for (size_t s = 0; s < m.eng->status().slots.size(); s++) {
         if (!m.eng->status().slots[s].data) continue;

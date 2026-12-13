@@ -334,7 +334,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     {
             if (searching) {   // nothing locked yet: say what to do and show where the signals are
                 ImGui::PushFont(nullptr, 22.f);
-                ImGui::TextUnformatted(!on ? "Press Connect to start listening" : r.view.status.empty() ? "Searching..." : r.view.status.c_str());
+                ImGui::TextWrapped("%s", !on ? "Press Connect to start listening" : r.view.status.empty() ? "Searching..." : r.view.status.c_str());
                 ImGui::PopFont();
                 ImGui::TextDisabled("%s", !on ? "Then tune to a station. The receiver works out the rest by itself."
                                              : !r.view.searchNote.empty() ? r.view.searchNote.c_str() : "Click on a signal below to tune to it.");

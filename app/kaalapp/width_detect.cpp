@@ -372,18 +372,30 @@ int WidthDetector::classOf(int sampleRate) {
 
 std::vector<ProfileId> WidthDetector::match(double widthHz, const bool classFound[kClasses], size_t maxCount) {
     struct C { ProfileId id; double d; };
-    std::vector<C> c;
+    std::vector<C> c, levels;
     if (!(widthHz > 0)) return {};   // no width measured: no candidate
+    auto off = [&](double w, int sampleRate) {   // how far from the measured width, < 0: too far, or its class is not there
+        const double d = std::fabs(w - widthHz);
+        return classFound[classOf(sampleRate)] && d <= std::max(1500.0, 0.10 * w) ? d : -1.0;
+    };
     for (int stations = 1; stations <= dect2::kaalm::kMaxVariantStations; stations++)
         for (ProfileId id : dect2::kaalm::profileList(stations)) {
             const auto& p = dect2::kaalm::profileById(id);
-            if (!p.available || !classFound[classOf(p.sampleRate)]) continue;
-            const double d = std::fabs(p.widthHz() - widthHz);
-            if (d <= std::max(1500.0, 0.10 * p.widthHz())) c.push_back({id, d});
+            if (!p.available) continue;
+            const double d = off(p.widthHz(), p.sampleRate);
+            if (d >= 0) c.push_back({id, d});
+            if (p.variant != dect2::kaalm::SignalVariant::Strong) continue;
+            double best = -1;   // one receiver finds every protection level of its rate: the strong signal's
+            for (const auto& l : dect2::kaalm::protectionLevels(id)) { const double e = off(l.widthHz, l.sampleRate); if (e >= 0 && (best < 0 || e < best)) best = e; }
+            if (best >= 0) levels.push_back({id, best});
         }
-    std::sort(c.begin(), c.end(), [](const C& a, const C& b) { return a.d < b.d; });
+    auto nearer = [](const C& a, const C& b) { return a.d < b.d; };
+    std::sort(c.begin(), c.end(), nearer);
+    std::sort(levels.begin(), levels.end(), nearer);
     std::vector<ProfileId> out;
     for (size_t i = 0; i < c.size() && i < maxCount; i++) out.push_back(c[i].id);
+    // Narrow widths are crowded (up to 8 profiles within 1.5 kHz): the levels come on top of maxCount, or they would push out signals found until now.
+    for (const C& l : levels) if (std::find(out.begin(), out.end(), l.id) == out.end()) out.push_back(l.id);
     return out;
 }
 
