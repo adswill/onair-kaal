@@ -77,7 +77,7 @@ int main() {
               "%s: audio %zu vs %zu, name '%s' vs '%s'", what[k], old.audio.size(), now.audio.size(), old.name.c_str(), now.name.c_str());
 
         // G3: a future sender (9.9) with a flag this build does not know: the receiver says what it needs
-        const Out fut = run(ids[k], [](ControlBlock& cb) { cb.senderMajor = 9; cb.senderMinor = 9; cb.audioChannels |= 0x10; });
+        const Out fut = run(ids[k], [](ControlBlock& cb) { cb.senderMajor = 9; cb.senderMinor = 9; cb.audioChannels |= 0x08; });
         const std::string want = std::string("This signal needs OnAir KAAL 9.9 or newer (you have ") + own + ").";
         CHECK(fut.st.superframesDecoded > 0 && fut.st.unsupported && versionNeededText(fut.st) == want, "%s: '%s'", what[k], versionNeededText(fut.st).c_str());
         printf("%s: %s / %s\n", what[k], sentWithText(now.st).c_str(), versionNeededText(fut.st).c_str());
