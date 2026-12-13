@@ -627,8 +627,11 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const 
     const int phase = (cand == 0) != (otherTiming && second >= 0) ? best : second;
     if (cand && (otherTiming || !secondClear)) break;   // both tried: the better preamble match of the two wins
     const double fFrac = -std::arg(S[phase]) * c.fs / (2 * kPi * N);
-    for (int j = 0; j <= c.nSymbols; j++) {
+    // The overlapped symbol joins pull the correlation peak a little early. When the signal begins with the first sample (a recording), the preamble
+    // is then found just before it (j = -1), as long as the FFT window, cpLen / 4 further on, is inside the samples.
+    for (int j = -1; j <= c.nSymbols; j++) {
         const long d = phase + (long)j * P;
+        if (d < -(long)(cp / 4)) continue;
         if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
         const std::vector<cf> Y = symbolBins(z, (int)d, fFrac, Smax);
         std::vector<double> mag((size_t)nb);
@@ -670,7 +673,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const 
     }
     acq.metric = (float)bestMetric;
     acq.found = bestMetric > 0.3;
-    acq.frameStart = (int)bestStart;
+    acq.frameStart = (int)std::max(0L, bestStart);
     acq.cfoHz = bestCfo;
     return acq;
 }

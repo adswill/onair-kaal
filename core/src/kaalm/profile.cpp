@@ -382,6 +382,7 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     c.wolaLen = c.cpLen * 3 / 8;   // 96 of the 192 samples after the window (a longer one cost the 192 kbit/s service its clean-channel MER)
     c.wolaHead = c.cpLen / 8;      // 32 of the 64 before it
     c.aceIterations = 6;
+    c.aceCap = 1.15f;   // a point moved far out along one axis crosses the decision border on a smaller turn: 2.0 cost phase noise tolerance for 0.1 dB of peak
     c.preambleAbsClip = true;
     if (c.bitsPerCell <= 4) { c.clipRatioDb = 5.5f; c.clipIterations = 4; }
     return c;
