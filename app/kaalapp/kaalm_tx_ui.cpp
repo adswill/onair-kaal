@@ -809,7 +809,7 @@ void drawKaalmTx(AppState& s) {
                 }
                 const int kbpsNow = own && dect2::kaalm::canShareRates(pr) ? own : pr.netKbps;
                 if (kbpsNow >= 16) {
-                    ImGui::Checkbox("Mono (clearer sound at low bitrates)", &s.settings.kaalmSlots[i].mono);
+                    ImGui::Checkbox("Mono (always the old KAVA)", &s.settings.kaalmSlots[i].mono);
                 } else ImGui::TextDisabled("Mono (this bitrate is always mono)");
             }
             ImGui::PushID(i);
