@@ -23,7 +23,7 @@ static int g_fail = 0;
 namespace {
 // A bitrate with levels: its index in kWidthRates, the carriers of its levels (0: no such level).
 struct Rate { int kbps, index, carriers[5]; ProfileId strong() const { return widthProfileId(1, index, SignalVariant::Strong); } ProfileId weak() const { return widthProfileId(1, index, SignalVariant::Weak); } };
-const Rate kRates[] = {{16, 3, {183, 203, 304, 455, 837}}, {8, 4, {91, 101, 151, 193, 413}}};
+const Rate kRates[] = {{16, 3, {183, 203, 304, 455, 837}}, {8, 4, {91, 101, 151, 193, 413}}, {4, 5, {44, 49, 72, 92, 196}}};
 const ProfileId kStrong16 = widthProfileId(1, 3, SignalVariant::Strong), kWeak16 = widthProfileId(1, 3, SignalVariant::Weak);
 
 void fill(Generator& g, int sf) {
@@ -154,6 +154,10 @@ void blind(const Rate& rate, const LevelInfo& info, ProfileId opened, double cfo
     const KaalmStatus& st = rx.status();
     CHECK(rx.profile().level == info.level && rx.profile().id == p.id, "%d kbit/s, %s, %+.0f Hz, %s: found level %d", rate.kbps, info.name, cfoHz, baseband ? "baseband" : "audio", (int)rx.profile().level);
     CHECK(st.slots[0].superframesDecoded >= SF - 1 && st.slots[0].name == "Levels", "%d kbit/s, %s, %+.0f Hz, %s: %d superframes", rate.kbps, info.name, cfoHz, baseband ? "baseband" : "audio", (int)st.slots[0].superframesDecoded);
+    if (baseband && p.preambleWord < 0) {   // counted from the old family's centre (test_kaalm_halfpilots), a carrier away at 4 kbit/s Weak
+        auto bin = [](const BroadcastProfile& q) { const OfdmConfig c = ofdmConfigFor(q); return (double)std::llround(c.centerHz * c.fftSize / c.fs); };
+        cfoHz += (bin(profileById(p.id)) - bin(p)) * 23.4375;
+    }
     CHECK(std::fabs(st.cfoHz - cfoHz) < 3 && !st.newerFormat, "%d kbit/s, %s, %+.0f Hz, %s: offset %.1f, newer %d", rate.kbps, info.name, cfoHz, baseband ? "baseband" : "audio", st.cfoHz, st.newerFormat);
 }
 
@@ -197,15 +201,71 @@ void laterVersion(const Rate& rate) {
 
 // A level of another bitrate with the same symbols is not our signal, and no newer format either.
 void otherRate(const Rate& rate, const Rate& sent) {
-    for (const ProtectionLevel l : {ProtectionLevel::ExtraStrong, ProtectionLevel::Medium, ProtectionLevel::ExtraWeak}) {
+    for (const LevelInfo& l : protectionLevels(sent.strong())) {
         KaalmReceiver rx(rate.strong());
-        feed(rx, broadcast(sent.strong(), l, 4));
-        CHECK(!rx.status().newerFormat && rx.status().slots[0].superframesDecoded == 0, "%d kbit/s receiver, %d kbit/s level %d: newer %d", rate.kbps, sent.kbps, (int)l, rx.status().newerFormat);
+        feed(rx, broadcast(sent.strong(), l.level, 4));
+        CHECK(!rx.status().newerFormat && rx.status().slots[0].superframesDecoded == 0, "%d kbit/s receiver, %d kbit/s %s: newer %d", rate.kbps, sent.kbps, l.name, rx.status().newerFormat);
+        // Strong and Weak have one seed for all bitrates, the old signals: their preamble is found, only the code fails. The new levels are never taken for one of ours.
+        if (l.level != ProtectionLevel::Strong && l.level != ProtectionLevel::Weak)
+            CHECK(rx.profile().level == ProtectionLevel::Standard, "%d kbit/s receiver, %d kbit/s %s: taken for level %d", rate.kbps, sent.kbps, l.name, (int)rx.profile().level);
     }
+}
+
+// Noise only: no signal, no newer format. The receiver's prefix gate keeps nearly all noise from the search, so the search itself gets windows of noise too.
+void noiseOnly(const Rate& rate) {
+    kaalmtest::Rng rng(71);
+    KaalmReceiver rx(rate.strong());
+    std::vector<float> x(4800);
+    int newer = 0;
+    for (int i = 0; i < 6000; i++) {   // 10 minutes
+        for (float& v : x) v = 0.1f * (float)rng.gauss();
+        rx.feed(x.data(), x.size());
+        newer += rx.status().newerFormat;
+    }
+    CHECK(newer == 0 && rx.status().slots[0].superframesDecoded == 0 && rx.profile().level == ProtectionLevel::Standard, "%d kbit/s, noise: newer %d, level %d", rate.kbps, newer, (int)rx.profile().level);
+
+    std::vector<OfdmReceiver> levels;
+    std::vector<const OfdmReceiver*> others;
+    for (const LevelInfo& l : protectionLevels(rate.strong())) levels.emplace_back(ofdmConfigFor(profileWithLevel(rate.strong(), l.level)));
+    for (const OfdmReceiver& r : levels) others.push_back(&r);
+    const OfdmReceiver first(ofdmConfigFor(profileById(rate.strong())));
+    std::vector<std::complex<float>> z((size_t)(first.layout().frameSamples() + 3 * first.layout().symbolLen()));
+    float unknown = 0, known = 0;
+    for (int t = 0; t < 150; t++) {
+        for (auto& v : z) { const float re = (float)rng.gauss(); v = {re, (float)rng.gauss()}; }
+        const OfdmSearch f = first.search(z, t & 1, others);
+        if (f.unknown.found) unknown = std::max(unknown, f.unknown.rank);
+        for (size_t i = 1; i < f.acq.size(); i++) if (f.acq[i].found) known = std::max(known, f.acq[i].rank);
+    }
+    CHECK(unknown < 4.4f && known < 4.4f, "%d kbit/s, noise: a match of rank %.2f for a later version, %.2f for a level; 4.5 is a sure one", rate.kbps, unknown, known);
 }
 
 // A station of another level right beside the one tuned to (edges 200 Hz apart, so inside the offsets the search allows), equally strong and with its preamble first:
 // the receiver takes the station it is tuned to.
+// 33 shared carriers are too few to find ExtraWeak by: it is searched over all its carriers, and every search finds it, also 1 dB under what the code needs.
+void faintShortCore() {
+    const ProfileId id = kRates[2].strong();
+    std::vector<OfdmReceiver> levels;
+    std::vector<const OfdmReceiver*> others;
+    for (const LevelInfo& l : protectionLevels(id)) levels.emplace_back(ofdmConfigFor(profileWithLevel(id, l.level)));
+    for (const OfdmReceiver& r : levels) others.push_back(&r);
+    const OfdmReceiver first(ofdmConfigFor(profileById(id)));
+    const LevelInfo info = protectionLevels(id).back();
+    const OfdmConfig c = ofdmConfigFor(profileWithLevel(id, info.level));
+    const std::vector<float> x = broadcast(id, info.level, 4);
+    const size_t F = x.size() / 4, W = (size_t)(first.layout().frameSamples() + 3 * first.layout().symbolLen());
+    const int N = 40;
+    int right = 0;
+    for (int t = 0; t < N; t++) {
+        kaalmtest::Rng rng(300 + t);
+        kaalmtest::Watterson w;
+        const std::vector<float> y = kaalmtest::applyChannel(std::vector<float>(x.begin() + (long)(F + F * t / N), x.begin() + (long)(F + F * t / N + W)), w, info.neededCnDb - 1, info.widthHz, rng, c.outRms * c.outRms);
+        const OfdmSearch f = first.search(analyticSignal(y.data(), y.size()), false, others);
+        right += f.acq.back().found && f.acq.back().rank >= 4.5f && std::fabs(f.acq.back().cfoHz) < 3;
+    }
+    CHECK(right == N, "4 kbit/s, extra weak, faint: found in %d of %d searches", right, N);
+}
+
 void beside(ProtectionLevel wanted, ProtectionLevel neighbour) {
     Generator g, h;
     g.setProfile(kStrong16, wanted); h.setProfile(kStrong16, neighbour);
@@ -241,7 +301,10 @@ int main(int argc, char** argv) {
             blind(rate, l, rate.strong(), 4700, true);
         }
         laterVersion(rate);
+        if (rate.kbps < 16) noiseOnly(rate);   // the short cores
+        for (const Rate& sent : kRates) if (sent.index != rate.index && rate.kbps < 16 && sent.kbps < 16) otherRate(rate, sent);   // 16 kbit/s has other symbols
     }
+    if (!only || only == 4) faintShortCore();
     if (only && only != 16) return g_fail ? 1 : 0;
     change();
     beside(ProtectionLevel::ExtraStrong, ProtectionLevel::Strong);

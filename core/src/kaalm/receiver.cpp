@@ -85,7 +85,7 @@ struct KaalmReceiver::Impl {
         if (signals.size() == 1 && familyAvailable(p, CodeFamily::Strong)) signals.push_back(profileWithFamily(id, CodeFamily::Strong));
         codes.resize(signals.size());
         centreBin = centre(p);
-        if (hasLevels()) for (const BroadcastProfile& q : signals) centreBin = std::max(centreBin, centre(q));   // they share the baseband's centre: room for the widest above DC
+        if (hasLevels()) for (const BroadcastProfile& q : signals) centreBin = std::max(centreBin, reference(q));   // they share the baseband's centre: room for the widest above DC
         stream = makeStream();
         frameSamples = stream->layout().frameSamples();
         for (int s = 0; s < p.slots; s++) slots.emplace_back(new SlotRx());
@@ -101,12 +101,14 @@ struct KaalmReceiver::Impl {
     }
     // The bin a signal's baseband is centred on (Generator::renderBaseband).
     static int centre(const BroadcastProfile& q) { const OfdmConfig c = ofdmConfigFor(q); return (int)std::llround(c.centerHz * (double)c.fftSize / c.fs); }
+    // The bin its offset is counted from: for Strong and Weak that of the old family's signal, as before the levels (4 kbit/s Weak is centred one bin below it).
+    static int reference(const BroadcastProfile& q) { return centre(q.preambleWord < 0 ? profileById(q.id) : q); }
     bool hasLevels() const { return signals.size() > 2; }
     std::unique_ptr<OfdmStream> makeStream() const {
         std::vector<OfdmConfig> c;
         for (const BroadcastProfile& q : signals) {
             c.push_back(ofdmConfigFor(q));
-            if (baseband) c.back().rxShiftBins = centreBin - centre(q);
+            if (baseband) c.back().rxShiftBins = centreBin - reference(q);
         }
         const OfdmConfig first = c[0];
         c.erase(c.begin());

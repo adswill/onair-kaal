@@ -1,7 +1,7 @@
 # Five protection levels for the strong code family
 
-Status: 16 and 8 kbit/s, one station, have all five levels in the sender (`Generator::setProfile(id, level)`, `profileWithLevel`, `protectionLevels`) and in
-`KaalmReceiver`. 4, 32 and 72 kbit/s: not yet.
+Status: 16, 8 and 4 kbit/s, one station, have all five levels in the sender (`Generator::setProfile(id, level)`, `profileWithLevel`, `protectionLevels`) and in
+`KaalmReceiver`. 32 and 72 kbit/s: not yet.
 
 ## 16 kbit/s
 
@@ -25,7 +25,7 @@ C/N is in the channel width. Fading is two equal paths 1 ms apart, 0.5 Hz Dopple
 ## 8 kbit/s
 
 The preamble core has 81 carriers (every chip of a word 5 times). Core and pilots have sequences of their own for each bitrate. 60 superframes for the C/N; lock:
-50 trials each, from the start of the first whole superframe (2.4 s) to the first decoded one, in noise at the median + 1 dB (audio and baseband the same), with echo and fading at the 90 % figure.
+50 trials each, from the start of the first whole superframe (2.72 s) to the first decoded one, in noise at the median + 1 dB (audio and baseband the same), with echo and fading at the 90 % figure.
 
 | Level | Carriers | Width | Noise, median | Fading, 50 % / 90 % | Lock in noise, mean / worst | Lock in fading, mean / worst | Wrong picks, no decode |
 |---|---|---|---|---|---|---|---|
@@ -35,12 +35,35 @@ The preamble core has 81 carriers (every chip of a word 5 times). Core and pilot
 | Weak (14/24) | 193 | 4.52 kHz | 7.9 dB | 10.4 / 13.2 dB | 2.82 / 2.83 s | 3.42 / 5.55 s | 0, 0 |
 | ExtraWeak | 413 | 9.68 kHz | 1.8 dB | 4.4 / 7.9 dB | 2.82 / 2.83 s | 2.99 / 5.54 s | 0, 0 |
 
+## 4 kbit/s
+
+Superframe, trials and columns as at 8 kbit/s; the lock times in fading are for audio. Fading C/N and lock at the 90 % figure.
+
+| Level | Carriers | Width | Noise, median | Fading, 50 % / 90 % | Lock in noise, mean / worst | Lock in fading, mean / worst | Wrong picks, no decode |
+|---|---|---|---|---|---|---|---|
+| ExtraStrong | 44 | 1.03 kHz | 17.6 dB | 22.6 / 26.1 dB | 2.82 / 2.83 s | 3.10 / 5.55 s | 0, 0 |
+| Strong | 49 | 1.15 kHz | 15.8 dB | 19.5 / 22.4 dB | 2.82 / 2.83 s | 3.53 / 8.25 s | 0, 0 |
+| Medium | 72 | 1.69 kHz | 10.7 dB | 14.7 / 17.3 dB | 2.82 / 2.83 s | 3.42 / 5.55 s | 0, 0 |
+| Weak (14/24) | 92 | 2.16 kHz | 8.0 dB | 10.4 / 13.1 dB | 2.82 / 2.83 s | 3.37 / 5.55 s | 0, 0 |
+| ExtraWeak | 196 | 4.59 kHz | 1.8 dB | 4.0 / 6.7 dB | 2.82 / 2.83 s | 3.26 / 8.25 s | 0, 0 |
+
+The preamble core has 33 carriers, too few to find a faint signal by, so each level is searched over all its carriers; the core only tells reserved words.
+With the core used for the levels too, 25 of 40 searches find ExtraWeak 1 dB under its median, and all 40 do over the full width.
+
+- Noise only: no newer format and no lock in 10 minutes each of audio and baseband. The prefix gate let 4 searches through in each, so the search was also run without the gate
+  on 15000 noise windows of 2.86 s: the highest rank of a reserved word was 3.91 (4.5 is sure), and no level was ever sure.
+- No trial above reported a newer format. Windows of other bitrates' signals (400 each of nine signals, 1 to 72 kbit/s): highest rank of a reserved word 3.98; one false sure level
+  (rank 4.71, an 8 kbit/s ExtraWeak signal at 3 dB).
+- A 33-carrier core gives rank 5.7 at most, so a reserved word is only told on a good signal (tested at 12 dB C/N).
+- 4 and 8 kbit/s receivers on each other's five levels: no newer format, nothing decoded, the new levels never taken for a level. `locked` can still be true there: Strong and
+  Weak have one seed for all bitrates, so their preambles match, and the first signal (old family) is followed unsurely, as before the levels.
+- In baseband the offset of Strong and Weak is counted from the old family's centre, as before. At 4 kbit/s Weak that is one carrier from the centre the sender uses, so an exactly
+  tuned signal shows +23 Hz. Decoding does not depend on it.
+
 ## Other rates (widths computed, C/N assumed equal to the same code at 16 kbit/s, not measured)
 
 | Rate | ExtraStrong | Medium | ExtraWeak |
 |---|---|---|---|
-| 4 | 44 carriers, 1.03 kHz | 72, 1.69 kHz | 196, 4.59 kHz |
-| 8 | 91, 2.13 kHz | 151, 3.54 kHz | 413, 9.68 kHz |
 | 32 | 359, 8.41 kHz | 597, 13.99 kHz | 1648, 38.62 kHz (96 kHz sampling) |
 | 72 | 760, 17.81 kHz | 1265, 29.65 kHz (96 kHz sampling) | 3498, 81.98 kHz |
 
@@ -136,5 +159,4 @@ With the rule, the files 2.6 kHz off differ in status as well: the search runs o
 Checked again with the five levels of 8 kbit/s: the audio is still the same in all 60. With the rule switched off 48 are the same throughout; the other twelve are 16 and
 8 kbit/s in baseband, whose baseband is now moved up as well (C/N, offset, searches and lock time are the same to every printed digit). With the rule 42 are the same: the
 six files 2.6 kHz off at 4, 32 and 72 kbit/s differ in status and data points too.
-
-Open: 4 kbit/s has room for a core of 33 carriers only, under the sure rank at ExtraWeak.
+With the levels of 4 kbit/s: the audio is still the same in all 60.

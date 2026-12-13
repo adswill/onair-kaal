@@ -405,6 +405,12 @@ constexpr RateLevels kLevels[] = {
         {ProtectionLevel::Medium, "medium", "8 kbit/s, medium signal", {2, 18}, 151, 2, 10.7},
         {ProtectionLevel::Weak, "weak", "", {2, 14}, 193, -1, 7.9},
         {ProtectionLevel::ExtraWeak, "extra weak", "8 kbit/s, extra weak signal", {1, 13}, 413, 3, 1.8}}},
+    {4, 33, {
+        {ProtectionLevel::ExtraStrong, "extra strong", "4 kbit/s, extra strong signal", {3, 20}, 44, 1, 17.6},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 49, -1, 15.8},
+        {ProtectionLevel::Medium, "medium", "4 kbit/s, medium signal", {2, 18}, 72, 2, 10.7},
+        {ProtectionLevel::Weak, "weak", "", {2, 14}, 92, -1, 8.0},
+        {ProtectionLevel::ExtraWeak, "extra weak", "4 kbit/s, extra weak signal", {1, 13}, 196, 3, 1.8}}},
 };
 const RateLevels* levelsOf(const BroadcastProfile& p) {
     if (p.variantProfile && p.slots == 1) for (const RateLevels& r : kLevels) if (r.kbps == p.netKbps) return &r;
