@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: LicenseRef-KAVA
  * Copyright (C) 2026 Kristijonas Adomaitis. All rights reserved.
  *
- * KAVA audio codec, public C interface: the KM2 layered music codec, the KV4 voice codec and the two legacy KAAL voice codecs.
+ * KAVA audio codec, public C interface: the KM2 layered music codec, music version 4, the KV4 voice codec and the two legacy KAAL
+ * voice codecs.
  *
  * Rules for every function: no C++ types or exceptions cross this boundary. Handles are opaque; create returns NULL on failure,
  * destroy accepts NULL. A handle may be used by one thread at a time. Functions returning int give KAVA_OK (0) or a value >= 0
@@ -24,6 +25,11 @@ int kava_abi_version(void);
 #define KAVA_ERR_ARG (-1)       /* null pointer, bad config or value out of range */
 #define KAVA_ERR_INTERNAL (-2)  /* out of memory or another internal failure */
 #define KAVA_ERR_BUFFER (-3)    /* output buffer too small */
+#define KAVA_ERR_UNAVAILABLE (-4) /* this build of the library only receives: it has no encoders */
+
+/* 1: the full library. 0: the receive-only library (kava_rx). There every *_encoder_create and kava_music_encode return NULL and the
+ * other encoding functions that return int give KAVA_ERR_UNAVAILABLE. Everything else is the same. */
+int kava_has_encoders(void);
 
 /* ---------------------------------------------------------------- music (KM2) ------------------------------------------------ */
 /* One group is 40 ms. Layer k of a group is one packet of exactly layer_bytes[k] bytes; more layers refine the sound. */
@@ -93,6 +99,57 @@ size_t kava_music_decoder_available(const kava_music_decoder* d);
 /* Moves up to cap values into out and returns how many. */
 size_t kava_music_decoder_read(kava_music_decoder* d, float* out, size_t cap);
 
+/* ---------------------------------------------------------------- music, version 4 ------------------------------------------- */
+/* Stereo music at 4, 8, 16 or 32 kbit/s. Sound is always 48 kHz stereo, interleaved float, full scale [-1,1]. Counts called "frames"
+ * are samples per channel (a frame is 2 floats). Every packet has the same size for its bitrate and stands for 65280 frames (1.36 s).
+ * Packets must be given to the decoder in order; packets and bitrates are not interchangeable with the music codec above. */
+#define KAVA_MUSIC4_SAMPLE_RATE 48000
+#define KAVA_MUSIC4_CHANNELS 2
+#define KAVA_MUSIC4_PACKET_FRAMES 65280
+#define KAVA_MUSIC4_MAX_PACKET_BYTES 5440
+#define KAVA_MUSIC4_NUM_RATES 4
+
+int kava_music4_rate(int index);            /* the supported bitrates in kbit/s, index 0 .. KAVA_MUSIC4_NUM_RATES - 1; 0 past the end */
+size_t kava_music4_packet_bytes(int kbit);  /* 680, 1360, 2720 or 5440; 0 for a bitrate version 4 does not have */
+/* One number that names the codec and the bitrate, for a container that carries both codecs. 1 .. KAVA_MUSIC_NUM_TABLES are the layer
+ * tables of the music codec above, 20 .. 23 are version 4. */
+int kava_music4_table_id(int kbit);         /* 20 .. 23; 0 for a bitrate version 4 does not have */
+int kava_music4_rate_of_table(int table_id); /* 4, 8, 16 or 32; 0: not version 4 (use kava_music_apply_layer_table) */
+/* Live use: a frame that goes into the encoder comes out of the decoder at most this many frames later, when sound is pushed in small
+ * pieces and packets are decoded at once. The time a channel needs to send a packet comes on top. The decoded sound itself is not
+ * shifted: its frame n is frame n of the original. 0 for a bitrate version 4 does not have. */
+size_t kava_music4_delay_frames(int kbit);
+
+typedef struct kava_music4_encoder kava_music4_encoder;
+kava_music4_encoder* kava_music4_encoder_create(int kbit); /* NULL for an unknown bitrate */
+void kava_music4_encoder_destroy(kava_music4_encoder* e);
+/* Takes any number of frames. The packets do not depend on how the sound is cut into pieces. A packet takes a while to make, so a live
+ * program should call this from a thread of its own. Values beyond +-1.5 are clipped, values that are not numbers count as silence.
+ * After KAVA_ERR_INTERNAL only destroy is useful. */
+int kava_music4_encoder_push(kava_music4_encoder* e, const float* pcm, size_t frames);
+/* End of the sound: makes the remaining packets. The next push starts a new piece of sound; packets not pulled yet stay. */
+int kava_music4_encoder_finish(kava_music4_encoder* e);
+size_t kava_music4_encoder_available(const kava_music4_encoder* e); /* packets ready to be pulled */
+/* Copies the oldest ready packet to out and its size to *len. Returns 1, or 0 (and *len 0) when none is ready. cap must be at least
+ * kava_music4_packet_bytes(). */
+int kava_music4_encoder_pull(kava_music4_encoder* e, uint8_t* out, size_t cap, size_t* len);
+
+typedef struct kava_music4_decoder kava_music4_decoder;
+kava_music4_decoder* kava_music4_decoder_create(int kbit); /* NULL for an unknown bitrate */
+void kava_music4_decoder_destroy(kava_music4_decoder* d);
+/* One packet. The first one gives no sound yet, every later one gives the sound of the packet before it. KAVA_ERR_ARG for a wrong size:
+ * nothing has changed, call kava_music4_decoder_lost for it. A damaged packet is safe, but damage is not always noticed: check packets
+ * on the way and report damaged ones as lost. */
+int kava_music4_decode(kava_music4_decoder* d, const uint8_t* packet, size_t len);
+/* In place of a packet that never came or is damaged; the gap is covered. Nothing happens before the first good packet. */
+int kava_music4_decoder_lost(kava_music4_decoder* d);
+/* End of the stream: gives the sound of the last packet, so there are KAVA_MUSIC4_PACKET_FRAMES frames for every packet. That is a little
+ * longer than the original. The next packet starts a new stream; sound not read yet stays. */
+int kava_music4_decoder_finish(kava_music4_decoder* d);
+size_t kava_music4_decoder_available(const kava_music4_decoder* d); /* frames ready to be read */
+/* Moves up to cap frames (2 * cap floats) into out and returns how many. */
+size_t kava_music4_decoder_read(kava_music4_decoder* d, float* out, size_t cap);
+
 /* ---------------------------------------------------------------- voice (KV4) ------------------------------------------------ */
 #define KAVA_VOICE_K4_8 0
 #define KAVA_VOICE_K6_0 1
@@ -100,6 +157,7 @@ size_t kava_music_decoder_read(kava_music_decoder* d, float* out, size_t cap);
 #define KAVA_VOICE_HQ12 3
 #define KAVA_VOICE_HQ16 4
 #define KAVA_VOICE_K3_2 5
+#define KAVA_VOICE_K1_2 6 /* 48 bits per 40 ms frame (frame_ms 40 only), parametric */
 
 #define KAVA_VOICE_SPEECH 0
 #define KAVA_VOICE_SID 1

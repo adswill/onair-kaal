@@ -12,9 +12,17 @@ if(NOT TARGET kava)
   else()
     message(FATAL_ERROR "No prebuilt KAVA library for this platform (${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}). There are builds for macOS arm64, Linux x86_64 and Windows UCRT64.")
   endif()
+  # Another library file to use instead (a test build with the new KAVA sound). The ones in kava/lib do not have music version 4 yet.
+  set(KAVA_LIBRARY "" CACHE FILEPATH "libkava.a to use instead of the one in kava/lib; it must have music version 4")
   add_library(kava STATIC IMPORTED GLOBAL)
+  if(KAVA_LIBRARY)
+    set(KAVA_FILE ${KAVA_LIBRARY})
+    set_property(TARGET kava PROPERTY INTERFACE_COMPILE_DEFINITIONS KAVA_HAS_MUSIC4=1)
+  else()
+    set(KAVA_FILE ${CMAKE_CURRENT_LIST_DIR}/../kava/lib/${KAVA_PLATFORM}/libkava.a)
+  endif()
   set_target_properties(kava PROPERTIES
-    IMPORTED_LOCATION ${CMAKE_CURRENT_LIST_DIR}/../kava/lib/${KAVA_PLATFORM}/libkava.a
+    IMPORTED_LOCATION ${KAVA_FILE}
     INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../kava/include
     IMPORTED_LINK_INTERFACE_LANGUAGES CXX)
 endif()

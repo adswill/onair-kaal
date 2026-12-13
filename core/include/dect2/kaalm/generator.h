@@ -27,6 +27,7 @@ struct SlotInput {
     std::string name;           // service table name (16)
     std::string callsign;       // (12)
     int kbps = 0;               // audio rate of this service; 0 = the channel's. Others share the channel (framing.h, ratesFit)
+    std::vector<uint8_t> music4;        // ready packets of KAVA music version 4 (music4.h), one after the other, one for every 1.36 s: sent as they are; pcm only sets the length
     std::shared_ptr<DataPacker> data;   // set: a data service (data_stream.h) of that rate; pcm only sets the length
 };
 

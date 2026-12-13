@@ -17,7 +17,8 @@ namespace dect2::kaalm {
 constexpr uint8_t kDataServiceFlag = 0x80;   // in ControlBlock::audioChannels
 constexpr uint8_t kNewCodecFlag = 0x40;      // in ControlBlock::audioChannels: the audio is KAVA version 2 (from 1.5). Without it, version 0.
 constexpr uint8_t kCodec3Flag = 0x20;        // with kNewCodecFlag: KAVA version 3 (from 1.8, stereo of 128 kbit/s and more). A 1.7 receiver plays nothing for such a service.
-constexpr uint8_t kChannelFlags = kDataServiceFlag | kNewCodecFlag | kCodec3Flag;
+constexpr uint8_t kMusic4Flag = 0x10;        // the audio is KAVA music version 4 (from 1.9, new signal only, stereo): music4.h. Never together with the two above.
+constexpr uint8_t kChannelFlags = kDataServiceFlag | kNewCodecFlag | kCodec3Flag | kMusic4Flag;
 constexpr size_t kDataBlock = 128, kDataBlockPayload = kDataBlock - 6;
 constexpr size_t kDataMaxMessage = 8192;
 
