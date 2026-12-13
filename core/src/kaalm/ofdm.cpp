@@ -555,12 +555,13 @@ std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart,
     return y;
 }
 
-OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const {
+OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const OfdmReceiver* other, OfdmAcq* otherAcq) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, cp = c.cpLen, P = L_.symbolLen(), K = c.numCarriers;
     OfdmAcq acq;
     const long n = (long)z.size();
     const long lastD = n - N - cp - 1;   // last usable CP start for the correlation
+    if (other) *otherAcq = OfdmAcq();
     if (lastD < 2L * P) return acq;
     // sliding cyclic-prefix correlation
     std::vector<std::complex<double>> pc(n - N + 1);
@@ -605,17 +606,19 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const 
 
     // frame start (which symbol slot is the preamble) and integer offset from the preamble
     const int Smax = (int)std::ceil(c.maxCfoHz / L_.spacingHz());
-    double bestMetric = -1, bestRank = -1, bestCfo = 0;
-    long bestStart = 0;
+    struct Best { double metric = -1, rank = -1, cfo = 0; long start = 0; std::vector<float> ws; };
+    std::vector<Best> seeds(other ? 2 : 1);   // this receiver's preamble, and the other one's
     // The integer carrier offset: the known preamble is compared with the bins shifted by sh, over ALL K carriers (the margin of the bins
     // reaches past the band on both sides). A narrow band (a few dozen carriers) then still finds an offset of several kHz; with only the
     // band's own bins the overlap shrank with the shift and a 1 kHz band could not be found 1.2 kHz off.
     // The preamble is real +-1, so acc(sh) = sum_k s_k s_{k+1} u(k + sh) with u(m) = Y(m) conj(Y(m+1)) is a signed sum of the adjacent bin products, and
     // nrm(sh) = sum_k |Y(k+sh)| |Y(k+1+sh)| a window sum of the same products' magnitudes (prefix sums). The signs come from one table, not a hash per pair.
-    std::vector<float> ws((size_t)std::max(0, K - 1));
-    {
+    for (size_t q = 0; q < seeds.size(); q++) {
+        const OfdmLayout& L = q ? other->L_ : L_;
+        std::vector<float>& ws = seeds[q].ws;
+        ws.resize((size_t)std::max(0, K - 1));
         std::vector<float> sg((size_t)K);
-        for (int k = 0; k < K; k++) { const float v = L_.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
+        for (int k = 0; k < K; k++) { const float v = L.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
         for (int k = 0; k + 1 < K; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
     }
     const int nsh = 2 * Smax + 1, nb = K + 2 * Smax;
@@ -644,18 +647,19 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const 
             pa[(size_t)m + 1] = pa[(size_t)m] + mag[(size_t)m] * mag[(size_t)m + 1];
             pq[(size_t)m + 1] = pq[(size_t)m] + std::norm(u);
         }
+        double nrmMax = 0;
+        for (int i = 0; i < nsh; i++) nrmMax = std::max(nrmMax, pa[(size_t)(i + K - 1)] - pa[(size_t)i]);
+        for (Best& b : seeds) {
         std::fill(ar.begin(), ar.end(), 0.0);
         std::fill(ai.begin(), ai.end(), 0.0);
         for (int k = 0; k + 1 < K; k++) {
-            const double w = ws[(size_t)k];
+            const double w = b.ws[(size_t)k];
             const double* pr = ur.data() + k;
             const double* pi = ui.data() + k;
             double* xr = ar.data();
             double* xi = ai.data();
             for (int i = 0; i < nsh; i++) { xr[i] += w * pr[i]; xi[i] += w * pi[i]; }
         }
-        double nrmMax = 0;
-        for (int i = 0; i < nsh; i++) nrmMax = std::max(nrmMax, pa[(size_t)(i + K - 1)] - pa[(size_t)i]);
         for (int sh = -Smax; sh <= Smax; sh++) {
             const int i = sh + Smax;
             const double nrm = (pa[(size_t)(i + K - 1)] - pa[(size_t)i]) + 1e-20;
@@ -667,14 +671,19 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const 
             // search range reaches for a narrow band. The rank is the coherent sum in units of what random signs would give, acc / sqrt(sum |u|^2): about sqrt(K - 1) times the
             // metric for the true shift, about 1 for an edge overlap or noise.
             const double rk = acc / std::sqrt((pq[(size_t)(i + K - 1)] - pq[(size_t)i]) + 1e-30);
-            if (rk > bestRank) { bestRank = rk; bestMetric = mt; bestStart = d; bestCfo = fFrac + sh * L_.spacingHz(); }
+            if (rk > b.rank) { b.rank = rk; b.metric = mt; b.start = d; b.cfo = fFrac + sh * L_.spacingHz(); }
+        }
         }
     }
     }
-    acq.metric = (float)bestMetric;
-    acq.found = bestMetric > 0.3;
-    acq.frameStart = (int)std::max(0L, bestStart);
-    acq.cfoHz = bestCfo;
+    for (size_t q = 0; q < seeds.size(); q++) {
+        OfdmAcq& a = q ? *otherAcq : acq;
+        a.metric = (float)seeds[q].metric;
+        a.rank = (float)seeds[q].rank;
+        a.found = seeds[q].metric > 0.3;
+        a.frameStart = (int)std::max(0L, seeds[q].start);
+        a.cfoHz = seeds[q].cfo;
+    }
     return acq;
 }
 

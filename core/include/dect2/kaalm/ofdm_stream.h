@@ -24,6 +24,7 @@ struct OfdmStreamFrame {
     uint64_t startSample = 0;          // absolute index of the frame's first sample in the fed stream
     double cfoHz = 0;                  // carrier offset used for this frame
     bool good = false;                 // estimated SNR above the lock threshold
+    bool second = false;               // the signal has the second configuration's seed (see OfdmStream)
     OfdmFrame frame;                   // soft bits etc. (all zero when not good)
     std::shared_ptr<const std::vector<cf>> z;   // analytic window the frame was cut from (for the aided second pass)
     int zStart = 0;                    // frame start inside z
@@ -41,7 +42,9 @@ struct OfdmStreamStatus {
 
 class OfdmStream {
 public:
-    explicit OfdmStream(const OfdmConfig& c);
+    // second: a configuration that differs in the seed only. A search looks for both and follows the one whose preamble matches better; while locked only
+    // that one is looked at.
+    explicit OfdmStream(const OfdmConfig& c, const OfdmConfig* second = nullptr);
     const OfdmReceiver& receiver() const { return rx_; }
     const OfdmLayout& layout() const { return rx_.layout(); }
     void reset();
@@ -67,7 +70,10 @@ private:
     void gateReset();
     void gateAdvance();                            // feed the gate every sample of buf_ it has not seen
     bool gatePass();                               // does the correlation show a peak worth a full acquire?
+    const OfdmReceiver& active() const { return onSecond_ ? *rx2_ : rx_; }
     OfdmReceiver rx_;
+    std::unique_ptr<OfdmReceiver> rx2_;            // the second seed (null: only one is looked for)
+    bool onSecond_ = false;                        // the lock is on the second seed
     std::vector<float> buf_;                       // history (real input)
     std::vector<cf> cbuf_;                         // history (complex input, already analytic)
     bool cplx_ = false;

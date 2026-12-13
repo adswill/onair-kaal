@@ -126,6 +126,7 @@ struct OfdmAcq {
     int frameStart = 0;      // first sample of the preamble symbol's cyclic prefix
     double cfoHz = 0;        // total carrier offset (received = transmitted + cfoHz)
     float metric = 0;        // preamble correlation quality 0..1
+    float rank = 0;          // the same sum in units of what random signs give (about sqrt(K - 1) for a clean preamble of K carriers, 1 for noise): comparable between seeds
 };
 struct OfdmFrame {
     std::vector<float> llr;  // bitsPerFrame() soft bits, transmit code-bit order, > 0 means 0
@@ -151,7 +152,9 @@ public:
     // Find the first complete frame in z (analytic signal): symbol timing and fractional offset from the cyclic prefix,
     // integer offset and frame start from the preamble. z needs at least two frames of samples when the start is unknown.
     // otherTiming: use the second cyclic-prefix timing peak, if there is one (a second signal of the same symbol length beside ours has its own; see acquire)
-    OfdmAcq acquire(const std::vector<cf>& z, bool otherTiming = false) const;
+    // other: a receiver whose configuration differs in the seed only. The same search also looks for its preamble and puts the answer in *otherAcq; the
+    // result for this one does not depend on it.
+    OfdmAcq acquire(const std::vector<cf>& z, bool otherTiming = false, const OfdmReceiver* other = nullptr, OfdmAcq* otherAcq = nullptr) const;
     // Demodulate the frame starting at `start` after removing a carrier offset of cfoHz. Needs frameSamples() samples from start.
     OfdmFrame demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const;
     // The same with the channel estimate refined from decoded (re-encoded) data cells as extra pilots.

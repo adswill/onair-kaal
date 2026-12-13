@@ -34,8 +34,8 @@ struct Generator::SlotState {
 
 Generator::Generator() : p_(profileById(ProfileId::Layered2x24)), in_(2) {}
 
-void Generator::setProfile(ProfileId id) {
-    const BroadcastProfile& np = profileById(id);
+void Generator::setProfile(ProfileId id, CodeFamily family) {
+    const BroadcastProfile np = profileWithFamily(id, family);
     requireAvailable(np);
     p_ = np;
     in_.resize(p_.slots);

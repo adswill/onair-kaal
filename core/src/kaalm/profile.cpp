@@ -105,6 +105,7 @@ constexpr double kTrimDb[kNumWidthRates][2] = {
 };
 constexpr int kMinCarriers = 16;   // narrowest channel the OFDM grid (pilots, preamble, sync) supports
 constexpr int kMaxSearchCarriers = 65535;   // safety bound of the width search (1.5 MHz: the cell carrier index is 16 bit): every row meets its target far below it
+constexpr uint32_t kStrongSeed = 0x4b414153u;   // pilot and preamble seed of the strong code family ("KAAS"); the first family has OfdmConfig's own. Part of the signal format.
 constexpr double kPlanSlackDb = 0.5;   // the planner estimate may exceed the target by this much (the next code rate step is about 1.2 dB)
 
 // The lowest-SNR single level code that carries the control block and every audio layer of one slot: the smallest code rate (hence the
@@ -360,12 +361,26 @@ ProfileId migrateProfileId(int oldId) {
     }
 }
 
+BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family) {
+    BroadcastProfile p = profileById(id);
+    if (!familyAvailable(p, family)) throw std::invalid_argument(std::string("kaalm: no strong code for the rates of ") + p.name);
+    p.family = family;
+    return p;
+}
+
+bool familyAvailable(const BroadcastProfile& p, CodeFamily family) {
+    if (family == CodeFamily::First) return true;
+    for (int l = 0; l < p.numLevels; l++) if (p.levels[l].kb < kStrongMinKb || p.levels[l].kb > kStrongMaxKb) return false;
+    return true;
+}
+
 OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     OfdmConfig c;
     c.fs = p.sampleRate;
     c.fftSize = 2048 * (p.sampleRate / 48000);   // the rate is a power-of-two multiple of 48 kHz (2048 * 1.536 MHz would overflow an int)
     c.cpLen = p.cpLen * (p.sampleRate / 48000);
     c.numCarriers = p.numCarriers;
+    if (p.family == CodeFamily::Strong) c.seed = kStrongSeed;   // the signal says its code family by its pilots and preamble; everything else is the same
     const double df = c.fs / c.fftSize;
     c.centerHz = (13 + 0.5 * p.numCarriers) * df;
     c.bitsPerCell = p.bitsPerCell();

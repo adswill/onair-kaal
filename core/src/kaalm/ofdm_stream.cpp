@@ -10,10 +10,14 @@ namespace dect2::kaalm {
 
 namespace {
 constexpr float kGateRatio = 4.5f;
+// The second seed is followed only on a match (OfdmAcq::rank) that the first seed's signal or noise does not give by chance: those reach 4.6 at most over a whole
+// search, a real preamble 5 to 26. Under 37 carriers a clean one gives less than 6, and chance less than 3.4: three quarters of the clean value.
+constexpr float kSecondRank = 4.5f, kSecondRankNarrow = 0.75f;
 constexpr size_t kBlock = 8192;   // analytic signal block (overlap-save): the middle half of every block is kept, the quarter at each end is context
 }  // namespace
 
-OfdmStream::OfdmStream(const OfdmConfig& c) : rx_(c) {
+OfdmStream::OfdmStream(const OfdmConfig& c, const OfdmConfig* second) : rx_(c) {
+    if (second) rx2_.reset(new OfdmReceiver(*second));
     const OfdmLayout& L = rx_.layout();
     gateN_ = c.fftSize; gateCp_ = c.cpLen; gateP_ = L.symbolLen();
     const long win = (long)L.frameSamples() + 3L * gateP_;
@@ -98,7 +102,7 @@ bool OfdmStream::gatePass() {
 }
 
 void OfdmStream::reset() {
-    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; out_.clear();
+    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; onSecond_ = false; out_.clear();
     st_ = OfdmStreamStatus();
 }
 
@@ -140,7 +144,7 @@ bool OfdmStream::pop(OfdmStreamFrame& o) {
 }
 
 OfdmFrame OfdmStream::refine(const OfdmStreamFrame& f, const OfdmAid& aid) const {
-    return rx_.demodulateFrameAided(*f.z, f.zStart, f.cfoHz, aid);
+    return (f.second ? *rx2_ : rx_).demodulateFrameAided(*f.z, f.zStart, f.cfoHz, aid);
 }
 
 void OfdmStream::trim(size_t keep) {
@@ -175,7 +179,10 @@ void OfdmStream::process() {
             const uint64_t now = base_ + bufSize();
             if (!failingSince_) failingSince_ = now;
             const uint64_t failing = now - failingSince_;
-            const OfdmAcq a = rx_.acquire(z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0);
+            OfdmAcq b;
+            OfdmAcq a = rx_.acquire(z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, rx2_.get(), &b);
+            onSecond_ = rx2_ && b.found && b.rank >= std::min(kSecondRank, kSecondRankNarrow * std::sqrt((float)(L.cfg().numCarriers - 1))) && b.rank > a.rank;
+            if (onSecond_) a = b;
             if (!a.found) { searchedAt_ = bufSize(); break; }
             locked_ = true;
             zStale_ = true;
@@ -197,7 +204,8 @@ void OfdmStream::process() {
         of.cfoHz = cfo_;
         of.zStart = (int)(start - wlo);
         of.z = zp;
-        of.frame = rx_.demodulateFrame(*zp, of.zStart, cfo_);
+        of.second = onSecond_;
+        of.frame = active().demodulateFrame(*zp, of.zStart, cfo_);
         const OfdmFrame& fr = of.frame;
         st_.frames++;
         st_.snrDb = fr.snrDb;

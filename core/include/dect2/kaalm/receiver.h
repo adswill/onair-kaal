@@ -64,10 +64,12 @@ struct KaalmStatus {
     std::vector<KaalmSlotStatus> slots;
 };
 
+// Finds and decodes both code families of its profile (profile.h) by itself, also when the sender changes family.
 class KaalmReceiver {
 public:
     explicit KaalmReceiver(ProfileId id = ProfileId::Layered2x24);
     ~KaalmReceiver();
+    // The profile with the code family of the signal last received (the first family until something is).
     const BroadcastProfile& profile() const;
     void reset();
     // Slot whose audio, metadata and pictures are decoded in full (others: service table only). Clears nothing.

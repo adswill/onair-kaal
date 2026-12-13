@@ -137,6 +137,10 @@ struct BroadcastProfile {
 
 // Ids with bit 7 set are runtime many-station profiles (multiSlotId): built on demand, thrown for when the combination does not fit.
 const BroadcastProfile& profileById(ProfileId id);
+// Whether a code family has a code for every level of the profile (the strong one has none for the very lowest rates).
+bool familyAvailable(const BroadcastProfile& p, CodeFamily family);
+// profileById with the code family set; throws std::invalid_argument when the family is not available for it.
+BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family);
 // Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
 void requireAvailable(const BroadcastProfile& p);
 const std::vector<ProfileId>& allProfiles();
@@ -170,7 +174,7 @@ const std::vector<ProfileId>& profileList(int stations);
 // Map an old (legacy) profile id to the nearest width variant (for saved settings); other ids come back unchanged.
 ProfileId migrateProfileId(int oldId);
 // OFDM grid of a profile: N = 2048 (23.4375 Hz), cyclic prefix 256, carriers 13.. (305 Hz first), pilots (8,4), band edges only
-// as continual pilots, clip 6.5 dB.
+// as continual pilots, clip 6.5 dB. The code family sets the pilot and preamble seed: that is how a receiver tells the families apart.
 OfdmConfig ofdmConfigFor(const BroadcastProfile& p);
 // Codec configuration for one slot (channels 1 or 2).
 kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels);

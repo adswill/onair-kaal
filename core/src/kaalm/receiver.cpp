@@ -11,12 +11,16 @@
 namespace dect2::kaalm {
 
 namespace {
-struct SlotRx {
-    SlotRx(const BroadcastProfile& p, int slot, const SlotBudget& b)
+// What a slot's bits look like in one code family.
+struct SlotCode {
+    SlotCode(const BroadcastProfile& p, int slot, const SlotBudget& b)
         : mapper(p, slot), budget(b), layout(slotPayloadLayout(p, b)) {}
     MultilevelMapper mapper;
     SlotBudget budget;
     SlotPayloadLayout layout;
+};
+struct SlotRx {
+    std::shared_ptr<const SlotCode> code;   // of the family being received
     std::unique_ptr<Decoder> dec;
     int channels = 0;
     ProfileInfo pi;
@@ -40,6 +44,7 @@ struct KaalmReceiver::Impl {
     OfdmConfig oc;
     std::unique_ptr<OfdmStream> stream;
     std::vector<std::unique_ptr<SlotRx>> slots;
+    std::vector<std::shared_ptr<const SlotCode>> codes[2];   // per code family and slot; the strong ones are made when the first strong signal arrives
     KaalmStatus st;
     PictureAssembler pics;   // one for the channel: every station carries different pieces of the same pictures
     int sel = 0;
@@ -55,10 +60,15 @@ struct KaalmReceiver::Impl {
     std::vector<uint8_t> pointSlot;   // which station each cell of a frame belongs to
 
     explicit Impl(ProfileId id) : p(profileById(id)), oc((requireAvailable(p), ofdmConfigFor(p))) {
-        stream.reset(new OfdmStream(oc));
+        if (familyAvailable(p, CodeFamily::Strong)) {
+            const OfdmConfig strong = ofdmConfigFor(profileWithFamily(id, CodeFamily::Strong));
+            stream.reset(new OfdmStream(oc, &strong));
+        } else {
+            stream.reset(new OfdmStream(oc));
+        }
         frameSamples = stream->layout().frameSamples();
-        const ProfileBudget b = computeBudget(p);
-        for (int s = 0; s < p.slots; s++) slots.emplace_back(new SlotRx(p, s, b.slots[s]));
+        for (int s = 0; s < p.slots; s++) slots.emplace_back(new SlotRx());
+        useFamily(CodeFamily::First);
         const int N = oc.fftSize;
         const long long m = std::llround(oc.centerHz * (double)N / oc.fs);
         osc.resize((size_t)N);
@@ -67,6 +77,19 @@ struct KaalmReceiver::Impl {
         st.selectedSlot = sel;
         st.slots.assign(p.slots, KaalmSlotStatus());
         for (auto& s : st.slots) s.levels = p.numLevels;
+    }
+    // Take the bits of the coming superframes as this family's. Names, pictures, metadata and the audio decoders go on.
+    void useFamily(CodeFamily f) {
+        p.family = f;
+        auto& set = codes[(int)f];
+        if (set.empty()) {
+            const ProfileBudget b = computeBudget(p);
+            for (int s = 0; s < p.slots; s++) set.push_back(std::make_shared<const SlotCode>(p, s, b.slots[(size_t)s]));
+        }
+        for (int s = 0; s < p.slots; s++) {
+            slots[(size_t)s]->code = set[(size_t)s];
+            if (p.autoLayers) slots[(size_t)s]->channels = 0;   // its audio layer sizes follow the code's capacity: a new audio decoder
+        }
     }
     SlotRx& slotAt(int s) { return *slots.at(s < 0 ? sel : s); }
     const SlotRx& slotAt(int s) const { return *slots.at(s < 0 ? sel : s); }
@@ -89,7 +112,7 @@ struct KaalmReceiver::Impl {
         SlotDecodeOptions opt;
         opt.aidedPasses = full ? aidedPasses : 0;
         opt.stopOnFail = !decoding;   // no control block since the lock: likely noise, stop at the first failed level
-        const SlotDecode sd = decodeSlotLevels(sr.mapper, sf.frame, maxLevel, opt,
+        const SlotDecode sd = decodeSlotLevels(sr.code->mapper, sf.frame, maxLevel, opt,
                                                [&](const OfdmAid& aid) { return stream->refine(sf, aid); });
         std::vector<uint8_t> payload;
         std::vector<uint8_t> okByte;   // per payload byte: its level converged
@@ -130,9 +153,9 @@ struct KaalmReceiver::Impl {
             }
         }
         // pictures: whole records, from every station (each carries different pieces); a record inside a failed level fails its CRC anyway
-        const SlotPayloadLayout& L = sr.layout;
+        const SlotPayloadLayout& L = sr.code->layout;
         const bool shared = canShareRates(p) && sr.haveCtl && sr.ctl.rate != 0;
-        for (size_t o : shared ? sharedPictureOffsets(p, sr.budget) : L.pictureRecOff)
+        for (size_t o : shared ? sharedPictureOffsets(p, sr.code->budget) : L.pictureRecOff)
             if (o + kPictureRecordBytes <= payload.size() && okByte[o] && okByte[o + kPictureRecordBytes - 1]) pics.addRecord(&payload[o]);
         sr.payload = std::move(payload);
         sr.okByte = std::move(okByte);
@@ -180,7 +203,7 @@ struct KaalmReceiver::Impl {
             }
         };
         if (!sr.rate) {
-            for (int l = 0; l < sr.layers; l++) take(sr, sr.layout.layerOff[l], sr.layout.layerLen[l]);
+            for (int l = 0; l < sr.layers; l++) take(sr, sr.code->layout.layerOff[l], sr.code->layout.layerLen[l]);
         } else {
             size_t start = 0;   // where this service begins in the shared space
             for (int s = 0; s < idx; s++) {
@@ -190,7 +213,7 @@ struct KaalmReceiver::Impl {
             }
             size_t left = layerAt.back(), at = 0;
             for (int s = 0; s < p.slots && left; s++) {
-                const size_t n = sharedAudioBytes(p, slots[s]->budget);
+                const size_t n = sharedAudioBytes(p, slots[s]->code->budget);
                 if (start < at + n) {
                     const size_t o = start > at ? start - at : 0, m = std::min(left, n - o);
                     take(*slots[s], p.controlBytes() + o, m);
@@ -260,6 +283,8 @@ struct KaalmReceiver::Impl {
             }
             return;
         }
+        const CodeFamily family = f.second ? CodeFamily::Strong : CodeFamily::First;
+        if (family != p.family) useFamily(family);
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
         for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel || st.slots[s].data);
         decoding = false;
