@@ -69,7 +69,7 @@ function draw(s){const a=$('app');a.textContent='';
   f.appendChild(pick([['0','Repeat the list'],['1','Repeat one song'],['2','Play once']],st.repeat,x=>send('repeat',i,x)));
   const o=el('ol');st.songs.forEach((t,k)=>{const li=el('li',t);if(k===st.playing)li.className='now';
    li.appendChild(el('button','↑',()=>send('up',i,'',k)));li.appendChild(el('button','↓',()=>send('down',i,'',k)));li.appendChild(el('button','Remove',()=>send('remove',i,'',k)));o.appendChild(li)});f.appendChild(o);
-  if(s.onAir){f.appendChild(el('button','Previous song',()=>send('previous',i)));f.appendChild(el('button','Next song',()=>send('next',i)))}
+  if(s.onAir){f.appendChild(el('button','Previous song',()=>send('previous',i)));f.appendChild(el('button','Next song',()=>send('next',i)));const n=el('small',st.next);n.id='next'+i;f.appendChild(n)}
   if(s.folder.length){const sel=el('select');sel.appendChild(el('option','Add a song...'));s.folder.forEach(n=>sel.appendChild(el('option',n)));
    sel.onchange=()=>{const v=sel.value;sel.blur();send('add',i,v)};f.appendChild(el('br'));f.appendChild(sel)}
   a.appendChild(f)});
@@ -81,7 +81,9 @@ async function load(force){if(!key)return;try{
  if(r.status===401){$('msg').textContent='Wrong password.';$('login').style.display='';key='';return}
  const t=await r.text(),s=JSON.parse(t);$('login').style.display='none';$('msg').textContent=s.message;
  const busy=document.activeElement&&['INPUT','SELECT'].includes(document.activeElement.tagName);
- if(t!==last&&(force||!busy)){last=t;draw(s)}}catch(e){$('msg').textContent='Cannot reach the broadcaster.'}}
+ const same=JSON.stringify(s,(k,v)=>k==='next'?'':v);
+ if(same!==last&&(force||!busy)){last=same;draw(s)}
+ s.stations.forEach((st,i)=>{const n=$('next'+i);if(n)n.textContent=st.next})}catch(e){$('msg').textContent='Cannot reach the broadcaster.'}}
 load();setInterval(load,2000);
 </script></body></html>)PAGE";
 
@@ -348,7 +350,7 @@ std::string remoteStateJson(const RemoteState& s) {
         o += (i ? "," : "") + std::string("{\"name\":") + quote(t.name) + ",\"callsign\":" + quote(t.callsign) + ",\"mono\":" + (t.mono ? "true" : "false") +
              ",\"follow\":" + (t.follow ? "true" : "false") + ",\"shuffle\":" + (t.shuffle ? "true" : "false") + ",\"repeat\":" + std::to_string(t.repeat) +
              ",\"source\":" + quote(t.source) + ",\"url\":" + quote(t.url) + ",\"dataPort\":" + std::to_string(t.dataPort) + ",\"status\":" + quote(t.status) +
-             ",\"playing\":" + std::to_string(t.playing) + ",\"songs\":[";
+             ",\"playing\":" + std::to_string(t.playing) + ",\"next\":" + quote(t.next) + ",\"songs\":[";
         for (size_t k = 0; k < t.songs.size(); k++) o += (k ? "," : "") + quote(t.songs[k]);
         o += "]}";
     }

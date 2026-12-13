@@ -21,7 +21,8 @@ struct RemoteStation {
     int dataPort = 0;                 // where a data service takes its bytes
     std::string status;               // the web stream's or data stream's state while on air
     std::vector<std::string> songs;   // titles
-    int playing = -1;
+    int playing = -1;                 // the song being sent now
+    std::string next;                 // "Next: ..., in 12 s" while on air
 };
 struct RemoteState {
     bool onAir = false;

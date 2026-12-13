@@ -227,6 +227,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
       "mono": false, "follow": false, "shuffle": true, "repeat": 0,
       "source": "songs", "url": "", "dataPort": 0, "status": "",
       "playing": 2,
+      "next": "Next: Daft Punk - One More Time, in 12 s",
       "songs": ["Song One", "Song Two", "Song Three"]
     }
   ],

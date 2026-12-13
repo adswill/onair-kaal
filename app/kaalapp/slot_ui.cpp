@@ -171,13 +171,13 @@ void drawSlotTransport(AppState& s) {
     if (!live) { c.nowPlaying.clear(); return; }
     const PlaylistStatus st = s.tx.playlistStatus();
     c.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist);   // follows the track on screen; the beacon text is set by the transmit thread
-    if (ImGui::Button("Previous")) s.tx.previous();
+    if (ImGui::Button("Previous song")) s.tx.previous();
     ImGui::SameLine();
-    if (ImGui::Button("Skip")) s.tx.skip();
+    if (ImGui::Button("Next song")) s.tx.skip();
     ImGui::SameLine();
     if (st.finished) { ImGui::TextUnformatted("the list is finished"); return; }
     ImGui::Text("%s   %s / %s", st.cur.label.c_str(), clock(st.elapsed).c_str(), st.cur.seconds > 0 ? clock(st.cur.seconds).c_str() : "--:--");
-    ImGui::TextDisabled("next: %s", st.next.index >= 0 ? st.next.label.c_str() : "(end of list)");
+    ImGui::TextDisabled("%s", nextSongText(st).c_str());
 }
 
 }  // namespace kaalapp

@@ -68,6 +68,26 @@ int main() {
         for (int i = 0; i < 5; i++) seen.insert(s.next());
         CHECK(seen.size() == 6);
     }
+    {   // shuffle: every song once a round, the same order for the same seed, and never the same song twice in a row, forwards and backwards
+        bool once = true, twice = false, back = true, same = true;
+        for (int n = 2; n <= 10; n++)
+            for (uint32_t seed = 1; seed <= 20; seed++) {
+                PlaylistCursor c((size_t)n, true, seed, RepeatMode::List), d((size_t)n, true, seed, RepeatMode::List);
+                std::vector<int> all = {c.start()};
+                d.start();
+                for (int i = 1; i < 50 * n; i++) { all.push_back(c.next(i % 3 == 0)); same = same && d.next() == all.back(); }
+                for (int r = 0; r < 50; r++) once = once && std::set<int>(all.begin() + r * n, all.begin() + (r + 1) * n).size() == (size_t)n;
+                for (size_t i = 1; i < all.size(); i++) twice = twice || all[i] == all[i - 1];
+                for (int i = (int)all.size() - 2; i >= 0; i--) back = back && c.prev() == all[(size_t)i];
+                int was = c.current();
+                for (int i = 0; i < 3 * n; i++) { const int p = c.prev(); twice = twice || p == was; was = p; }   // and before the very first song
+            }
+        CHECK(once && same && back && !twice);
+        // songs that cannot be played do not bring the same one twice either
+        PlaylistCursor gaps(5, true, 1, RepeatMode::List, [](size_t i) { return i == 1 || i == 3; });
+        int was = gaps.start();
+        for (int i = 0; i < 100; i++) { const int p = gaps.next(); CHECK(p != was); was = p; }
+    }
     {   // missing files are skipped
         const std::vector<bool> ok = {true, false, true, false};
         PlaylistCursor c(4, false, 1, RepeatMode::List, [&](size_t i) { return (bool)ok[i]; });
@@ -244,6 +264,130 @@ int main() {
             none.tracks = {b};
             q.update(none);
             CHECK(drain(q, 1, 10)[0] == 2);
+        }
+        {   // the buttons, with two blocks waiting between the list and the air as on a real broadcast
+            std::vector<std::string> t;
+            for (int k = 1; k <= 6; k++) { t.push_back((dir / ("s" + std::to_string(k) + ".wav")).string()); wav(t.back(), 48000, 1000, (int16_t)(k * 1000)); }
+            struct Air {
+                PlaylistSource src;
+                double sent = 0;
+                std::vector<int> heard;   // every frame pulled, in order: heard[sent] is on the air
+                explicit Air(const SlotConfig& c) : src(c) { src.setSent([this] { return sent / 48000; }); fill(); }
+                void fill() { while (heard.size() < sent + 500) { const auto v = drain(src, 1, 250); heard.insert(heard.end(), v.begin(), v.end()); } }
+                void run(int frames) { for (int i = 0; i < frames; i += 50) { sent += 50; fill(); check(); } }
+                void check() { if (src.onAir().cur.index + 1 != heard[(size_t)sent]) wrong++; }   // "On air" is the song that is sent
+                int song() { return src.onAir().cur.index + 1; }
+                int next() { return src.onAir().next.index + 1; }
+                int wrong = 0;
+            };
+            SlotConfig sc;
+            sc.tracks = t;
+            {   // one click: the next song, named at once, from its start to its end
+                Air a(sc);
+                a.run(200);
+                CHECK(a.song() == 1 && std::fabs(a.src.onAir().elapsed - 200 / 48000.0) < 1e-9);
+                a.src.skip();
+                CHECK(a.song() == 1 && a.next() == 2 && std::fabs(a.src.onAir().nextIn - ((double)a.heard.size() - 200) / 48000) < 1e-9);
+                const size_t at = a.heard.size();
+                a.run(2500);
+                bool whole = a.heard[at - 1] == 1 && a.heard[at + 1000] == 3;
+                for (size_t i = at; i < at + 1000; i++) whole = whole && a.heard[i] == 2;
+                CHECK(whole && a.wrong == 0);
+            }
+            {   // three quick clicks: three songs on; one back: two
+                Air a(sc);
+                a.run(200);
+                for (int want : {2, 3, 4}) { a.src.skip(); CHECK(a.next() == want && a.song() == 1); }
+                const size_t at = a.heard.size();
+                a.run(600);
+                CHECK(a.heard[at - 1] == 1 && a.heard[at] == 4 && a.song() == 4 && a.next() == 5 && a.wrong == 0);
+                for (int want : {3, 2, 1, 6}) { a.src.previous(); CHECK(a.next() == want); }
+                a.src.skip(); a.src.skip();
+                CHECK(a.next() == 2);
+                a.run(750);
+                CHECK(a.song() == 2 && a.wrong == 0);
+                a.src.skip(); a.src.previous();   // there and back: it plays on
+                a.run(300);
+                CHECK(a.song() == 2 && a.wrong == 0);
+            }
+            {   // the next song is already waiting to be sent, the old one is still heard: a click means that next song, and it is not skipped
+                Air a(sc);
+                a.run(700);
+                CHECK(a.heard.back() == 2 && a.song() == 1 && a.next() == 2);
+                a.src.skip();
+                CHECK(a.next() == 2);
+                a.run(1000);
+                bool whole = true;
+                for (size_t i = 1000; i < 2000; i++) whole = whole && a.heard[i] == 2;
+                CHECK(whole && a.song() == 2 && a.heard[2000] == 3 && a.wrong == 0);
+                a.src.skip(); a.src.skip();
+                CHECK(a.next() == 4);
+                a.run(600);
+                CHECK(a.song() == 4);
+            }
+            {   // songs moved, added and removed around a click
+                Air a(sc);
+                a.run(200);
+                SlotConfig e = sc;
+                std::swap(e.tracks[1], e.tracks[4]);   // song 5 is moved up to be the next one, and clicked before the next block
+                a.src.update(e);
+                a.src.skip();
+                CHECK(a.src.onAir().next.path == t[4]);
+                e.tracks.insert(e.tracks.begin(), t[5]);   // a song added in front: the choice stays
+                a.src.update(e);
+                CHECK(a.src.onAir().next.path == t[4] && a.src.onAir().cur.path == t[0] && a.src.onAir().cur.index == 1);
+                e.tracks.erase(std::find(e.tracks.begin(), e.tracks.end(), t[4]));   // the chosen song removed: the one in its place
+                a.src.update(e);
+                CHECK(a.src.onAir().next.path == t[2]);
+                a.run(600);
+                CHECK(a.src.onAir().cur.path == t[2] && a.heard[(size_t)a.sent] == 3);
+                e.tracks.erase(std::find(e.tracks.begin(), e.tracks.end(), t[2]));   // the song on the air removed: the one in its place is next, also for a click
+                a.src.update(e);
+                CHECK(a.src.onAir().cur.path == t[2] && a.src.onAir().next.path == t[3]);
+                a.src.skip();
+                CHECK(a.src.onAir().next.path == t[3]);
+                a.run(750);
+                CHECK(a.src.onAir().cur.path == t[3]);
+            }
+            {   // Play once: a click on the last song ends the list, Previous brings it back
+                SlotConfig one = sc;
+                one.tracks = {t[0], t[1]};
+                one.repeat = RepeatMode::Once;
+                Air a(one);
+                a.run(200);
+                a.src.skip(); a.src.skip();
+                CHECK(nextSongText(a.src.onAir()).find("Next: the end of the list, in ") == 0);
+                a.run(600);
+                CHECK(a.src.onAir().finished && a.heard.back() == 0);
+                a.src.previous();
+                CHECK(a.next() == 2);
+                a.run(750);
+                CHECK(a.song() == 2);
+            }
+            {   // Repeat one: a click leaves the song; Previous goes past a file that cannot be read
+                SlotConfig one = sc;
+                one.repeat = RepeatMode::One;
+                Air a(one);
+                a.run(700);
+                CHECK(a.next() == 1);
+                a.src.skip();
+                CHECK(a.next() == 2);
+                a.run(600);
+                CHECK(a.song() == 2 && a.next() == 2);
+                SlotConfig bad = sc;
+                bad.tracks = {t[0], (dir / "junk.mp3").string(), t[2]};
+                Air b(bad);
+                b.run(200);
+                b.src.previous(); b.run(600);
+                CHECK(b.song() == 3);
+                b.src.previous(); b.run(750);
+                CHECK(b.song() == 1);
+            }
+            PlaylistStatus say;
+            say.next.path = "/m/01.mp3"; say.next.title = "Midnight City"; say.next.artist = "M83"; say.nextIn = 11.4;
+            CHECK(nextSongText(say) == "Next: M83 - Midnight City, in 12 s");
+            say.nextIn = 125;
+            CHECK(nextSongText(say) == "Next: M83 - Midnight City, in 2:05");
         }
         {   // resampling: a 24 kHz file plays twice as many frames at 48 kHz
             wav(c, 24000, 500, 3000);

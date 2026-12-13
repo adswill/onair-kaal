@@ -25,7 +25,7 @@ void applySlot(dect2::TxRequest& req, const Settings& s, const PlaylistStatus& s
 PlaylistStatus TxRunner::playlistStatus() const {
     std::shared_ptr<PlaylistSource> p;
     { std::lock_guard<std::mutex> l(mu_); p = pl_; }
-    return p ? p->status() : PlaylistStatus();
+    return p ? p->onAir() : PlaylistStatus();
 }
 void TxRunner::skip() { std::shared_ptr<PlaylistSource> p; { std::lock_guard<std::mutex> l(mu_); p = pl_; } if (p) p->skip(); }
 void TxRunner::previous() { std::shared_ptr<PlaylistSource> p; { std::lock_guard<std::mutex> l(mu_); p = pl_; } if (p) p->previous(); }

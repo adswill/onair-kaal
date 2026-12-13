@@ -376,6 +376,7 @@ void startMusic(AppState& s, Panel& P) {
     P.ctl.setAmLoudness(P.set.amLoudness);
     P.ctl.setHfText(k.hfText);
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
+    for (int i = 0; i < kKaalmStationSlots; i++) if (P.pl[i]) P.pl[i]->setSent([&P, i] { return P.ctl.songSeconds(i); });   // the screen and the buttons go by what is sent, not by what is prepared
 }
 
 // the page's state, loaded on first use
@@ -557,7 +558,7 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
         RemoteStation t;
         t.name = sc.serviceName; t.callsign = sc.callsign; t.mono = sc.mono; t.follow = sc.useFileName; t.shuffle = sc.shuffle; t.repeat = (int)sc.repeat;
         for (const std::string& f : sc.tracks) t.songs.push_back(fileStem(f));
-        if (P.ctl.running() && P.pl[i]) t.playing = P.pl[i]->status().cur.index;
+        if (P.ctl.running() && P.pl[i]) { const PlaylistStatus st = P.pl[i]->onAir(); t.playing = st.cur.index; t.next = nextSongText(st); }
         t.source = sc.data ? "data" : sc.web ? "web" : "songs";
         t.url = sc.url;
         t.dataPort = sc.data ? (sc.dataPort ? sc.dataPort : kDataInPort + i) : 0;
@@ -674,7 +675,7 @@ void drawKaalmTx(AppState& s) {
     const bool run = P.ctl.running();
     if (run) s.live = true;   // the level meter, the song clock and the status move by themselves
     auto live = [&](int i) { return run && P.pl[i]; };
-    auto liveStatus = [&](int i) { PlaylistStatus st; if (live(i)) st = P.pl[i]->status(); return st; };
+    auto liveStatus = [&](int i) { PlaylistStatus st; if (live(i)) st = P.pl[i]->onAir(); return st; };
     for (int i = 0; i < kKaalmStationSlots; i++) {
         SlotConfig& sc = s.settings.kaalmSlots[i];
         if (live(i)) { const PlaylistStatus st = liveStatus(i); sc.nowPlaying = nowPlayingFor(st.cur.path, st.cur.title, st.cur.artist); } else sc.nowPlaying.clear();
@@ -1074,6 +1075,7 @@ void drawKaalmTx(AppState& s) {
         else if (live(0)) ImGui::Text("On air: %s - %s", st.cur.label.c_str(), clock(st.elapsed).c_str());
         else ImGui::TextUnformatted("On air");
         if (live(0)) {
+            ImGui::TextDisabled("%s", nextSongText(st).c_str());
             if (ImGui::SmallButton("Previous song")) P.pl[0]->previous();
             ImGui::SameLine(); if (ImGui::SmallButton("Next song")) P.pl[0]->skip();
             ImGui::SameLine();

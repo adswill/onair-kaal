@@ -25,7 +25,7 @@ public:
     float peak() const { return peak_.load(); }        // peak of the last block of the transmit signal, 0 .. about 0.5 times the output level
     // The song list of slot A while it feeds the transmitter (audio source "file" with a list): Skip / Previous and what is playing now
     bool playlistActive() const { std::lock_guard<std::mutex> l(mu_); return (bool)pl_; }
-    PlaylistStatus playlistStatus() const;
+    PlaylistStatus playlistStatus() const;   // PlaylistSource::onAir
     void skip();
     void previous();
     double seconds() const { return samples_.load() / (rate_.load() > 0 ? rate_.load() : 1.0); }

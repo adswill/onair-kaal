@@ -5,6 +5,7 @@
 #include "dect2/common/incognito.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include "dect2/common/u8file.h"
 #include <fstream>
@@ -106,28 +107,50 @@ std::vector<size_t> playOrder(size_t n, bool shuffle, uint32_t seed, uint32_t ro
     return o;
 }
 
+std::vector<size_t> roundOrder(size_t n, bool shuffle, uint32_t seed, int64_t round) {
+    if (!shuffle || n < 3 || round <= 0) return playOrder(n, shuffle, seed, 0);
+    std::vector<size_t> o = playOrder(n, true, seed, (uint32_t)round);
+    if (o[0] == playOrder(n, true, seed, (uint32_t)(round - 1)).back()) std::swap(o[0], o[1]);   // never changes the last song, so the next round can look at playOrder too
+    return o;
+}
+
+int findTrack(const std::vector<std::string>& tracks, const std::string& path, int near) {
+    int best = -1;
+    for (int i = 0; i < (int)tracks.size(); i++)
+        if (tracks[(size_t)i] == path && (best < 0 || std::abs(i - near) < std::abs(best - near))) best = i;
+    return best;
+}
+
 PlaylistCursor::PlaylistCursor(size_t n, bool shuffle, uint32_t seed, RepeatMode repeat, std::function<bool(size_t)> usable)
-    : n_(n), shuffle_(shuffle), seed_(seed), repeat_(repeat), usable_(std::move(usable)), order_(playOrder(n, shuffle, seed, 0)) {}
+    : n_(n), shuffle_(shuffle), seed_(seed), repeat_(repeat), usable_(std::move(usable)), order_(roundOrder(n, shuffle, seed, 0)) {}
 
 // moves from pos in direction dir to the first usable track; wraps in the repeat modes; -1 and finished when there is none
 int PlaylistCursor::land(long pos, int dir) {
-    if (n_ == 0) { finished_ = true; cur_ = -1; return -1; }
-    for (size_t tries = 0; tries <= n_ + 1; tries++) {
+    const int from = cur_;
+    int64_t round = round_, sameRound = 0;
+    long samePos = -1;   // the song that is playing, met again in another round: only when there is no other
+    std::vector<size_t> order = order_;
+    const auto stand = [&](long p) { pos_ = p; cur_ = (int)order_[(size_t)p]; return cur_; };
+    for (size_t tries = 0; n_ > 0 && tries <= 2 * n_; tries++) {
         if (pos >= (long)n_) {
-            if (repeat_ == RepeatMode::Once) { finished_ = true; cur_ = -1; return -1; }
-            pos = 0; round_++; order_ = playOrder(n_, shuffle_, seed_, round_);
+            if (repeat_ == RepeatMode::Once) break;
+            pos = 0; order = roundOrder(n_, shuffle_, seed_, ++round);
         } else if (pos < 0) {
-            pos = (long)n_ - 1;   // before the first: the last one (the order of this round stays)
+            pos = (long)n_ - 1; order = roundOrder(n_, shuffle_, seed_, --round);   // before the first: the last one of the round before
         }
-        const size_t idx = order_[(size_t)pos];
-        if (!usable_ || usable_(idx)) { pos_ = pos; cur_ = (int)idx; return cur_; }
+        const size_t idx = order[(size_t)pos];
+        if (!usable_ || usable_(idx)) {
+            if ((int)idx != from || round == round_) { round_ = round; order_ = std::move(order); return stand(pos); }
+            if (samePos < 0) { samePos = pos; sameRound = round; }
+        }
         pos += dir;
     }
+    if (samePos >= 0) { round_ = sameRound; order_ = roundOrder(n_, shuffle_, seed_, round_); return stand(samePos); }
     finished_ = true; cur_ = -1;
     return -1;
 }
 
-int PlaylistCursor::start() { finished_ = false; round_ = 0; order_ = playOrder(n_, shuffle_, seed_, 0); return land(0, 1); }
+int PlaylistCursor::start() { finished_ = false; cur_ = -1; round_ = 0; order_ = roundOrder(n_, shuffle_, seed_, 0); return land(0, 1); }
 
 void PlaylistCursor::jumpTo(size_t idx) {
     for (size_t p = 0; p < order_.size(); p++)
@@ -141,7 +164,8 @@ int PlaylistCursor::next(bool manual) {
 }
 
 int PlaylistCursor::prev() {
-    if (finished_ || pos_ < 0) return -1;
+    if (pos_ < 0) return -1;
+    if (finished_) { finished_ = false; return land(pos_, -1); }
     return land(pos_ - 1, -1);
 }
 

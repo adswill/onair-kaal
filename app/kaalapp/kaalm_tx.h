@@ -12,6 +12,7 @@
 #include "dect2/kaalm/generator.h"
 #include "dect2/source/source.h"
 #include "dect2/tx/tx_netsink.h"
+#include <algorithm>
 #include <map>
 #include <atomic>
 #include <condition_variable>
@@ -217,6 +218,8 @@ public:
     void setCarouselPosition(uint64_t n) { startSf_ = n; }
 
     double seconds() const { return sentSamples_.load() / (rate_.load() > 0 ? rate_.load() : 1.0); }   // signal sent / written so far
+    // How far into a service's songs the signal sent so far has come: what the sender still has to send is left out.
+    double songSeconds(int slot) const { return std::max(0.0, std::min(seconds(), produced_.load()) - lag_[slot & 7].load()); }
     double maxWriteGapMs() const { return maxGapMs_.load(); }      // longest time between two sink writes while sending (test and KAAL_TX_DEBUG)
     uint64_t underruns() const { return underruns_.load(); }      // segments that were not ready in time (silence sent)
     double cpuLoad() const { return cpu_.load(); }                // generator time / signal time: 1.0 = exactly real time
@@ -243,6 +246,7 @@ private:
     std::atomic<uint64_t> underruns_{0}, musicGivenUp_{0};
     std::atomic<bool> onAir_{false};   // a real-time link has started to take the signal: from here on a segment can come too late
     std::atomic<double> sentSamples_{0}, rate_{0}, cpu_{0}, produced_{0}, occupiedHz_{0};
+    std::atomic<double> lag_[8] = {};   // how much later each service's sound is in the signal than its songs were read (the new KAVA sound)
     std::atomic<float> peak_{0};
     std::atomic<double> maxGapMs_{0};
     LinkThroughputWatch watch_;

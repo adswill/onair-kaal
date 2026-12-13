@@ -10,6 +10,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -31,6 +32,7 @@ struct PlaylistStatus {
     double elapsed = 0;        // seconds of the current track already played
     uint64_t changes = 0;      // counts every track change (starts at 1 with the first track)
     bool finished = false;     // Play once ran out, or nothing can be played
+    double nextIn = -1;        // onAir() only: seconds until `next` is sent, -1 unknown
 };
 
 // One file decoded to 48 kHz stereo float.
@@ -51,6 +53,9 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
+// What the screen says about the song after this one: "Next: M83 - Midnight City, in 12 s"
+std::string nextSongText(const PlaylistStatus& onAir);
+
 std::string readTitleTag(const std::string& path);   // the title tag, "" when none or unreadable
 
 class PlaylistSource : public IAudioSource {
@@ -62,33 +67,67 @@ public:
     size_t read(float* interleaved, size_t frames) override { return (size_t)pull(interleaved, (int)frames); }
     int sampleRate() const override { return rate_; }
     int channels() const override { return 2; }
-    // The station was edited while on air (songs added, removed or moved, names changed). Takes effect at the next pull(): the song that is
-    // playing carries on if it is still in the list, else the one that took its place starts.
+    // The station was edited while on air (songs added, removed or moved, names changed). The song that is playing carries on if it is still in the
+    // list, else the one that took its place starts at the next pull().
     void update(const SlotConfig& c);
     SlotConfig config() const;   // the newest one given to the constructor or update()
-    void skip() { skipReq_ = true; }
-    void previous() { prevReq_ = true; }
-    PlaylistStatus status() const;
+    // The buttons. Every click moves the chosen song one further, counted from the song on the air (not from the one pulled last); it starts at the
+    // next pull(), or stays as it is when the list has already reached it. onAir().next is the chosen song at once.
+    void skip() { choose(1); }
+    void previous() { choose(-1); }
+    // Seconds of this source's sound already sent. Without it the newest song pulled counts as the one on the air. Called from any thread.
+    void setSent(std::function<double()> fn);
+    PlaylistStatus status() const;   // the newest song pulled: what the block being made carries
+    PlaylistStatus onAir();          // the song being sent now, and the one that follows it
     uint64_t changeCount() const { return changes_.load(); }   // cheap: has the track changed since I last looked
     // The song guide of the block the last pull() made (call from the transmit thread right after it): the tracks that played in the block
     // with their start times relative to its first frame (negative: already playing), then the next `maxUpcoming` ones in play order
     // (shuffle and repeat applied) with their length and title when they could be read (0 / file name until then).
     dect2::kaalm::GuideSchedule guideSchedule(size_t maxUpcoming = 8);
 private:
-    bool openCurrent(int idx);
-    int applyEdit();   // transmit thread; returns the track to open now, or -2 to carry on
-    SlotConfig latest_;   // guarded by mu_
-    bool edited_ = false;  // guarded by mu_
-    void change(int idx, double atSec);
+    struct List {   // one version of the song list; an edit makes a new one
+        explicit List(const SlotConfig& c) : tracks(c.tracks), shuffle(c.shuffle), repeat(c.repeat), bad(c.tracks.size()) {}
+        std::vector<std::string> tracks;
+        bool shuffle;
+        RepeatMode repeat;
+        std::vector<std::atomic<char>> bad;   // cannot be opened, or has no sound
+    };
+    struct Spot {   // a place in the play order
+        PlaylistCursor c;
+        bool standIn = false;   // its song was removed: this is the song that took its place, so it is also the next one
+        void step(int dir, bool manual);
+    };
+    struct Entry { Spot spot; TrackInfo track; double startFrame = 0; uint64_t number = 0; };
+    static PlaylistCursor cursorFor(const std::shared_ptr<List>& l, const SlotConfig& c);
+    void choose(int dir);
+    // these with mu_ held
+    void advance();                                   // forgets the songs that have been sent
+    double sentFrames() const;
+    Spot placeOf(const std::string& path, int near) const;   // that song in list_, or the one in its place
+    void replace(Entry& e) const;                     // after an edit
+    void followRemoved();
+    TrackInfo trackAt(int idx) const;                 // index, path and label from the file name
+    void nextOfNewest();
+    bool open(const std::string& path);
+    void play(Spot s, int dir, uint64_t click, std::shared_ptr<List> l, double atSec);   // transmit thread: opens the song of s (or the first one after it that opens)
+
     SlotConfig cfg_;
     int rate_;
-    PlaylistCursor cur_;
+    // guarded by mu_
+    std::shared_ptr<List> list_;
+    std::deque<Entry> line_;       // the song on the air, then the ones pulled but not sent yet
+    double pulled_ = 0;            // frames asked for so far
+    double blockStart_ = 0;        // pulled_ before the last pull()
+    std::function<double()> sent_;
+    Spot pick_;                    // the chosen song, while it is not on the air yet
+    bool picked_ = false;
+    int pickAt_ = -1;              // where it is in line_, -1: the next pull() starts it
+    int pickDir_ = 1;
+    uint64_t clicks_ = 0;
+
     std::unique_ptr<TrackDecoder> dec_;
-    std::vector<char> bad_;
-    bool started_ = false;
     bool freshOpen_ = false;   // dec_ was just opened and has not given a frame yet
     double framesDone_ = 0;
-    std::atomic<bool> skipReq_{false}, prevReq_{false};
     mutable std::mutex mu_;
     PlaylistStatus st_;
     std::atomic<double> elapsedFrames_{0};
@@ -96,7 +135,7 @@ private:
     struct Mark { uint16_t counter; std::string label; double seconds; double atSec; };
     std::vector<Mark> marks_;      // the tracks of the last pull(), guarded by mu_
     double blockSec_ = 0;
-    struct Probe { std::string label; double seconds; };
+    struct Probe { std::string label; double seconds; std::string title, artist; };
     // Upcoming files are read ahead on their own thread: opening them on the transmit thread could stall the sound (a sleeping disk, a network folder).
     std::mutex pmu_;
     std::condition_variable pcv_;
