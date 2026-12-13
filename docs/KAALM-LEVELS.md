@@ -1,7 +1,28 @@
 # Five protection levels for the strong code family
 
 Status: 16, 8 and 4 kbit/s, one station, have all five levels in the sender (`Generator::setProfile(id, level)`, `profileWithLevel`, `protectionLevels`) and in
-`KaalmReceiver`. 32 and 72 kbit/s: not yet.
+`KaalmReceiver`. 32 kbit/s has four: all but ExtraWeak. 72 kbit/s: not yet.
+
+## 32 kbit/s
+
+Superframe 1.36 s. 60 superframes for the C/N (fading: two equal paths 1 ms apart, 0.5 Hz). Lock: 50 trials each, from the start of the first whole superframe to the
+first decoded one (1.46 s is the least), in noise at the median + 1 dB (audio and baseband the same), with echo and fading at the 90 % figure (audio).
+
+| Level | Carriers | Width | Noise, median | Fading, 50 % / 90 % | Lock in noise, mean / worst | Lock in fading, mean / worst | Wrong picks, no decode |
+|---|---|---|---|---|---|---|---|
+| ExtraStrong | 359 | 8.41 kHz | 17.5 dB | 23.6 / 28.9 dB | 1.46 / 1.48 s | 1.54 / 2.82 s | 0, 0 |
+| Strong | 400 | 9.38 kHz | 15.7 dB | 20.2 / 24.5 dB | 1.46 / 1.47 s | 1.54 / 2.82 s | 0, 0 |
+| Medium | 597 | 13.99 kHz | 10.7 dB | 14.6 / 18.9 dB | 1.46 / 1.47 s | 1.54 / 2.82 s | 0, 0 |
+| Weak (14/24) | 769 | 18.02 kHz | 8.0 dB | 10.8 / 15.2 dB | 1.46 / 1.48 s | 1.57 / 2.82 s | 0, 0 |
+
+- ExtraWeak is left out: QPSK 13/24 needs 1648 carriers, 38.62 kHz, and a channel may be 30 kHz at most (`kMaxChannelHz`). Its word 3 stays reserved: a receiver that hears
+  it says `newerFormat`.
+- ExtraStrong in fading, 300 superframes: 23.5 / 29.9 dB, and the worst did not decode at 42 dB, the highest tried. The same at 16 kbit/s (23.3 / 29.6 dB).
+- Noise only: no newer format and no lock in 10 minutes each of audio and baseband. Without the prefix gate, 10000 noise windows of 1.50 s: a reserved word was sure (4.5 or
+  more) in 2, at most 4.54 (16 kbit/s: none, at most 4.45), and no level ever was. The test's 150 other windows hold one of 4.70. One such match changes nothing: the receiver
+  wants a second one a whole number of frames later.
+- 16 and 32 kbit/s receivers on each other's levels: no newer format, nothing decoded, the new levels never taken for a level; `locked` can be true on Strong and Weak, as
+  between 4 and 8 kbit/s.
 
 ## 16 kbit/s
 
@@ -60,11 +81,10 @@ With the core used for the levels too, 25 of 40 searches find ExtraWeak 1 dB und
 - In baseband the offset of Strong and Weak is counted from the old family's centre, as before. At 4 kbit/s Weak that is one carrier from the centre the sender uses, so an exactly
   tuned signal shows +23 Hz. Decoding does not depend on it.
 
-## Other rates (widths computed, C/N assumed equal to the same code at 16 kbit/s, not measured)
+## 72 kbit/s (widths computed, C/N assumed equal to the same code at 16 kbit/s, not measured)
 
 | Rate | ExtraStrong | Medium | ExtraWeak |
 |---|---|---|---|
-| 32 | 359, 8.41 kHz | 597, 13.99 kHz | 1648, 38.62 kHz (96 kHz sampling) |
 | 72 | 760, 17.81 kHz | 1265, 29.65 kHz (96 kHz sampling) | 3498, 81.98 kHz |
 
 ## How the receiver knows the level
@@ -160,3 +180,4 @@ Checked again with the five levels of 8 kbit/s: the audio is still the same in a
 8 kbit/s in baseband, whose baseband is now moved up as well (C/N, offset, searches and lock time are the same to every printed digit). With the rule 42 are the same: the
 six files 2.6 kHz off at 4, 32 and 72 kbit/s differ in status and data points too.
 With the levels of 4 kbit/s: the audio is still the same in all 60.
+With the levels of 32 kbit/s: the audio is still the same in all 60; status and data points differ from the 4 kbit/s version in the three strong 32 kbit/s files in baseband only, which is now moved up as well.
