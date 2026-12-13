@@ -365,7 +365,7 @@ namespace {
 // Carriers of one station in the strong family with half the pilots, {strong, weak} signal: the fewest that carry the payload of the first family's row
 // (control block, pictures, audio) with the same constellation and code rate. Part of the signal format. 0: pilots and width of the first family.
 struct SparseRow { int kbps, carriers[2]; };
-constexpr SparseRow kSparse[] = {{16, {203, 455}}, {8, {101, 193}}, {4, {49, 92}}};
+constexpr SparseRow kSparse[] = {{16, {0, 455}}, {8, {101, 193}}, {4, {49, 92}}};
 }  // namespace
 
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family) {

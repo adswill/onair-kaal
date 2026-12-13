@@ -140,7 +140,7 @@ struct BroadcastProfile {
 const BroadcastProfile& profileById(ProfileId id);
 // Whether a code family has a code for every level of the profile (the strong one has none for the very lowest rates).
 bool familyAvailable(const BroadcastProfile& p, CodeFamily family);
-// profileById with the code family set. The strong family's 4, 8 and 16 kbit/s rows have half the pilots and so fewer carriers for the same payload,
+// profileById with the code family set. The strong family's 4, 8 and 16 kbit/s rows (not 16 kbit/s strong signal) have half the pilots and so fewer carriers for the same payload,
 // around the same centre and at the same sample rate; always take a strong profile from here. Throws std::invalid_argument when the family is not available for it.
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family);
 // Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
