@@ -82,6 +82,7 @@ struct KaalmTxConfig {
     bool reconnect = false;                  // the link drops while sending: keep trying, then carry on where it stopped
     int segmentSuperframes = 12;             // superframes per segment (a live input ignores this: kKaalmLiveSegmentSeconds)
     std::function<void(double)> beforeSegment;   // tests: runs in the producer thread before each segment is made (argument: seconds produced so far); a sleep here is a lag spike
+    std::function<void()> beforeMusicPacket;     // tests: runs in a service's sound encoder before each packet of the new KAVA sound; a sleep here is a slow computer
 };
 
 // The texts of a broadcast that can be changed while it runs (KaalmTxController::setText)
@@ -119,6 +120,7 @@ struct KaalmRow {
 };
 // The rows of the table for a number of stations and one signal variant, in the table's order (nothing hidden: rows over the width cap are listed, not ok).
 // linkRateHz > 0 also fills linkReason for the rows the link to SimTX cannot carry at that rate.
+// Every text ends with " - new KAVA" or " - old KAVA": the sound that goes out at this bit rate with this signal (a service set to mono always has the old one).
 std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz = 0);
 // The same for the signal and the level (1 .. 5) picked on the Transmit page: the widths and needs of what Start would send.
 std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz = 0);
@@ -219,6 +221,7 @@ public:
     uint64_t underruns() const { return underruns_.load(); }      // segments that were not ready in time (silence sent)
     double cpuLoad() const { return cpu_.load(); }                // generator time / signal time: 1.0 = exactly real time
     double renderSpeed() const { double c = cpu_.load(); return c > 0 ? 1.0 / c : 0; }   // times real time
+    uint64_t musicGivenUp() const { return musicGivenUp_.load(); } // packets of the new KAVA sound that were not ready in time (silence sent in their place)
     float peak() const { return peak_.load(); }
     double occupiedHz() const { return occupiedHz_.load(); }
     LinkThroughputWatch::State linkThroughput();                   // slow = true while the link takes the signal slower than it is sent (never stops the run)
@@ -237,7 +240,8 @@ private:
     struct Segment { std::vector<float> real; std::vector<dect2::cf32> iq; };
     std::thread prod_, cons_;
     std::atomic<bool> running_{false}, stopReq_{false}, prodDone_{false}, prodAlive_{false};
-    std::atomic<uint64_t> underruns_{0};
+    std::atomic<uint64_t> underruns_{0}, musicGivenUp_{0};
+    std::atomic<bool> onAir_{false};   // a real-time link has started to take the signal: from here on a segment can come too late
     std::atomic<double> sentSamples_{0}, rate_{0}, cpu_{0}, produced_{0}, occupiedHz_{0};
     std::atomic<float> peak_{0};
     std::atomic<double> maxGapMs_{0};

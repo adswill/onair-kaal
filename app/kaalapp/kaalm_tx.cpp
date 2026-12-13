@@ -6,6 +6,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../../third_party/stb/stb_image_write.h"
 #include "kaalm_tx.h"
+#include "music4_feed.h"
 #include "kaal_am.h"
 #include "kaal_fm.h"
 #include "station_info.h"
@@ -38,6 +39,32 @@ void raiseThreadPriority() {
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 #endif
 }
+// The bitrate of the new KAVA sound for a service with this audio rate in this signal; 0: it goes out with the old sound.
+int newSoundKbps(const dect2::kaalm::BroadcastProfile& p, int kbps) {
+    return dect2::kaalm::kHasMusic4 && dect2::kaalm::music4PacketsPerSuperframe(p, kbps) ? kbps : 0;
+}
+// The tracks of one service, moved to where they are heard when the sound comes lagSec later. The track before stays in front until then.
+class HeardTracks {
+public:
+    void shift(dect2::kaalm::GuideSchedule& g, double lagSec, double segmentSec) {
+        if (lagSec <= 0 || g.tracks.empty()) { heard_.clear(); return; }
+        const size_t here = (size_t)(std::find_if(g.tracks.begin(), g.tracks.end(), [&](const auto& t) { return t.startSec >= segmentSec; }) - g.tracks.begin());   // the rest only follow
+        for (auto& t : g.tracks) t.startSec += lagSec;
+        std::vector<dect2::kaalm::GuideTrack> all;
+        for (const auto& t : heard_) {
+            const bool again = std::any_of(g.tracks.begin(), g.tracks.end(), [&](const auto& u) { return u.counter == t.counter; });
+            if (!again && t.startSec < g.tracks.front().startSec) all.push_back(t);
+        }
+        all.insert(all.end(), g.tracks.begin(), g.tracks.begin() + (long)here);
+        while (all.size() > 1 && all[1].startSec <= 0) all.erase(all.begin());   // over before this segment
+        heard_ = all;
+        for (auto& t : heard_) t.startSec -= segmentSec;
+        all.insert(all.end(), g.tracks.begin() + (long)here, g.tracks.end());
+        g.tracks = std::move(all);
+    }
+private:
+    std::vector<dect2::kaalm::GuideTrack> heard_;   // start times counted from the next segment
+};
 }  // namespace
 
 using dect2::kaalm::ProfileId;
@@ -123,7 +150,8 @@ std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection,
         }
         char b[160], need[40];
         if (r.needDb > 0) snprintf(need, sizeof need, "%d dB SNR", r.needDb); else snprintf(need, sizeof need, "SNR not measured yet");
-        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "service" : "services", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);
+        snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s - %s KAVA", r.kbps, r.stations, r.stations == 1 ? "service" : "services", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need,
+                 newSoundKbps(p, r.kbps) ? "new" : "old");
         r.text = b;
         rows.push_back(r);
     }
@@ -543,7 +571,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
-    carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0;
+    carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
@@ -597,6 +625,9 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         const int ch = prof.variantProfile ? (prof.stereo ? 2 : 1) : (c.profile == ProfileId::Stereo1x72 ? 2 : 1);   // the old ids keep their layout
         double elapsed = 0;
         const uint32_t utc0 = (uint32_t)std::time(nullptr);
+        std::unique_ptr<Music4Feed> feed[8];   // the new sound, for the services that have it
+        HeardTracks heard[8];
+        struct Before { bool set = false; std::string name; dect2::kaalm::StationMetadata meta; } before[8];   // each service's texts in the segment before
         while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
             {   // room for two more (the sender holds the one it plays): a slow render has two segments (4.8 s) to catch up before a gap
                 std::unique_lock<std::mutex> l(mu_);
@@ -628,10 +659,15 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             const bool mixed = dect2::kaalm::ratesFit(prof, rates);
             std::vector<float> voice;
             if (c.mic && !leadIn) voice = pull(*c.mic, frames, 2);
+            const double segSec = (double)frames / 48000;
+            std::vector<dect2::kaalm::SlotInput> inputs;
+            double lag[8] = {};   // how much later each service is heard than it is sent
             for (int i = 0; i < prof.slots && i < 8; i++) {
                 dect2::kaalm::SlotInput in;
                 const bool stereoRate = mixed ? rates[(size_t)i] >= 16 : ch == 2;
-                const int sch = c.slot[i].mono || !stereoRate ? 1 : 2;
+                const bool hasSound = c.slot[i].source && (i == 0 || c.slotB) && !c.slot[i].data;
+                const int kava = hasSound && !c.slot[i].mono ? newSoundKbps(prof, mixed ? rates[(size_t)i] : prof.netKbps) : 0;
+                const int sch = kava ? 2 : c.slot[i].mono || !stereoRate ? 1 : 2;   // the new sound is stereo at every rate
                 in.kbps = mixed ? rates[(size_t)i] : 0;
                 in.channels = sch;
                 in.callsign = c.slot[i].callsign;
@@ -642,7 +678,13 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
                 if (c.slot[i].songFn && (i == 0 || c.slotB)) followSong(i, c.slot[i].songFn(), c.slot[i].songNumberFn ? c.slot[i].songNumberFn() : 0);
                 if (i == 0 || c.slotB) in.data = c.slot[i].data;
-                g.setSlot(i, in);
+                if (!kava) feed[i].reset();
+                else {
+                    if (!feed[i]) feed[i] = std::make_unique<Music4Feed>(kava, raiseThreadPriority, c.beforeMusicPacket);
+                    feed[i]->push(in.pcm);   // all services first: their encoders work side by side
+                    lag[i] = Music4Feed::lagSeconds(kava);
+                }
+                inputs.push_back(std::move(in));
             }
             dect2::kaalm::StationMetadata meta = c.meta;
             if (c.nowPlayingFn) meta.nowPlaying = c.nowPlayingFn();
@@ -654,15 +696,32 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (c.slot[i].nowPlayingFn) m.nowPlaying = c.slot[i].nowPlayingFn();
                 m.serviceBio = c.slot[i].serviceBioFn ? c.slot[i].serviceBioFn() : std::string();
                 g.setSlotMetadata(i, m);
+                if (lag[i] > 0 && before[i].set) g.setSlotBefore(i, (int)std::lround(lag[i] / prof.superframeSeconds()), before[i].name, before[i].meta);
+                before[i] = {true, inputs[(size_t)i].name, m};
             }
             if (c.sendGuide) {
                 for (int i = 0; i < prof.slots; i++) {
                     dect2::kaalm::GuideSchedule gs;
                     if (c.slot[i].guideFn && c.slot[i].source && (i == 0 || c.slotB)) { gs = c.slot[i].guideFn(); followUpcoming(i, gs); }
                     else { std::lock_guard<std::mutex> l(mu_); gs = guide_[i]; }
+                    if (i < 8) heard[i].shift(gs, lag[i], segSec);
                     if (!gs.tracks.empty()) g.setSlotGuide(i, gs);
                 }
             }
+            // The packets of the new sound. A file waits for them. On air, a packet still missing when the rest of the signal is nearly sent is
+            // given up (the time to make the signal itself is kept free).
+            const auto tooLate = [&] { return onAir_ && produced_ - sentSamples_ / rate_ < 1.0 + cpu_ * segSec; };
+            for (size_t i = 0; i < inputs.size(); i++) {
+                int missed = 0;
+                for (size_t n = frames / dect2::kaalm::kMusic4Frames; feed[i] && n > 0 && !stopReq_; n--)
+                    if (feed[i]->take(inputs[i].music4, tooLate, [&] { return stopReq_.load(); }) == Music4Feed::Take::Silence) missed++;
+                if (missed) {
+                    musicGivenUp_ += (uint64_t)missed;
+                    logLine("broadcast: this computer was too slow for the sound of service " + std::to_string(i + 1) + ", " + std::to_string(missed) + " x 1.36 s of silence sent");
+                }
+                g.setSlot((int)i, inputs[i]);
+            }
+            if (stopReq_) break;
             // the carousels and the UTC clock continue over the segments: every segment is a new generator that starts at the run's superframe count
             g.setCarouselPosition(carouselSf_.load());
             g.setUtcStart(utc0);
@@ -695,6 +754,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             }
             cv_.notify_all();
         }
+        for (auto& f : feed) if (f) f->end();   // all at once: Stop then waits for one packet, not for one of each service
     } catch (const std::exception& e) {
         fail(std::string("the music encoder stopped: ") + e.what());
     }
@@ -1114,6 +1174,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         cv_.wait(l, [&] { return stopReq_.load() || queue_.size() >= 2 || prodDone_.load(); });
         l.unlock();
         if (!stopReq_) setStatus("sending at " + std::to_string((long)rate) + " Hz");
+        onAir_ = true;
     }
     double written = 0;   // samples the sink has taken (silence blocks too): the link's throughput is this per wall second
     watch_.reset(rate, steadySec());
