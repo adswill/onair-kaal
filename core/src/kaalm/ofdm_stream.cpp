@@ -10,9 +10,13 @@ namespace dect2::kaalm {
 
 namespace {
 constexpr float kGateRatio = 4.5f;
-// The second seed is followed only on a match (OfdmAcq::rank) that the first seed's signal or noise does not give by chance: those reach 4.6 at most over a whole
-// search, a real preamble 5 to 26. Under 37 carriers a clean one gives less than 6, and chance less than 3.4: three quarters of the clean value.
-constexpr float kSecondRank = 4.5f, kSecondRankNarrow = 0.75f;
+// A match (OfdmAcq::rank) that noise, data symbols or the other seed's signal do not give by chance: those reach 4.6 at most over a whole search and are mostly 2 to 3,
+// a real preamble 5 to 26. Under 37 carriers a clean one gives less than 6, and chance less than 3.4: three quarters of the clean value.
+// The second seed is followed only on a sure match. The first one also on less (a real preamble in a deep fade), but then the search goes on beside it.
+constexpr float kSureRank = 4.5f, kSureRankNarrow = 0.75f;
+constexpr float kCleanPart = 0.75f;   // of a clean preamble's rank, sqrt(carriers - 1)
+constexpr int kUnsureFrames = 3;   // good frames after which an unsure lock is taken as it is
+bool sureMatch(const OfdmAcq& a, const OfdmLayout& L) { return a.found && a.rank >= std::min(kSureRank, kSureRankNarrow * std::sqrt((float)(L.cfg().numCarriers - 1))); }
 constexpr size_t kBlock = 8192;   // analytic signal block (overlap-save): the middle half of every block is kept, the quarter at each end is context
 }  // namespace
 
@@ -102,7 +106,7 @@ bool OfdmStream::gatePass() {
 }
 
 void OfdmStream::reset() {
-    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; onSecond_ = false; out_.clear();
+    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; onSecond_ = false; unsure_ = false; out_.clear();
     st_ = OfdmStreamStatus();
 }
 
@@ -161,38 +165,74 @@ void OfdmStream::trim(size_t keep) {
     searchedAt_ = searchedAt_ > cut ? searchedAt_ - cut : 0;
 }
 
+// Sliding search: every F/12 samples try the newest frame's worth of data (the preamble and a few symbols after it are enough, the rest of
+// the frame may still be arriving), so the lock comes as soon as the first preamble has passed instead of after a 2.5 frame window.
+// Before the first preamble has come the best match is a chance one. Its lock is only unsure: the frame is tried once it is complete, as any other, but until
+// something decodes the search goes on and a better match takes over. Otherwise a chance lock hid the real preamble for a frame, or for many when its noise passed for a weak signal.
+void OfdmStream::search() {
+    const OfdmLayout& L = rx_.layout();
+    const int F = L.frameSamples(), P = L.symbolLen();
+    const size_t win = (size_t)(F + 3 * P), step = (size_t)std::max(2 * P, F / 12);
+    rxprof::RxStage stSync(rxprof::Sync);
+    gateAdvance();
+    if (bufSize() < (size_t)(4 * P) || bufSize() < searchedAt_ + step) return;
+    size_t keep = win;
+    if (locked_) {   // the samples of the unsure frame stay
+        const long long from = (long long)std::llround(nextStart_) - 2LL * P - (long long)base_;
+        keep = std::max(keep, bufSize() - (size_t)std::clamp<long long>(from, 0, (long long)bufSize()));
+    }
+    trim(keep);
+    searchedAt_ = bufSize();
+    if (!gatePass()) { st_.gateSkips++; return; }
+    st_.searches++;
+    const uint64_t now = base_ + bufSize();
+    if (!failingSince_) failingSince_ = now;
+    const uint64_t failing = now - failingSince_;
+    const size_t skip = locked_ && z_.size() > win ? z_.size() - win : 0;   // the newest window only
+    OfdmAcq b;
+    OfdmAcq a = rx_.acquire(skip ? std::vector<cf>(z_.begin() + (long)skip, z_.end()) : z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, rx2_.get(), &b);
+    const bool second = rx2_ && sureMatch(b, rx2_->layout()) && b.rank > a.rank;
+    if (second) a = b;
+    if (!a.found) return;
+    const bool sure = second || sureMatch(a, L);
+    // Near a clean match: position and offset are right too. The first search that holds the preamble may have too few symbols for the timing, gives half the rank and a frame start
+    // milliseconds off; the next one has it right.
+    const bool clean = a.rank >= kCleanPart * std::sqrt((float)((second ? rx2_->layout() : L).cfg().numCarriers - 1));
+    const double at = (double)(base_ + (uint64_t)skip + (uint64_t)a.frameStart);
+    if (locked_) {
+        if (tentative_ ? a.rank <= rank_ : !sure) return;
+        if (!tentative_ && second == onSecond_ && std::abs(std::remainder(at - nextStart_, (double)F)) < L.cfg().cpLen && std::abs(a.cfoHz - cfo_) < L.spacingHz()) {
+            confirm();   // the lock was right
+            return;
+        }
+    }
+    if (!locked_ || !tentative_) st_.relocks++;
+    locked_ = true;
+    tentative_ = true;
+    unsure_ = !(sure && clean);
+    if (!unsure_) zStale_ = true;
+    unsureFrames_ = 0;
+    rank_ = a.rank;
+    onSecond_ = second;
+    nextStart_ = at;
+    cfo_ = a.cfoHz;
+    drift_ = 0;
+    bad_ = 0;
+}
+
+void OfdmStream::confirm() {
+    if (!unsure_) return;
+    unsure_ = false;
+    zStale_ = true;
+}
+
 void OfdmStream::process() {
     const OfdmLayout& L = rx_.layout();
     const int F = L.frameSamples(), P = L.symbolLen();
     const long long margin = 2LL * P;   // context around a frame for the analytic signal edges and the timing slack
     for (;;) {
-        if (!locked_) {
-            // Sliding search: every F/12 samples try the newest frame's worth of data (the preamble and a few symbols after it are enough, the rest of
-            // the frame may still be arriving), so the lock comes as soon as the first preamble has passed instead of after a 2.5 frame window.
-            const size_t win = (size_t)(F + 3 * P), step = (size_t)std::max(2 * P, F / 12);
-            rxprof::RxStage stSync(rxprof::Sync);
-            gateAdvance();
-            if (bufSize() < (size_t)(4 * P) || bufSize() < searchedAt_ + step) break;
-            trim(win);
-            if (!gatePass()) { st_.gateSkips++; searchedAt_ = bufSize(); break; }
-            st_.searches++;
-            const uint64_t now = base_ + bufSize();
-            if (!failingSince_) failingSince_ = now;
-            const uint64_t failing = now - failingSince_;
-            OfdmAcq b;
-            OfdmAcq a = rx_.acquire(z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, rx2_.get(), &b);
-            onSecond_ = rx2_ && b.found && b.rank >= std::min(kSecondRank, kSecondRankNarrow * std::sqrt((float)(rx2_->layout().cfg().numCarriers - 1))) && b.rank > a.rank;
-            if (onSecond_) a = b;
-            if (!a.found) { searchedAt_ = bufSize(); break; }
-            locked_ = true;
-            zStale_ = true;
-            tentative_ = true;
-            nextStart_ = (double)(base_ + (uint64_t)a.frameStart);
-            cfo_ = a.cfoHz;
-            drift_ = 0;
-            bad_ = 0;
-            st_.relocks++;
-        }
+        if (!locked_ || unsure_) search();
+        if (!locked_) break;
         const long long start = (long long)std::llround(nextStart_);
         const long long hi = start + F + margin;
         if ((long long)(base_ + bufSize()) < hi) break;           // wait for the whole frame plus the tail
@@ -219,10 +259,15 @@ void OfdmStream::process() {
             drift_ = std::max(-0.01 * F, std::min(0.01 * F, drift_));
             bad_ = 0;
             failingSince_ = 0;
+            if (unsure_ && ++unsureFrames_ >= kUnsureFrames) confirm();
         } else {
             nextStart_ += F + drift_;
             std::fill(of.frame.llr.begin(), of.frame.llr.end(), 0.f);   // an unlocked frame carries no information
-            if (++bad_ >= maxBad || tentative_) { locked_ = false; searchedAt_ = tentative_ ? bufSize() : 0; }   // a lock found in a partial window is dropped at once when its first frame fails
+            if (++bad_ >= maxBad || tentative_) {
+                locked_ = false;
+                if (!unsure_) searchedAt_ = tentative_ ? bufSize() : 0;   // beside an unsure lock the search never stopped
+                unsure_ = false;
+            }   // a lock found in a partial window is dropped at once when its first frame fails
             st_.badFrames++;
         }
         tentative_ = false;
@@ -230,7 +275,7 @@ void OfdmStream::process() {
         st_.cfoHz = cfo_;
         st_.driftPpm = drift_ / (double)F * 1e6;
         out_.push_back(std::move(of));
-        if (locked_) {
+        if (locked_ && !unsure_) {
             const long long keepFrom = (long long)std::llround(nextStart_) - margin;
             if (keepFrom > (long long)base_) trim(bufSize() - (size_t)std::min<long long>(keepFrom - (long long)base_, (long long)bufSize()));
         }

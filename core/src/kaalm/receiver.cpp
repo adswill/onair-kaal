@@ -290,6 +290,7 @@ struct KaalmReceiver::Impl {
         decoding = false;
         for (int s = 0; s < p.slots; s++) decoding = decoding || st.slots[s].controlOk;
         blind = decoding ? 0 : blind + 1;
+        if (decoding) stream->confirm();
         playSlot(sel);
         for (int s = 0; s < p.slots; s++)
             if (s != sel && st.slots[s].data) playSlot(s);

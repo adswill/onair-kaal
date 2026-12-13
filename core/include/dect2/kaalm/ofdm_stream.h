@@ -7,6 +7,7 @@
 // and per-phase sums over the last frame; a few operations per sample). The full search below only runs when that correlation shows a peak well above
 // its own median, so a receiver that has nothing to find costs a few percent of what the windowed search cost.
 // Search: the cyclic prefix correlation and the preamble (OfdmReceiver::acquire) on a sliding window of one frame plus three symbols, every F/12 samples; the lock needs only the preamble and a few symbols after it.
+// A match no better than chance gives an unsure lock: its frame is tried, but the search goes on beside it and a better match replaces it.
 // Tracking: each frame start is predicted from the last one plus a sample clock drift estimate; the pilot phase slope of every frame
 // corrects the timing, the pilot phase rotation corrects the carrier offset (AFC). Frames with a bad estimated SNR are counted;
 // after `maxBad` in a row (a fade longer than the tracker coasts through) the receiver searches again. Carrier offsets up to
@@ -58,11 +59,13 @@ public:
     bool pop(OfdmStreamFrame& out);                // next demodulated frame, in order
     // The aided second pass on a popped frame.
     OfdmFrame refine(const OfdmStreamFrame& f, const OfdmAid& aid) const;
+    void confirm();                                // a frame of this lock decoded: stop searching beside it
     const OfdmStreamStatus& status() const { return st_; }
     float minSnrDb = -4.f;                         // a frame below this counts as bad
     int maxBad = 3;                                // consecutive bad frames before a new search
 private:
     void process();
+    void search();                                 // one step of the search, when enough new samples are there
     size_t bufSize() const;
     std::vector<cf> analyticAt(size_t off, size_t n) const;   // the analytic signal of n samples of the history from off
     void trim(size_t keep);
@@ -80,10 +83,13 @@ private:
     uint64_t base_ = 0;                            // absolute index of buf_[0]
     uint64_t failingSince_ = 0;                    // stream position of the first failed search of this run (0: none): after 1.5 frames of them every other frame's searches use the second timing peak
     bool locked_ = false, tentative_ = false;      // tentative: found in a partial window, not yet confirmed by a good frame
+    bool unsure_ = false;                          // locked on a match that chance gives too: the search goes on until confirm() or a sure match
+    int unsureFrames_ = 0;                         // good frames of the unsure lock
+    float rank_ = 0;                               // OfdmAcq::rank of the lock's match
     double nextStart_ = 0;                         // absolute, fractional
     double cfo_ = 0, drift_ = 0;                   // drift in samples per frame
     int bad_ = 0;
-    size_t searchedAt_ = 0;                        // buffer length when the last search failed
+    size_t searchedAt_ = 0;                        // buffer length at the last search
     OfdmStreamStatus st_;
     std::deque<OfdmStreamFrame> out_;
     // analytic signal of buf_ (absolute index of z_[0] is base_) and the gate state
