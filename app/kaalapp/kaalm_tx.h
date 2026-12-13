@@ -47,6 +47,10 @@ struct KaalmSlotConfig {
     int kbps = 0;                           // its own audio rate; 0: the profile's. A mix that does not fit is sent at the profile's rate
     int earlyKbps = 0;                      // a song list (PlaylistSource) also goes out ahead of itself at this rate, as one more service, so that a listener can skip; 0: not
     std::shared_ptr<dect2::kaalm::DataPacker> data;   // set: a data service, it has no sound
+    bool oldSound = false;                  // the old KAVA although the signal has the new one at this rate (live sound on a slow computer)
+    // when set and the service goes out with the new KAVA: appends the next n finished packets (1.36 s each). Asked right after the pull of `source`, whose
+    // sound is then not used. Broadcast sound, volume and the microphone are not mixed in.
+    std::function<void(size_t n, std::vector<uint8_t>& out)> readyMusicFn;
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> serviceBioFn;   // when set, asked once per segment for this service's own bio (sent as MetaItem::ServiceBio; empty = none)
     std::function<dect2::kaalm::ServiceTheme()> themeFn;   // when set, asked once per segment for the look this service asks for; else none

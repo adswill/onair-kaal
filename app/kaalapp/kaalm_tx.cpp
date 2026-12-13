@@ -875,7 +875,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 dect2::kaalm::SlotInput in;
                 const bool stereoRate = mixed ? rates[(size_t)i] >= 16 : ch == 2;
                 const bool hasSound = c.slot[i].source && (i == 0 || c.slotB) && !c.slot[i].data;
-                const int kava = hasSound && (m2 || !c.slot[i].mono) ? newSoundKbps(prof, mixed ? rates[(size_t)i] : prof.netKbps) : 0;
+                const int kava = hasSound && (m2 || (!c.slot[i].mono && !c.slot[i].oldSound)) ? newSoundKbps(prof, mixed ? rates[(size_t)i] : prof.netKbps) : 0;
                 const int sch = kava ? 2 : c.slot[i].mono || !stereoRate ? 1 : 2;   // the new sound is stereo at every rate
                 in.kbps = mixed ? rates[(size_t)i] : 0;
                 in.channels = sch;
@@ -889,6 +889,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (c.slot[i].songFn && (i == 0 || c.slotB)) followSong(i, c.slot[i].songFn(), c.slot[i].songNumberFn ? c.slot[i].songNumberFn() : 0, early[i] >= 0);
                 if (i == 0 || c.slotB) in.data = c.slot[i].data;
                 if (!kava) feed[i].reset();
+                else if (c.slot[i].readyMusicFn && !m2) { feed[i].reset(); c.slot[i].readyMusicFn(frames / dect2::kaalm::kMusic4Frames, in.music4); }
                 else {
                     if (!feed[i]) feed[i] = std::make_unique<Music4Feed>(kava, raiseThreadPriority, c.beforeMusicPacket, m2);
                     feed[i]->push(in.pcm);   // all services first: their encoders work side by side
