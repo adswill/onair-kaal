@@ -61,6 +61,8 @@ struct KaalmTxConfig {
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
                                             // block), each a KAAL-M station of kKaalFmSideProfile; a slot without a source has its block off
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
+    bool oldSignal = true;                   // the first signal (KAAL 1.8 and older receive it); false: the new one, at `protection` (see kaalmSignal)
+    int protection = 0;
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -118,6 +120,23 @@ struct KaalmRow {
 // The rows of the table for a number of stations and one signal variant, in the table's order (nothing hidden: rows over the width cap are listed, not ok).
 // linkRateHz > 0 also fills linkReason for the rows the link to SimTX cannot carry at that rate.
 std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz = 0);
+// The same for the signal and the level (1 .. 5) picked on the Transmit page: the widths and needs of what Start would send.
+std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz = 0);
+
+// ---- old or new signal, and how strong it must arrive --------------------------------------------------------------------------
+// `protection` is dect2::kaalm::ProtectionLevel as a number. Extra strong and strong are sent under the strong id of the bit rate, the others under the weak one.
+inline bool kaalmStrongSide(int protection) { return protection <= 2; }
+// What is sent for an id: the old signal, or the new one at the level. Bit rates without the five levels have the id's own strong or weak signal only; the few
+// without a new signal, and the old narrow ids, are always sent as the old one. The reference stays good (made once).
+const dect2::kaalm::BroadcastProfile& kaalmSignal(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
+struct KaalmLevelChoice {
+    int protection = 0;
+    std::string text;                   // "Medium: 7.1 kHz, everyday use"
+};
+// What the page offers for an id: five levels where the new signal has them, else strong and weak.
+std::vector<KaalmLevelChoice> kaalmLevelChoices(dect2::kaalm::ProfileId id, bool oldSignal);
+// Picks a level: the id moves to its strong or weak side.
+void kaalmPickLevel(int& profile, int& protection, int wanted);
 // The link to SimTX is a complex (I and Q) stream centred on the signal, so a link at rate R holds a band of -R/2 .. +R/2 around the centre,
 // less the resampler's transition band: kKaalmLinkFill of R in width (measured in test_kaalapp_kaalm_tx: in-band droop and fold-over).
 constexpr double kKaalmLinkFill = 0.90;

@@ -40,6 +40,8 @@ void KaalmTxSettings::sanitize() {
     }
     stations = std::max(1, std::min(kKaalmMaxUiStations, stations));
     if (kaalmIsVariant(profile)) stations = kaalmStationsOf(profile);   // the variant id is the truth; the stepper moves it with kaalmWithStations
+    const bool strong = !kaalmIsVariant(profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)profile).variant == dect2::kaalm::SignalVariant::Strong;
+    if (protection < 1 || protection > 5 || kaalmStrongSide(protection) != strong) protection = strong ? 2 : 4;   // the id says strong or weak, as ever
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
     stationName = cut(oneLine(stationName), 32);
     website = cut(oneLine(website), 100); email = cut(oneLine(email), 100); social = cut(oneLine(social), 100);
@@ -64,6 +66,8 @@ void KaalmTxSettings::sanitize() {
 std::string KaalmTxSettings::text() const {
     std::ostringstream o;
     o << "profile=" << profile << "\n"
+      << "oldSignal=" << (oldSignal ? 1 : 0) << "\n"
+      << "protection=" << protection << "\n"
       << "stations=" << stations << "\n"
       << "slotB=" << (slotB ? 1 : 0) << "\n"
       << "titlesNow=" << (titlesAsNowPlaying ? 1 : 0) << "\n"
@@ -100,6 +104,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
     KaalmTxSettings s;
     std::istringstream in(text);
     std::string line;
+    bool hasProfile = false, hasSignal = false;
     auto num = [](const std::string& v, double& out) { char* e = nullptr; const double d = strtod(v.c_str(), &e); if (e == v.c_str() || *e) return false; out = d; return true; };
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -107,7 +112,9 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         if (eq == std::string::npos) continue;
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
         double d = 0;
-        if (k == "profile") { if (num(v, d)) s.profile = (int)std::max(-2e9, std::min(2e9, d)); }
+        if (k == "profile") { hasProfile = true; if (num(v, d)) s.profile = (int)std::max(-2e9, std::min(2e9, d)); }
+        else if (k == "oldSignal") { hasSignal = true; s.oldSignal = v == "1"; }
+        else if (k == "protection") s.protection = std::atoi(v.c_str());
         else if (k == "stations") { if (num(v, d)) s.stations = (int)std::max(-2e9, std::min(2e9, d)); }
         else if (k == "slotB") { if (num(v, d)) s.slotB = d != 0; }
         else if (k == "titlesNow") { if (num(v, d)) s.titlesAsNowPlaying = d != 0; }
@@ -149,6 +156,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "wavSeconds") { if (num(v, d)) s.wavSeconds = (int)std::max(-2e9, std::min(2e9, d)); }
         else if (k == "level") { if (num(v, d)) s.level = (float)d; }
     }
+    if (hasProfile && !hasSignal) s.oldSignal = true;   // saved by a version that only knew the old signal: the station stays what it was
     s.sanitize();
     return s;
 }

@@ -101,17 +101,20 @@ std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double lin
     return b;
 }
 
-std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
+std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) { return kaalmRowsFor(stations, true, strong ? 2 : 4, linkRateHz); }
+
+std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz) {
     using namespace dect2::kaalm;
+    const bool strong = kaalmStrongSide(protection);
     std::vector<KaalmRow> rows;
     for (ProfileId id : profileList(stations)) {
-        const BroadcastProfile& p = profileById(id);
-        if ((p.variant == SignalVariant::Strong) != strong) continue;
+        if ((profileById(id).variant == SignalVariant::Strong) != strong) continue;
+        const BroadcastProfile& p = kaalmSignal(id, oldSignal, protection);
         KaalmRow r;
         r.id = id; r.kbps = p.netKbps; r.stations = p.slots; r.strong = strong;
         r.ok = true;
         r.widthHz = p.widthHz();
-        r.needDb = p.baseThresholdDb;
+        r.needDb = p.level != ProtectionLevel::Standard ? (int)std::ceil(kaalmNeedDb(p)) : p.baseThresholdDb;
         if (linkRateHz > 0 && r.ok && !kaalmLinkFits(p.widthHz(), linkRateHz)) {
             char lb[96];
             snprintf(lb, sizeof lb, "needs a link rate of %.0f kHz or more", std::ceil(kaalmLinkMinRateHz(p.widthHz()) / 1000));
@@ -126,6 +129,47 @@ std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) {
     return rows;
 }
 
+const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, int protection) {
+    using namespace dect2::kaalm;
+    const BroadcastProfile& own = profileById(id);
+    if (oldSignal || !own.variantProfile || !familyAvailable(own, CodeFamily::Strong)) return own;
+    static std::mutex mu;
+    static std::map<std::pair<int, int>, BroadcastProfile> made;
+    std::lock_guard<std::mutex> l(mu);
+    const auto key = std::make_pair((int)id, protection);
+    const auto it = made.find(key);
+    if (it != made.end()) return it->second;
+    ProtectionLevel level = ProtectionLevel::Standard;
+    for (const LevelInfo& i : protectionLevels(id)) if ((int)i.level == protection) level = i.level;
+    return made.emplace(key, profileWithLevel(id, level)).first->second;   // Standard: the new signal's own strong or weak row
+}
+
+std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal) {
+    std::vector<KaalmLevelChoice> out;
+    if (!oldSignal) {
+        static const char* const kName[6] = {"", "Extra strong", "Strong", "Medium", "Weak", "Extra weak"};
+        static const char* const kUse[6] = {"", "narrowest, only for a very clear signal", "narrow, for a clear signal", "everyday use", "for weak or fading signals", "widest, gets through when the others do not"};
+        for (const auto& i : dect2::kaalm::protectionLevels(id)) {
+            const int n = (int)i.level;
+            if (n < 1 || n > 5) continue;
+            char b[120];
+            snprintf(b, sizeof b, "%s: %.1f kHz, %s", kName[n], i.widthHz / 1000, kUse[n]);
+            out.push_back({n, b});
+        }
+    }
+    if (out.empty()) out = {{2, "Strong signal (narrower, needs 18 dB)"}, {4, "Weak signal OK (wider, needs 10 dB)"}};
+    return out;
+}
+
+void kaalmPickLevel(int& profile, int& protection, int wanted) {
+    using namespace dect2::kaalm;
+    protection = std::max(1, std::min(5, wanted));
+    if (!kaalmIsVariant(profile)) profile = (int)widthProfileId(1, 2, SignalVariant::Strong);   // an old narrow id has no levels: the page goes to 24 kbit/s, as before
+    const BroadcastProfile& cur = profileById((ProfileId)profile);
+    const SignalVariant v = kaalmStrongSide(protection) ? SignalVariant::Strong : SignalVariant::Weak;
+    for (ProfileId i : profileList(kaalmStationsOf(profile))) { const BroadcastProfile& p = profileById(i); if (p.netKbps == cur.netKbps && p.variant == v) { profile = (int)i; return; } }
+}
+
 dect2::kaalm::ProfileId kaalmWithStations(int id, int stations) {
     using namespace dect2::kaalm;
     if (!kaalmIsVariant(id)) return (ProfileId)id;
@@ -138,6 +182,8 @@ dect2::kaalm::ProfileId kaalmWithStations(int id, int stations) {
 int kaalmMigrateProfile(int legacyProfile) { return (int)dect2::kaalm::migrateProfileId(legacyProfile); }
 
 double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p) {
+    if (p.level != dect2::kaalm::ProtectionLevel::Standard)
+        for (const auto& l : dect2::kaalm::protectionLevels(p.id)) if (l.level == p.level) return l.neededCnDb;
     if (p.baseThresholdDb > 0) return p.baseThresholdDb;
     return p.variantProfile ? (p.variant == dect2::kaalm::SignalVariant::Strong ? 14 : 10) : 15;   // the estimate until the table has a measurement
 }
@@ -457,7 +503,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     if (running_) { err = "already sending"; return false; }
     if (prodAlive_) { err = "the last broadcast is still ending, try again in a moment"; return false; }
     stop();
-    const auto& p = dect2::kaalm::profileById(c.profile);
+    const auto& p = kaalmSignal(c.profile, c.oldSignal, c.protection);
     const bool analog = c.kind != TxKind::KaalM;
     bool any = false;
     for (int i = 0; i < p.slots && i < 8; i++) any = any || ((c.slot[i].source || c.slot[i].data) && (i == 0 || c.slotB));
@@ -508,13 +554,13 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         // the resample to the link rate, the level and the clip are done here, never on the sender's thread: the sender only copies
         dect2::RationalResampler rs;
         const double linkRate = rate_.load();
-        if (!c.toWav && linkRate != (double)dect2::kaalm::profileById(c.profile).sampleRate && !rs.configure((double)dect2::kaalm::profileById(c.profile).sampleRate, linkRate)) {
+        const auto& prof = kaalmSignal(c.profile, c.oldSignal, c.protection);
+        if (!c.toWav && linkRate != (double)prof.sampleRate && !rs.configure((double)prof.sampleRate, linkRate)) {
             fail("this sample rate cannot be made");
             prodDone_ = true; prodAlive_ = false; cv_.notify_all();
             return;
         }
         std::vector<dect2::cf32> resampled;
-        const auto& prof = dect2::kaalm::profileById(c.profile);
         const size_t sfFrames = (size_t)std::llround(prof.superframeSeconds() * 48000);
         // A live input: short segments, each made only when its audio has arrived. The first one is silence, one superframe longer than the
         // others, and gives the sender its head start.
@@ -557,7 +603,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 }
             }
             dect2::kaalm::Generator g;
-            g.setProfile(c.profile);
+            if (prof.level != dect2::kaalm::ProtectionLevel::Standard) g.setProfile(c.profile, prof.level); else g.setProfile(c.profile, prof.family);
             g.setImprint(c.imprint);
             std::vector<int> rates;
             for (int i = 0; i < prof.slots; i++) rates.push_back(i < 8 && c.slot[i].kbps ? c.slot[i].kbps : prof.netKbps);
@@ -1025,7 +1071,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     std::string err;
     const double rate = rate_.load();
     const bool analog = c.kind != TxKind::KaalM;
-    const double genRate = c.kind == TxKind::KaalFm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)dect2::kaalm::profileById(c.profile).sampleRate;
+    const double genRate = c.kind == TxKind::KaalFm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)kaalmSignal(c.profile, c.oldSignal, c.protection).sampleRate;
     const int wavCh = analog ? 2 : 1;   // KAAL-AM, USB and KAAL-FM: I and Q, as SDR++ opens a baseband file
     bool realtime = false;
     if (c.toWav) {
