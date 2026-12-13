@@ -117,7 +117,7 @@ struct KaalHfReceiver::Impl {
     bool joined = false;          // this burst was found from its crackles, its offset is not known yet
     double cOff = 0;              // FFT window shift to the middle of the paths (samples)
     // the last burst, to go on with it after a long fade
-    struct { bool any = false, finished = false; double start = 0; Speed s = Speed::Weak; int cw = 0; double freq = 0; } prev;
+    struct { bool any = false, finished = false, freqOk = false; double start = 0; Speed s = Speed::Weak; int cw = 0; double freq = 0; } prev;
     VDetect v;
     Speed s = Speed::Weak;
     double freqHz = 0;            // carrier offset removed from the data
@@ -199,11 +199,13 @@ struct KaalHfReceiver::Impl {
         cw = 0; dStart = 0; dead = 0;
         cOff = 0;
         freqKnown = false;
+        freqOk = false;
         crackleSeen.clear();
         pairSum.clear();
         st = St::Data;
     }
     bool freqKnown = false;
+    bool freqOk = false;          // a codeword of this burst decoded with the offset in use
 
     // Data slots of the codeword that starts at d0: its end, and for the OFDM speeds the (d, k) of its cells in code order.
     int codewordSlots(int d0, std::vector<std::pair<int, int>>* cells) const {
@@ -232,10 +234,11 @@ struct KaalHfReceiver::Impl {
         if (same && prev.finished) return false;
         v = VDetect{};
         v.startSample = j->startSample;
-        startData(j->speed, same ? prev.freq : 0.0);
-        joined = !same;
-        if (same) v.offsetHz = prev.freq;
-        else bursts++;
+        const bool freqFromPrev = same && prev.freqOk;   // an offset no codeword decoded with may have been measured on noise
+        startData(j->speed, freqFromPrev ? prev.freq : 0.0);
+        joined = !freqFromPrev;
+        if (freqFromPrev) v.offsetHz = prev.freq;
+        if (!same) bursts++;
         while (cw < kMaxFrames && ((same && cw < prev.cw) || slotStart(bodyOf(dStart)) < (double)joinFrom + 1)) {
             dStart = codewordSlots(dStart, nullptr);
             cw++;
@@ -340,7 +343,7 @@ struct KaalHfReceiver::Impl {
 
     void endBurst(double atSample, bool finished = false) {
         st = St::Search;
-        prev = {true, finished, base + v.startSample, s, cw, freqHz};
+        prev = {true, finished, freqOk, base + v.startSample, s, cw, freqHz};
         tracker.reset();
         searchFrom = (size_t)std::max(0.0, std::min(atSample, (double)x.size()));
         joinFrom = searchFrom;
@@ -563,6 +566,8 @@ struct KaalHfReceiver::Impl {
             }
         }
         const bool lastOk = ok && f.last;
+        if (ok) freqOk = true;
+        else if (joined && !freqOk) freqKnown = false;   // joined where nothing was received: measure the offset again on the next codeword
         if (alive) out.push_back(std::move(f));
         cw++;
         dStart = dEnd;

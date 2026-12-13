@@ -142,6 +142,7 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
     }
     std::partial_sort(res.begin(), res.begin() + kTop, res.end(), [](auto& a, auto& b) { return a.first > b.first; });
     Join best;
+    float second = 0;   // best score of any other speed or place
     std::vector<float> col(M);
     for (int q = 0; q < kTop; q++) {
         const int r = res[q].second;
@@ -156,15 +157,19 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
                 for (size_t i = lo; i < sc.size() && sc[i] < P + M; i++, n++) e += col[sc[i] - P];
                 if (n < kMinCrackles) continue;
                 const float score = (float)(e / (sd * std::sqrt((double)n)));
-                if (score > best.score) {
+                const double start = (double)from + r - kCrackleLead - (double)P * kSlot - kVLen;
+                const bool other = best.speed != (Speed)si || std::fabs(start - best.startSample) > 4;
+                if (score <= best.score) { if (other) second = std::max(second, score); continue; }
+                if (other) second = best.score;
+                {
                     best.score = score;
                     best.speed = (Speed)si;
-                    best.startSample = (double)from + r - kCrackleLead - (double)P * kSlot - kVLen;
+                    best.startSample = start;
                 }
             }
         }
     }
-    if (best.score < minJoin) return std::nullopt;
+    if (best.score < minJoin || best.score < second + minJoinLead) return std::nullopt;   // two that close: wait for more crackles
     return best;
 }
 

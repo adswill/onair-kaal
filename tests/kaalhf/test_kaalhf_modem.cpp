@@ -168,6 +168,41 @@ int main() {
             if (c == 0) CHECK(r.rxSeconds / r.airSeconds < 0.2, "%s real-time factor %.3f", params(s).name, r.rxSeconds / r.airSeconds);
         }
     }
+    // the start tone never arrives, or the listener tunes in mid-burst: the crackles alone give speed, place and clock
+    for (int si = 0; si < 4; si++) {
+        const Speed s = (Speed)si;
+        const int nf = si == 0 ? 8 : si == 1 ? 12 : 30;
+        for (int mid = 0; mid < 2; mid++) {
+            std::mt19937 rng(4000u + 10u * (uint32_t)si + (uint32_t)mid);
+            std::vector<uint8_t> data((size_t)nf * framePayloadBytes(s) - 1);
+            for (auto& v : data) v = (uint8_t)rng();
+            auto air = KaalHfModulator(s).modulate(data);
+            const size_t cut = mid ? air.size() * 3 / 10 : (size_t)kVLen * 10;   // a third of the burst, or just the V
+            std::fill(air.begin(), air.begin() + (long)cut, cf(0, 0));
+            const auto y = khf_test::hfChannel(air, 12000, 48000, chan(0), 20.0, mid ? -60.0 : 45.0, kTarget[si] + 4, rng);
+            KaalHfReceiver rx;
+            for (size_t i = 0; i < y.size(); i += 4800) rx.push(y.data() + i, std::min<size_t>(4800, y.size() - i));
+            rx.flush();
+            std::vector<char> seen((size_t)nf, 0);
+            int ok = 0, wrong = 0;
+            for (const auto& f : rx.take())
+                if (f.crcOk) { if (f.speed != s || f.index < 0 || f.index >= nf) wrong++; else { ok += !seen[(size_t)f.index]; seen[(size_t)f.index] = 1; } }
+            const int want = mid ? (int)(nf * 0.7) - 2 : nf - 2;
+            std::printf("%-9s %s: %d/%d frames\n", params(s).name, mid ? "joined 30 % in" : "start tone lost", ok, nf);
+            CHECK(ok >= want && wrong == 0, "%s %s: %d of %d frames (want %d), %d wrong", params(s).name, mid ? "mid-burst" : "no V", ok, nf, want, wrong);
+        }
+    }
+    {   // 120 s of noise alone: nothing comes out, whatever the crackle search thinks it sees
+        std::mt19937 rng(4100);
+        std::normal_distribution<float> g(0.f, 0.1f);
+        KaalHfReceiver rx;
+        std::vector<cf> b(4800);
+        for (int i = 0; i < 1200; i++) { for (cf& v : b) v = cf(g(rng), g(rng)); rx.push(b.data(), b.size()); }
+        rx.flush();
+        const size_t n = rx.take().size();
+        std::printf("noise 120 s: %zu frames out\n", n);
+        CHECK(n == 0, "%zu frames out of noise", n);
+    }
     // below the threshold the burst still runs to its end: every codeword is tried (bad ones come out with crcOk false)
     for (int si = 1; si < 4; si++) {
         const Speed s = (Speed)si;

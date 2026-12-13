@@ -145,6 +145,7 @@ public:
     // every speed's schedule. startSample is where the V would be (may be far before x), aligned to the crackles seen.
     struct Join { Speed speed = Speed::Weak; double startSample = 0; float score = 0; };
     float minJoin = 11.f;                        // score needed, in standard deviations of the noise
+    float minJoinLead = 2.f;                     // and its lead over the next best speed or place
     std::optional<Join> findCrackles(const std::vector<cf>& x, size_t from, size_t to) const;
     // The same score for a known V and speed over the first `seconds` of the body; shift: best timing correction (samples).
     float crackleScore(const std::vector<cf>& x, const VDetect& v, Speed s, double seconds, int& shift) const;
