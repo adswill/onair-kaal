@@ -129,18 +129,19 @@ void jpegBytes(void* ctx, void* data, int size) {
     v->insert(v->end(), (uint8_t*)data, (uint8_t*)data + size);
 }
 
-std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const std::vector<DemoStation>& st, int playSlot) {
+std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const std::vector<DemoStation>& st, int playSlot,
+                                            dect2::kaalm::ProtectionLevel level = dect2::kaalm::ProtectionLevel::Standard) {
     auto d = std::make_unique<DemoSignal>();
     d->rx = std::make_unique<AutoReceiver>();
     d->rx->setSilent(true);
     d->rx->configure(48000);
     if (playSlot >= 0) d->rx->setPlaySlot(playSlot);
     DemoSignal* dp = d.get();
-    d->th = std::thread([dp, prof, st] {
+    d->th = std::thread([dp, prof, st, level] {
         using namespace dect2::kaalm;
         const double sec = 36 * 2.4;   // long enough for the whole song guide to arrive (it is sent slowly) before the loop restarts
         Generator g;
-        g.setProfile(prof);
+        if (level == ProtectionLevel::Standard) g.setProfile(prof); else g.setProfile(prof, level);
         for (size_t i = 0; i < st.size(); i++) {
             std::vector<float> x((size_t)(sec * 48000) * 2);
             for (size_t k = 0; k < x.size() / 2; k++) {
@@ -194,6 +195,12 @@ Demo* demo() {
     if (d) return d.get();
     d = std::make_unique<Demo>();
     const char* sl = std::getenv("ONAIR_KAALM_DEMO_SLOT");   // developer: open on slot N
+    if (std::string(e) == "level") {   // one station of the new signal, 32 kbit/s, medium
+        d->a = startDemoSignal(dect2::kaalm::widthProfileId(1, 1, dect2::kaalm::SignalVariant::Weak), {
+            {"Adstation", "KRIS", "LT", "lt", "A synthetic station for checking the layout of the receive panel.", 440, 83,
+             {{"AC/DC - Thunderstruck", 292}, {"Queen - Don't Stop Me Now", 209}, {"Pink Floyd - Time", 413}}}}, -1, dect2::kaalm::ProtectionLevel::Medium);
+        return d.get();
+    }
     d->a = startDemoSignal(dect2::kaalm::ProfileId::Layered2x24, {
         {"Adstation", "KRIS", "LT", "lt", "A synthetic station for checking the layout of the receive panel: the text is long enough to need the scroll bar, so a listener can read all of it.", 440, 83,
          {{"AC/DC - Thunderstruck", 292}, {"Queen - Don't Stop Me Now", 209}, {"Daft Punk - Digital Love", 301}, {"Pink Floyd - Time", 413}, {"Moby - Porcelain", 241}, {"Radiohead - Nude", 255}}},
