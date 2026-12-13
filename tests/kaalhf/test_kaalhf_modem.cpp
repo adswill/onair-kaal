@@ -70,6 +70,60 @@ Result trial(Speed s, int c, double snr, int bursts, int perBurst, uint32_t seed
     return r;
 }
 
+// Bursts lost (under half of their frames received), by cause: nothing found at all, wrong speed, wrong start or offset, decoding.
+struct Loss { int bursts = 0, notFound = 0, speed = 0, timing = 0, decode = 0, ok = 0, sent = 0;
+              int lost() const { return notFound + speed + timing + decode; } };
+Loss lossOf(Speed s, int c, double snr, int bursts, int perBurst, uint32_t seed0) {
+    std::vector<Loss> each((size_t)bursts);
+    std::atomic<int> next{0};
+    std::vector<std::thread> th;
+    for (int t = 0; t < 8; t++)
+        th.emplace_back([&] {
+            for (int b; (b = next++) < bursts;) {
+                std::mt19937 rng(seed0 + 7919u * (uint32_t)b);
+                Loss& l = each[(size_t)b];
+                std::vector<uint8_t> data((size_t)perBurst * framePayloadBytes(s) - 1);
+                for (auto& v : data) v = (uint8_t)rng();
+                KaalHfModulator mod(s);
+                const auto air = mod.modulate(data);
+                const double off = std::uniform_real_distribution<double>(-100, 100)(rng), ppm = (rng() & 1 ? 50.0 : -50.0);
+                const size_t lead = 12000 + rng() % 24000;
+                const auto y = khf_test::hfChannel(air, lead, 48000, chan(c), ppm, off, snr, rng);
+                KaalHfReceiver rx;
+                for (size_t i = 0; i < y.size(); i += 4800) rx.push(y.data() + i, std::min<size_t>(4800, y.size() - i));
+                rx.flush();
+                const auto got = rx.take();
+                std::vector<char> seen((size_t)perBurst, 0);
+                int bad = 0, badSpeed = 0, badPlace = 0;
+                double te = 0, fe = 0;
+                for (const auto& f : got) {
+                    if (f.crcOk && f.speed == s && f.index >= 0 && f.index < perBurst) { l.ok += !seen[f.index]; seen[f.index] = 1; continue; }
+                    bad++;
+                    te = f.burstStart - lead / 10.0; fe = f.offsetHz - off;
+                    if (f.speed != s) badSpeed++;
+                    else if (std::fabs(te) > 12 || std::fabs(fe) > 3) badPlace++;
+                }
+                l.sent = perBurst; l.bursts = 1;
+                if (2 * l.ok < perBurst) {
+                    if (got.empty()) l.notFound = 1;
+                    else if (2 * badSpeed >= std::max(1, bad)) l.speed = 1;
+                    else if (2 * badPlace >= std::max(1, bad)) l.timing = 1;
+                    else l.decode = 1;
+                }
+                if (std::getenv("KAALHF_LOSSV") && l.ok < perBurst)
+                    std::printf("  seed %d: %d/%d good, %zu out, last bad: speed %d start %+.1f offset %+.1f Hz\n", b, l.ok, perBurst, got.size(),
+                                got.empty() ? -1 : (int)got.back().speed, te, fe);
+            }
+        });
+    for (auto& t : th) t.join();
+    Loss r;
+    for (const auto& l : each) {
+        r.bursts += l.bursts; r.notFound += l.notFound; r.speed += l.speed; r.timing += l.timing; r.decode += l.decode;
+        r.ok += l.ok; r.sent += l.sent;
+    }
+    return r;
+}
+
 int framesFor(Speed s) { return s == Speed::VeryWeak ? 10 : 15; }
 }  // namespace
 
@@ -81,6 +135,15 @@ int main() {
         std::sscanf(e, "%d %d %lf %d %u %d", &si, &c, &snr, &nf, &seed, &nb);
         const auto r = trial((Speed)si, c, snr, nb, nf ? nf : framesFor((Speed)si), seed);
         std::printf("probe %s %s %+.1f dB: %d/%d\n", params((Speed)si).name, kChanName[c], snr, r.ok, r.sent);
+        return 0;
+    }
+    if (const char* e = std::getenv("KAALHF_LOSS")) {   // "speed channel snr [bursts [frames]]": lost bursts by cause
+        int si = 0, c = 0, nb = 40, nf = 0;
+        double snr = 0;
+        std::sscanf(e, "%d %d %lf %d %d", &si, &c, &snr, &nb, &nf);
+        const auto l = lossOf((Speed)si, c, snr, nb, nf ? nf : framesFor((Speed)si), 90000);
+        std::printf("loss %-9s %-8s %+5.1f dB: %d/%d bursts (not found %d, speed %d, start/offset %d, decode %d), frames %.1f %%\n",
+                    params((Speed)si).name, kChanName[c], snr, l.lost(), l.bursts, l.notFound, l.speed, l.timing, l.decode, 100.0 * l.ok / l.sent);
         return 0;
     }
     // net rate: payload bits per second of a long burst (V included)

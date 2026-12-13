@@ -141,6 +141,13 @@ public:
     // `seconds` of the body, crackles of that speed left out. When the best two are within 0.03, it looks 4x as long (if the burst
     // lasts). Scores (correlation coefficients) out, may be null.
     Speed identifySpeed(const std::vector<cf>& x, const VDetect& v, float* scores = nullptr, double seconds = 1.6) const;
+    // A burst found from its crackles alone (V missed, or tuned in mid-burst): the positions of the chirps in x[from, to) against
+    // every speed's schedule. startSample is where the V would be (may be far before x), aligned to the crackles seen.
+    struct Join { Speed speed = Speed::Weak; double startSample = 0; float score = 0; };
+    float minJoin = 11.f;                        // score needed, in standard deviations of the noise
+    std::optional<Join> findCrackles(const std::vector<cf>& x, size_t from, size_t to) const;
+    // The same score for a known V and speed over the first `seconds` of the body; shift: best timing correction (samples).
+    float crackleScore(const std::vector<cf>& x, const VDetect& v, Speed s, double seconds, int& shift) const;
 private:
     Speed identifyOnce(const std::vector<cf>& x, const VDetect& v, float* scores, double seconds) const;
 };
@@ -175,10 +182,12 @@ struct RxFrame {
     bool crcOk = false;
     std::vector<uint8_t> payload;   // last frame: only the data (0x80 end mark and zeros taken off)
     float snrDb = 0;             // rough per-cell (Weak..Fast) or per-tone (Very weak) SNR
+    double burstStart = 0;       // where the V of this burst starts (internal samples since the receiver started)
+    double offsetHz = 0;         // carrier offset taken out
 };
 
 // Streams: push() air samples in any block size, take() the frames decoded so far, flush() at the end of the input.
-// Per burst: V start (KaalHfSync), speed from the buzz, clock from the crackles (one by one for Weak..Fast, in groups of 16
+// Per burst: V start (KaalHfSync), or the crackles when no V was seen; speed from the crackles and the buzz, clock from the crackles (one by one for Weak..Fast, in groups of 16
 // for Very weak), then codeword by codeword until a good last frame or the signal is gone.
 class KaalHfReceiver {
 public:

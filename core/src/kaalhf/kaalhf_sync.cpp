@@ -91,6 +91,103 @@ std::optional<VDetect> KaalHfSync::findStart(const std::vector<cf>& x, size_t fr
     return std::nullopt;
 }
 
+namespace {
+// Chirp score for a crackle chirp starting at each sample of x[from, to): matched-filter power over the power in the silences
+// around it (noise ~1), capped so that one strong hit cannot decide alone.
+constexpr float kCrackleCap = 20.f;
+std::vector<float> crackleScores(const std::vector<cf>& x, long from, long to) {
+    static const std::vector<cf> chirp = crackleChirp();
+    const long n = std::max(0L, to - from), size = (long)x.size();
+    std::vector<double> cum((size_t)n + 2 * kSlot + 1, 0.0);      // power, cum[i] = sum of x[from - kSlot .. from - kSlot + i)
+    for (size_t i = 0; i + 1 < cum.size(); i++) {
+        const long p = from - kSlot + (long)i;
+        cum[i + 1] = cum[i] + (p >= 0 && p < size ? std::norm(x[p]) : 0.f);
+    }
+    std::vector<float> z((size_t)n, 0.f);
+    for (long i = 0; i < n; i++) {
+        const long p = from + i, c = i + kSlot;
+        if (p < 22 || p + 33 > size) continue;
+        cf acc(0, 0);
+        for (int m = 0; m < kCrackleLen; m++) acc += x[p + m] * std::conj(chirp[m]);
+        const double nv = (cum[c - 4] - cum[c - 22] + cum[c + 33] - cum[c + 21]) / 30.0;   // clear of a 2 ms echo
+        z[i] = (float)std::min<double>(kCrackleCap, std::norm(acc) / (kCrackleLen * std::max(nv, 1e-12)));
+    }
+    return z;
+}
+void meanStd(const std::vector<float>& z, double& mu, double& sd) {
+    double a = 0, b = 0;
+    for (float v : z) { a += v; b += (double)v * v; }
+    const double n = std::max<double>(1.0, (double)z.size());
+    mu = a / n;
+    sd = std::sqrt(std::max(0.25, b / n - mu * mu));
+}
+}  // namespace
+
+std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& x, size_t from, size_t to) const {
+    constexpr int kMinCrackles = 8, kTop = 4, kMaxSlot = 54000;   // joins up to ~11 min into a burst
+    static const std::vector<int> sched[4] = {crackleSchedule((Speed)0, kMaxSlot), crackleSchedule((Speed)1, kMaxSlot),
+                                              crackleSchedule((Speed)2, kMaxSlot), crackleSchedule((Speed)3, kMaxSlot)};
+    to = std::min(to, x.size());
+    if (to < from + (size_t)(kMinCrackles * 8 * kSlot)) return std::nullopt;
+    const auto z = crackleScores(x, (long)from, (long)to);
+    double mu, sd;
+    meanStd(z, mu, sd);
+    const int M = (int)(z.size() / kSlot);
+    // the positions inside a slot where chirps pile up
+    std::vector<std::pair<double, int>> res(kSlot);
+    for (int r = 0; r < kSlot; r++) {
+        double e = 0;
+        for (int m = 0; m < M; m++) e += z[(size_t)m * kSlot + r];
+        res[r] = {e, r};
+    }
+    std::partial_sort(res.begin(), res.begin() + kTop, res.end(), [](auto& a, auto& b) { return a.first > b.first; });
+    Join best;
+    std::vector<float> col(M);
+    for (int q = 0; q < kTop; q++) {
+        const int r = res[q].second;
+        for (int m = 0; m < M; m++) col[m] = (float)(z[(size_t)m * kSlot + r] - mu);
+        for (int si = 0; si < 4; si++) {
+            const auto& sc = sched[si];
+            size_t lo = 0;
+            for (int P = -M + 1; P + M < kMaxSlot; P++) {   // body slot seen at m = 0
+                while (sc[lo] < P) lo++;
+                float e = 0;
+                int n = 0;
+                for (size_t i = lo; i < sc.size() && sc[i] < P + M; i++, n++) e += col[sc[i] - P];
+                if (n < kMinCrackles) continue;
+                const float score = (float)(e / (sd * std::sqrt((double)n)));
+                if (score > best.score) {
+                    best.score = score;
+                    best.speed = (Speed)si;
+                    best.startSample = (double)from + r - kCrackleLead - (double)P * kSlot - kVLen;
+                }
+            }
+        }
+    }
+    if (best.score < minJoin) return std::nullopt;
+    return best;
+}
+
+float KaalHfSync::crackleScore(const std::vector<cf>& x, const VDetect& v, Speed s, double seconds, int& shift) const {
+    constexpr int R = 14;
+    const long c0 = std::lround(v.startSample) + kVLen + kCrackleLead;
+    const long len = std::min<long>((long)(seconds * kFs), (long)x.size() - c0 - R - 34);
+    shift = 0;
+    if (len < kSlot) return 0.f;
+    const auto z = crackleScores(x, c0 - R, c0 + len + R + 1);
+    double mu, sd;
+    meanStd(z, mu, sd);
+    const auto sc = crackleSchedule(s, (int)(len / kSlot) + 1);
+    float best = -1e9f;
+    for (int d = -R; d <= R; d++) {
+        double e = 0;
+        for (int c : sc) e += z[(size_t)(c * kSlot + R + d)] - mu;
+        const float score = (float)(e / (sd * std::sqrt((double)sc.size())));
+        if (score > best) { best = score; shift = d; }
+    }
+    return best;
+}
+
 Speed KaalHfSync::identifySpeed(const std::vector<cf>& x, const VDetect& v, float* scores, double seconds) const {
     float sc[4];
     Speed s = identifyOnce(x, v, sc, seconds);
@@ -141,12 +238,13 @@ double CrackleTracker::slotStart(int slot) const {
 
 std::vector<CrackleResult> CrackleTracker::run(const std::vector<cf>& x) {
     static const std::vector<cf> chirp = crackleChirp();
-    const int maxSlot = (int)((x.size() - v_.startSample - kVLen) / kSlot) + 1;
+    const int maxSlot = (int)(((double)x.size() - v_.startSample - kVLen) / kSlot) + 1;
     if ((int)sched_.size() < maxSlot) sched_ = crackleSchedule(s_, maxSlot + 32);
     std::vector<CrackleResult> res;
     while (next_ < sched_.size()) {
         const int slot = sched_[next_];
         const double st = slotStart(slot);
+        if (st < 1) { next_++; continue; }   // joined mid-burst: before the samples kept
         const int win = misses_ >= 2 ? 15 : 4;
         if (st + kSlot + win + 1 >= (double)x.size()) break;
         next_++;

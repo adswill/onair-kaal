@@ -22,6 +22,8 @@ constexpr int kWinLead = 6;            // FFT window starts this many samples be
 constexpr int kVwGroup = 16;           // Very weak: crackles combined per timing measurement
 constexpr int kVwSpecks = 192;         // specks per Very weak codeword
 constexpr int kMaxFrames = 256;
+constexpr size_t kJoinWindow = (size_t)(10 * kFs);      // how far back the crackle search looks
+constexpr size_t kJoinStep = (size_t)(1.6 * kFs);       // and how often
 
 const kaalm::LdpcLong& code(Speed s) {
     static const kaalm::LdpcLong c[4] = {
@@ -104,11 +106,18 @@ struct KaalHfReceiver::Impl {
     std::vector<cf> x;            // internal-rate samples kept
     KaalHfSync sync;
     std::vector<RxFrame> out;
+    double base = 0;              // x[0] counted from the start of the input
     int bursts = 0;
     bool flushing = false;
 
     enum class St { Search, Speed, Data } st = St::Search;
     size_t searchFrom = 0;
+    size_t joinFrom = 0;          // the crackle search uses nothing before this (end of the last burst)
+    size_t joinDone = 0;          // x.size() at the last crackle search
+    bool joined = false;          // this burst was found from its crackles, its offset is not known yet
+    double cOff = 0;              // FFT window shift to the middle of the paths (samples)
+    // the last burst, to go on with it after a long fade
+    struct { bool any = false, finished = false; double start = 0; Speed s = Speed::Weak; int cw = 0; double freq = 0; } prev;
     VDetect v;
     Speed s = Speed::Weak;
     double freqHz = 0;            // carrier offset removed from the data
@@ -165,7 +174,10 @@ struct KaalHfReceiver::Impl {
     void trimTo(size_t keepFrom) {
         if (keepFrom == 0) return;
         x.erase(x.begin(), x.begin() + (long)keepFrom);
+        base += (double)keepFrom;
         searchFrom -= std::min(searchFrom, keepFrom);
+        joinFrom -= std::min(joinFrom, keepFrom);
+        joinDone -= std::min(joinDone, keepFrom);
     }
 
     void startBurst(const VDetect& d) {
@@ -176,10 +188,163 @@ struct KaalHfReceiver::Impl {
         st = St::Speed;
     }
 
-    void endBurst(double atSample) {
+    void startData(Speed sp, double f) {
+        s = sp;
+        freqHz = f;
+        sched.clear();
+        bodyOfData.clear();
+        tracker.reset();
+        if (s != Speed::VeryWeak) tracker = std::make_unique<CrackleTracker>(s, v);
+        vwNext = 0; vwS0 = vwS1 = vwS2 = vwSy = vwSxy = vwA = vwB = 0;
+        cw = 0; dStart = 0; dead = 0;
+        cOff = 0;
+        freqKnown = false;
+        crackleSeen.clear();
+        pairSum.clear();
+        st = St::Data;
+    }
+    bool freqKnown = false;
+
+    // Data slots of the codeword that starts at d0: its end, and for the OFDM speeds the (d, k) of its cells in code order.
+    int codewordSlots(int d0, std::vector<std::pair<int, int>>* cells) const {
+        if (s == Speed::VeryWeak) return d0 + 4 * kVwSpecks;
+        const int nc = code(s).n() / params(s).bitsPerCell;
+        int d = d0;
+        for (int got = 0; got < nc; d++)
+            for (int k = 0; k < kCarriers && got < nc; k++)
+                if (!isPilot(s, k, d) && cellOn(s, k, d)) {
+                    got++;
+                    if (cells) cells->emplace_back(d, k);
+                }
+        return d;
+    }
+
+    // No V seen: look for a burst by its crackles and go on from the first codeword that is still whole in the buffer.
+    bool tryJoin() {
+        if (x.size() < joinDone + kJoinStep && !flushing) return false;
+        if (flushing && x.size() == joinDone) return false;
+        joinDone = x.size();
+        const size_t from = std::max(joinFrom, x.size() > kJoinWindow ? x.size() - kJoinWindow : 0);
+        const auto j = sync.findCrackles(x, from, x.size());
+        if (!j) return false;
+        const double dist = std::max(0.0, (double)x.size() - j->startSample);
+        const bool same = prev.any && prev.s == j->speed && std::fabs(base + j->startSample - prev.start) < 30 + 2.5e-4 * dist;
+        if (same && prev.finished) return false;
+        v = VDetect{};
+        v.startSample = j->startSample;
+        startData(j->speed, same ? prev.freq : 0.0);
+        joined = !same;
+        if (same) v.offsetHz = prev.freq;
+        else bursts++;
+        while (cw < kMaxFrames && ((same && cw < prev.cw) || slotStart(bodyOf(dStart)) < (double)joinFrom + 1)) {
+            dStart = codewordSlots(dStart, nullptr);
+            cw++;
+        }
+        if (s == Speed::VeryWeak) {
+            sched = crackleSchedule(s, 2 * bodyOf(dStart) + 8192);
+            while (slotStart(sched[vwNext]) < (double)from + 1) vwNext++;
+        }
+        static const bool dbg = std::getenv("KAALHF_DEBUG") != nullptr;
+        if (dbg) std::fprintf(stderr, "  join %s start %.1f score %.1f cw %d same %d\n", params(s).name, base + v.startSample, j->score, cw, same);
+        return true;
+    }
+
+    // Carrier offset from the first codeword. The sweeps alone can be 20 .. 40 Hz off in fading (the two sweeps may peak on different
+    // paths: 1 ms apart = 21 Hz), and a joined burst has no V at all. OFDM: pilot pairs; Very weak: energy on the tones.
+    void acquireFreq(int dEnd) {
+        freqKnown = true;
+        const double f0 = joined ? 0.0 : v.offsetHz, range = joined ? 112.0 : 56.0;
+        if (s == Speed::VeryWeak) {
+            const double own = joined ? 0.0 : vwEnergy(f0);
+            std::vector<double> m;
+            constexpr double step = 4;
+            const int H = (int)(range / step);
+            for (int i = -H; i <= H; i++) m.push_back(vwEnergy(f0 + i * step));
+            const int b = (int)(std::max_element(m.begin(), m.end()) - m.begin());
+            double f = f0 + (b - H) * step;
+            if (b > 0 && b < 2 * H) {
+                const double den = m[b - 1] - 2 * m[b] + m[b + 1];
+                if (den < 0) f += step * std::clamp(0.5 * (m[b - 1] - m[b + 1]) / den, -0.5, 0.5);
+            }
+            if (joined || (std::fabs(f - f0) > 5 && m[b] > 1.04 * own)) freqHz = f;
+            return;
+        }
+        const auto& F = dftTable();
+        const int d1 = std::min(dEnd, dStart + 160);
+        double best = -1, bestF = f0;
+        constexpr double step = 8;
+        const double keepF = freqHz;
+        for (double fc = f0 - range; fc <= f0 + range + 0.1; fc += step) {
+            freqHz = fc;
+            std::vector<std::array<cf, kCarriers>> Y((size_t)(d1 - dStart));
+            for (int d = dStart; d < d1; d++) {
+                const int b = bodyOf(d);
+                const long n0 = std::lround(slotStart(b)) + kCp - kWinLead;
+                std::array<cf, kUseful> sm;
+                for (int m = 0; m < kUseful; m++) {
+                    const long p = n0 + m;
+                    sm[m] = p >= 0 && p < (long)x.size() ? derot(p) / buzzGain(s, (double)(kVLen + b * kSlot + kCp - kWinLead + m) / kFs) : cf(0, 0);
+                }
+                for (int k = 0; k < kCarriers; k += 2) {
+                    if (!isPilot(s, k, d)) continue;
+                    cf acc(0, 0);
+                    for (int m = 0; m < kUseful; m++) acc += sm[m] * F[k][m];
+                    Y[d - dStart][k] = acc * pilotSign(s, k, d);
+                }
+            }
+            std::map<int, cf> z;
+            for (int d = dStart; d + 4 < d1; d++)
+                for (int k = 0; k < kCarriers; k += 2)
+                    if (isPilot(s, k, d)) z[bodyOf(d + 4) - bodyOf(d)] += Y[d + 4 - dStart][k] * std::conj(Y[d - dStart][k]);
+            for (double r = -step / 2; r <= step / 2; r += 0.5) {
+                cf a(0, 0);
+                for (const auto& [db, c] : z) a += c * std::polar(1.f, (float)(-2 * kPi * r * db * kSlot / kFs));
+                if (a.real() > best) { best = a.real(); bestF = fc + r; }
+            }
+        }
+        freqHz = std::fabs(bestF - keepF) > 2 || joined ? bestF : keepF;
+    }
+
+    // Very weak: mean energy of the strongest tone per group over the first 64 specks at carrier offset f.
+    double vwEnergy(double f) {
+        const auto& T = vwTables();
+        const int L = 4 * kSlot;
+        const double keep = freqHz;
+        freqHz = f;
+        std::vector<cf> u(L), w(L);
+        double sum = 0;
+        for (int sp = 0; sp < kVwSpecks; sp += 3) {
+            for (int q = 0; q < 4; q++) {
+                const int b = bodyOf(dStart + 4 * sp + q);
+                const long s0 = std::lround(slotStart(b));
+                for (int m = 0; m < kSlot; m++) {
+                    const long p = s0 + m;
+                    u[q * kSlot + m] = p >= 0 && p < (long)x.size() ? derot(p) * buzzGain(s, (double)(kVLen + b * kSlot + m) / kFs) : cf(0, 0);
+                }
+            }
+            float mx[3] = {0, 0, 0};
+            for (int dir = 0; dir < 2; dir++) {
+                for (int m = 0; m < L; m++) w[m] = u[m] * std::conj(T.slide[dir][m]);
+                for (int k = 0; k < kCarriers; k++) {
+                    cf acc(0, 0);
+                    const cf* t = T.tone[k].data();
+                    for (int m = 0; m < L; m++) acc += w[m] * std::conj(t[m]);
+                    mx[k % 3] = std::max(mx[k % 3], std::norm(acc));
+                }
+            }
+            sum += mx[0] + mx[1] + mx[2];
+        }
+        freqHz = keep;
+        return sum;
+    }
+
+    void endBurst(double atSample, bool finished = false) {
         st = St::Search;
+        prev = {true, finished, base + v.startSample, s, cw, freqHz};
         tracker.reset();
         searchFrom = (size_t)std::max(0.0, std::min(atSample, (double)x.size()));
+        joinFrom = searchFrom;
+        joinDone = searchFrom;
         dead = 0;
     }
 
@@ -195,10 +360,14 @@ struct KaalHfReceiver::Impl {
                 if (!d) {
                     const size_t tested = x.size() > (size_t)margin ? x.size() - margin : 0;
                     searchFrom = std::max(searchFrom, tested);
-                    trimTo(searchFrom > 64 ? searchFrom - 64 : 0);
-                    return;
+                    if (!tryJoin()) {
+                        const size_t old = x.size() > kJoinWindow ? x.size() - kJoinWindow : 0;
+                        trimTo(std::min(searchFrom > 64 ? searchFrom - 64 : 0, std::max(old, joinFrom)));
+                        return;
+                    }
+                } else {
+                    startBurst(*d);
                 }
-                startBurst(*d);
             }
             if (st == St::Speed) {
                 const long body = (long)std::lround(v.startSample) + kVLen;
@@ -210,17 +379,22 @@ struct KaalHfReceiver::Impl {
                 float best = sc[(int)sp], second = -2.f;
                 for (int i = 0; i < 4; i++) if (i != (int)sp) second = std::max(second, sc[i]);
                 if (best - second < 0.03f && avail < need4 && !flushing) return;   // wait for the longer look
-                s = sp;
-                freqHz = v.offsetHz;
-                sched.clear();
-                bodyOfData.clear();
-                if (s != Speed::VeryWeak) tracker = std::make_unique<CrackleTracker>(s, v);
-                vwNext = 0; vwS0 = vwS1 = vwS2 = vwSy = vwSxy = vwA = vwB = 0;
-                cw = 0; dStart = 0; dead = 0;
-                crackleSeen.clear();
-                pairSum.clear();
+                // the crackles know better when they stand out
+                int shift[4], cb = 0;
+                float cs[4];
+                for (int i = 0; i < 4; i++) {
+                    cs[i] = sync.crackleScore(x, v, (Speed)i, avail >= need4 ? 6.4 : 1.6, shift[i]);
+                    if (cs[i] > cs[cb]) cb = i;
+                }
+                float c2 = -1e9f;
+                for (int i = 0; i < 4; i++) if (i != cb) c2 = std::max(c2, cs[i]);
+                if (cs[cb] > 8.f && cs[cb] > c2 + 3.f) {
+                    sp = (Speed)cb;
+                    if (std::abs(shift[cb]) > 3) v.startSample += shift[cb];
+                }
+                startData(sp, v.offsetHz);
+                joined = false;
                 bursts++;
-                st = St::Data;
             }
             if (st == St::Data) {
                 if (!dataStep()) return;
@@ -297,7 +471,7 @@ struct KaalHfReceiver::Impl {
         const auto& c = code(s);
         const int n = c.n();
         std::vector<float> stream(n, 0.f);
-        int dEnd;
+        int dEnd = 0;
         bool present = true;
         std::vector<Known> kn;
         std::vector<std::pair<int, int>> cellsOf;
@@ -309,21 +483,16 @@ struct KaalHfReceiver::Impl {
             if (endPos + 2 > (double)x.size()) { if (flushing) endBurst(x.size()); return flushing ? true : false; }
             if (readyPos > (double)x.size() && !flushing) return false;
             if (flushing) vwTrack();
+            if (!freqKnown) acquireFreq(dEnd);
             present = demodVw(stream, snr);
         } else {
             std::vector<std::pair<int, int>> cells;   // (d, k) in code-cell order
-            const int bps = params(s).bitsPerCell, nc = n / bps;
-            int d = dStart;
-            while ((int)cells.size() < nc) {
-                for (int k = 0; k < kCarriers; k++)
-                    if (!isPilot(s, k, d) && cellOn(s, k, d) && (int)cells.size() < nc) cells.emplace_back(d, k);
-                d++;
-            }
-            dEnd = d;
+            dEnd = codewordSlots(dStart, &cells);
             const double endPos = slotStart(bodyOf(dEnd - 1)) + kSlot;
             const double readyPos = slotStart(bodyOf(dEnd + 8)) + 24 * kSlot;
             if (endPos + 2 > (double)x.size()) { if (flushing) endBurst(x.size()); return flushing ? true : false; }
             if (readyPos > (double)x.size() && !flushing) return false;
+            if (!freqKnown) acquireFreq(dEnd);
             present = demodOfdm(cells, stream, snr, kn);
             cellsOf = std::move(cells);
         }
@@ -382,6 +551,8 @@ struct KaalHfReceiver::Impl {
         f.crcOk = ok;
         f.snrDb = snr;
         f.index = -1;
+        f.burstStart = base + v.startSample;
+        f.offsetHz = freqHz + (s == Speed::VeryWeak ? 0.0 : ow.fres);
         if (ok) {
             f.index = info[0];
             f.last = (info[1] & 0x80) != 0;
@@ -396,7 +567,7 @@ struct KaalHfReceiver::Impl {
         cw++;
         dStart = dEnd;
         if (lastOk || dead >= 2 || cw >= kMaxFrames) {
-            endBurst(endPos);
+            endBurst(endPos, lastOk);
         }
         return true;
     }
@@ -646,16 +817,24 @@ struct KaalHfReceiver::Impl {
         const auto& F = dftTable();
         const int dEnd = cells.back().first + 1;
         ow.D0 = std::max(0, dStart - 16);
+        while (ow.D0 < dStart && slotStart(bodyOf(ow.D0)) < 16) ow.D0++;   // joined mid-burst
         int D1 = dEnd + 16;
         while (D1 > dEnd && slotStart(bodyOf(D1 - 1)) + kSlot + 1 > (double)x.size()) D1--;
         ow.N = D1 - ow.D0;
         const int D0 = ow.D0, N = ow.N;
+        // The crackles follow one path; the window belongs in the middle of them (a 2 ms echo leaves 0.5 ms of guard). Measured as the
+        // mean delay, then once more from the moved window.
+        const auto pairsBefore = pairSum;
+        double ep = 0;
+        int np = 0;
+        for (int pass = 0; pass < 3; pass++) {
+        pairSum = pairsBefore;
         ow.Y.assign(N, {});
         ow.wN.assign(N, 0);
         ow.tSlot.assign(N, 0);
         for (int i = 0; i < N; i++) {
             const int b = bodyOf(D0 + i);
-            const long n0 = std::lround(slotStart(b)) + kCp - kWinLead;
+            const long n0 = std::lround(slotStart(b) + cOff) + kCp - kWinLead;
             std::array<cf, kUseful> sm;
             double w = 0;
             for (int m = 0; m < kUseful; m++) {
@@ -690,9 +869,11 @@ struct KaalHfReceiver::Impl {
         }
         ow.fres = fw > 0 ? fs / fw : 0.0;
         ow.slope = 0;
-        double ep = 0;
-        int np = 0;
         prepare(kn, ep, np);
+        const double tau = -ow.slope / (2 * kPi * 100.0 / kFs);
+        if (pass == 2 || std::fabs(tau) < 1.0 || ep < 1.5 * ow.N0 * np) break;
+        cOff = std::clamp(cOff + tau, -12.0, 12.0);
+        }
         snrOut = (float)(10 * std::log10(std::max(1e-3, ow.P / ow.N0)));
         equalise(kn, cells, stream);
         faint = np ? ep / np / ow.N0 : 0.0;
@@ -869,9 +1050,11 @@ KaalHfReceiver::KaalHfReceiver() : p_(std::make_unique<Impl>()) {}
 KaalHfReceiver::~KaalHfReceiver() = default;
 
 void KaalHfReceiver::push(const cf* air, size_t n) {
-    p_->air.insert(p_->air.end(), air, air + n);
-    p_->decimate(false);
-    p_->run();
+    for (size_t i = 0; i < n; i += 48000) {   // in steps, so a long block is searched like a live stream
+        p_->air.insert(p_->air.end(), air + i, air + std::min(n, i + 48000));
+        p_->decimate(false);
+        p_->run();
+    }
 }
 
 void KaalHfReceiver::flush() {
