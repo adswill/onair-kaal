@@ -42,8 +42,9 @@ function row(t,label,node){const r=t.insertRow();r.insertCell().textContent=labe
 function text(k,v){const n=el('input');n.value=v;n.onchange=()=>{n.blur();set(k,n.value)};return n}
 function settings(a,s){const v=s.values,f=el('fieldset');f.appendChild(el('legend','Broadcast'));const t=el('table');f.appendChild(t);
  row(t,'Services',pick([1,2,3,4,5,6,7,8].map(n=>[n,n]),v.stations,x=>set('stations',x)));
- row(t,'Signal',pick([['1','Strong (narrower)'],['0','Weak OK (wider)']],v.strong,x=>set('strong',x)));
+ row(t,'Signal',pick(s.protections,v.protection,x=>set('protection',x)));
  row(t,'Bitrate',pick(s.rates,v.profile,x=>set('profile',x)));
+ row(t,'',tick('Works with KAAL 1.8 and older',v.oldsignal==='1',x=>set('oldsignal',x)));
  row(t,'Level (0.05 to 1)',text('level',v.level));
  row(t,'Waterfall text',text('imprint',v.imprint));
  row(t,'',tick('Send the song guide',v.guide==='1',x=>set('guide',x)));
@@ -143,7 +144,7 @@ const ApiDoc kApi[] = {
     {"clear", "/api/clear?service=1", "Empty the song list"},
     {"picture", "/api/picture?add=cover.jpg   or   ?remove=1", "Add a picture from the music folder, or remove one"},
 };
-const char* const kSetKeys[] = {"stations", "bitrate", "profile", "strong", "level", "imprint", "guide", "titles", "host", "port", "linkrate", "match", "stationname", "website",
+const char* const kSetKeys[] = {"stations", "bitrate", "profile", "strong", "protection", "oldsignal", "level", "imprint", "guide", "titles", "host", "port", "linkrate", "match", "stationname", "website",
                                 "email", "social", "weather", "position", "schedule", "nowplaying", "nowplayingfile", "bio", "servicebio", "country", "language"};
 
 std::vector<std::pair<std::string, std::string>> formPairs(const std::string& form) {
@@ -171,6 +172,15 @@ std::string yesNo(std::string v) {
     for (char& c : v) c = (char)std::tolower((unsigned char)c);
     if (v == "1" || v == "on" || v == "true" || v == "yes") return "1";
     if (v == "0" || v == "off" || v == "false" || v == "no") return "0";
+    return "";
+}
+
+// "medium", "extra weak", "Extra-Strong" or 1 .. 5 -> "1" .. "5"; "" when it is none of those
+std::string protectionNumber(std::string v) {
+    static const char* const kNames[5] = {"extrastrong", "strong", "medium", "weak", "extraweak"};
+    std::string n;
+    for (char c : v) if (c != ' ' && c != '-' && c != '_') n += (char)std::tolower((unsigned char)c);
+    for (int i = 0; i < 5; i++) if (n == kNames[i] || n == std::to_string(i + 1)) return std::to_string(i + 1);
     return "";
 }
 
@@ -246,9 +256,13 @@ bool parseApiRequest(const std::string& command, const std::string& params, std:
             for (const char* s : kSetKeys) known = known || k == s;
             if (!known) { error = "unknown setting '" + k + "' (see /api/help)"; return false; }
             std::string value = v;
-            if (k == "strong" || k == "guide" || k == "titles" || k == "match") {
+            if (k == "strong" || k == "oldsignal" || k == "guide" || k == "titles" || k == "match") {
                 value = yesNo(v);
                 if (value.empty()) { error = k + " must be on or off"; return false; }
+            }
+            if (k == "protection") {
+                value = protectionNumber(v);
+                if (value.empty()) { error = "protection must be extra strong, strong, medium, weak or extra weak (or 1 to 5)"; return false; }
             }
             int n = 0;
             if (k == "stations" && !wholeNumber(v, 1, 8, n)) { error = "stations must be a number from 1 to 8"; return false; }
@@ -349,6 +363,8 @@ std::string remoteStateJson(const RemoteState& s) {
     list("pictures", s.pictures);
     o += ",\"rates\":[";
     for (size_t k = 0; k < s.rates.size(); k++) o += (k ? "," : "") + std::string("[") + std::to_string(s.rates[k].first) + "," + quote(s.rates[k].second) + "]";
+    o += "],\"protections\":[";
+    for (size_t k = 0; k < s.protections.size(); k++) o += (k ? "," : "") + std::string("[") + std::to_string(s.protections[k].first) + "," + quote(s.protections[k].second) + "]";
     o += "],\"values\":{";
     for (size_t k = 0; k < s.values.size(); k++) o += (k ? "," : "") + quote(s.values[k].first) + ":" + quote(s.values[k].second);
     return o + "}}";

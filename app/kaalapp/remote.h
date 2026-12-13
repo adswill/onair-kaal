@@ -31,6 +31,7 @@ struct RemoteState {
     std::vector<std::string> images;        // picture file names in that folder
     std::vector<std::string> pictures;      // the pictures being sent
     std::vector<std::pair<int, std::string>> rates;                // profile id, its line in the rate list
+    std::vector<std::pair<int, std::string>> protections;          // protection number, its line in the Signal menu
     std::vector<std::pair<std::string, std::string>> values;       // every setting of the broadcast: key, value (the keys "set" takes)
 };
 // action: start stop next previous name callsign mono follow shuffle repeat add remove up down set picadd picremove nowplaying web clear restart dataport datamode senddata (docs/API.md)

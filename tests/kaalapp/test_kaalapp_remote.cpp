@@ -128,6 +128,17 @@ int main() {
         CHECK(c.size() == 2 && c[0].action == "dataport" && c[1].action == "datamode" && c[1].value == "1" && c[1].station == 2);
         CHECK(has(get("/api/remove?song=1"), "200 OK") && srv.takeCommands()[0].song == 0);
         // mistakes are explained and do nothing
+        {   // the protection level, by name or number, next to the older keys
+            CHECK(has(get("/api/set?bitrate=16&strong=off&profile=17&protection=Extra+weak&oldsignal=on"), "200 OK"));
+            const auto c = srv.takeCommands();
+            CHECK(c.size() == 5 && c[1].key == "strong" && c[1].value == "0" && c[2].value == "17" && c[3].key == "protection" && c[3].value == "5" && c[4].key == "oldsignal" && c[4].value == "1");
+            CHECK(has(get("/api/set?protection=medium"), "200 OK") && srv.takeCommands()[0].value == "3");
+            CHECK(has(get("/api/set?protection=2"), "200 OK") && srv.takeCommands()[0].value == "2");
+            CHECK(has(get("/api/set?protection=6"), "protection must be") && has(get("/api/set?protection=loud"), "protection must be") && srv.takeCommands().empty());
+            RemoteState r;
+            r.protections = {{3, "Medium: 7.1 kHz"}};
+            CHECK(has(remoteStateJson(r), "\"protections\":[[3,\"Medium: 7.1 kHz\"]]"));
+        }
         CHECK(has(get("/api/set?wether=x"), "unknown setting 'wether'"));
         CHECK(has(get("/api/set?weather=ok&port=banana"), "400") && has(get("/api/next?service=0"), "from 1 to 8"));
         CHECK(has(get("/api/dance"), "there is no command") && has(get("/api/stop?now=1"), "does not take"));

@@ -193,7 +193,9 @@ These **restart** a running broadcast.
 | `stations` | 1 to 8 | Number of services on the signal |
 | `bitrate` | kbit/s, for example `32` | Sound quality of each service. Only rates the current number of services allows are taken: `rates` in `/api/state` lists them. |
 | `profile` | a number from `rates` in `/api/state` | Picks one row of that list exactly (rate and signal kind) |
-| `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. |
+| `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. The same as `protection=strong` and `protection=weak`. |
+| `protection` | `extra strong`, `strong`, `medium`, `weak` or `extra weak`, or 1 to 5 in that order | How strong the signal is where people listen. A weaker one gets through better and is wider. The bitrate stays. `protections` in `/api/state` lists what the current bitrate has; where a level is missing, 1 and 2 send strong, 3 to 5 send weak. |
+| `oldsignal` | on / off | `on`: KAAL 1.8 and older can receive the station too, with only strong and weak to choose from. `off`: listeners need a newer version. |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
 | `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop. Also takes `service=N`. |
@@ -232,8 +234,9 @@ Every signal also carries the version of the app that sends it (wide signals in 
   "images": ["cover.jpg", "logo.png"],
   "pictures": ["cover.jpg"],
   "rates": [[16, "8 kbit/s"], [17, "16 kbit/s"], [18, "24 kbit/s"]],
+  "protections": [[1, "Extra strong: 4.3 kHz, ..."], [2, "Strong: 4.8 kHz, ..."], [3, "Medium: 7.1 kHz, everyday use"]],
   "values": {
-    "stations": "1", "profile": "17", "strong": "1", "level": "0.80", "guide": "1", "imprint": "",
+    "stations": "1", "profile": "17", "strong": "1", "protection": "2", "oldsignal": "0", "level": "0.80", "guide": "1", "imprint": "",
     "titles": "1", "stationname": "Radio Nova", "website": "", "email": "", "social": "", "weather": "Sunny",
     "position": "", "schedule": "", "nowplaying": "", "bio": "", "servicebio": "", "country": "", "language": "",
     "nowplayingfile": "", "host": "127.0.0.1", "port": "1234", "match": "1", "linkrate": "250000"
@@ -259,6 +262,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `images` | Pictures in the music folder, as `/api/picture?add=` takes them |
 | `pictures` | The pictures the station sends now, in order |
 | `rates` | The bitrates possible for the current number of services and signal kind: `[profile, text]` pairs, for `/api/set?profile=` |
+| `protections` | What the current bitrate can be sent as: `[number, text]` pairs, for `/api/set?protection=` |
 | `values` | The current value of every `/api/set` setting, as text |
 
 ## Uploading songs and pictures

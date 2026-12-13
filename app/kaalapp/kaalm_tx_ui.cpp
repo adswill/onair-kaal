@@ -170,12 +170,15 @@ std::string kHzText(double hz) {
     return b;
 }
 
+// The signal that Start sends with these settings
+const dect2::kaalm::BroadcastProfile& signalNow(const KaalmTxSettings& k) { return kaalmSignal((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection); }
+
 // Set KAAL_TX_DEBUG=1 to print what Start really configures.
 void debugPrint(const KaalmTxConfig& c, int stations) {
     if (!getenv("KAAL_TX_DEBUG")) return;
-    const auto& p = dect2::kaalm::profileById(c.profile);
+    const auto& p = kaalmSignal(c.profile, c.oldSignal, c.protection);
     const auto b = dect2::kaalm::computeBudget(p);
-    fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f stations=%d\n", (int)c.profile, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, stations);
+    fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f stations=%d %s signal, protection %d\n", (int)c.profile, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, stations, c.oldSignal ? "old" : "new", (int)p.level);
     for (size_t i = 0; i < b.slots.size(); i++)
         fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
@@ -189,7 +192,7 @@ double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaalHf ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
-                   : dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).widthHz();
+                   : signalNow(k).widthHz();
     return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, w);
 }
 
@@ -268,6 +271,8 @@ void startMusic(AppState& s, Panel& P) {
     KaalmTxConfig c;
     c.kind = (TxKind)k.kind;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
+    c.oldSignal = k.oldSignal;
+    c.protection = k.protection;
     const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -352,7 +357,7 @@ void startMusic(AppState& s, Panel& P) {
     c.meta.country = k.country;
     c.meta.language = k.language;
     c.level = k.level;
-    c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / dect2::kaalm::profileById(c.profile).superframeSeconds()));   // short segments: edits are on air in seconds
+    c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / kaalmSignal(c.profile, c.oldSignal, c.protection).superframeSeconds()));   // short segments: edits are on air in seconds
     c.sendGuide = k.sendGuide;
     c.imprint = k.imprint;
     c.toWav = k.toWav;
@@ -503,13 +508,12 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
         bool needsRestart = true;
         if (c.key == "stations") { k.stations = std::max(1, std::min(kKaalmMaxUiStations, num)); k.profile = (int)kaalmWithStations(k.profile, k.stations); }
         else if (c.key == "bitrate") {
-            const bool strong = !kaalmIsVariant(k.profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
-            for (const KaalmRow& r : kaalmRows(k.stations, strong)) if (r.kbps == num) k.profile = (int)r.id;
+            for (const KaalmRow& r : kaalmRows(k.stations, kaalmStrongSide(k.protection))) if (r.kbps == num) k.profile = (int)r.id;
         } else if (c.key == "profile") { for (const bool strong : {true, false}) for (const KaalmRow& r : kaalmRows(k.stations, strong)) if ((int)r.id == num) k.profile = num; }
-        else if (c.key == "strong") {
-            const int kbps = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).netKbps;
-            for (const KaalmRow& r : kaalmRows(k.stations, on)) if (r.kbps == kbps) k.profile = (int)r.id;
-        } else if (c.key == "level") k.level = (float)atof(c.value.c_str());
+        else if (c.key == "strong") kaalmPickLevel(k.profile, k.protection, k.stations, on ? 2 : 4);
+        else if (c.key == "protection") kaalmPickLevel(k.profile, k.protection, k.stations, num);
+        else if (c.key == "oldsignal") k.oldSignal = on;
+        else if (c.key == "level") k.level = (float)atof(c.value.c_str());
         else if (c.key == "guide") k.sendGuide = on;
         else if (c.key == "imprint") k.imprint = c.value;
         else if (c.key == "titles") k.titlesAsNowPlaying = on;
@@ -577,14 +581,14 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
         r.images = images;
     }
     for (const auto& p : P.pics.items) r.pictures.push_back(fileName(p.source));
-    const bool variant = kaalmIsVariant(k.profile);
-    const bool strong = !variant || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
-    for (const KaalmRow& row : kaalmRows(k.stations, strong)) r.rates.push_back({(int)row.id, row.text});
+    const auto id = (dect2::kaalm::ProfileId)k.profile;
+    for (const KaalmRow& row : kaalmRowsFor(k.stations, k.oldSignal, k.protection)) r.rates.push_back({(int)row.id, row.text});
+    for (const KaalmLevelChoice& l : kaalmLevelChoices(id, k.oldSignal)) r.protections.push_back({l.protection, l.text});
     char level[16];
     snprintf(level, sizeof level, "%.2f", k.level);
     const LinkConfig& l = s.settings.link;
     auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
-    r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(strong)}, {"level", level},
+    r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(kaalmStrongSide(k.protection))}, {"protection", std::to_string(kaalmLevelSent(id, k.oldSignal, k.protection))}, {"oldsignal", flag(k.oldSignal)}, {"level", level},
                 {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"servicebio", k.serviceBio[0]}, {"country", k.country},
                 {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
@@ -753,7 +757,7 @@ void drawKaalmTx(AppState& s) {
                     ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.serviceBio[i].size());
             }
             {
-                const auto& pr = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
+                const auto& pr = signalNow(k);
                 int& own = s.settings.kaalmSlots[i].kbps;
                 if (dect2::kaalm::canShareRates(pr)) {
                     ImGui::PushID(i);
@@ -788,7 +792,7 @@ void drawKaalmTx(AppState& s) {
                         // the narrowest signal for this many services that holds the chosen rates
                         const dect2::kaalm::BroadcastProfile* bigger = nullptr;
                         for (const auto id : dect2::kaalm::profileList(pr.slots)) {
-                            const auto& o = dect2::kaalm::profileById(id);
+                            const auto& o = kaalmSignal(id, k.oldSignal, k.protection);
                             if (o.variant == pr.variant && dect2::kaalm::ratesFit(o, rates) && (!bigger || o.widthHz() < bigger->widthHz())) bigger = &o;
                         }
                         if (bigger && !run) {
@@ -964,17 +968,22 @@ void drawKaalmTx(AppState& s) {
     }
     if (!analogKind) {
     ImGui::SeparatorText("Quality");
-    const bool strong = !kaalmIsVariant(k.profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile).variant == dect2::kaalm::SignalVariant::Strong;
     {
         ImGui::BeginDisabled(run);
-        int pick = strong ? 0 : 1;
-        const bool changed = ImGui::RadioButton("Strong signal (narrower, needs 18 dB)", &pick, 0);
-        const bool changed2 = ImGui::RadioButton("Weak signal OK (wider, needs 10 dB)", &pick, 1);
-        const std::vector<KaalmRow> rows = kaalmRows(k.stations, pick == 0, s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz);
-        if (changed || changed2) {   // the same rate in the other variant
-            const auto& cur = kaalmIsVariant(k.profile) ? dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile) : dect2::kaalm::profileById(dect2::kaalm::widthProfileId(1, 2, dect2::kaalm::SignalVariant::Strong));
-            for (const KaalmRow& r : rows) if (r.kbps == cur.netKbps) k.profile = (int)r.id;
-        }
+        const std::vector<KaalmLevelChoice> levels = kaalmLevelChoices((dect2::kaalm::ProfileId)k.profile, k.oldSignal);
+        const int sent = kaalmLevelSent((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection);
+        if (levels.size() > 2) {
+            std::string now;
+            for (const KaalmLevelChoice& l : levels) if (l.protection == sent) now = l.text;
+            ImGui::TextUnformatted("How strong is the signal where people listen?");
+            ImGui::SetNextItemWidth(std::min(460.f, ImGui::GetContentRegionAvail().x));
+            if (ImGui::BeginCombo("##protection", now.c_str())) {
+                for (const KaalmLevelChoice& l : levels) if (ImGui::Selectable(l.text.c_str(), l.protection == sent)) kaalmPickLevel(k.profile, k.protection, k.stations, l.protection);
+                ImGui::EndCombo();
+            }
+        } else
+            for (const KaalmLevelChoice& l : levels) if (ImGui::RadioButton(l.text.c_str(), l.protection == sent)) kaalmPickLevel(k.profile, k.protection, k.stations, l.protection);
+        const std::vector<KaalmRow> rows = kaalmRowsFor(k.stations, k.oldSignal, k.protection, s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz);
         const float rowH = ImGui::GetTextLineHeightWithSpacing();
         if (ImGui::BeginChild("##rates", ImVec2(0, rowH * 7.f + 12.f), true)) {
             for (const KaalmRow& r : rows) {
@@ -984,17 +993,19 @@ void drawKaalmTx(AppState& s) {
             }
         }
         ImGui::EndChild();
+        ImGui::Checkbox("Works with KAAL 1.8 and older", &k.oldSignal);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("On: every version of this app can play the station.\nOff: listeners need a newer version than 1.8. The signal gets through better and has more choices.");
         ImGui::EndDisabled();
     }
 
     }   // KAAL-M only
     // B. Occupied width, Start / Stop and the status
     if (!analogKind && kaalmIsVariant(k.profile)) {
-        const auto& cur = dect2::kaalm::profileById((dect2::kaalm::ProfileId)k.profile);
+        const auto& cur = signalNow(k);
         const double rateNow = linkRateNow(s, k);
         if (s.settings.link.matchSignal) ImGui::Text("Occupies %s kHz - link rate follows the signal: %.0f Hz (set SimTX's Bandwidth to this)", kHzText(cur.widthHz()).c_str(), rateNow);
         else ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(kaalmLinkCarriesHz(rateNow)).c_str());
-        const std::string msg = k.toWav ? std::string() : kaalmLinkMessage(cur, rateNow);   // the one warning of the page; Start is never refused
+        const std::string msg = kaalmOutputMessage(cur, k.toWav, rateNow);   // the one warning of the page; Start is never refused
         if (!msg.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", msg.c_str()); ImGui::PopStyleColor(); }
     }
     if (run && !k.toWav) {   // the link takes the signal slower than it is sent: one amber line, gone 3 s after it recovers; Start and Stop work as always
