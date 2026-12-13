@@ -33,7 +33,7 @@ struct Method {
     bool preAbs = false;     // preamble clipped to the data symbols' absolute level (today: 2 dB under its own RMS ratio)
     int aceIters = 0;        // active constellation extension iterations before the clip (0 = none)
     float aceDb = 4.f;       // ACE target peak above RMS
-    float aceCap = 2.f;      // outer points move out to at most this times their axis value
+    float aceCap = 1.15f;   // outer points move out to at most this times their axis value
     int wola = 0;            // overlapped symbol joins of this many samples (0 = today's taper)
     int wolaHead = 0;        // and this many into the symbol's own prefix
 };
