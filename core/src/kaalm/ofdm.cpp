@@ -24,13 +24,174 @@ uint32_t hash32(uint32_t a, uint32_t b, uint32_t c) {
     return (uint32_t)(x >> 16);
 }
 
-const std::vector<cf>& twiddles(size_t n) {   // exp(-j 2 pi k / n), k < n/2
-    thread_local std::map<size_t, std::vector<cf>> cache;
+// Per-size tables: the bit-reversal permutation, and for each radix-4 pass of leg length h its twiddles laid out at offset h:
+// w1 = exp(-j pi k / 2h), w2 = w1^2, w3 = w1^3, k < h, so each pass reads them contiguously.
+struct FftPlan {
+    int lg = 0;
+    std::vector<uint32_t> rev;
+    // Tables of re, im of w1, w2, w3, each starting 2 KB (and a multiple of the way size) after the one before: the four legs of a large pass
+    // already share their cache sets, tables on the same sets too would evict them.
+    std::vector<float> w;
+    size_t stride = 0;
+    float* table(int m, size_t h) { return &w[(size_t)m * stride + h]; }
+    const float* table(int m, size_t h) const { return &w[(size_t)m * stride + h]; }
+};
+
+const FftPlan& fftPlan(size_t n) {
+    thread_local std::map<size_t, FftPlan> cache;
     auto it = cache.find(n);
     if (it != cache.end()) return it->second;
-    std::vector<cf> w(n / 2);
-    for (size_t k = 0; k < n / 2; k++) w[k] = cf((float)std::cos(2 * kPi * k / n), (float)-std::sin(2 * kPi * k / n));
-    return cache.emplace(n, std::move(w)).first->second;
+    FftPlan p;
+    while (((size_t)1 << p.lg) < n) p.lg++;
+    p.rev.resize(n);
+    for (size_t i = 1; i < n; i++) p.rev[i] = (p.rev[i >> 1] >> 1) | ((i & 1) ? (uint32_t)(n >> 1) : 0u);
+    p.stride = n / 2 + 512;
+    p.w.resize(6 * p.stride);
+    for (size_t h = (p.lg & 1) ? 8 : 4; 4 * h <= n; h <<= 2)
+        for (size_t k = 0; k < h; k++)
+            for (int m = 0; m < 3; m++) {
+                const double ph = kPi * (double)((size_t)(m + 1) * k) / (double)(2 * h);
+                p.table(2 * m, h)[k] = (float)std::cos(ph);
+                p.table(2 * m + 1, h)[k] = (float)-std::sin(ph);
+            }
+    return cache.emplace(n, std::move(p)).first->second;
+}
+
+constexpr int kB = 4;   // blocks done side by side in the short end passes, so those vectorise too
+struct Lanes { float r[kB], i[kB]; };
+
+// The short pass next to the bit-reversed side: transforms of R = 4 or 8 neighbouring samples, kB blocks at a time. Inv: conjugate twiddles.
+// Dit: bit-reversed in, natural out; otherwise natural in, bit-reversed out.
+template <int R, bool Inv, bool Dit>
+void shortPass(float* x, size_t n) {
+    constexpr float sg = Inv ? -1.f : 1.f, q = 0.70710678118654752f;
+    const size_t blocks = n / R;
+    for (size_t b0 = 0; b0 < blocks; b0 += kB) {
+        const int nb = (int)std::min<size_t>(kB, blocks - b0);
+        Lanes v[R] = {};
+        float* y = x + 2 * R * b0;
+        for (int m = 0; m < R; m++)
+            for (int l = 0; l < nb; l++) { v[m].r[l] = y[2 * (R * l + m)]; v[m].i[l] = y[2 * (R * l + m) + 1]; }
+        auto bf = [](Lanes& a, Lanes& b) {   // (a, b) -> (a + b, a - b)
+            for (int l = 0; l < kB; l++) {
+                const float ar = a.r[l], ai = a.i[l], br = b.r[l], bi = b.i[l];
+                a.r[l] = ar + br; a.i[l] = ai + bi; b.r[l] = ar - br; b.i[l] = ai - bi;
+            }
+        };
+        auto mj = [](Lanes& a) {   // times -j (forward) or +j
+            for (int l = 0; l < kB; l++) { const float ar = a.r[l]; a.r[l] = sg * a.i[l]; a.i[l] = -sg * ar; }
+        };
+        auto w8 = [](Lanes& a) {   // times exp(-+ j pi / 4)
+            for (int l = 0; l < kB; l++) { const float ar = a.r[l], ai = a.i[l]; a.r[l] = q * (ar + sg * ai); a.i[l] = q * (ai - sg * ar); }
+        };
+        if constexpr (Dit) {
+            for (int m = 0; m < R; m += 2) bf(v[m], v[m + 1]);
+            for (int m = 0; m < R; m += 4) { mj(v[m + 3]); bf(v[m], v[m + 2]); bf(v[m + 1], v[m + 3]); }
+            if constexpr (R == 8) { w8(v[5]); mj(v[6]); w8(v[7]); mj(v[7]); for (int m = 0; m < 4; m++) bf(v[m], v[m + 4]); }
+        } else {
+            if constexpr (R == 8) { for (int m = 0; m < 4; m++) bf(v[m], v[m + 4]); w8(v[5]); mj(v[6]); w8(v[7]); mj(v[7]); }
+            for (int m = 0; m < R; m += 4) { bf(v[m], v[m + 2]); bf(v[m + 1], v[m + 3]); mj(v[m + 3]); }
+            for (int m = 0; m < R; m += 2) bf(v[m], v[m + 1]);
+        }
+        for (int m = 0; m < R; m++)
+            for (int l = 0; l < nb; l++) { y[2 * (R * l + m)] = v[m].r[l]; y[2 * (R * l + m) + 1] = v[m].i[l]; }
+    }
+}
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define KAALM_NOINLINE __declspec(noinline)
+#else
+#define KAALM_NOINLINE __attribute__((noinline))
+#endif
+
+// The butterflies of a radix-4 pass over four legs of h samples (two radix-2 stages with 3 complex multiplies). The legs and tables are
+// restrict parameters of their own function: only then does the compiler know they do not overlap, and vectorises the loop (inlined, that is lost again).
+template <bool Inv, bool Dit>
+KAALM_NOINLINE void legs4(float* __restrict x0, float* __restrict x1, float* __restrict x2, float* __restrict x3, const float* __restrict w1r,
+           const float* __restrict w1i, const float* __restrict w2r, const float* __restrict w2i, const float* __restrict w3r,
+           const float* __restrict w3i, size_t h) {
+    constexpr float sg = Inv ? -1.f : 1.f;
+    for (size_t k = 0; k < h; k++) {
+        const float ar = w2r[k], ai = sg * w2i[k], br = w1r[k], bi = sg * w1i[k], cr = w3r[k], ci = sg * w3i[k];
+        const float a0r = x0[2 * k], a0i = x0[2 * k + 1], a1r = x1[2 * k], a1i = x1[2 * k + 1];
+        const float a2r = x2[2 * k], a2i = x2[2 * k + 1], a3r = x3[2 * k], a3i = x3[2 * k + 1];
+        if constexpr (Dit) {
+            const float p1r = a1r * ar - a1i * ai, p1i = a1r * ai + a1i * ar;
+            const float p2r = a2r * br - a2i * bi, p2i = a2r * bi + a2i * br;
+            const float p3r = a3r * cr - a3i * ci, p3i = a3r * ci + a3i * cr;
+            const float b0r = a0r + p1r, b0i = a0i + p1i, b1r = a0r - p1r, b1i = a0i - p1i;
+            const float u2r = p2r + p3r, u2i = p2i + p3i, u3r = sg * (p2i - p3i), u3i = sg * (p3r - p2r);   // u3 = -+j (p2 - p3)
+            x0[2 * k] = b0r + u2r; x0[2 * k + 1] = b0i + u2i; x1[2 * k] = b1r + u3r; x1[2 * k + 1] = b1i + u3i;
+            x2[2 * k] = b0r - u2r; x2[2 * k + 1] = b0i - u2i; x3[2 * k] = b1r - u3r; x3[2 * k + 1] = b1i - u3i;
+        } else {
+            const float b0r = a0r + a2r, b0i = a0i + a2i, d2r = a0r - a2r, d2i = a0i - a2i;
+            const float b1r = a1r + a3r, b1i = a1i + a3i, d3r = sg * (a1i - a3i), d3i = sg * (a3r - a1r);   // d3 = -+j (a1 - a3)
+            const float e1r = b0r - b1r, e1i = b0i - b1i, e2r = d2r + d3r, e2i = d2i + d3i, e3r = d2r - d3r, e3i = d2i - d3i;
+            x0[2 * k] = b0r + b1r; x0[2 * k + 1] = b0i + b1i;
+            x1[2 * k] = e1r * ar - e1i * ai; x1[2 * k + 1] = e1r * ai + e1i * ar;
+            x2[2 * k] = e2r * br - e2i * bi; x2[2 * k + 1] = e2r * bi + e2i * br;
+            x3[2 * k] = e3r * cr - e3i * ci; x3[2 * k + 1] = e3r * ci + e3i * cr;
+        }
+    }
+}
+
+template <bool Inv, bool Dit>
+void pass4(float* x, size_t n, size_t h, const FftPlan& p) {
+    for (size_t i = 0; i < n; i += 4 * h) {
+        float* y = x + 2 * i;
+        legs4<Inv, Dit>(y, y + 2 * h, y + 4 * h, y + 6 * h, p.table(0, h), p.table(1, h), p.table(2, h), p.table(3, h),
+                        p.table(4, h), p.table(5, h), h);
+    }
+}
+
+// The small passes run block by block, each block (at most 32 KB) staying in the first-level cache through all of them.
+size_t cacheBlock(size_t n) { while (n > 4096) n >>= 2; return n; }
+
+// ditBr: bit-reversed input -> natural output; difBr: natural input -> bit-reversed output. A forward difBr then an inverse ditBr
+// needs no reordering at all. Neither scales.
+template <bool Inv>
+void ditBr(std::vector<cf>& a) {
+    const size_t n = a.size();
+    const FftPlan& p = fftPlan(n);
+    float* x = reinterpret_cast<float*>(a.data());
+    if (n == 2) { const cf u = a[0], v = a[1]; a[0] = u + v; a[1] = u - v; return; }
+    const size_t B = cacheBlock(n);
+    for (size_t i = 0; i < n; i += B) {
+        if (p.lg & 1) shortPass<8, Inv, true>(x + 2 * i, B); else shortPass<4, Inv, true>(x + 2 * i, B);
+        for (size_t h = (p.lg & 1) ? 8 : 4; h < B; h <<= 2) pass4<Inv, true>(x + 2 * i, B, h, p);
+    }
+    for (size_t h = B; h < n; h <<= 2) pass4<Inv, true>(x, n, h, p);
+}
+
+void difBr(std::vector<cf>& a) {   // forward, n >= 4
+    const size_t n = a.size(), h0 = (fftPlan(n).lg & 1) ? 8 : 4;
+    const FftPlan& p = fftPlan(n);
+    float* x = reinterpret_cast<float*>(a.data());
+    const size_t B = cacheBlock(n);
+    for (size_t h = n / 4; h >= B; h >>= 2) pass4<false, false>(x, n, h, p);
+    for (size_t i = 0; i < n; i += B) {
+        for (size_t h = B / 4; h >= h0; h >>= 2) pass4<false, false>(x + 2 * i, B, h, p);
+        if (h0 == 8) shortPass<8, false, false>(x + 2 * i, B); else shortPass<4, false, false>(x + 2 * i, B);
+    }
+}
+
+// The modulator's transforms: spectra stay in bit-reversed order (bin b at index rev[b]), time samples in natural order.
+void toTimeBr(std::vector<cf>& a) { ditBr<true>(a); }
+void toFreqBr(std::vector<cf>& a) { difBr(a); }
+
+// Largest |b + mu d|^2 for four steps mu, kept in lanes so it vectorises (a maximum does not depend on the order).
+void stepPeaks(const std::vector<cf>& body, const std::vector<cf>& dx, const float (&mus)[4], float (&pk)[4]) {
+    constexpr size_t L = 8;
+    const float *b = reinterpret_cast<const float*>(body.data()), *d = reinterpret_cast<const float*>(dx.data());
+    float m[4][L] = {};
+    for (size_t n = 0; n + L <= body.size(); n += L)
+        for (int s = 0; s < 4; s++)
+            for (size_t l = 0; l < L; l++) {
+                const float re = b[2 * (n + l)] + mus[s] * d[2 * (n + l)], im = b[2 * (n + l) + 1] + mus[s] * d[2 * (n + l) + 1];
+                const float q = re * re + im * im;
+                m[s][l] = m[s][l] < q ? q : m[s][l];
+            }
+    for (int s = 0; s < 4; s++) pk[s] = *std::max_element(m[s], m[s] + L);
 }
 
 }  // namespace
@@ -39,24 +200,10 @@ void fft(std::vector<cf>& a, bool inverse) {
     const size_t n = a.size();
     if (n < 2) return;
     if (n & (n - 1)) throw std::invalid_argument("kaalm::fft: size must be a power of two");
-    for (size_t i = 1, j = 0; i < n; i++) {   // bit reversal
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    const std::vector<cf>& w = twiddles(n);
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const size_t half = len / 2, step = n / len;
-        for (size_t i = 0; i < n; i += len)
-            for (size_t k = 0; k < half; k++) {
-                cf t = w[k * step];
-                if (inverse) t = std::conj(t);
-                const cf u = a[i + k], v = a[i + k + half] * t;
-                a[i + k] = u + v;
-                a[i + k + half] = u - v;
-            }
-    }
+    const FftPlan& p = fftPlan(n);
+    for (size_t i = 0; i < n; i++)
+        if (i < p.rev[i]) std::swap(a[i], a[p.rev[i]]);
+    if (inverse) ditBr<true>(a); else ditBr<false>(a);   // the inverse uses the conjugate twiddles
 }
 
 std::vector<cf> analyticSignal(const float* x, size_t n) {
@@ -226,37 +373,137 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     for (size_t j = 0; j < cells.size(); j++) X[cells[j].sym + 1][cells[j].car] = qamMap(&bits[j * bps], bps);
 
     const float scale = c.outRms / std::sqrt(0.5f * (float)K);
+    const int fb = L_.firstBin(), W = c.wolaLen;
     std::vector<float> out((size_t)(c.nSymbols + 1) * P);
-    std::vector<cf> body(N);
+    std::vector<float> carry((size_t)std::max(0, c.wolaHead));
+    // spectra are kept in bit-reversed order: carrier k sits at index br[k]; inBand marks the indices of the band's used bins
+    const std::vector<uint32_t>& rev = fftPlan((size_t)N).rev;
+    std::vector<uint32_t> br((size_t)K);
+    for (int k = 0; k < K; k++) br[(size_t)k] = rev[(size_t)(fb + k)];
+    std::vector<uint8_t> inBand((size_t)N, 0);
+    for (int k = 0; k < K; k++) if (!L_.isEmpty(k)) inBand[br[(size_t)k]] = 1;
+    // outer constellation points (an axis value at the edge of the QAM grid), for the extension
+    const int mh = bps / 2;
+    const float amax = (float)((1 << mh) - 1) * qamNorm(mh) - 1e-4f;
+    std::vector<std::vector<uint8_t>> outer;
+    if (c.aceIterations > 0) {
+        outer.assign(c.nSymbols + 1, std::vector<uint8_t>(K, 0));
+        for (const auto& cl : cells)
+            outer[cl.sym + 1][cl.car] = (uint8_t)((std::fabs(X[cl.sym + 1][cl.car].real()) > amax ? 1 : 0) | (std::fabs(X[cl.sym + 1][cl.car].imag()) > amax ? 2 : 0));
+    }
     if (gain)
         for (int t = 0; t <= c.nSymbols; t++)
             for (int k = 0; k < K; k++) X[t][k] *= gain(t, k);
-    for (int t = 0; t <= c.nSymbols; t++) {
-        std::fill(body.begin(), body.end(), cf(0, 0));
-        for (int k = 0; k < K; k++) body[L_.firstBin() + k] = X[t][k];
-        fft(body, true);   // z[n] = sum X_k exp(+j 2 pi bin n / N)
+    double dataPow = 0;   // mean sum |X|^2 of a data symbol (the body's mean power times N)
+    for (int t = 1; t <= c.nSymbols; t++) for (int k = 0; k < K; k++) dataPow += std::norm(X[t][k]);
+    dataPow /= std::max(1, c.nSymbols);
+    std::vector<cf> body, C, dx, d;
+    auto shape = [&](int t) {   // symbol t with its peaks lowered, into body
+        body.assign((size_t)N, cf(0, 0));
+        for (int k = 0; k < K; k++) body[br[k]] = X[t][k];
+        toTimeBr(body);   // z[n] = sum X_k exp(+j 2 pi bin n / N)
+        if (c.aceIterations > 0 && t > 0) {
+            // active constellation extension: the clipped-off part, projected on the allowed moves (outer points, outward), step chosen by the peak
+            C.resize(N); dx.resize(N); d.resize(K);
+            std::vector<cf> Xc(X[t]);
+            const float A = (float)std::sqrt(dataPow) * std::pow(10.f, c.aceDb / 20.f), A2 = A * A;
+            for (int it = 0; it < c.aceIterations; it++) {
+                bool over = false;
+                for (int n = 0; n < N; n++) {
+                    const float q = std::norm(body[n]);
+                    if (q > A2) { C[n] = body[n] * (A / std::sqrt(q) - 1.f); over = true; } else C[n] = cf(0, 0);
+                }
+                if (!over) break;   // every peak is under the target: nothing more to move
+                toFreqBr(C);
+                std::fill(dx.begin(), dx.end(), cf(0, 0));
+                bool any = false;
+                for (int k = 0; k < K; k++) {
+                    d[k] = cf(0, 0);
+                    if (!outer[t][k]) continue;
+                    const cf v = C[br[k]] / (float)N, x0 = X[t][k];
+                    d[k] = cf((outer[t][k] & 1) && v.real() * x0.real() > 0 ? v.real() : 0.f, (outer[t][k] & 2) && v.imag() * x0.imag() > 0 ? v.imag() : 0.f);
+                    dx[br[k]] = d[k];
+                    any = any || d[k] != cf(0, 0);
+                }
+                if (!any) break;    // no allowed move left: later passes would repeat this one
+                toTimeBr(dx);
+                float pk[4];
+                const float mus[4] = {0.5f, 1.f, 2.f, 4.f};
+                stepPeaks(body, dx, mus, pk);
+                float best = 0, bestPk = 1e30f;
+                for (int m = 0; m < 4; m++) if (pk[m] < bestPk) { bestPk = pk[m]; best = mus[m]; }
+                // the new symbol is body + best dx, plus the transform of what the cap took back (usually nothing)
+                for (int n = 0; n < N; n++) body[n] += best * dx[n];
+                bool capped = false;
+                std::fill(C.begin(), C.end(), cf(0, 0));
+                for (int k = 0; k < K; k++) {
+                    if (!outer[t][k]) continue;
+                    const cf want = Xc[k] + best * d[k];
+                    cf nx = want;
+                    const cf x0 = X[t][k];
+                    if (std::fabs(nx.real()) > c.aceCap * std::fabs(x0.real())) nx.real(std::copysign(c.aceCap * std::fabs(x0.real()), x0.real()));
+                    if (std::fabs(nx.imag()) > c.aceCap * std::fabs(x0.imag())) nx.imag(std::copysign(c.aceCap * std::fabs(x0.imag()), x0.imag()));
+                    Xc[k] = nx;
+                    if (nx != want) { C[br[k]] = nx - want; capped = true; }
+                }
+                if (capped) {
+                    toTimeBr(C);
+                    for (int n = 0; n < N; n++) body[n] += C[n];
+                }
+            }
+        }
         if (c.clipRatioDb > 0) {
             for (int it = 0; it < c.clipIterations; it++) {
                 double e = 0;
                 for (const cf& v : body) e += std::norm(v);
                 // the boosted preamble is clipped harder, so its peaks stay near those of the data
                 const float ratioDb = t == 0 && c.preambleBoost > 1.f ? c.clipRatioDb - 2.f : c.clipRatioDb;
-                const float amp = (float)std::sqrt(e / N) * std::pow(10.f, ratioDb / 20.f);
+                const float amp = t == 0 && c.preambleAbsClip ? (float)std::sqrt(dataPow) * std::pow(10.f, c.clipRatioDb / 20.f)
+                                                              : (float)std::sqrt(e / N) * std::pow(10.f, ratioDb / 20.f);
+                const float amp2 = amp * amp;
+                bool clipped = false;
                 for (cf& v : body) {
-                    const float m = std::abs(v);
-                    if (m > amp) v *= amp / m;
+                    const float q = std::norm(v);
+                    if (q > amp2) { v *= amp / std::sqrt(q); clipped = true; }
                 }
-                fft(body, false);
-                for (int b = 0; b < N; b++)
-                    if (b < L_.firstBin() || b >= L_.firstBin() + K || L_.isEmpty(b - L_.firstBin())) body[b] = cf(0, 0); else body[b] /= (float)N;
-                fft(body, true);
+                if (!clipped) break;   // nothing over the level: the in-band filter would give the same symbol back
+                toFreqBr(body);
+                const float invN = 1.f / (float)N;
+                for (int b = 0; b < N; b++) body[b] = inBand[b] ? body[b] * invN : cf(0, 0);
+                toTimeBr(body);
             }
         }
+    };
+    for (int t = 0; t <= c.nSymbols; t++) {
+        shape(t);
         float* o = &out[(size_t)t * P];
         for (int i = 0; i < c.cpLen; i++) o[i] = body[N - c.cpLen + i].real() * scale;
         for (int i = 0; i < N; i++) o[c.cpLen + i] = body[i].real() * scale;
-        for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
-        for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
+        if (W > 0) {
+            // cross-fade over [-W, Wh) around each data symbol's start: the symbol's prefix extended back by W samples fades in on top of the
+            // previous symbol, whose fade out continues cyclically (carry) over the first Wh samples of this one
+            const int Wh = c.wolaHead, Wx = W + Wh;
+            if (t == 0) for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
+            else
+                for (int i = 0; i < Wx; i++) {
+                    const int j = i - W;
+                    const float g = taperGain((i + 0.5f) / (float)Wx);
+                    if (j < 0) o[j] += body[N - c.cpLen + j].real() * scale * g;
+                    else o[j] = o[j] * g + carry[j];
+                }
+            if (t < c.nSymbols) {
+                for (int i = 0; i < Wx; i++) {
+                    const int j = P - W + i;
+                    const float g = taperGain((Wx - i - 0.5f) / (float)Wx);
+                    if (j < P) o[j] *= g; else carry[j - P] = body[j - P].real() * scale * g;   // sample P + m of this symbol is body[m]
+                }
+            } else {   // the frame's last symbol fades out inside its own tail
+                for (int i = 0; i < W; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)W);
+            }
+        } else {
+            for (int i = 0; i < c.taperHead; i++) o[i] *= taperGain((i + 0.5f) / (float)c.taperHead);
+            for (int i = 0; i < c.taperTail; i++) o[P - 1 - i] *= taperGain((i + 0.5f) / (float)c.taperTail);
+        }
     }
     return out;
 }

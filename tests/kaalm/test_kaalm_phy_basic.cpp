@@ -12,6 +12,26 @@ using namespace dect2::kaalm;
 static int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); g_fail++; } } while (0)
 
+// every size and both directions against a double-precision transform of a few tones: single bins in, the exact complex exponential out
+static void testFftExact() {
+    for (int lg = 1; lg <= 16; lg++)
+        for (int inv = 0; inv < 2; inv++) {
+            const size_t n = (size_t)1 << lg;
+            const size_t bin[3] = {1 % n, (n / 3 + 1) % n, n - 1};
+            const cf amp[3] = {cf(1.f, 0.5f), cf(-0.25f, 2.f), cf(0.75f, -1.f)};
+            std::vector<cf> a(n, cf(0, 0));
+            for (int t = 0; t < 3; t++) a[bin[t]] += amp[t];
+            fft(a, inv != 0);
+            double err = 0;
+            for (size_t i = 0; i < n; i++) {
+                std::complex<double> want(0, 0);
+                for (int t = 0; t < 3; t++) want += std::complex<double>(amp[t]) * std::polar(1.0, (inv ? 2 : -2) * 3.14159265358979323846 * (double)((bin[t] * i) % n) / (double)n);
+                err = std::max(err, std::abs(std::complex<double>(a[i]) - want));
+            }
+            CHECK(err < 3e-6, "fft of %zu, inverse %d: error %g", n, inv, err);
+        }
+}
+
 static void testFftQam() {
     std::vector<cf> a(64);
     for (int i = 0; i < 64; i++) a[i] = cf(std::sin(i * 0.37f), std::cos(i * 1.1f));
@@ -123,6 +143,7 @@ static void testOfdmNoiseless() {
 }
 
 int main() {
+    testFftExact();
     testFftQam();
     testLdpc();
     testOfdmNoiseless();

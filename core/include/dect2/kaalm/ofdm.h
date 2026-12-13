@@ -53,6 +53,17 @@ struct OfdmConfig {
     // are continuous (a rectangular join is a step of the size of the signal, which spreads over the whole band next to the channel).
     // Both stay inside what the receiver never reads: its FFT window starts cpLen / 4 into the symbol and ends before the last cpLen * 3 / 4.
     int taperHead = 0, taperTail = 0;
+    // Overlapped symbol joins (0 = off): each data symbol fades in over wolaLen samples of its prefix extended further back, added on top of the
+    // previous symbol's last wolaLen samples while that one fades out, so every join is a smooth cross-fade instead of a dip (keep wolaLen
+    // <= cpLen * 3 / 4); the frame's preamble keeps taperHead and its last symbol fades out over wolaLen.
+    int wolaLen = 0;
+    int wolaHead = 0;   // and the cross-fade goes on wolaHead samples into the symbol's own prefix (keep it <= cpLen / 4, like taperHead)
+    // Active constellation extension before the clip (0 = off): the outer points of the data cells move outward only, away from the decision
+    // borders, where it lowers the peaks; pilots and the preamble keep their values. aceDb: target peak above the data RMS, aceCap: the
+    // farthest an outer point moves, in times its own axis value.
+    int aceIterations = 0;
+    float aceDb = 4.f, aceCap = 2.f;
+    bool preambleAbsClip = false;   // clip the preamble at the data symbols' absolute level (not 2 dB under its own RMS ratio)
     float outRms = 0.2f;        // RMS of the transmitted audio
     double maxCfoHz = 5000;     // receiver carrier offset search range (tuner clock errors reach kHz at VHF: 30 ppm at 150 MHz is 4.5 kHz)
     // How KAAL is told apart on a waterfall (both ends must agree):
