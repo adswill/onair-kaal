@@ -106,7 +106,7 @@ public:
         std::sort(widths_.begin(), widths_.end());
         widest_ = widths_.back();
         frame_ = p.superframeSeconds();
-        wideFor_ = std::max(kTrySeconds, 2 * frame_ + 0.4);   // to the end of the first whole superframe, wherever the receiver came in
+        wideFor_ = std::max(kTrySeconds, 2 * frame_ + 0.8);   // to the end of the first whole superframe, wherever the receiver came in
         lostAfter_ = std::max(kTrySeconds, 1.5 * frame_);
         reset();
     }
@@ -166,6 +166,29 @@ private:
     size_t next_ = 0;
     double widest_ = 0, centre_ = 0, half_ = 0, since_ = 0, lostAfter_ = 3, wideFor_ = 3, frame_ = 1.36, sinceLock_ = 1e9;
     uint64_t relocks_ = 0;
+};
+
+// What the receiver says of a signal it cannot decode, kept for the window: the receiver itself forgets it after three frames.
+class FormatWatch {
+public:
+    bool newer() const { return newer_; }
+    int neededRate() const { return tooWide_; }   // this radio is too slow for the station, which needs this rate (0: none)
+    void clear() { newer_ = false; tooWide_ = 0; }   // a lock, a reset, another station
+    // wide: the channel filter passes everything; through a narrow one a part of another signal can look like an unknown format. Returns the rate to open the
+    // receiver at, 0: as it is.
+    int tick(bool newerFormat, int needsSampleRate, bool wide, bool decoded, double inputRate) {
+        if (decoded) { clear(); return 0; }
+        if (!wide) return 0;
+        if (newerFormat) newer_ = true;
+        if (needsSampleRate <= 0) return 0;
+        if (inputRate >= needsSampleRate * 0.999) return needsSampleRate;
+        tooWide_ = needsSampleRate;
+        return 0;
+    }
+
+private:
+    bool newer_ = false;
+    int tooWide_ = 0;
 };
 
 }  // namespace kaalapp
