@@ -43,6 +43,8 @@ public:
     Generator();
     // family: the code family to send (profile.h). Receivers older than the strong family do not lock on it. Throws std::invalid_argument when the profile has no such code.
     void setProfile(ProfileId id, CodeFamily family = CodeFamily::First);
+    // The strong family at a protection level (profileWithLevel).
+    void setProfile(ProfileId id, ProtectionLevel level);
     const BroadcastProfile& profile() const { return p_; }
     // Slot i of the profile (throws std::out_of_range otherwise).
     void setSlot(int i, const SlotInput& in);
@@ -100,6 +102,7 @@ private:
     struct SlotState;
     std::vector<std::shared_ptr<SlotState>> st_;
     void prepare();
+    void useProfile(const BroadcastProfile& p);
 };
 
 }  // namespace dect2::kaalm

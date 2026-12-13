@@ -5,6 +5,7 @@
 #include <string>
 #include "dect2/kaalm/ofdm.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <map>
 #include <numeric>
@@ -299,6 +300,8 @@ OfdmConfig ofdmPreset(double bandwidthHz, int bitsPerCell, int nSymbols) {
     return c;
 }
 
+int coreSign(int pair) { return hash32(0x4b414143u, (uint32_t)pair, 5u) & 1 ? -1 : 1; }   // "KAAC"
+
 OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     if (c_.bitsPerCell != 2 && c_.bitsPerCell != 4 && c_.bitsPerCell != 6) throw std::invalid_argument("bitsPerCell");
     if (c_.pilotDy < 1 || c_.pilotDx % c_.pilotDy) throw std::invalid_argument("pilot grid");
@@ -306,6 +309,12 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     firstBin_ = (int)std::lround((c_.centerHz - 0.5 * c_.numCarriers * df) / df);
     if (firstBin_ < 1 || firstBin_ + c_.numCarriers >= c_.fftSize / 2) throw std::invalid_argument("band outside 0..fs/2");
     const int K = c_.numCarriers;
+    if (c_.preambleWord >= 0) {
+        if (c_.preambleWord >= kCoreWords || K < kCoreCarriers || c_.stripes) throw std::invalid_argument("preamble word");
+        core_.assign((size_t)kCoreCarriers, 1);
+        for (int j = 0; j + 1 < kCoreCarriers; j++)
+            core_[(size_t)j + 1] = (int8_t)(core_[(size_t)j] * coreSign(j) * (std::popcount((unsigned)(c_.preambleWord & (j % kCoreWords))) & 1 ? -1 : 1));
+    }
     contMask_.assign(K, 0);
     contMask_[0] = contMask_[K - 1] = 1;
     if (c_.contSpacing > 0)
@@ -366,6 +375,7 @@ cf OfdmLayout::pilotValue(int s, int k) const {
 
 cf OfdmLayout::preambleValue(int k) const {
     if (isEmpty(k)) return cf(0.f, 0.f);
+    if (!core_.empty() && k >= coreCarrier() && k < coreCarrier() + kCoreCarriers) return cf(core_[(size_t)(k - coreCarrier())] * c_.preambleBoost, 0.f);
     return cf((hash32(c_.seed ^ 2u, (uint32_t)k, 3u) & 1) ? -c_.preambleBoost : c_.preambleBoost, 0.f);
 }
 

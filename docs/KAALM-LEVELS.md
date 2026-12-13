@@ -1,6 +1,7 @@
 # Five protection levels for the strong code family
 
-Status: design, with the 16 kbit/s modes measured on the bench. The sender and the receiver do not know the new levels yet.
+Status: the sender sends all five levels of 16 kbit/s, one station (`Generator::setProfile(id, level)`, `profileWithLevel`, `protectionLevels`).
+`KaalmReceiver` does not look for the three new ones yet: only a demodulator that is told the level decodes them.
 
 ## 16 kbit/s
 
@@ -45,10 +46,20 @@ at ExtraWeak, 100 superframes each, rank 4.5 or more counts as a sure match:
 | 175 | 100, 100 | 100, 100 | 96, 96 |
 | 837 | 100, 100 | 100, 100 | 98, 100 |
 
-Proposal (not built): the new levels share one preamble core of about 97 to 177 carriers around the channel centre. The signs of its
-adjacent-carrier products are a fixed sequence times one of 16 Walsh words. One correlation, kept as 16 partial sums, then gives all
-16 words for a few additions more. Words: three new levels, the rest reserved for later levels and format versions; a reserved word found
-surely means "please update". Strong and Weak keep the seed they have.
+As sent: the new levels share one preamble core of 177 carriers around the channel centre. The signs of its 176 adjacent-carrier
+products are a fixed sequence times one of 16 Walsh words; every chip of a word comes 11 times, spread over the core. One correlation, kept as
+16 partial sums, then gives all 16 words for a few additions more. Words: 1 ExtraStrong, 2 Medium, 3 ExtraWeak, the others reserved for later
+levels and format versions; a reserved word found surely is to mean "please update". Strong and Weak keep the seed they have.
+
+Plan for the receiver (not built, not measured):
+- Centres: every level starts at the same lower edge (305 Hz) in real audio, so a narrow signal stays low in a sound card or SSB path.
+  The receiver searches +-5 kHz around each level's own nominal place: in real audio the common lower edge, in baseband the common centre.
+  Only the table of places differs between the two inputs.
+- Baseband: the shift up must leave room for 837 carriers (centre at bin 432, not that of the narrow first family row), or the
+  widest level's lower edge falls below DC.
+- Strong and Weak have the same preamble signs from their lower edge up, so the first 203 carriers of Weak look like Strong, and on a Strong
+  signal both give nearly the same rank. Weak may win only when its carriers 203 to 454 match by themselves too.
+- A core match of a known word is to be checked again on the level's full width, at the place and offset found.
 
 To settle while building:
 - Levels of a rate must share one centre. In baseband (the app) they do. As real 48 kHz audio the centre of 837 carriers is at least
