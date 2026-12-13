@@ -4,10 +4,13 @@
 // Every protection level of every rate that has them, through the receiver of the app (KaalmRx: resampler, channel filter, engine) from 250 kHz IQ: alone, with
 // an equal neighbour and with one 10 dB stronger, their edges 200 Hz apart. ARG "only=TEXT" runs the cases whose name holds TEXT.
 #include "shard.h"
+#include "auto_rx.h"
 #include "kaalm_rx.h"
 #include "kaalm_rx_channel.h"
+#include "width_detect.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/generator.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -83,6 +86,40 @@ static void filterTest() {   // a tone inside both bands goes through a change o
     CHECK(worst < 0.005, "the band change left a step of %.4f", worst);
 }
 
+// Which receivers the detector asks for by width. A measured width is a few hundred Hz off.
+static void matchTest() {
+    const bool all[kaalapp::kClasses] = {true, true, true, true, true, true};
+    auto place = [](const std::vector<ProfileId>& v, ProfileId id) { for (size_t i = 0; i < v.size(); i++) if (v[i] == id) return (int)i; return -1; };
+    for (double err : {-500.0, -250.0, 0.0, 250.0, 500.0}) {
+        for (ProfileId id : profileList(1)) {
+            if (profileById(id).variant != SignalVariant::Strong) continue;
+            for (const LevelInfo& l : protectionLevels(id)) {
+                const int at = place(kaalapp::WidthDetector::match(l.widthHz + err, all, 8), id);
+                CHECK(at >= 0, "%d kbit/s %s, width %+.0f Hz: no receiver", profileById(id).netKbps, l.name, err);
+            }
+        }
+        // what was asked for before the levels, by a profile's own width alone, still comes first and in the same order; at most one receiver per rate on top
+        for (int n = 1; n <= kMaxVariantStations; n++)
+            for (ProfileId id : profileList(n)) {
+                const double w = profileById(id).widthHz() + err;
+                if (!profileById(id).available || w <= 0) continue;
+                std::vector<std::pair<double, ProfileId>> near;
+                for (int k = 1; k <= kMaxVariantStations; k++)
+                    for (ProfileId o : profileList(k)) {
+                        const BroadcastProfile& p = profileById(o);
+                        const double d = std::fabs(p.widthHz() - w);
+                        if (p.available && d <= std::max(1500.0, 0.10 * p.widthHz())) near.push_back({d, o});
+                    }
+                std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+                const auto got = kaalapp::WidthDetector::match(w, all, 8);
+                const size_t old = std::min<size_t>(8, near.size());
+                CHECK(got.size() >= old && got.size() <= old + 5, "%s, width %+.0f Hz: %zu receivers, %zu before", profileById(id).name, err, got.size(), old);
+                for (size_t i = 0; i < old && i < got.size(); i++)
+                    CHECK(std::fabs(std::fabs(profileById(got[i]).widthHz() - w) - near[i].first) < 1e-6, "%s, width %+.0f Hz: place %zu changed", profileById(id).name, err, i);
+            }
+    }
+}
+
 static const LevelInfo& levelOf(const std::vector<LevelInfo>& l, ProtectionLevel p) { for (const auto& i : l) if (i.level == p) return i; return l.front(); }
 static void addNoise(std::vector<cf32>& q, double cnDb, double widthHz) {
     std::mt19937 rng(7);
@@ -113,6 +150,27 @@ static void changeTest(ProfileId id) {
     for (double a : at) CHECK(a >= 0 && a <= 13, "a level not received within 13 s of the change");
 }
 
+// The automatic receiver, told nothing: each level 4 dB above what it needs.
+static void autoTest(ProfileId id, const LevelInfo& l) {
+    std::vector<cf32> q = station(id, l.level, 22, 40, "Mine");
+    addNoise(q, l.neededCnDb + 4, l.widthHz);
+    kaalapp::AutoReceiver rx;
+    rx.setSilent(true);
+    rx.configure(kRate);
+    double first = -1;
+    float width = 0;
+    for (size_t p = 0; p < q.size() && first < 0; p += 16384) {
+        rx.feed(q.data() + p, std::min<size_t>(16384, q.size() - p));
+        const auto v = rx.viewShared();
+        if (v->kind == kaalapp::AutoKind::Music && v->stationName == "Mine") { first = (double)p / kRate; width = (float)v->bandwidthHz; }
+    }
+    const kaalapp::AutoView v = rx.view();
+    printf("automatic, %d %s: first %.1f s, width %.0f, detector %.0f, %d receivers\n", profileById(id).netKbps, l.name, first, width, v.detectedWidthHz, rx.variantReceivers());
+    fflush(stdout);
+    CHECK(first >= 0 && first <= 16, "automatic, %d kbit/s %s: after %.1f s", profileById(id).netKbps, l.name, first);
+    CHECK(first < 0 || std::fabs(width - l.widthHz) < 1, "automatic, %d kbit/s %s: width %.0f", profileById(id).netKbps, l.name, width);
+}
+
 // Alone, but 4 kHz off: taken as fast as before, there is nothing at the tuned centre to look for.
 static void asideTest(ProfileId id) {
     const auto list = protectionLevels(id);
@@ -130,7 +188,7 @@ int main(int argc, char** argv) {
     Shard shard(argc, argv);
     std::string only;
     for (int i = 1; i < argc; i++) if (!std::strncmp(argv[i], "only=", 5)) only = argv[i] + 5;
-    if (shard.index == 0) filterTest();
+    if (shard.index == 0) { filterTest(); matchTest(); }
     int levels = 0;
     for (int rate : {4, 8, 16})
         for (ProfileId id : profileList(1)) {
@@ -139,6 +197,7 @@ int main(int argc, char** argv) {
             if (shard.mine() && only.empty()) { changeTest(id); asideTest(id); }
             for (const LevelInfo& l : list) {
                 levels++;
+                if (shard.mine() && (only.empty() || only == "auto")) autoTest(id, l);
                 for (int kind = 0; kind < 3; kind++) {
                     const bool run = shard.mine();
                     const std::string name = std::to_string(rate) + " " + l.name + (kind == 0 ? ", alone" : kind == 1 ? ", equal neighbour" : ", neighbour +10 dB");

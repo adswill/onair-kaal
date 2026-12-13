@@ -106,6 +106,7 @@ public:
         std::sort(widths_.begin(), widths_.end());
         widest_ = widths_.back();
         frame_ = p.superframeSeconds();
+        wideFor_ = std::max(kTrySeconds, 2 * frame_ + 0.4);   // to the end of the first whole superframe, wherever the receiver came in
         lostAfter_ = std::max(kTrySeconds, 1.5 * frame_);
         reset();
     }
@@ -146,7 +147,10 @@ public:
             setWide();   // gone, or the sender changed to a wider level
             return true;
         }
-        if (since_ < kTrySeconds || ((synced || sinceLock_ < frame_ + 0.3) && since_ < kTrySeconds + 2 * frame_)) return false;   // a signal just found gets the time to decode
+        // Followed but cut off: the preamble of a wider level came through a narrow band. (Only a signal on the tuned centre.)
+        const double need = 0.5 * widthHz + kMarginHz;
+        if (mode_ == Mode::Try && synced && half_ < need - 1 && std::fabs(cfoHz) <= 0.5 * widthHz) { half_ = need; centre_ = cfoHz; since_ = 0; return true; }
+        if (since_ < (wide() ? wideFor_ : kTrySeconds) || ((synced || sinceLock_ < frame_ + 0.3) && since_ < (wide() ? wideFor_ : kTrySeconds) + 2 * frame_)) return false;   // a signal just found gets the time to decode
         if (next_ >= widths_.size()) { next_ = 0; setWide(); return true; }
         nextWidth();
         return true;
@@ -160,7 +164,7 @@ private:
     Mode mode_ = Mode::Wide;
     std::vector<double> widths_;
     size_t next_ = 0;
-    double widest_ = 0, centre_ = 0, half_ = 0, since_ = 0, lostAfter_ = 3, frame_ = 1.36, sinceLock_ = 1e9;
+    double widest_ = 0, centre_ = 0, half_ = 0, since_ = 0, lostAfter_ = 3, wideFor_ = 3, frame_ = 1.36, sinceLock_ = 1e9;
     uint64_t relocks_ = 0;
 };
 

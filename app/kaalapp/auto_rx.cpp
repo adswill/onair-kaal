@@ -515,6 +515,9 @@ struct AutoReceiver::Impl {
         std::vector<char> want(music.size(), 0);   // receivers a long search asks for besides the detector's candidates
         if (!frozen && searchFor > kWideAfter) {
             const double w = det.result().widthHz;
+            // One receiver finds every protection level of its rate. The weakest levels hardly stand out of the noise: the detector may see no width at all.
+            for (size_t i = 0; i < music.size(); i++)
+                if (music[i].variant && dect2::kaalm::profileById(music[i].id).variant == dect2::kaalm::SignalVariant::Strong && !dect2::kaalm::protectionLevels(music[i].id).empty()) want[i] = 1;
             if (w > 0) {
                 std::vector<std::pair<double, size_t>> nearby;
                 for (size_t i = 0; i < music.size(); i++) {
