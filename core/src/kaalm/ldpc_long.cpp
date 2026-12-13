@@ -3,7 +3,11 @@
 
 #include "dect2/kaalm/ldpc_long.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
+#include <map>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 
@@ -17,6 +21,10 @@ struct Rng {
         s ^= s << 13; s ^= s >> 7; s ^= s << 17;
         return (uint32_t)(s >> 16);
     }
+};
+struct StrongRow { int kb; uint16_t col[kStrongMaxKb]; };
+const StrongRow kStrong[] = {
+#include "ldpc_strong.inc"
 };
 }  // namespace
 
@@ -73,6 +81,61 @@ LdpcLong::LdpcLong(int infoBlocks, int Z, uint32_t seed) : Z_(Z) {
     for (int r = 0; r < mb_; r++)
         for (int c = 0; c < nb_; c++)
             if (sh[r][c] >= 0) rows_[r].push_back({c, sh[r][c]});
+}
+
+std::shared_ptr<const LdpcLong> LdpcLong::strong(int kb, int Z) {
+    static std::mutex mu;
+    static std::map<std::pair<int, int>, std::shared_ptr<const LdpcLong>> cache;
+    if (Z < 8) throw std::invalid_argument("ldpc Z");
+    const StrongRow* row = nullptr;
+    for (const StrongRow& r : kStrong) if (r.kb == kb) row = &r;
+    if (!row) throw std::invalid_argument("ldpc: no strong code of this rate");
+    std::lock_guard<std::mutex> lk(mu);
+    auto& slot = cache[{kb, Z}];
+    if (slot) return slot;
+    std::shared_ptr<LdpcLong> c(new LdpcLong());
+    c->Z_ = Z; c->kb_ = kb; c->mb_ = c->nb_ - kb;
+    const int mb = c->mb_, nb = c->nb_;
+    std::vector<std::vector<int>> sh(mb, std::vector<int>(nb, -1));
+    sh[0][kb] = 1; sh[mb / 2][kb] = 0; sh[mb - 1][kb] = 1;   // the parity part of the first family
+    for (int j = 1; j < mb; j++) { sh[j - 1][kb + j] = 0; sh[j][kb + j] = 0; }
+    // the shifts s of edge (r, c) that would close a 4-cycle (2) or a 6-cycle (1) with the edges placed so far
+    std::vector<uint8_t> bad((size_t)Z);
+    auto mark = [&](int s, uint8_t v) { uint8_t& b = bad[(size_t)(((s % Z) + Z) % Z)]; b = std::max(b, v); };
+    Rng rng(0xC0FFEEu);
+    for (int col = 0; col < kb; col++)
+        for (int r = 0; r < mb; r++) {
+            if (!((row->col[col] >> r) & 1)) continue;
+            std::fill(bad.begin(), bad.end(), (uint8_t)0);
+            for (int r2 = 0; r2 < mb; r2++) {
+                if (r2 == r || sh[r2][col] < 0) continue;
+                for (int c2 = 0; c2 < nb; c2++) {
+                    if (c2 == col || sh[r2][c2] < 0) continue;
+                    const int a = sh[r2][col] - sh[r2][c2];
+                    if (sh[r][c2] >= 0) mark(a + sh[r][c2], 2);
+                    for (int r3 = 0; r3 < mb; r3++) {
+                        if (r3 == r || r3 == r2 || sh[r3][c2] < 0) continue;
+                        for (int c3 = 0; c3 < nb; c3++)
+                            if (c3 != col && c3 != c2 && sh[r3][c3] >= 0 && sh[r][c3] >= 0) mark(a + sh[r3][c2] - sh[r3][c3] + sh[r][c3], 1);
+                    }
+                }
+            }
+            const uint8_t least = *std::min_element(bad.begin(), bad.end());
+            int s = (int)(rng.next() % (uint32_t)Z);
+            while (bad[(size_t)s] != least) s = (int)(rng.next() % (uint32_t)Z);
+            sh[r][col] = s;
+        }
+    c->rows_.resize(mb);
+    for (int r = 0; r < mb; r++)
+        for (int j = 0; j < nb; j++)
+            if (sh[r][j] >= 0) c->rows_[r].push_back({j, sh[r][j]});
+    slot = c;
+    return slot;
+}
+
+int LdpcLong::shiftAt(int row, int col) const {
+    for (const Entry& e : rows_.at((size_t)row)) if (e.col == col) return e.shift;
+    return -1;
 }
 
 int LdpcLong::fourCycles() const {
@@ -160,6 +223,79 @@ LdpcLong::Result LdpcLong::decode(const float* llr, float* post, uint8_t* hard, 
     }
     if (post) std::copy(L.begin(), L.end(), post);
     if (hard) { hardAndCheck(); std::copy(hd.begin(), hd.end(), hard); }
+    return res;
+}
+
+LdpcLong::Result LdpcLong::decodeFast(const float* llr, float* post, uint8_t* hard, int maxIter, float alpha) const {
+    const int Z = Z_, N = n();
+    size_t maxD = 0, edges = 0;
+    for (const auto& r : rows_) { maxD = std::max(maxD, r.size()); edges += r.size(); }
+    std::vector<float> L(llr, llr + N), c2v(edges * (size_t)Z, 0.f), t(maxD * (size_t)Z), m1((size_t)Z), m2((size_t)Z);
+    std::vector<uint32_t> sg((size_t)Z);
+    Result res;
+    // the sign of every check: a zero LLR counts as bit 0, like the hard decision
+    auto syndromeOk = [&]() {
+        for (const std::vector<Entry>& ents : rows_) {
+            std::fill(sg.begin(), sg.end(), 0u);
+            uint32_t* s = sg.data();
+            for (const Entry& e : ents) {
+                const float* c = L.data() + (size_t)e.col * Z;
+                const int a = Z - e.shift;   // z + shift wraps at z = a
+                for (int z = 0; z < a; z++) s[z] ^= (uint32_t)(c[z + e.shift] < 0.f);
+                for (int z = a; z < Z; z++) s[z] ^= (uint32_t)(c[z - a] < 0.f);
+            }
+            uint32_t any = 0;
+            for (int z = 0; z < Z; z++) any |= s[z];
+            if (any) return false;
+        }
+        return true;
+    };
+    if (syndromeOk()) res.converged = true;
+    for (int it = 0; it < maxIter && !res.converged; it++) {
+        res.iterations = it + 1;
+        float* cv = c2v.data();
+        for (const std::vector<Entry>& ents : rows_) {
+            const size_t D = ents.size();
+            float* lo = m1.data();
+            float* hi = m2.data();
+            uint32_t* s = sg.data();
+            for (int z = 0; z < Z; z++) { lo[z] = 1e30f; hi[z] = 1e30f; s[z] = 0; }
+            for (size_t e = 0; e < D; e++) {
+                const float* c = L.data() + (size_t)ents[e].col * Z;
+                const float* m = cv + e * (size_t)Z;
+                float* te = t.data() + e * (size_t)Z;
+                const int sh = ents[e].shift, a = Z - sh;
+                for (int z = 0; z < a; z++) te[z] = c[z + sh] - m[z];
+                for (int z = a; z < Z; z++) te[z] = c[z - a] - m[z];
+                for (int z = 0; z < Z; z++) {
+                    const float v = std::fabs(te[z]), l = lo[z], h = hi[z];
+                    const float up = v < l ? l : v;
+                    hi[z] = up < h ? up : h;
+                    lo[z] = v < l ? v : l;
+                    s[z] ^= te[z] < 0.f ? 0x80000000u : 0u;   // a float's sign bit
+                }
+            }
+            for (size_t e = 0; e < D; e++) {
+                float* c = L.data() + (size_t)ents[e].col * Z;
+                float* m = cv + e * (size_t)Z;
+                float* te = t.data() + e * (size_t)Z;
+                for (int z = 0; z < Z; z++) {
+                    const float v = te[z], l = alpha * lo[z], h = alpha * hi[z];   // both loaded: a choice of what to load is not vectorised
+                    const float mag = std::fabs(v) == lo[z] ? h : l;   // two equal smallest: hi == lo, either is right
+                    const float nv = std::bit_cast<float>(std::bit_cast<uint32_t>(mag) ^ s[z] ^ (v < 0.f ? 0x80000000u : 0u));   // no branch: a choice between mag and -mag is not vectorised
+                    m[z] = nv;
+                    te[z] = v + nv;
+                }
+                const size_t sh = (size_t)ents[e].shift, a = (size_t)Z - sh;
+                std::memcpy(c + sh, te, a * sizeof(float));
+                std::memcpy(c, te + a, sh * sizeof(float));
+            }
+            cv += D * (size_t)Z;
+        }
+        if (syndromeOk()) res.converged = true;
+    }
+    if (post) std::copy(L.begin(), L.end(), post);
+    if (hard) for (int i = 0; i < N; i++) hard[i] = L[(size_t)i] < 0.f ? 1 : 0;
     return res;
 }
 

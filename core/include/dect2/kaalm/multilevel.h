@@ -7,7 +7,7 @@
 // of an axis (0 = MSB = sign, most reliable) sits at position b (I) and bps/2 + b (Q). A level owns axisBits consecutive
 // levels from axisBitOffset; its bit stream walks the slot's cells in order and, per cell, takes the I bits of its levels
 // (ascending) and then the Q bits. Each level's information bits are cut into `codewords` blocks, LDPC encoded
-// (LdpcLong(kb, Z), seed fixed per level) and followed by zero filler up to the level's bit count.
+// (LdpcLong(kb, Z), seed fixed per level, or LdpcLong::strong(kb, Z) in the strong family) and followed by zero filler up to the level's bit count.
 //
 // Receiver use (per slot): 1) demodulate the frame with OfdmReceiver; 2) for level 0 call levelLlrFromFrame (or demapLevelSic with
 // no known bits), decodeLevel; 3) for level l > 0 either levelLlrFromFrame again (no cancellation, <1 dB worse) or re-encode the
@@ -62,7 +62,7 @@ public:
         int codewords = 0;
         bool allOk() const { return codewordsOk == codewords; }
     };
-    LevelDecode decodeLevel(int level, const std::vector<float>& levelLlr, int maxIter = 40) const;
+    LevelDecode decodeLevel(int level, const std::vector<float>& levelLlr, int maxIter = 0) const;   // 0 = the family's own limit
     // The slot's cells whose full label is certain once levels 0..levelsDone-1 are decided: the remaining bits are sliced from the
     // equalised cell and only a cell whose both axes lie within `confidence` of the constellation spacing from their point counts.
     // cells / known are sized like eqCells (other slots' cells stay unknown): the input of OfdmReceiver::demodulateFrameAided.
@@ -75,7 +75,7 @@ private:
     std::vector<LevelPlan> plan_;
     std::vector<uint32_t> cellIdx_;
     int bps_ = 2;
-    std::vector<std::shared_ptr<LdpcLong>> codes_;
+    std::vector<std::shared_ptr<const LdpcLong>> codes_;
     std::vector<std::vector<uint8_t>> white_;   // per level: whitening bits XORed onto the coded stream on its way to the cells
     uint32_t levelSeed(int level) const { return 0xC0FFEEu + (uint32_t)level; }
 };

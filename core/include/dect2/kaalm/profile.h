@@ -8,10 +8,11 @@
 // fixed, balanced pseudo-random subset of the data cells. Inside a slot the bit levels of the QAM label (level 0 = sign bit of
 // each axis, the most reliable) carry separate LDPC codeword sets ("multilevel coding"): a level covers `axisBits` consecutive
 // bit levels of both axes (2 * axisBits bits per cell) and uses `kb` of the 24 information block columns (rate kb / 24).
-// Codeword length per level is n = 24 Z with c codewords per superframe, chosen so n <= 3072 and the level bits are filled
+// Codeword length per level is n = 24 Z with c codewords per superframe, chosen so n <= 3072 (12288 in the strong code family) and the level bits are filled
 // up to fewer than 24 c bits of zero filler.
 #pragma once
 #include "dect2/kaalm/kava_codec.h"
+#include "dect2/kaalm/ldpc_long.h"
 #include "dect2/kaalm/ofdm.h"
 #include <cstddef>
 #include <cstdint>
@@ -90,6 +91,7 @@ int variantSampleRate(int carriers);
 
 struct BroadcastProfile {
     ProfileId id = ProfileId::Layered2x24;
+    CodeFamily family = CodeFamily::First;   // a flag next to the id, never part of it: a signal says which by its pilots (ofdmConfigFor)
     const char* name = "";
     int numCarriers = 800;      // K at 23.4375 Hz spacing: 800 -> 18.75 kHz, 400, 200, 96
     int slots = 2;

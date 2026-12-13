@@ -84,10 +84,11 @@ const RateSpec kRates[kNumWidthRates] = {
 };
 
 struct LevelCap { int Z = 0, codewords = 0; size_t infoBytes = 0; };
-LevelCap levelCap(size_t cells, int axisBits, int kb) {
+LevelCap levelCap(size_t cells, int axisBits, int kb, CodeFamily family) {
     LevelCap c;
     const size_t bits = cells * 2 * (size_t)axisBits;
-    c.codewords = (int)((bits + 3071) / 3072);
+    const size_t most = (size_t)maxCodewordBits(family);
+    c.codewords = (int)((bits + most - 1) / most);
     c.Z = (int)(bits / (24 * (size_t)c.codewords));
     c.infoBytes = (size_t)c.codewords * (size_t)kb * (size_t)c.Z / 8;
     return c;
@@ -120,7 +121,7 @@ double planLevels(BroadcastProfile& p) {
     p.numLevels = 1;
     for (int a = 1; a <= 3; a++)
         for (int kb = 1; kb <= 21; kb++) {   // 22 has no valid code (LdpcLong)
-            const LevelCap c = levelCap(cells, a, kb);
+            const LevelCap c = levelCap(cells, a, kb, p.family);
             if (c.infoBytes < need) continue;
             const double eta = 2.0 * a * kb / 24.0;
             const double cost = 10.0 * std::log10(std::pow(2.0, eta) - 1.0) + 0.6 * (a - 1) + (kb > 17 ? 0.4 * (kb - 17) : 0.0);
@@ -439,7 +440,8 @@ ProfileBudget computeBudget(const BroadcastProfile& p) {
             lp.kb = p.levels[l].kb;
             off += lp.axisBits;
             lp.bitsAvail = sb.cells * 2 * (size_t)lp.axisBits;
-            lp.codewords = (int)((lp.bitsAvail + 3071) / 3072);
+            const size_t most = (size_t)maxCodewordBits(p.family);
+            lp.codewords = (int)((lp.bitsAvail + most - 1) / most);
             lp.Z = (int)(lp.bitsAvail / (24 * (size_t)lp.codewords));
             lp.n = 24 * lp.Z;
             lp.k = lp.kb * lp.Z;

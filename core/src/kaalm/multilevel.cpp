@@ -69,7 +69,8 @@ MultilevelMapper::MultilevelMapper(const BroadcastProfile& p, int slot) : p_(p),
     const std::vector<uint8_t> so = slotOfCells(b.dataCells, p.slots);
     for (size_t j = 0; j < so.size(); j++) if (so[j] == slot) cellIdx_.push_back((uint32_t)j);
     for (const auto& lp : plan_) {
-        codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
+        if (p.family == CodeFamily::Strong) codes_.push_back(LdpcLong::strong(lp.kb, lp.Z));
+        else codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
         // whitening of the coded bits: an unused payload (0xFF filler, zero filler bits) would otherwise map every carrier to the same
         // constellation point, which piles the carriers up into a pulse and the clipper then destroys the symbol
         std::vector<uint8_t> w(lp.bitsAvail);
@@ -180,7 +181,9 @@ MultilevelMapper::LevelDecode MultilevelMapper::decodeLevel(int level, const std
     r.hardBits.assign(lp.bitsAvail, 0);
     std::vector<uint8_t> hard(lp.n);
     for (int c = 0; c < lp.codewords; c++) {
-        const auto res = codes_[level]->decode(llr.data() + (size_t)c * lp.n, nullptr, hard.data(), maxIter);
+        const float* in = llr.data() + (size_t)c * lp.n;
+        const auto res = p_.family == CodeFamily::Strong ? codes_[level]->decodeFast(in, nullptr, hard.data(), maxIter > 0 ? maxIter : 50)
+                                                         : codes_[level]->decode(in, nullptr, hard.data(), maxIter > 0 ? maxIter : 40);
         if (res.converged) r.codewordsOk++;
         std::copy(hard.begin(), hard.end(), r.hardBits.begin() + (size_t)c * lp.n);
         for (int i = 0; i < lp.k; i++) {
