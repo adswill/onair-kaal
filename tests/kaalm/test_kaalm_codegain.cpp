@@ -441,9 +441,23 @@ void measure() {
         }
     }
 }
+// KAALM_CG_TABLE=1: the rows of core/src/kaalm/ldpc_strong.inc, one per information block column count: for every information column the
+// block rows it has an edge in, as a bit mask (bit r = row r). Columns of degree 3 and more, at most 25 % more edges than the first family.
+void printTables() {
+    for (int kb = 8; kb <= 21; kb++) {
+        const Pattern base = Qc(kb, 24 - kb, 64, 0xC0FFEEu).pattern();
+        double t = 0;
+        const Pattern o = optimise(base, kb, 0, edgeCount(base) * 5 / 4, &t, 3);
+        printf("{%d, {", kb);
+        for (int c = 0; c < kb; c++) { unsigned m = 0; for (size_t r = 0; r < o.size(); r++) m |= (unsigned)o[r][c] << r; printf("%s0x%x", c ? ", " : "", m); }
+        printf("}},   // PEXIT threshold %.2f dB (first family %.2f), %d edges (%d)\n", t, pexitThreshold(base, 0), edgeCount(o), edgeCount(base));
+        fflush(stdout);
+    }
+}
 }  // namespace
 
 int main() {
+    if (std::getenv("KAALM_CG_TABLE")) { printTables(); return 0; }
     selfCheck();
     if (std::getenv("KAALM_CODEGAIN")) measure();
     printf(g_fail ? "FAILED (%d)\n" : "ok\n", g_fail);
