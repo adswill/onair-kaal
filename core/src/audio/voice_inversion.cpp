@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Voice inversion descrambler (voice_inversion.h). Clean-room: a carrier mixer (phase accumulator) and Butterworth / Linkwitz-Riley biquads.
+#include "dect2/common/per_thread.h"
 #include "dect2/audio/voice_inversion.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
@@ -161,7 +162,8 @@ double voiceSpeechScore(const float* x, int n, int rate, double* modulation) {
     if (modulation) *modulation = 0;
     constexpr int N = 1024;
     if (n < 2 * N || rate < 8000) return 0.0;
-    static thread_local Fft fft(N);
+    struct Fft1024 : Fft { Fft1024() : Fft(N) {} };
+    Fft& fft = perThread<Fft1024, struct SpeechScoreFft>();
     std::vector<std::complex<float>> buf(N);
     std::vector<double> psd(N / 2 + 1, 0.0), win(N);
     for (int i = 0; i < N; i++) win[(size_t)i] = 0.5 - 0.5 * std::cos(2 * kPi * i / N);

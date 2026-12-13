@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAAL-HF receiver: streaming decimation, burst start, speed, clock tracking, demodulation of all four speeds, LDPC, frames.
+#include "dect2/common/per_thread.h"
 #include "dect2/kaalhf/kaalhf.h"
 #include "dect2/kaalm/ldpc_long.h"
 #include "dect2/kaalm/ofdm.h"
@@ -695,7 +696,7 @@ struct KaalHfReceiver::Impl {
             const double a = kPi * 100.0 * dk * W;
             return std::sin(a) / a;
         };
-        thread_local std::vector<std::pair<double, int>> cand;
+        std::vector<std::pair<double, int>>& cand = perThread<std::vector<std::pair<double, int>>, struct WienerCand>();
         cand.clear();
         for (int j = std::max(0, i - TW); j <= std::min(ow.N - 1, i + TW); j++) {
             const double r1 = rt(ow.tSlot[j] - ow.tSlot[i]);
@@ -709,7 +710,7 @@ struct KaalHfReceiver::Impl {
         const int m = std::min<int>(M, (int)cand.size());
         if (m == 0) { h = cf(0, 0); err = (float)ow.P; return; }
         std::partial_sort(cand.begin(), cand.begin() + m, cand.end(), [](auto& a, auto& b) { return a.first > b.first; });
-        thread_local std::vector<double> A, rv, L;
+        std::vector<double>&A = perThread<std::vector<double>, struct WienerA>(), &rv = perThread<std::vector<double>, struct WienerRv>(), &L = perThread<std::vector<double>, struct WienerL>();
         A.assign((size_t)m * m, 0); rv.assign(m, 0);
         for (int a = 0; a < m; a++) {
             const Known& ka = kn[cand[a].second];
@@ -731,7 +732,7 @@ struct KaalHfReceiver::Impl {
                 else L[(size_t)a * m + b] = v / L[(size_t)b * m + b];
             }
         }
-        thread_local std::vector<double> z;
+        std::vector<double>& z = perThread<std::vector<double>, struct WienerZ>();
         z.assign(m, 0);
         for (int a = 0; a < m; a++) {
             double v = rv[a];
