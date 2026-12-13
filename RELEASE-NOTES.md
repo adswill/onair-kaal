@@ -1,34 +1,47 @@
-# OnAir KAAL 1.8
+# OnAir KAAL 1.9
 
-1.8 hears everything 1.7, 1.6 and 1.5 send. Two things need 1.8 on the receiving side: stereo at 128, 192 and 256 kbit/s (the new codec version), and the new KAAL-AM (an older app does not pick it up; any AM radio still plays it).
+1.9 hears everything 1.8, 1.7, 1.6 and 1.5 send. To hear the new sound or the new signal, listeners need 1.9 too. If yours are still on 1.8, tick **Works with KAAL 1.8 and older** on the Signal tab: the station then goes out as before, with the old sound.
+
+**Updating from 1.8?** That box stays ticked for your station, so nothing changes for your listeners. Untick it to send the new sound and the new signal.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **KAAL-AM, rebuilt:** still plain AM that any AM radio plays, but the stereo side band, pilot and text below the carrier are replaced by one small digital block. It carries the programme in clean digital stereo, the station name and song, pictures and the song guide. The signal is 2 kHz narrower and flat, with nothing sticking out. If the block is lost, the app carries on with the AM sound, without a jump.
-- **KAAN:** a new analog mode. Sound to 5 kHz, spread over 12 kHz so that other radios hear only noise; the app turns it back into clean sound, with quiet passages much cleaner than USB. Choose it under Broadcast, Signal. The app finds it by itself when listening.
-- **Broadcast page in tabs:** Music, Station, Pictures and more, Signal. One job at a time, and each service has its own tab.
-- **Better stereo at 128, 192 and 256 kbit/s:** the two stereo channels share their bits, and from 192 kbit/s the sound reaches 20 kHz.
-- **Update from inside the app.**
-- **AAC:** m4a and aac songs in song lists, folders and uploads; AAC and HLS web streams.
+- **New KAVA sound at 4, 8, 16 and 32 kbit/s:** much better music, in full stereo at all four. It is heard about 2 seconds later than the old sound.
+- **24, 72 kbit/s and above keep the old KAVA**, and so does any service set to mono. The bit rate list says *new KAVA* or *old KAVA* on every line.
+- **New signal:** it gets through better, and you choose how well it must cope with weak reception:
+
+| Level | 32 kbit/s | 16 kbit/s | 8 kbit/s | 4 kbit/s |
+|---|---|---|---|---|
+| Extra strong | 8.4 kHz, 17.5 dB | 4.3 kHz, 17.5 dB | 2.1 kHz, 17.5 dB | 1.0 kHz, 17.6 dB |
+| Strong | 9.4 kHz, 15.7 dB | 4.8 kHz, 15.6 dB | 2.4 kHz, 15.6 dB | 1.1 kHz, 15.8 dB |
+| Medium | 14.0 kHz, 10.7 dB | 7.1 kHz, 10.7 dB | 3.5 kHz, 10.7 dB | 1.7 kHz, 10.7 dB |
+| Weak | 18.0 kHz, 8.0 dB | 10.7 kHz, 6.7 dB | 4.5 kHz, 7.9 dB | 2.2 kHz, 8.0 dB |
+| Extra weak | - | 19.6 kHz, 1.8 dB | 9.7 kHz, 1.8 dB | 4.6 kHz, 1.8 dB |
+
+  One service: the width, and the signal to noise it needs on a clean link. Fading needs more. The receiver finds the level by itself. Other bit rates have strong and weak.
+- **KAAL-HF:** messages and files over short wave, in one voice channel (2.7 kHz). Four speeds; the slowest gets through at -11 dB. Listeners can tune in at any moment.
+- **A text about each service**, beside the one about the station, up to 500 characters each.
+- **Now-playing text and file for each service.**
+- **Faster tune-in:** the sound starts sooner, and the station name shows almost at once.
+- **The sender's version** is shown while listening, and the app says so when a station needs a newer version.
 
 ## Fixed
 
-- A KAAL signal right next to the tuned one could take over the lock. It no longer does (one very close, much stronger neighbour can still win).
-- The receiver is about 1 dB more sensitive.
-- KAAL-AM no longer pumps on bass, and has a Loudness slider.
-- KAAL-FM runs much lighter on small computers.
-- Web streams no longer go silent on air, and stop downloading when the broadcast stops.
-- Many fixes for freezes, memory and stability: the window never waits on song files, the data output never blocks the receiver, settings are saved safely, received pictures have a size limit.
+- Of two stations side by side, the receiver takes the one you tuned to.
+- **Next song** and **Previous song**: the chosen song shows at once, every click counts, and *On air* shows the song that is really being sent.
+- **Shuffle** no longer plays the same song twice in a row.
+- The receiver copes better with static crashes and unsteady radios.
+- The sender's peaks are lower, so an amplifier can send the same signal with more power.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-1.8-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-1.8-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-1.8-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-1.9-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-1.9-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-1.9-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 

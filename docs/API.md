@@ -1,9 +1,9 @@
-# OnAir KAAL API (version 1.8)
+# OnAir KAAL API (version 1.9)
 
 Control a whole KAAL broadcast from a script, another program, a home-automation system or a browser: start and stop it, change songs,
 names and station information, send what is playing, upload files, and send your own data over the air.
 
-This guide describes the API of OnAir KAAL 1.8. It has been the same since 1.4; everything that worked then still works. 1.8 adds M4A and AAC to the songs you can upload and add.
+This guide describes the API of OnAir KAAL 1.9. It has been the same since 1.4; everything that worked then still works. 1.9 adds `protection`, `oldsignal` and `servicebio`, and `nowplaying` and `nowplayingfile` for each service.
 
 - [Turning it on](#turning-it-on)
 - [How a request looks](#how-a-request-looks)
@@ -211,7 +211,7 @@ These **restart** a running broadcast.
 | `linkrate` | samples per second | The link's sample rate (switches `match` off) |
 | `match` | on / off | The link rate follows the signal |
 
-Every signal also carries the version of the app that sends it (wide signals in every control block, narrow and many-station signals every 16 superframes as a metadata chunk that older receivers skip). Receivers show it as *sent with KAAL 1.8*, and when they cannot play a signal from a newer version they say *This signal needs OnAir KAAL x.y or newer (you have a.b).* instead of *Locked, buffering...*. There is nothing to set.
+Every signal also carries the version of the app that sends it (wide signals in every control block, narrow and many-station signals every 16 superframes as a metadata chunk that older receivers skip). Receivers show it as *sent with KAAL 1.9*, and when they cannot play a signal from a newer version they say *This signal needs OnAir KAAL x.y or newer (you have a.b).* instead of *Locked, buffering...*. There is nothing to set.
 
 ## Reading the state: /api/state
 

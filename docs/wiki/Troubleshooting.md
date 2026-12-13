@@ -6,11 +6,13 @@
 
 **It keeps searching.** Check the frequency. Look at the **Signal** view: you should see a flat-topped block. If it is off centre, click it. If your radio is badly calibrated, set **ppm**.
 
-**It finds the station but the sound has gaps.** The signal is too weak or fading. Raise the gain (but not so far that everything overloads), improve the antenna, or ask the station to use **Weak signal OK**.
+**It finds the station but the sound has gaps.** The signal is too weak or fading. Raise the gain (but not so far that everything overloads), improve the antenna, or ask the station to send a weaker level (**Medium**, **Weak** or **Extra weak**).
 
 **A station from an older version does not work.** 1.5 and older versions do not hear each other. Update both ends.
 
-**"This signal needs OnAir KAAL x.y or newer".** The station was sent by a newer version with something yours cannot play. Update the app.
+**"This signal needs OnAir KAAL x.y or newer"** or **"This station uses a newer KAAL signal".** The station was sent by a newer version with something yours cannot play. Update the app.
+
+**Listeners with 1.8 cannot hear my station.** Tick **Works with KAAL 1.8 and older** on the **Signal** tab, or ask them to update.
 
 **No cover, lyrics or file yet.** They arrive more slowly than audio. Wait a minute or two.
 

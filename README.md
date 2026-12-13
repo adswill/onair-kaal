@@ -2,7 +2,8 @@
 
 OnAir KAAL broadcasts audio over software-defined radio. It sends and receives KAAL, an open modulation for music and speech.
 
-- **Audio from 1 to 128 kbit/s**, each in a strong-signal and a weak-signal variant. Pick a strong variant for a good link and a weak one to reach further.
+- **Audio from 1 to 256 kbit/s.** Choose how strong the signal is: a strong level is narrow, a weak one reaches further. 4, 8 and 16 kbit/s have five levels, 32 has four, the others two.
+- **Music in stereo from 4 kbit/s**, in a signal from 1 kHz wide.
 - **1 to 8 services in one signal.** Each has its own audio, name, song guide and bit rate.
 - **More than audio.** Album covers, synced lyrics, links with QR codes, a show schedule, pictures and small files.
 - **KAVA audio codec.** Audio is coded with KAVA, a closed-source library that comes with the program (see [Licence and credits](#licence-and-credits)).
