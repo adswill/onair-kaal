@@ -3,6 +3,7 @@
 
 #include "dect2/kaalm/imprint.h"
 #include "dect2/kaalm/generator.h"
+#include "dect2/kaalm/music4.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -21,8 +22,17 @@ bool newCodec(const BroadcastProfile& p, const Config& c) {
 }
 }  // namespace
 
+size_t music4PacketsPerSuperframe(const BroadcastProfile& channel, int kbps) {
+    const size_t bytes = music4PacketBytes(kbps);
+    const int ri = shareRateIndex(kbps);
+    if (!bytes || ri < 0 || channel.family != CodeFamily::Strong || !channel.variantProfile || channel.autoLayers || channel.audioLayers <= 0) return 0;
+    const size_t frames = (size_t)channel.groupsPerSuperframe() * 1920, n = frames / kMusic4Frames;
+    return n * kMusic4Frames == frames && rateAudioBytes(channel, ri) == n * bytes ? n : 0;
+}
+
 struct Generator::SlotState {
     std::shared_ptr<DataPacker> data;
+    const std::vector<uint8_t>* music4 = nullptr;   // ready packets (SlotInput::music4), not set: none
     int channels = 2;
     std::vector<std::vector<Packet>> groups;   // all groups of the whole broadcast
     std::shared_ptr<MultilevelMapper> mapper;
@@ -143,6 +153,13 @@ void Generator::prepare() {
         if (shared && !cp.stereo) st->channels = 1;
         st->data = in_[(size_t)s].data;
         if (st->data && (p_.autoLayers || p_.audioLayers == 0)) throw std::runtime_error("kaalm: this profile cannot carry a data service");
+        if (!st->data && !in_[(size_t)s].music4.empty()) {
+            const size_t perSf = music4PacketsPerSuperframe(p_, kbps[(size_t)s]);
+            if (!perSf) throw std::runtime_error("kaalm: this profile cannot carry music version 4");
+            if (in_[(size_t)s].music4.size() != (size_t)SF * perSf * music4PacketBytes(kbps[(size_t)s])) throw std::runtime_error("kaalm: wrong number of music packets");
+            st->music4 = &in_[(size_t)s].music4;
+            st->channels = 2;   // always stereo, at every rate
+        }
         st_.push_back(st);
     }
     if (p_.audioLayers > 0) {   // the slots' codec encodes are independent: one task per slot
@@ -150,13 +167,14 @@ void Generator::prepare() {
         for (int s = 0; s < p_.slots; s++) {
             jobs.push_back(std::async(std::launch::async, [this, s, G] {
                 SlotState& st = *st_[(size_t)s];
-                if (st.data) {   // each superframe's audio space is filled with data blocks, then cut like audio packets so the layout stays the same
+                if (st.data || st.music4) {   // each superframe's audio space is filled with data blocks or ready music packets, then cut like audio packets so the layout stays the same
                     const ProfileInfo pi = profileInfo(codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels));
                     const int gps = p_.groupsPerSuperframe();
                     size_t bytes = 0;
                     for (int l = 0; l < st.layers; l++) bytes += (size_t)pi.layerBytes[l] * (size_t)gps;
                     for (int sf = 0; sf * gps < G; sf++) {
-                        const std::vector<uint8_t> area = st.data->fill(bytes);
+                        const size_t at = (size_t)sf * bytes;
+                        const std::vector<uint8_t> area = st.data ? st.data->fill(bytes) : std::vector<uint8_t>(st.music4->begin() + (long)at, st.music4->begin() + (long)(at + bytes));
                         std::vector<std::vector<Packet>> one;
                         unpackAudio(area.data(), area.size(), pi, st.layers, gps, one);
                         st.groups.insert(st.groups.end(), one.begin(), one.end());
@@ -202,16 +220,19 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
     {
         const BroadcastProfile& cp = st.rate ? rateProfile(p_, st.rate - 1) : p_;
         const Config cc = codecConfigFor(cp, st.channels);
-        const bool newer = !st.data && p_.audioLayers > 0 && !simpleCodec_ && newCodec(p_, cc);
-        cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0) | (newer ? kNewCodecFlag : 0) | (newer && codec3Fits(cc, cp.netKbps) ? kCodec3Flag : 0));
+        const bool newer = !st.data && !st.music4 && p_.audioLayers > 0 && !simpleCodec_ && newCodec(p_, cc);
+        cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0) | (st.music4 ? kMusic4Flag : 0) | (newer ? kNewCodecFlag : 0) | (newer && codec3Fits(cc, cp.netKbps) ? kCodec3Flag : 0));
     }
     cb.superframe = (uint32_t)gsf;
     cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
-    cb.slotName = in_[slot].name;
+    const auto bf = slotBefore_.find(slot);
+    const bool before = bf != slotBefore_.end() && sf < bf->second.superframes;
+    const std::string& name = before ? bf->second.name : in_[slot].name;
+    cb.slotName = name;
     cb.callsign = in_[slot].callsign;
     cb.pictureBytes = (uint16_t)st.layout.pictureBytes;
     const auto smd = slotMd_.find(slot);
-    const StationMetadata& baseMd = smd != slotMd_.end() ? smd->second : md_;
+    const StationMetadata& baseMd = before ? bf->second.md : smd != slotMd_.end() ? smd->second : md_;
     std::vector<MetaChunk> guide;
     const auto sg = slotGuide_.find(slot);
     if (sg != slotGuide_.end()) guide = guideChunks(sg->second, (double)sf * p_.superframeSeconds(), guideSettingsFor(p_), p_.autoLayers ? 8 : kMetaChunkPayload);
@@ -219,7 +240,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         StationMetadata md = baseMd;
         md.serviceBio.clear();   // items 16 and up do not fit the compact control block, so a bio there is the first 255 bytes
         if (md.bio.size() > kBioItemBytes) md.bio.resize(kBioItemBytes);
-        if (!in_[slot].name.empty()) md.stationName = in_[slot].name;
+        if (!name.empty()) md.stationName = name;
         if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
         if (!versionChunk_) scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb, guide);   // as 1.8 and older send
         else if (versionSuperframe((uint32_t)gsf)) cb.meta = versionChunk(cb.senderMajor, cb.senderMinor);
