@@ -4,6 +4,8 @@
 // onair-kaal remote control over a real local connection: the page, the password, the state and the commands.
 #include "remote.h"
 #include "api_song.h"
+#include "kaalm_tx_settings.h"
+#include "api_song.h"
 #include "net/tcp_client.h"
 #include <cstdio>
 #include <filesystem>
@@ -83,6 +85,41 @@ int main() {
         CHECK(has(get("/api/set?weather=Sunny+day&stationname=R%26B&guide=off"), "200 OK"));
         c = srv.takeCommands();
         CHECK(c.size() == 3 && c[0].key == "weather" && c[0].value == "Sunny day" && c[1].value == "R&B" && c[2].value == "0");
+        // now-playing text per service: service= picks it, service 1 when absent; old settings files keep working
+        CHECK(has(get("/api/set?service=2&nowplaying=Two+Now&nowplayingfile=np.txt"), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 2 && c[0].key == "nowplaying" && c[0].station == 1 && c[0].value == "Two Now" && c[1].key == "nowplayingfile" && c[1].station == 1);
+        CHECK(has(get("/api/set?nowplaying=One+Now"), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 1 && c[0].station == 0);
+        {
+            KaalmTxSettings k;
+            k.npText(c[0].station) = c[0].value;
+            k.npText(1) = "Two Now"; k.npText(7) = "Eight";
+            k.npFile(1) = "/m/np2.txt";
+            CHECK(k.nowPlaying == "One Now" && k.npText(1) == "Two Now" && k.npText(2).empty());
+            const KaalmTxSettings back = KaalmTxSettings::parse(k.text());
+            CHECK(back.nowPlaying == "One Now" && back.npText(1) == "Two Now" && back.npText(7) == "Eight" && back.npFile(1) == "/m/np2.txt" && back.npText(3).empty());
+            const KaalmTxSettings old = KaalmTxSettings::parse("nowPlaying=Old Text\nnowPlayingFile=/x/a.txt\n");   // a file from before: service 1 unchanged
+            CHECK(old.nowPlaying == "Old Text" && old.nowPlayingFile == "/x/a.txt" && old.npText(1).empty());
+            TypedNow live;   // what service 2's metadata asks each segment: a later change is seen without a restart
+            live.set(k.npText(1), k.npFile(1));
+            CHECK(live.text() == "Two Now");
+            k.npText(1) = "Changed";
+            live.set(k.npText(1), k.npFile(1));
+            CHECK(live.text() == "Changed");
+        }
+        // service bio: servicebio + service=N; bio stays the station's
+        CHECK(has(get("/api/set?service=2&servicebio=Two+bio&bio=Station+bio"), "200 OK"));
+        c = srv.takeCommands();
+        CHECK(c.size() == 2 && c[0].key == "servicebio" && c[0].station == 1 && c[0].value == "Two bio" && c[1].key == "bio" && c[1].value == "Station bio");
+        {
+            KaalmTxSettings k;
+            k.bio = "Station bio"; k.serviceBio[1] = "Two bio"; k.serviceBio[2] = std::string(300, 'x');
+            const KaalmTxSettings back = KaalmTxSettings::parse(k.text());
+            CHECK(back.bio == "Station bio" && back.serviceBio[1] == "Two bio" && back.serviceBio[0].empty() && back.serviceBioSent(2).size() == 300);
+            CHECK(KaalmTxSettings::parse("bio=Old\n").serviceBio[1].empty());
+        }
         CHECK(has(get("/api/service?service=2&name=Rock&mono=yes&repeat=once"), "200 OK"));
         c = srv.takeCommands();
         CHECK(c.size() == 3 && c[0].station == 1 && c[0].action == "name" && c[1].value == "1" && c[2].value == "2");

@@ -32,12 +32,19 @@ struct StationMetadata {
     std::string stationName;   // the service name, up to 16 characters
     std::string callsign;      // up to 12
     std::string nowPlaying;    // up to 64
-    std::string bio;           // up to 200
+    std::string bio;           // the station's bio, up to 500 (the first 255 bytes in item 4, the rest in continuation items)
+    std::string serviceBio;    // this service's own bio, up to 500; empty = not sent (wide profiles only: the narrow control block has 4 bits for the item)
     std::string country;       // 2 letters
     std::string language;      // 2 letters
     std::vector<uint32_t> alternateFrequenciesHz;   // up to 8, sent as kHz in 24 bits
 };
-enum class MetaItem : uint8_t { BroadcastName = 0, StationName = 1, Callsign = 2, NowPlaying = 3, Bio = 4, CountryLanguage = 5, AltFreq = 6 };
+enum class MetaItem : uint8_t { BroadcastName = 0, StationName = 1, Callsign = 2, NowPlaying = 3, Bio = 4, CountryLanguage = 5, AltFreq = 6,
+                           /* 7..15: the song guide (guide.h) */ ServiceBio = 16,   // 16 and up do not fit the narrow control block's 4 item bits
+                           // A bio longer than one item (255 bytes) goes on in these, 255 bytes each, in order; the first item carries the
+                           // first 255 bytes, so a receiver that does not know the continuations shows those and skips the rest.
+                           BioMore1 = 17, BioMore2 = 18, BioMore3 = 19, ServiceBioMore1 = 20, ServiceBioMore2 = 21, ServiceBioMore3 = 22 };
+constexpr size_t kBioItemBytes = 255;   // what one item holds (the chunk header's total and offset are 8 bits)
+constexpr size_t kBioMaxBytes = 500;    // the longest bio that is sent: item 4 (or 16) plus one continuation (owner: a longer one took minutes to arrive; ids for two more stay reserved)
 struct MetaChunk {
     MetaItem item = MetaItem::StationName;
     uint8_t total = 0, offset = 0, len = 0;     // bytes of the item, offset of this chunk, bytes in this chunk (<= 32)
@@ -52,7 +59,8 @@ public:
     void add(const MetaChunk& c);
     StationMetadata metadata() const;
 private:
-    std::array<std::string, 7> buf_;
+    std::array<std::string, 14> buf_;      // 0..6 the items of the same number, 7 = ServiceBio (16), 8..10 BioMore (17..19), 11..13 ServiceBioMore (20..22)
+    std::array<std::vector<bool>, 14> got_;   // which bytes of each buffer have arrived (a continuation counts only when whole)
 };
 
 // ---- control block -----------------------------------------------------------------------------------------------

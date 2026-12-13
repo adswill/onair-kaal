@@ -185,7 +185,83 @@ static void mapperRoundTrip() {
     }
 }
 
+// The per-service bio (MetaItem 16) rides beside the station bio (item 4), only when set, and an older receiver skips it.
+static void serviceBio() {
+    StationMetadata two;
+    two.stationName = "Two"; two.nowPlaying = "Song"; two.bio = "The station"; two.serviceBio = std::string(150, 's');
+    StationMetadata one = two; one.serviceBio.clear();   // service 1 sends none
+    ControlBlock c;
+    c.profile = 2; c.slots = 2; c.superframe = 1000;
+    MetadataAssembler a2, a1, oldStyle;
+    const auto k2 = metadataChunks(two), k1 = metadataChunks(one);
+    bool any16 = false;
+    for (const auto& ch : k1) any16 = any16 || (int)ch.item == 16;
+    CHECK(!any16, "nothing is sent for an empty service bio");
+    // an older receiver's rule (MetadataAssembler before this item): items above 6 are skipped
+    std::array<std::string, 7> oldBuf;
+    for (uint32_t sf = 0; sf < 80; sf++) {
+        c.slot = 1; scheduleMetadata(k2, sf, c);
+        const auto d2 = c.pack(); ControlBlock r2; CHECK(ControlBlock::unpack(d2.data(), r2), "unpack slot 2");
+        a2.add(r2.meta);
+        const int i = (int)r2.meta.item;
+        if (r2.meta.len > 0 && i <= 6 && (size_t)r2.meta.offset + r2.meta.len <= r2.meta.total) {
+            if (oldBuf[i].size() != r2.meta.total) oldBuf[i].assign(r2.meta.total, '\0');
+            memcpy(&oldBuf[i][r2.meta.offset], r2.meta.data, r2.meta.len);
+        }
+        c.slot = 0; scheduleMetadata(k1, sf, c);
+        const auto d1 = c.pack(); ControlBlock r1; CHECK(ControlBlock::unpack(d1.data(), r1), "unpack slot 1");
+        a1.add(r1.meta);
+    }
+    const StationMetadata m2 = a2.metadata(), m1 = a1.metadata();
+    CHECK(m2.serviceBio == two.serviceBio && m2.bio == "The station" && m2.stationName == "Two" && m2.nowPlaying == "Song", "service 2 gets its own bio, the station bio stays apart");
+    CHECK(m1.serviceBio.empty() && m1.bio == "The station" && m1.nowPlaying == "Song", "a block without a service bio decodes as before");
+    CHECK(oldBuf[4] == "The station" && oldBuf[3] == "Song" && oldBuf[1] == "Two", "an old receiver skips the new item and reads the rest");
+    // the narrow control block has 4 item bits: the item would be read as BroadcastName there, so the generator never puts it in
+    StationMetadata withBio; withBio.stationName = "N"; withBio.serviceBio = "x";
+    bool has16 = false;
+    for (const auto& ch : metadataChunks(withBio, 8)) has16 = has16 || (int)ch.item == 16;
+    CHECK(has16, "the item exists in the chunk list (the generator clears it for the narrow ladder)");
+}
+
+// A 500-byte bio in two parts: it round-trips whole; the first 255 bytes alone are what an older receiver reads; a part still missing leaves the first 255;
+// a longer one is cut to 500.
+static void longBio() {
+    StationMetadata md; md.stationName = "S"; md.serviceBio = "svc";
+    for (int i = 0; i < 1000; i++) md.bio += (char)('a' + i % 26);
+    md.serviceBio = md.bio.substr(100, 450);
+    const std::string typed = md.bio;
+    md.bio.resize(500);
+    const auto all = metadataChunks(md);
+    MetadataAssembler full, partial, old;
+    int n17 = 0;
+    for (const auto& c : all) {
+        full.add(c);
+        if ((int)c.item == 17) continue;          // the second part never arrives
+        partial.add(c);
+        if ((int)c.item == 17) n17++;
+        if ((int)c.item <= 6) old.add(c);          // an older receiver: items above 6 are skipped
+    }
+    CHECK(full.metadata().bio == md.bio && full.metadata().serviceBio == md.serviceBio, "a 500-byte bio and a 450-byte service bio round-trip");
+    {
+        StationMetadata cut = md; cut.bio = typed;
+        MetadataAssembler a; for (const auto& c : metadataChunks(cut)) a.add(c);
+        CHECK(a.metadata().bio == typed.substr(0, 500), "a 1000-byte bio is cut to 500");
+        bool more = false; for (const auto& c : metadataChunks(cut)) more = more || (int)c.item == 18 || (int)c.item == 19;
+        CHECK(!more, "no third or fourth part is sent");
+    }
+    CHECK(partial.metadata().bio == md.bio.substr(0, 255), "with the second part missing, the first is shown");
+    CHECK(old.metadata().bio == md.bio.substr(0, 255), "an old-style parser gets the first 255 bytes");
+    MetadataAssembler half;   // a part only half in: not shown yet
+    for (const auto& c : all) if ((int)c.item <= 4 || ((int)c.item == 17 && c.offset < 100)) half.add(c);
+    CHECK(half.metadata().bio == md.bio.substr(0, 255), "an unfinished part is not shown");
+    StationMetadata s2; s2.bio = std::string(255, 'q');
+    MetadataAssembler e; for (const auto& c : metadataChunks(s2)) e.add(c);
+    CHECK(e.metadata().bio == s2.bio, "exactly 255 bytes");
+}
+
 int main() {
+    longBio();
+    serviceBio();
     budgets();
     framing();
     mapperRoundTrip();

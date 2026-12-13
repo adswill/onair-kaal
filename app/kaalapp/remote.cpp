@@ -144,7 +144,7 @@ const ApiDoc kApi[] = {
     {"picture", "/api/picture?add=cover.jpg   or   ?remove=1", "Add a picture from the music folder, or remove one"},
 };
 const char* const kSetKeys[] = {"stations", "bitrate", "profile", "strong", "level", "imprint", "guide", "titles", "host", "port", "linkrate", "match", "stationname", "website",
-                                "email", "social", "weather", "position", "schedule", "nowplaying", "nowplayingfile", "bio", "country", "language"};
+                                "email", "social", "weather", "position", "schedule", "nowplaying", "nowplayingfile", "bio", "servicebio", "country", "language"};
 
 std::vector<std::pair<std::string, std::string>> formPairs(const std::string& form) {
     std::vector<std::pair<std::string, std::string>> out;

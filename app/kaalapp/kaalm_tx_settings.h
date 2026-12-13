@@ -6,12 +6,13 @@
 // apart from settings.txt.
 #pragma once
 #include "station_info.h"
+#include <algorithm>
 #include <cstddef>
 #include <string>
 
 namespace kaalapp {
 
-constexpr size_t kKaalmBioCarried = 200;   // what the generator carries today (dect2::kaalm::StationMetadata::bio); the panel accepts more and says what is cut
+constexpr size_t kKaalmBioCarried = 500;   // what the generator carries (dect2::kaalm::kBioMaxBytes): the first 255 bytes in one item, the rest in one more. The narrow single-service signals carry 255
 
 struct KaalmSlotSettings {
     std::string file;       // WAV / MP3 / any file the audio reader opens
@@ -37,10 +38,16 @@ struct KaalmTxSettings {
     std::string stationName; // the whole station's name, 32 (each service has its own name too)
     std::string nowPlaying; // 64
     std::string nowPlayingFile;   // a text file another program writes the current song into; "" off
+    std::string nowPlayingMore[7], nowPlayingFileMore[7];   // the same for services 2 to 8 (the two above are service 1)
+    std::string& npText(int i) { return i <= 0 ? nowPlaying : nowPlayingMore[std::min(i, 7) - 1]; }
+    const std::string& npText(int i) const { return i <= 0 ? nowPlaying : nowPlayingMore[std::min(i, 7) - 1]; }
+    std::string& npFile(int i) { return i <= 0 ? nowPlayingFile : nowPlayingFileMore[std::min(i, 7) - 1]; }
+    const std::string& npFile(int i) const { return i <= 0 ? nowPlayingFile : nowPlayingFileMore[std::min(i, 7) - 1]; }
     int songInfo = 0;             // the song information of station A (SongInfoSource): 0 the song list or the text, 1 this computer's player, 2 a Spotify account
     std::string spotifyClientId;  // the owner's own Spotify app (developer.spotify.com)
     std::string spotifyToken;     // the lasting key of the connected account ("" not connected)
-    std::string bio;        // up to 1000 typed, kKaalmBioCarried sent
+    std::string bio;        // up to 1000 typed, kKaalmBioCarried (500) sent (the station's)
+    std::string serviceBio[8];   // each service's own bio, the same limits; empty = none sent for that service (settings keys serviceBio1..8)
     std::string country, language;   // 2 letters each
     bool toWav = false;     // false: SimTX (the link of the SimTX link tab), true: a WAV file
     std::string wavPath;
@@ -49,6 +56,7 @@ struct KaalmTxSettings {
     void sanitize();
     std::string text() const;
     static KaalmTxSettings parse(const std::string& text);   // unknown keys ignored, bad values keep the default
+    std::string serviceBioSent(int i) const;                 // service i's bio as it will be sent (0-based, cut the same way)
     std::string bioSent() const;                             // the bio as it will be sent (cut to kKaalmBioCarried bytes)
 };
 
