@@ -393,6 +393,11 @@ constexpr uint32_t kLevelSeed = 0x4b414130u;   // "KAA0" + the level: pilots and
 struct LevelRow { ProtectionLevel level; const char* name; const char* text; LevelSpec code; int carriers, word; double cnDb; };
 struct RateLevels { int kbps, core; LevelRow rows[5]; };
 constexpr RateLevels kLevels[] = {
+    {32, 177, {
+        {ProtectionLevel::ExtraStrong, "extra strong", "32 kbit/s, extra strong signal", {3, 20}, 359, 1, 17.5},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 400, -1, 15.7},
+        {ProtectionLevel::Medium, "medium", "32 kbit/s, medium signal", {2, 18}, 597, 2, 10.7},
+        {ProtectionLevel::Weak, "weak", "", {2, 14}, 769, -1, 8.0}}},   // extra weak would be 1648 carriers, 38.6 kHz: over kMaxChannelHz. Its word 3 stays reserved
     {16, 177, {
         {ProtectionLevel::ExtraStrong, "extra strong", "16 kbit/s, extra strong signal", {3, 20}, 183, 1, 17.5},
         {ProtectionLevel::Strong, "strong", "", {3, 18}, 203, -1, 15.6},

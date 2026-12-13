@@ -152,7 +152,7 @@ bool familyAvailable(const BroadcastProfile& p, CodeFamily family);
 // around the same centre and at the same sample rate; always take a strong profile from here. Throws std::invalid_argument when the family is not available for it.
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family);
 // The protection levels a signal of this id's rate and number of stations can be sent with, strongest signal first (empty: none but the id's own).
-// 8 and 16 kbit/s have all five, for one station.
+// For one station: 4, 8 and 16 kbit/s have all five, 32 kbit/s all but extra weak (38.6 kHz, wider than a channel may be).
 struct LevelInfo {
     ProtectionLevel level = ProtectionLevel::Standard;
     const char* name = "";      // plain words: "extra strong", "strong", "medium", "weak", "extra weak"
