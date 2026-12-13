@@ -212,7 +212,7 @@ bool readWav(const std::string& p, std::vector<float>& x, int& rate) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    // one part per run ("wav", "clicks", "net", "variants", "link", "rows", "rx", "lag"), so ctest can run them side by side; no argument: all
+    // one part per run ("wav", "clicks", "net", "variants", "link", "rows", "rx", "levels", "lag"), so ctest can run them side by side; no argument: all
     auto part = [&](const char* n) { return argc < 2 || std::string(argv[1]) == n; };
     const std::string dir = std::filesystem::temp_directory_path().string();
     if (part("wav")) {   // every profile: a WAV of 5 s, right format, fast enough
@@ -542,6 +542,71 @@ int main(int argc, char** argv) {
         CHECK(d.profile == 10 && d.slot[0].name.size() == 16 && d.level == 1.f && d.wavSeconds == 1 && d.bio.size() == 1000);
         const KaalmTxSettings e = KaalmTxSettings::parse("profile=abc\nfoo=1\nlevel=0.3\n");
         CHECK(e.profile == (int)dect2::kaalm::migrateProfileId(0) && e.stations == 2 && std::fabs(e.level - 0.3f) < 1e-6);
+    }
+    if (part("levels")) {   // every protection level of 4, 8 and 16 kbit/s: picked, saved, loaded, sent, and received as that level
+        using namespace dect2::kaalm;
+        for (int kbps : {4, 8, 16}) {
+            int id = 0;
+            for (const auto& r : kaalmRows(1, false)) if (r.kbps == kbps) id = (int)r.id;
+            const auto levels = protectionLevels((ProfileId)id);
+            CHECK(levels.size() == 5 && kaalmLevelChoices((ProfileId)id, false).size() == 5 && kaalmLevelChoices((ProfileId)id, true).size() == 2);
+            for (const auto& l : levels) {
+                KaalmTxSettings s;
+                s.profile = id; s.sanitize();
+                kaalmPickLevel(s.profile, s.protection, s.stations, (int)l.level);
+                s = KaalmTxSettings::parse(s.text());
+                CHECK(s.protection == (int)l.level && !s.oldSignal);
+                CHECK(kaalmLevelSent((ProfileId)s.profile, false, s.protection) == (int)l.level);
+                // an older version reads only the id: Medium and weaker become its weak signal of the same bit rate, the others its strong one
+                const auto& old = profileById((ProfileId)s.profile);
+                CHECK(old.netKbps == kbps && old.slots == 1 && (old.variant == SignalVariant::Strong) == ((int)l.level <= 2));
+                KaalmTxConfig c;
+                c.profile = (ProfileId)s.profile; c.oldSignal = s.oldSignal; c.protection = s.protection;
+                c.slotB = false;
+                c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
+                c.slot[0].name = "Level"; c.slot[0].callsign = "LV1"; c.meta.stationName = "Level";
+                c.toWav = true; c.wavPath = dir + "/kaalm_tx_level.wav"; c.seconds = 14.4; c.segmentSuperframes = 2;
+                KaalmTxController ctl;
+                std::string err;
+                CHECK(ctl.start(c, err));
+                CHECK(wait(ctl));
+                CHECK(std::fabs(ctl.occupiedHz() - l.widthHz) < 1);
+                std::vector<float> x; int rate = 0;
+                CHECK(readWav(c.wavPath, x, rate) && rate == l.sampleRate);
+                KaalmReceiver rx((ProfileId)id, rate);
+                for (size_t i = 0; i < x.size(); i += 4800) rx.feed(x.data() + i, std::min<size_t>(4800, x.size() - i));
+                const auto& st = rx.status();
+                const bool got = !st.slots.empty() && st.slots[0].superframesDecoded >= 2 && st.slots[0].name == "Level" && rx.profile().level == l.level;
+                printf("%2d kbit/s %-12s %5.1f kHz: %llu superframes, received as level %d\n", kbps, l.name, l.widthHz / 1000,
+                       st.slots.empty() ? 0ull : (unsigned long long)st.slots[0].superframesDecoded, (int)rx.profile().level);
+                CHECK(got);
+            }
+        }
+    }
+    if (part("rows")) {   // old settings files and the old signal
+        using namespace dect2::kaalm;
+        const int weak = (int)widthProfileId(1, 3, SignalVariant::Weak), strong = (int)widthProfileId(1, 3, SignalVariant::Strong);
+        const KaalmTxSettings o = KaalmTxSettings::parse("profile=" + std::to_string(weak) + "\nstations=1\n");
+        CHECK(o.oldSignal && o.profile == weak && o.protection == 4);   // a station from an earlier version stays what it was
+        CHECK(&kaalmSignal((ProfileId)o.profile, o.oldSignal, o.protection) == &profileById((ProfileId)weak));
+        CHECK(KaalmTxSettings::parse(o.text()).text() == o.text());
+        CHECK(!KaalmTxSettings::parse("").oldSignal && !KaalmTxSettings().oldSignal);   // a new setup
+        const KaalmTxSettings x = KaalmTxSettings::parse("profile=" + std::to_string(strong) + "\noldSignal=0\nprotection=5\n");
+        CHECK(x.profile == strong && x.protection == 2);   // an older version changed the id: the id wins
+        CHECK(KaalmTxSettings::parse("profile=" + std::to_string(weak) + "\noldSignal=0\nprotection=abc\n").protection == 4);
+        CHECK(kaalmLevelSent((ProfileId)weak, true, 3) == 4 && kaalmLevelSent((ProfileId)weak, false, 3) == 3 && kaalmLevelSent((ProfileId)strong, true, 1) == 2);
+        // a bit rate without the five levels: strong or weak, and picking moves the id
+        int p24 = (int)widthProfileId(2, 2, SignalVariant::Weak), prot = 4;
+        CHECK(kaalmLevelChoices((ProfileId)p24, false).size() == 2);
+        kaalmPickLevel(p24, prot, 2, 2);
+        CHECK(p24 == (int)widthProfileId(2, 2, SignalVariant::Strong) && prot == 2);
+        int narrow = (int)ProfileId::Audio1x4;   // an old narrow id has no strong or weak side: it goes to 24 kbit/s and keeps the number of services
+        kaalmPickLevel(narrow, prot, 2, 4);
+        CHECK(narrow == (int)widthProfileId(2, 2, SignalVariant::Weak));
+        // the warning about the output
+        const auto& wide = kaalmSignal((ProfileId)weak, false, 5);
+        CHECK(kaalmOutputMessage(wide, false, 96000).empty() && !kaalmOutputMessage(wide, false, 12000).empty() && kaalmOutputMessage(wide, true, 0).empty());
+        CHECK(!kaalmOutputMessage(profileById(widthProfileId(1, 0, SignalVariant::Weak)), true, 0).empty());
     }
     if (part("rows")) {   // the rate list is the width-variant table: rows for N stations, strong / weak, greyed rows over the width cap
         using namespace dect2::kaalm;

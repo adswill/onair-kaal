@@ -135,8 +135,12 @@ struct KaalmLevelChoice {
 };
 // What the page offers for an id: five levels where the new signal has them, else strong and weak.
 std::vector<KaalmLevelChoice> kaalmLevelChoices(dect2::kaalm::ProfileId id, bool oldSignal);
+// The one of those choices that is sent for a saved level: a bit rate without it uses strong or weak, whichever side the id is on.
+int kaalmLevelSent(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
 // Picks a level: the id moves to its strong or weak side.
-void kaalmPickLevel(int& profile, int& protection, int wanted);
+void kaalmPickLevel(int& profile, int& protection, int stations, int wanted);
+// The page's warning when the signal does not fit where it goes (the link to SimTX, or a WAV file for a sound card); empty when it does.
+std::string kaalmOutputMessage(const dect2::kaalm::BroadcastProfile& p, bool toWav, double linkRateHz);
 // The link to SimTX is a complex (I and Q) stream centred on the signal, so a link at rate R holds a band of -R/2 .. +R/2 around the centre,
 // less the resampler's transition band: kKaalmLinkFill of R in width (measured in test_kaalapp_kaalm_tx: in-band droop and fold-over).
 constexpr double kKaalmLinkFill = 0.90;

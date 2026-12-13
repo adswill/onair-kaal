@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 
 #ifdef __APPLE__
 #include <pthread.h>
@@ -161,10 +162,24 @@ std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal) {
     return out;
 }
 
-void kaalmPickLevel(int& profile, int& protection, int wanted) {
+int kaalmLevelSent(ProfileId id, bool oldSignal, int protection) {
+    const auto c = kaalmLevelChoices(id, oldSignal);
+    for (const auto& l : c) if (l.protection == protection) return protection;
+    return dect2::kaalm::profileById(id).variant == dect2::kaalm::SignalVariant::Weak ? 4 : 2;
+}
+
+std::string kaalmOutputMessage(const dect2::kaalm::BroadcastProfile& p, bool toWav, double linkRateHz) {
+    if (!toWav) return kaalmLinkMessage(p, linkRateHz);
+    if (p.sampleRate <= 48000) return "";
+    char b[200];
+    snprintf(b, sizeof b, "This signal is too wide for an ordinary 48 kHz sound card. The WAV file will be %d kHz.", p.sampleRate / 1000);
+    return b;
+}
+
+void kaalmPickLevel(int& profile, int& protection, int stations, int wanted) {
     using namespace dect2::kaalm;
     protection = std::max(1, std::min(5, wanted));
-    if (!kaalmIsVariant(profile)) profile = (int)widthProfileId(1, 2, SignalVariant::Strong);   // an old narrow id has no levels: the page goes to 24 kbit/s, as before
+    if (!kaalmIsVariant(profile)) profile = (int)widthProfileId(stations, 2, SignalVariant::Strong);   // an old narrow id has no levels: the page goes to 24 kbit/s, as before
     const BroadcastProfile& cur = profileById((ProfileId)profile);
     const SignalVariant v = kaalmStrongSide(protection) ? SignalVariant::Strong : SignalVariant::Weak;
     for (ProfileId i : profileList(kaalmStationsOf(profile))) { const BroadcastProfile& p = profileById(i); if (p.netKbps == cur.netKbps && p.variant == v) { profile = (int)i; return; } }

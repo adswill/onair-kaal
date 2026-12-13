@@ -66,7 +66,7 @@ foreach(t updater aac sweepid cleanup settings link rtl view playlist picture ka
     target_compile_definitions(test_kaalapp_aac PRIVATE KAAL_AAC_DATA="${KL}/tests/kaalapp/data/aac")
   endif()
   if(t STREQUAL "kaalm_tx")   # the slowest test: its parts run side by side
-    foreach(part wav clicks net variants link rows rx lag)
+    foreach(part wav clicks net variants link rows rx levels lag)
       add_test(NAME kaalapp_kaalm_tx_${part} COMMAND test_kaalapp_kaalm_tx ${part})
     endforeach()
     set_tests_properties(kaalapp_kaalm_tx_lag PROPERTIES RUN_SERIAL TRUE)
