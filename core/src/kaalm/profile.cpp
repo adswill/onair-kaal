@@ -361,10 +361,25 @@ ProfileId migrateProfileId(int oldId) {
     }
 }
 
+namespace {
+// Carriers of one station in the strong family with half the pilots, {strong, weak} signal: the fewest that carry the payload of the first family's row
+// (control block, pictures, audio) with the same constellation and code rate. Part of the signal format. 0: pilots and width of the first family.
+struct SparseRow { int kbps, carriers[2]; };
+constexpr SparseRow kSparse[] = {{16, {203, 455}}, {8, {101, 193}}, {4, {49, 92}}};
+}  // namespace
+
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family) {
     BroadcastProfile p = profileById(id);
     if (!familyAvailable(p, family)) throw std::invalid_argument(std::string("kaalm: no strong code for the rates of ") + p.name);
     p.family = family;
+    if (family == CodeFamily::Strong && p.variantProfile)
+        for (const SparseRow& r : kSparse) {
+            const int k = r.carriers[(int)p.variant] * p.slots;
+            if (r.kbps != p.netKbps || k == 0) continue;
+            p.firstCarrier += (p.numCarriers - k) / 2;
+            p.numCarriers = k;
+            p.pilotDx = 16;
+        }
     return p;
 }
 
@@ -380,9 +395,9 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     c.fftSize = 2048 * (p.sampleRate / 48000);   // the rate is a power-of-two multiple of 48 kHz (2048 * 1.536 MHz would overflow an int)
     c.cpLen = p.cpLen * (p.sampleRate / 48000);
     c.numCarriers = p.numCarriers;
-    if (p.family == CodeFamily::Strong) c.seed = kStrongSeed;   // the signal says its code family by its pilots and preamble; everything else is the same
+    if (p.family == CodeFamily::Strong) c.seed = kStrongSeed;   // the signal says its code family, and with it its width and pilot grid, by its pilots and preamble
     const double df = c.fs / c.fftSize;
-    c.centerHz = (13 + 0.5 * p.numCarriers) * df;
+    c.centerHz = (p.firstCarrier + 0.5 * p.numCarriers) * df;
     c.bitsPerCell = p.bitsPerCell();
     c.nSymbols = p.dataSymbols;
     c.pilotDx = p.pilotDx;

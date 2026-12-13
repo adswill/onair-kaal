@@ -181,7 +181,7 @@ void OfdmStream::process() {
             const uint64_t failing = now - failingSince_;
             OfdmAcq b;
             OfdmAcq a = rx_.acquire(z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, rx2_.get(), &b);
-            onSecond_ = rx2_ && b.found && b.rank >= std::min(kSecondRank, kSecondRankNarrow * std::sqrt((float)(L.cfg().numCarriers - 1))) && b.rank > a.rank;
+            onSecond_ = rx2_ && b.found && b.rank >= std::min(kSecondRank, kSecondRankNarrow * std::sqrt((float)(rx2_->layout().cfg().numCarriers - 1))) && b.rank > a.rank;
             if (onSecond_) a = b;
             if (!a.found) { searchedAt_ = bufSize(); break; }
             locked_ = true;

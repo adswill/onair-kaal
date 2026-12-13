@@ -117,7 +117,7 @@ void testFirstUnchanged() {
 std::set<std::pair<int, int>> sizesInUse(int* noCode) {
     std::set<std::pair<int, int>> v;
     auto add = [&](BroadcastProfile p) {
-        p.family = CodeFamily::Strong;
+        if (familyAvailable(p, CodeFamily::Strong)) p = profileWithFamily(p.id, CodeFamily::Strong); else p.family = CodeFamily::Strong;
         for (const SlotBudget& sb : computeBudget(p).slots)
             for (const LevelPlan& lp : sb.levels) {
                 CHECK(lp.n <= maxCodewordBits(CodeFamily::Strong) && (size_t)lp.codewords * lp.n + lp.fillerBits == lp.bitsAvail, "%s: level plan", p.name);
@@ -258,7 +258,7 @@ void testStrongMapper() {
     int done = 0;
     for (ProfileId id : allProfiles()) {
         BroadcastProfile p = profileById(id);
-        p.family = CodeFamily::Strong;
+        if (familyAvailable(p, CodeFamily::Strong)) p = profileWithFamily(p.id, CodeFamily::Strong); else p.family = CodeFamily::Strong;
         bool has = true;
         for (int i = 0; i < p.numLevels; i++) has = has && p.levels[i].kb >= kStrongMinKb;
         if (!has) continue;

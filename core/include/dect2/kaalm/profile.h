@@ -123,6 +123,7 @@ struct BroadcastProfile {
     int dataSymbols = 49;       // per superframe (the preamble symbol comes on top)
     int cpLen = 256;            // cyclic prefix samples at 48 kHz
     int pilotDx = 8, pilotDy = 4;
+    int firstCarrier = 13;      // in 23.4375 Hz steps (305 Hz); the narrower strong family rows start higher, so both families share one centre
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }
     size_t controlBytes() const { return autoLayers ? kCompactControlBytes : kControlBytes; }
     // Picture records (264 bytes) every station's superframe has room for, on top of the audio: about 10% more channel at 16 and 32 kbit/s.
@@ -139,7 +140,8 @@ struct BroadcastProfile {
 const BroadcastProfile& profileById(ProfileId id);
 // Whether a code family has a code for every level of the profile (the strong one has none for the very lowest rates).
 bool familyAvailable(const BroadcastProfile& p, CodeFamily family);
-// profileById with the code family set; throws std::invalid_argument when the family is not available for it.
+// profileById with the code family set. The strong family's 4, 8 and 16 kbit/s rows have half the pilots and so fewer carriers for the same payload,
+// around the same centre and at the same sample rate; always take a strong profile from here. Throws std::invalid_argument when the family is not available for it.
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family);
 // Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
 void requireAvailable(const BroadcastProfile& p);

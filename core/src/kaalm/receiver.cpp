@@ -80,7 +80,7 @@ struct KaalmReceiver::Impl {
     }
     // Take the bits of the coming superframes as this family's. Names, pictures, metadata and the audio decoders go on.
     void useFamily(CodeFamily f) {
-        p.family = f;
+        p = profileWithFamily(p.id, f);
         auto& set = codes[(int)f];
         if (set.empty()) {
             const ProfileBudget b = computeBudget(p);

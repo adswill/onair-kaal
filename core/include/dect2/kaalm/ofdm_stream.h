@@ -42,7 +42,7 @@ struct OfdmStreamStatus {
 
 class OfdmStream {
 public:
-    // second: a configuration that differs in the seed only. A search looks for both and follows the one whose preamble matches better; while locked only
+    // second: a configuration with another seed, and perhaps fewer carriers (inside the first one's band) and other pilots; the rest is the same. A search looks for both and follows the one whose preamble matches better; while locked only
     // that one is looked at.
     explicit OfdmStream(const OfdmConfig& c, const OfdmConfig* second = nullptr);
     const OfdmReceiver& receiver() const { return rx_; }

@@ -606,7 +606,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
 
     // frame start (which symbol slot is the preamble) and integer offset from the preamble
     const int Smax = (int)std::ceil(c.maxCfoHz / L_.spacingHz());
-    struct Best { double metric = -1, rank = -1, cfo = 0; long start = 0; std::vector<float> ws; };
+    struct Best { double metric = -1, rank = -1, cfo = 0; long start = 0; std::vector<float> ws; int at = 0; };   // at: its first carrier, counted from ours
     std::vector<Best> seeds(other ? 2 : 1);   // this receiver's preamble, and the other one's
     // The integer carrier offset: the known preamble is compared with the bins shifted by sh, over ALL K carriers (the margin of the bins
     // reaches past the band on both sides). A narrow band (a few dozen carriers) then still finds an offset of several kHz; with only the
@@ -616,10 +616,13 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
     for (size_t q = 0; q < seeds.size(); q++) {
         const OfdmLayout& L = q ? other->L_ : L_;
         std::vector<float>& ws = seeds[q].ws;
-        ws.resize((size_t)std::max(0, K - 1));
-        std::vector<float> sg((size_t)K);
-        for (int k = 0; k < K; k++) { const float v = L.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
-        for (int k = 0; k + 1 < K; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
+        const int Kq = L.cfg().numCarriers;
+        seeds[q].at = L.firstBin() - L_.firstBin();
+        if (seeds[q].at < 0 || seeds[q].at + Kq > K) throw std::invalid_argument("kaalm: the second signal must lie inside the first one's band");
+        ws.resize((size_t)std::max(0, Kq - 1));
+        std::vector<float> sg((size_t)Kq);
+        for (int k = 0; k < Kq; k++) { const float v = L.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
+        for (int k = 0; k + 1 < Kq; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
     }
     const int nsh = 2 * Smax + 1, nb = K + 2 * Smax;
     std::vector<double> ur((size_t)nb), ui((size_t)nb), pa((size_t)nb + 1), pq((size_t)nb + 1), ar((size_t)nsh), ai((size_t)nsh);
@@ -647,22 +650,23 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
             pa[(size_t)m + 1] = pa[(size_t)m] + mag[(size_t)m] * mag[(size_t)m + 1];
             pq[(size_t)m + 1] = pq[(size_t)m] + std::norm(u);
         }
-        double nrmMax = 0;
-        for (int i = 0; i < nsh; i++) nrmMax = std::max(nrmMax, pa[(size_t)(i + K - 1)] - pa[(size_t)i]);
         for (Best& b : seeds) {
+        const int pairs = (int)b.ws.size(), at = b.at;
+        double nrmMax = 0;
+        for (int i = 0; i < nsh; i++) nrmMax = std::max(nrmMax, pa[(size_t)(i + at + pairs)] - pa[(size_t)(i + at)]);
         std::fill(ar.begin(), ar.end(), 0.0);
         std::fill(ai.begin(), ai.end(), 0.0);
-        for (int k = 0; k + 1 < K; k++) {
+        for (int k = 0; k < pairs; k++) {
             const double w = b.ws[(size_t)k];
-            const double* pr = ur.data() + k;
-            const double* pi = ui.data() + k;
+            const double* pr = ur.data() + at + k;
+            const double* pi = ui.data() + at + k;
             double* xr = ar.data();
             double* xi = ai.data();
             for (int i = 0; i < nsh; i++) { xr[i] += w * pr[i]; xi[i] += w * pi[i]; }
         }
         for (int sh = -Smax; sh <= Smax; sh++) {
             const int i = sh + Smax;
-            const double nrm = (pa[(size_t)(i + K - 1)] - pa[(size_t)i]) + 1e-20;
+            const double nrm = (pa[(size_t)(i + at + pairs)] - pa[(size_t)(i + at)]) + 1e-20;
             // The rank below ignores level, so the faint spill beside a narrow band can out-rank the preamble itself: a shift must hold signal.
             if (nrm < 0.1 * nrmMax) continue;
             const double acc = std::hypot(ar[(size_t)i], ai[(size_t)i]);
@@ -670,7 +674,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
             // The metric alone is 1 for a shift whose window holds a single strong pair (the edge of the band: one product has nothing to disagree with), which a wide
             // search range reaches for a narrow band. The rank is the coherent sum in units of what random signs would give, acc / sqrt(sum |u|^2): about sqrt(K - 1) times the
             // metric for the true shift, about 1 for an edge overlap or noise.
-            const double rk = acc / std::sqrt((pq[(size_t)(i + K - 1)] - pq[(size_t)i]) + 1e-30);
+            const double rk = acc / std::sqrt((pq[(size_t)(i + at + pairs)] - pq[(size_t)(i + at)]) + 1e-30);
             if (rk > b.rank) { b.rank = rk; b.metric = mt; b.start = d; b.cfo = fFrac + sh * L_.spacingHz(); }
         }
         }
