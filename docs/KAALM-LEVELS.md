@@ -133,5 +133,8 @@ Old family against the receiver before the levels, same 60 input files (4, 8, 16
 with an offset, echo with fading): the decoded audio is the same bit for bit in all 60. Before the rule for neighbours status and data points were the same too in 54; the other six are 16 kbit/s in
 baseband, where only the last digits of the floats differ, because that baseband is now moved up to bin 432. With the old bin all 60 are identical.
 With the rule, the files 2.6 kHz off differ in status as well: the search runs on until the first superframe decodes (12 to 18 searches instead of 5 to 8).
+Checked again with the five levels of 8 kbit/s: the audio is still the same in all 60. With the rule switched off 48 are the same throughout; the other twelve are 16 and
+8 kbit/s in baseband, whose baseband is now moved up as well (C/N, offset, searches and lock time are the same to every printed digit). With the rule 42 are the same: the
+six files 2.6 kHz off at 4, 32 and 72 kbit/s differ in status and data points too.
 
 Open: 4 kbit/s has room for a core of 33 carriers only, under the sure rank at ExtraWeak.
