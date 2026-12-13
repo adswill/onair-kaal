@@ -141,7 +141,7 @@ std::vector<KaalSlotInfo> KaalmDecoder::slots() const {
     return v;
 }
 
-int KaalmDecoder::slotCount() const { return p_->rx.profile().slots; }
+int KaalmDecoder::slotCount() const { std::lock_guard<std::mutex> l(p_->mu); return p_->rx.profile().slots; }
 
 void KaalmDecoder::setPlaySlot(int slot) {
     std::lock_guard<std::mutex> l(p_->mu);

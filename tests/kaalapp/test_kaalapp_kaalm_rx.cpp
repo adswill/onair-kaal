@@ -80,6 +80,29 @@ static std::vector<cf32> broadcast(Generator& g, double outRate) {
     return y;
 }
 
+// The receiver finds the protection level itself: the view describes the signal that is there, not the profile it was opened with.
+static void levelView() {
+    const ProfileId opened = widthProfileId(1, 3, SignalVariant::Strong);
+    for (const ProtectionLevel level : {ProtectionLevel::Weak, ProtectionLevel::Medium}) {
+        const BroadcastProfile p = profileWithLevel(opened, level);
+        Generator g;
+        g.setProfile(opened, level);
+        SlotInput in;
+        in.name = "Levels"; in.callsign = "LEVEL"; in.pcm = tone(440, 1.36 * 5);
+        g.setSlot(0, in);
+        const std::vector<cf32> iq = broadcast(g, p.sampleRate);
+        kaalapp::KaalmRx rx(opened);
+        rx.setSilent(true);
+        rx.configure(p.sampleRate);
+        const double before = rx.view().bandwidthHz;
+        for (size_t o = 0; o < iq.size(); o += 16384) rx.feed(iq.data() + o, std::min<size_t>(16384, iq.size() - o));
+        const kaalapp::KaalmRxView v = rx.view();
+        printf("level %d: '%s' (%s), %.0f Hz, was %.0f Hz, needs %.1f dB\n", (int)level, v.profileName.c_str(), v.profileText.c_str(), v.bandwidthHz, before, v.needDb);
+        CHECK(std::fabs(before - profileById(opened).widthHz()) < 1 && std::fabs(v.bandwidthHz - p.widthHz()) < 1, "level %d: width %.0f, not %.0f", (int)level, v.bandwidthHz, p.widthHz());
+        CHECK(v.profileName == p.name && v.needDb > 0, "level %d: name '%s', needs %.1f dB", (int)level, v.profileName.c_str(), v.needDb);
+    }
+}
+
 int main() {
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / ("kaalm_rx_test_" + std::to_string(::getpid()));
@@ -137,6 +160,7 @@ int main() {
     }
     std::error_code ec;
     fs::remove_all(dir, ec);
+    levelView();
     if (g_fail) { printf("kaalapp_kaalm_rx: %d FAILED\n", g_fail); return 1; }
     printf("kaalapp_kaalm_rx: ok\n");
     return 0;

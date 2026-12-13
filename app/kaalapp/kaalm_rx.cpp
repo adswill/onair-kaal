@@ -121,6 +121,8 @@ std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
 // The base threshold the view quotes: measured, else the estimate for a width variant (strong 14 dB, weak 10 dB).
 int needBaseDb(const dect2::kaalm::BroadcastProfile& p) {
     if (p.baseThresholdDb > 0) return p.baseThresholdDb;
+    if (p.level != dect2::kaalm::ProtectionLevel::Standard)
+        for (const auto& l : dect2::kaalm::protectionLevels(p.id)) if (l.level == p.level) return (int)std::ceil(l.neededCnDb);
     return p.variantProfile ? (p.variant == dect2::kaalm::SignalVariant::Strong ? 14 : 10) : 0;
 }
 }  // namespace
@@ -181,7 +183,10 @@ struct KaalmRx::Impl {
     KaalmRxView v;
     std::chrono::steady_clock::time_point guideAt;   // when v.guide was taken
     std::vector<std::chrono::steady_clock::time_point> slotGuideAt;   // the same for every slot's own guide (v.slotInfo[i].guide)
-    ProfileId profile;
+    ProfileId profile;              // the one it was opened with
+    ProfileId shownId{};            // the one the view describes
+    dect2::kaalm::CodeFamily shownFamily{};
+    dect2::kaalm::ProtectionLevel shownLevel{};
     std::unique_ptr<Engine> eng;
     dect2::RationalResampler rs;
     double inRate = 250000;
@@ -242,8 +247,8 @@ struct KaalmRx::Impl {
         eng.reset(new Engine(profile));
         const auto& p = eng->profile();
         chanHz = p.channelHz();
-        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate; v.slots = p.slots; v.speech = p.autoLayers;
-        v.needDb = p.baseThresholdDb > 0 ? p.baseThresholdDb : needBaseDb(p);
+        describe(p);
+        v.slots = p.slots; v.speech = p.autoLayers;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView()); slotGuideAt.assign((size_t)p.slots, std::chrono::steady_clock::now());
         v.pictures.clear(); v.pictureSeq++; picCount = 0; textKey = ~0ull; appliedSlot = -1;
         v.file = KaalmFile();
@@ -251,8 +256,15 @@ struct KaalmRx::Impl {
         fedSec = 0; firstAudio = -1; firstAudible = -1; lastAudible = -1; loggedLock = loggedGood = loggedIq = false; goodSeen = false; held.clear();
         if (wantSlot >= p.slots) wantSlot = 0;
     }
-    // each profile receiver is fed at its own OFDM rate (48 / 96 / 192 kHz): the input is brought to that, not to 48 kHz
-    void rebuildResampler() { rs.configure(inRate, (double)eng->profile().sampleRate); rs.reset(); chan.design((double)eng->profile().sampleRate, eng->profile().widthHz()); }
+    // What the view says of the signal's format. The receiver finds the code family and the protection level itself: its profile is another one then.
+    void describe(const dect2::kaalm::BroadcastProfile& p) {
+        shownId = p.id; shownFamily = p.family; shownLevel = p.level;
+        v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate;
+        v.needDb = p.baseThresholdDb > 0 ? p.baseThresholdDb : needBaseDb(p);
+    }
+    // each profile receiver is fed at its own OFDM rate (48 / 96 / 192 kHz): the input is brought to that, not to 48 kHz. The width is the opened profile's, not that of
+    // the signal found last: the next one may be wider.
+    void rebuildResampler() { rs.configure(inRate, (double)eng->profile().sampleRate); rs.reset(); chan.design((double)eng->profile().sampleRate, dect2::kaalm::profileById(profile).widthHz()); }
 
     std::string newWavPath() const {
         const std::time_t t = std::time(nullptr);
@@ -322,6 +334,8 @@ struct KaalmRx::Impl {
         const size_t picNow = eng->pictureCount();
         const auto pics = picNow != picCount ? eng->pictures() : std::vector<dect2::kaalm::Picture>();
         std::lock_guard<std::mutex> lk(mu);
+        const auto& p = eng->profile();
+        if (p.id != shownId || p.family != shownFamily || p.level != shownLevel) describe(p);
         if (st.locked && !loggedLock) { loggedLock = true; lockLog(v.profileName.c_str(), fedSec.load(), "signal found, frame sync (cfo %.0f Hz)", st.cfoHz); }
         if (!loggedGood && !st.slots.empty() && (st.slots[(size_t)std::max(0, sel)].superframesDecoded > 0 || st.slots[(size_t)std::max(0, sel)].controlOk)) { loggedGood = true; goodSeen = true; lockLog(v.profileName.c_str(), fedSec.load(), "first good superframe"); }
         bool anyCtl = false;
