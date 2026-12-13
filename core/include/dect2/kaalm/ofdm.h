@@ -29,9 +29,12 @@ std::vector<cf> analyticSignal(const float* x, size_t n);
 // ---- QAM with Gray labelling --------------------------------------------------------------------------------------
 // bitsPerCell is 2 (QPSK), 4 (16-QAM) or 6 (64-QAM). Bit order inside a cell: first half of the bits = I axis (MSB first), second half = Q.
 // Constellations have unit average power.
-cf qamMap(const uint8_t* bits, int bitsPerCell);
+// shaped (64-QAM only, ignored for the others): the same labels on four unevenly spaced levels per axis instead of the square grid's, which
+// need less signal at the code rate 18/24. Part of the signal format.
+constexpr float kShapedLevels[4] = {0.14145f, 0.40031f, 0.71492f, 1.14396f};
+cf qamMap(const uint8_t* bits, int bitsPerCell, bool shaped = false);
 // Max-log LLRs (positive = bit 0) for an equalised cell y with complex noise variance noiseVar (after equalisation).
-void qamDemap(cf y, float noiseVar, int bitsPerCell, float* llr);
+void qamDemap(cf y, float noiseVar, int bitsPerCell, float* llr, bool shaped = false);
 
 // ---- configuration ------------------------------------------------------------------------------------------------
 struct OfdmConfig {
@@ -41,6 +44,7 @@ struct OfdmConfig {
     int cpLen = 96;             // cyclic prefix samples
     double centerHz = 2550;     // centre of the occupied band
     int bitsPerCell = 2;        // 2, 4, 6
+    bool shaped64 = false;      // 64-QAM with the uneven levels (qamMap)
     int nSymbols = 20;          // data symbols per frame (not counting the preamble)
     int pilotDx = 6;            // scattered pilot spacing in carriers
     int pilotDy = 2;            // scattered pilot period in symbols (Dx must be a multiple of Dy)

@@ -363,19 +363,22 @@ ProfileId migrateProfileId(int oldId) {
 
 namespace {
 // Carriers of one station in the strong family with half the pilots, {strong, weak} signal: the fewest that carry the payload of the first family's row
-// (control block, pictures, audio) with the same constellation and code rate. Part of the signal format. 0: pilots and width of the first family.
+// (control block, pictures, audio) with the same bits per cell and code rate. Part of the signal format.
 struct SparseRow { int kbps, carriers[2]; };
-constexpr SparseRow kSparse[] = {{16, {0, 455}}, {8, {101, 193}}, {4, {49, 92}}};
+constexpr SparseRow kSparse[] = {{16, {203, 455}}, {8, {101, 193}}, {4, {49, 92}}};
 }  // namespace
 
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family) {
     BroadcastProfile p = profileById(id);
     if (!familyAvailable(p, family)) throw std::invalid_argument(std::string("kaalm: no strong code for the rates of ") + p.name);
     p.family = family;
+    // The levels and the bit order are made for the code rate 18/24. At 16/24 (5 and more stations of 1 kbit/s) they gain nothing, and they cost the
+    // first layer of the layered profiles 0.6 to 0.9 dB: those keep the square grid.
+    p.shaped64 = family == CodeFamily::Strong && p.numLevels == 1 && p.levels[0].axisBits == 3 && p.levels[0].kb >= 17;
     if (family == CodeFamily::Strong && p.variantProfile)
         for (const SparseRow& r : kSparse) {
             const int k = r.carriers[(int)p.variant] * p.slots;
-            if (r.kbps != p.netKbps || k == 0) continue;
+            if (r.kbps != p.netKbps) continue;
             p.firstCarrier += (p.numCarriers - k) / 2;
             p.numCarriers = k;
             p.pilotDx = 16;
@@ -399,6 +402,7 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     const double df = c.fs / c.fftSize;
     c.centerHz = (p.firstCarrier + 0.5 * p.numCarriers) * df;
     c.bitsPerCell = p.bitsPerCell();
+    c.shaped64 = p.shaped64;
     c.nSymbols = p.dataSymbols;
     c.pilotDx = p.pilotDx;
     c.pilotDy = p.pilotDy;

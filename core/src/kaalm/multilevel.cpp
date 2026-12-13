@@ -5,6 +5,7 @@
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 namespace dect2::kaalm {
@@ -61,6 +62,27 @@ std::vector<uint8_t> slotOfCellsWeighted(size_t numCells, const std::vector<int>
     return r;
 }
 
+namespace {
+// The label bit (0 .. 5: I axis MSB first, then Q) that each of the 24 block columns of a strong codeword goes to with the uneven 64-QAM levels:
+// four columns each. Found by a search for the code of rate 18/24. Part of the signal format.
+constexpr uint8_t kShapedColumns[24] = {0, 1, 3, 4, 4, 0, 5, 3, 2, 3, 4, 1, 5, 4, 0, 3, 0, 1, 1, 5, 2, 2, 5, 2};
+
+// Position in the codeword of the bit at each label bit position: cells in order, six bits a cell. The bits of a cell come from different
+// columns and from different rows inside them.
+std::vector<uint32_t> shapedOrder(int n) {
+    const int Z = n / 24;
+    int column[6][4], used[6] = {};
+    for (int k = 0; k < 24; k++) { const int b = kShapedColumns[k]; column[b][used[b]++] = k; }
+    std::vector<uint32_t> r((size_t)n);
+    for (int cell = 0; cell < 4 * Z; cell++)
+        for (int b = 0; b < 6; b++) {
+            const int turn = cell / Z;
+            r[(size_t)cell * 6 + b] = (uint32_t)(column[b][(turn + b) % 4] * Z + (cell % Z + b * 37 + turn * 11) % Z);
+        }
+    return r;
+}
+}  // namespace
+
 MultilevelMapper::MultilevelMapper(const BroadcastProfile& p, int slot) : p_(p), slot_(slot) {
     if (slot < 0 || slot >= p.slots) throw std::invalid_argument("kaalm: slot");
     const ProfileBudget b = computeBudget(p);
@@ -71,6 +93,13 @@ MultilevelMapper::MultilevelMapper(const BroadcastProfile& p, int slot) : p_(p),
     for (const auto& lp : plan_) {
         if (p.family == CodeFamily::Strong) codes_.push_back(LdpcLong::strong(lp.kb, lp.Z));
         else codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
+        std::vector<uint32_t> order(lp.bitsAvail);
+        std::iota(order.begin(), order.end(), 0u);
+        if (p.shaped64) {
+            const std::vector<uint32_t> one = shapedOrder(lp.n);
+            for (size_t i = 0; i < (size_t)lp.codewords * lp.n; i++) order[i] = (uint32_t)(i / lp.n * lp.n) + one[i % lp.n];
+        }
+        order_.push_back(std::move(order));
         // whitening of the coded bits: an unused payload (0xFF filler, zero filler bits) would otherwise map every carrier to the same
         // constellation point, which piles the carriers up into a pulse and the clipper then destroys the symbol
         std::vector<uint8_t> w(lp.bitsAvail);
@@ -105,7 +134,7 @@ void MultilevelMapper::encode(const std::vector<std::vector<uint8_t>>& info, std
         for (size_t i = 0; i < cellIdx_.size(); i++) {
             const size_t base = (size_t)cellIdx_[i] * bps_;
             for (int axis = 0; axis < 2; axis++)
-                for (int b = 0; b < lp.axisBits; b++) { frameBits[base + axis * h + lp.axisBitOffset + b] = bits[pos] ^ white_[l][pos]; pos++; }
+                for (int b = 0; b < lp.axisBits; b++) { frameBits[base + axis * h + lp.axisBitOffset + b] = bits[order_[l][pos]] ^ white_[l][pos]; pos++; }
         }
     }
 }
@@ -118,20 +147,20 @@ std::vector<float> MultilevelMapper::levelLlrFromFrame(int level, const std::vec
     for (size_t i = 0; i < cellIdx_.size(); i++) {
         const size_t base = (size_t)cellIdx_[i] * bps_;
         for (int axis = 0; axis < 2; axis++)
-            for (int b = 0; b < lp.axisBits; b++) { const float v = frameLlr[base + axis * h + lp.axisBitOffset + b]; out[pos] = white_[level][pos] ? -v : v; pos++; }
+            for (int b = 0; b < lp.axisBits; b++) { const float v = frameLlr[base + axis * h + lp.axisBitOffset + b]; out[order_[level][pos]] = white_[level][pos] ? -v : v; pos++; }
     }
     return out;
 }
 
 namespace {
 // PAM amplitudes of one axis for an m-bit axis label (MSB first), taken from qamMap so the labelling cannot drift.
-std::vector<float> axisTable(int m) {
+std::vector<float> axisTable(int m, bool shaped) {
     std::vector<float> t(1u << m);
     const int bps = 2 * m;
     for (unsigned lab = 0; lab < (1u << m); lab++) {
         uint8_t bits[6] = {};
         for (int b = 0; b < m; b++) bits[b] = (lab >> (m - 1 - b)) & 1;
-        t[lab] = qamMap(bits, bps).real();
+        t[lab] = qamMap(bits, bps, shaped).real();
     }
     return t;
 }
@@ -142,7 +171,7 @@ std::vector<float> MultilevelMapper::demapLevelSic(int level, const std::vector<
                                                    const std::vector<float>* cellNoiseVar) const {
     const LevelPlan& lp = plan_.at(level);
     const int m = bps_ / 2;
-    const std::vector<float> tab = axisTable(m);
+    const std::vector<float> tab = axisTable(m, p_.shaped64);
     std::vector<size_t> pos(level, 0);
     std::vector<float> out(lp.bitsAvail);
     size_t o = 0;
@@ -152,7 +181,7 @@ std::vector<float> MultilevelMapper::demapLevelSic(int level, const std::vector<
         unsigned prefix[2] = {0, 0};   // label bits of the lower levels per axis
         for (int l = 0; l < level; l++)
             for (int axis = 0; axis < 2; axis++)
-                for (int b = 0; b < plan_[l].axisBits; b++) { prefix[axis] = (prefix[axis] << 1) | ((lowerBits[l][pos[l]] ^ white_[l][pos[l]]) & 1); pos[l]++; }
+                for (int b = 0; b < plan_[l].axisBits; b++) { prefix[axis] = (prefix[axis] << 1) | ((lowerBits[l][order_[l][pos[l]]] ^ white_[l][pos[l]]) & 1); pos[l]++; }
         const int known = lp.axisBitOffset;
         const unsigned freeBits = (unsigned)(m - known);
         for (int axis = 0; axis < 2; axis++) {
@@ -165,7 +194,7 @@ std::vector<float> MultilevelMapper::demapLevelSic(int level, const std::vector<
                     const float d = (v - tab[lab]) * (v - tab[lab]);
                     if ((lab >> (m - 1 - bitIdx)) & 1) d1 = std::min(d1, d); else d0 = std::min(d0, d);
                 }
-                out[o] = (d1 - d0) * inv * (white_[level][o] ? -1.f : 1.f);   // axis noise variance is noiseVar / 2; positive = bit 0
+                out[order_[level][o]] = (d1 - d0) * inv * (white_[level][o] ? -1.f : 1.f);   // axis noise variance is noiseVar / 2; positive = bit 0
                 o++;
             }
         }
@@ -197,10 +226,11 @@ MultilevelMapper::LevelDecode MultilevelMapper::decodeLevel(int level, const std
 void MultilevelMapper::knownCells(int levelsDone, const std::vector<cf>& eqCells, const std::vector<std::vector<uint8_t>>& lowerBits,
                                   float confidence, std::vector<cf>& cells, std::vector<uint8_t>& known) const {
     const int m = bps_ / 2;
-    const std::vector<float> tab = axisTable(m);
+    const std::vector<float> tab = axisTable(m, p_.shaped64);
     std::vector<float> sorted(tab);
     std::sort(sorted.begin(), sorted.end());
-    const float spacing = sorted.size() > 1 ? sorted[1] - sorted[0] : 1.f;
+    float spacing = sorted.size() > 1 ? sorted[1] - sorted[0] : 1.f;
+    if (p_.shaped64) for (size_t i = 2; i < sorted.size(); i++) spacing = std::min(spacing, sorted[i] - sorted[i - 1]);   // uneven levels: the closest two
     cells.assign(eqCells.size(), cf(0, 0));
     known.assign(eqCells.size(), 0);
     std::vector<size_t> pos(levelsDone, 0);
@@ -211,7 +241,7 @@ void MultilevelMapper::knownCells(int levelsDone, const std::vector<cf>& eqCells
         unsigned prefix[2] = {0, 0};
         for (int l = 0; l < levelsDone; l++)
             for (int axis = 0; axis < 2; axis++)
-                for (int b = 0; b < plan_[l].axisBits; b++) { prefix[axis] = (prefix[axis] << 1) | ((lowerBits[l][pos[l]] ^ white_[l][pos[l]]) & 1); pos[l]++; }
+                for (int b = 0; b < plan_[l].axisBits; b++) { prefix[axis] = (prefix[axis] << 1) | ((lowerBits[l][order_[l][pos[l]]] ^ white_[l][pos[l]]) & 1); pos[l]++; }
         const cf y = eqCells[cellIdx_[i]];
         float pt[2];
         bool sure = true;

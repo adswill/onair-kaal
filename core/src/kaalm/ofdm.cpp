@@ -232,16 +232,40 @@ float axisLevel(const uint8_t* bits, int m) {
     return (float)(2 * (int)i - ((1 << m) - 1));
 }
 float qamNorm(int m) { const float M = (float)(1 << m); return 1.f / std::sqrt(2.f * (M * M - 1.f) / 3.f); }
+float shapedLevel(int i) { return i < 4 ? -kShapedLevels[3 - i] : kShapedLevels[i - 4]; }   // i = 0 .. 7, ascending
+
+// The constellation level of one axis nearest to a received value.
+class NearestLevel {
+public:
+    NearestLevel(int bitsPerCell, bool shaped)
+        : shaped_(shaped && bitsPerCell == 6), side_(1 << (bitsPerCell / 2)), step_(std::sqrt(6.f / (float)(side_ * side_ - 1))), mid_(0.5f * (float)(side_ - 1)) {}
+    float operator()(float v) const {
+        if (!shaped_) return (std::clamp(std::round(v / step_ + mid_), 0.f, (float)(side_ - 1)) - mid_) * step_;
+        const float a = std::fabs(v);
+        int i = 0;
+        while (i < 3 && a > 0.5f * (kShapedLevels[i] + kShapedLevels[i + 1])) i++;
+        return std::copysign(kShapedLevels[i], v);
+    }
+private:
+    bool shaped_;
+    int side_;
+    float step_, mid_;
+};
 }  // namespace
 
-cf qamMap(const uint8_t* bits, int bitsPerCell) {
+cf qamMap(const uint8_t* bits, int bitsPerCell, bool shaped) {
     const int m = bitsPerCell / 2;
+    if (shaped && m == 3) {
+        auto level = [](const uint8_t* b) { return shapedLevel(((int)axisLevel(b, 3) + 7) / 2); };
+        return cf(level(bits), level(bits + 3));
+    }
     const float nrm = qamNorm(m);
     return cf(axisLevel(bits, m) * nrm, axisLevel(bits + m, m) * nrm);
 }
 
-void qamDemap(cf y, float noiseVar, int bitsPerCell, float* llr) {
+void qamDemap(cf y, float noiseVar, int bitsPerCell, float* llr, bool shaped) {
     const int m = bitsPerCell / 2, M = 1 << m;
+    shaped = shaped && m == 3;
     const float nrm = qamNorm(m);
     const float nv = std::max(noiseVar, 1e-9f);
     for (int axis = 0; axis < 2; axis++) {
@@ -249,7 +273,7 @@ void qamDemap(cf y, float noiseVar, int bitsPerCell, float* llr) {
         float d0[3], d1[3];
         for (int b = 0; b < m; b++) d0[b] = d1[b] = 1e30f;
         for (int i = 0; i < M; i++) {
-            const float lev = (float)(2 * i - (M - 1)) * nrm;
+            const float lev = shaped ? shapedLevel(i) : (float)(2 * i - (M - 1)) * nrm;
             const float d = (v - lev) * (v - lev);
             const unsigned g = (unsigned)i ^ ((unsigned)i >> 1);
             for (int b = 0; b < m; b++) {
@@ -370,7 +394,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
         for (int k = 0; k < K; k++)
             if (L_.isPilot(s, k)) X[s + 1][k] = L_.pilotValue(s, k);
     const auto& cells = L_.cells();
-    for (size_t j = 0; j < cells.size(); j++) X[cells[j].sym + 1][cells[j].car] = qamMap(&bits[j * bps], bps);
+    for (size_t j = 0; j < cells.size(); j++) X[cells[j].sym + 1][cells[j].car] = qamMap(&bits[j * bps], bps, c.shaped64);
 
     const float scale = c.outRms / std::sqrt(0.5f * (float)K);
     const int fb = L_.firstBin(), W = c.wolaLen;
@@ -382,9 +406,9 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     for (int k = 0; k < K; k++) br[(size_t)k] = rev[(size_t)(fb + k)];
     std::vector<uint8_t> inBand((size_t)N, 0);
     for (int k = 0; k < K; k++) if (!L_.isEmpty(k)) inBand[br[(size_t)k]] = 1;
-    // outer constellation points (an axis value at the edge of the QAM grid), for the extension
+    // outer constellation points (an axis value on the outermost level), for the extension
     const int mh = bps / 2;
-    const float amax = (float)((1 << mh) - 1) * qamNorm(mh) - 1e-4f;
+    const float amax = (c.shaped64 && mh == 3 ? kShapedLevels[3] : (float)((1 << mh) - 1) * qamNorm(mh)) - 1e-4f;
     std::vector<std::vector<uint8_t>> outer;
     if (c.aceIterations > 0) {
         outer.assign(c.nSymbols + 1, std::vector<uint8_t>(K, 0));
@@ -702,9 +726,7 @@ void OfdmReceiver::smoothEstimate(const std::vector<std::vector<cf>>& Y, std::ve
     const double kc = 0.5 * (K - 1);
     const auto& cells = L_.cells();
     if (cells.empty() || T < 2 || K < 8) return;
-    const int side = 1 << (bps / 2);
-    const float step = std::sqrt(6.f / (float)(side * side - 1)), mid = 0.5f * (float)(side - 1);
-    auto nearest = [&](float v) { return (std::clamp(std::round(v / step + mid), 0.f, (float)(side - 1)) - mid) * step; };
+    const NearestLevel nearest(bps, c.shaped64);
     auto score = [&](const std::vector<std::vector<cf>>& h) {
         double e = 0;
         for (size_t j = 0; j < cells.size(); j++) {
@@ -784,9 +806,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     std::vector<cf> cpe(T + 1, cf(1, 0));
     std::vector<std::vector<cf>> H;
     const auto& cells = L_.cells();
-    const int side = 1 << (bps / 2);
-    const float qstep = std::sqrt(6.f / (float)(side * side - 1)), qmid = 0.5f * (float)(side - 1);
-    auto nearest = [&](float v) { return (std::clamp(std::round(v / qstep + qmid), 0.f, (float)(side - 1)) - qmid) * qstep; };
+    const NearestLevel nearest(bps, c.shaped64);
     for (int round = 0; round < 2; round++) {
     for (int pass = 0; pass < 2; pass++) {
         Y.assign(T + 1, {});
@@ -983,9 +1003,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     // much more noise, so the error correction leans on the clean carriers instead of believing the damaged ones.
     std::vector<float> extra(K, 0.f), extraT(T + 1, 0.f);
     {
-        const int side = 1 << (bps / 2);
-        const float step = std::sqrt(6.f / (float)(side * side - 1)), mid = 0.5f * (float)(side - 1);
-        auto nearest = [&](float v) { return (std::clamp(std::round(v / step + mid), 0.f, (float)(side - 1)) - mid) * step; };
+        const NearestLevel nearest(bps, c.shaped64);
         std::vector<float> err(K, 0.f), errT(T + 1, 0.f);
         std::vector<int> num(K, 0), numT(T + 1, 0);
         for (size_t j = 0; j < cells.size(); j++) {
@@ -1021,7 +1039,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
         fr.cellNoiseVar[j] = ((float)(sigma2 * 1.25) + extra[k] + extraT[t]) / h2;
-        qamDemap(x, fr.cellNoiseVar[j], bps, &fr.llr[j * bps]);
+        qamDemap(x, fr.cellNoiseVar[j], bps, &fr.llr[j * bps], c.shaped64);
         pw += h2;
     }
     fr.snrDb = (float)(10 * std::log10(std::max(pw / std::max<size_t>(cells.size(), 1), 1e-20) / sigma2));

@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The strong code family's 4, 8 and 16 kbit/s signals have half the pilots and are narrower for the same payload (profile.h: profileWithFamily).
-// The exception is 16 kbit/s strong signal, which keeps the first family's pilots and width: half the pilots cost it over 0.2 dB with fading.
 //  - their widths are part of the signal format; payload, centre and sample rate are the first family's
 //  - they decode end to end with a carrier offset, one station and three, real and complex input
 //  - the first family's cells, pilots and preamble are the ones of the code before the change, and its signal still decodes
@@ -20,7 +19,7 @@ static int g_fail = 0;
 
 namespace {
 struct Row { int rate, carriers[2], sparse[2]; };   // rate index; {strong, weak} signal
-const Row kRows[] = {{3, {219, 489}, {219, 455}}, {4, {109, 207}, {101, 193}}, {5, {53, 99}, {49, 92}}};
+const Row kRows[] = {{3, {219, 489}, {203, 455}}, {4, {109, 207}, {101, 193}}, {5, {53, 99}, {49, 92}}};
 
 // Every data cell, pilot and preamble value of the first family's 4, 8 and 16 kbit/s layouts, 1 to 8 stations (FNV-1a).
 constexpr uint64_t kFirstLayouts = 0x599bb6e4e064beefull;
@@ -49,7 +48,7 @@ void format() {
                 const ProfileId id = widthProfileId(n, r.rate, (SignalVariant)v);
                 const BroadcastProfile a = profileById(id), b = profileWithFamily(id, CodeFamily::Strong);
                 CHECK(a.numCarriers == r.carriers[v] * n && a.pilotDx == 8 && a.firstCarrier == 13, "%s: first family %d carriers, pilots every %d", a.name, a.numCarriers, a.pilotDx);
-                CHECK(b.numCarriers == r.sparse[v] * n && b.pilotDx == (r.sparse[v] == r.carriers[v] ? 8 : 16) && b.pilotDy == a.pilotDy, "%s: strong family %d carriers, pilots every %d", b.name, b.numCarriers, b.pilotDx);
+                CHECK(b.numCarriers == r.sparse[v] * n && b.pilotDx == 16 && b.pilotDy == a.pilotDy, "%s: strong family %d carriers, pilots every %d", b.name, b.numCarriers, b.pilotDx);
                 CHECK(b.sampleRate == a.sampleRate && b.levels[0].kb == a.levels[0].kb && b.levels[0].axisBits == a.levels[0].axisBits, "%s: rate or code", b.name);
                 const OfdmConfig ca = ofdmConfigFor(a), cb = ofdmConfigFor(b);
                 CHECK(std::fabs(ca.centerHz - cb.centerHz) < 12, "%s: centre %.1f and %.1f Hz", a.name, ca.centerHz, cb.centerHz);
