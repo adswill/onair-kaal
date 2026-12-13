@@ -5,14 +5,15 @@
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace dect2::kaalm {
 
 namespace {
 constexpr float kGateRatio = 4.5f;
-// A match (OfdmAcq::rank) that noise, data symbols or the other seed's signal do not give by chance: those reach 4.6 at most over a whole search and are mostly 2 to 3,
-// a real preamble 5 to 26. Under 37 carriers a clean one gives less than 6, and chance less than 3.4: three quarters of the clean value.
-// The second seed is followed only on a sure match. The first one also on less (a real preamble in a deep fade), but then the search goes on beside it.
+// A match (OfdmAcq::rank) that noise, data symbols or the others' signals do not give by chance: those reach 4.6 at most over a whole search and are mostly 2 to 3,
+// a real preamble 5 to 29. Under 37 carriers a clean one gives less than 6, and chance less than 3.4: three quarters of the clean value.
+// Another signal than the first is followed only on a sure match. The first one also on less (a real preamble in a deep fade), but then the search goes on beside it.
 constexpr float kSureRank = 4.5f, kSureRankNarrow = 0.75f;
 constexpr float kCleanPart = 0.75f;   // of a clean preamble's rank, sqrt(carriers - 1)
 constexpr int kUnsureFrames = 3;   // good frames after which an unsure lock is taken as it is
@@ -20,8 +21,12 @@ bool sureMatch(const OfdmAcq& a, const OfdmLayout& L) { return a.found && a.rank
 constexpr size_t kBlock = 8192;   // analytic signal block (overlap-save): the middle half of every block is kept, the quarter at each end is context
 }  // namespace
 
-OfdmStream::OfdmStream(const OfdmConfig& c, const OfdmConfig* second) : rx_(c) {
-    if (second) rx2_.reset(new OfdmReceiver(*second));
+OfdmStream::OfdmStream(const OfdmConfig& c, const std::vector<OfdmConfig>& others) : rx_(c) {
+    for (const OfdmConfig& o : others) {
+        if (o.fs != c.fs || o.fftSize != c.fftSize || o.cpLen != c.cpLen || o.nSymbols != c.nSymbols) throw std::invalid_argument("kaalm: the signals of a stream must have the same symbols");
+        others_.emplace_back(new OfdmReceiver(o));
+        otherPtrs_.push_back(others_.back().get());
+    }
     const OfdmLayout& L = rx_.layout();
     gateN_ = c.fftSize; gateCp_ = c.cpLen; gateP_ = L.symbolLen();
     const long win = (long)L.frameSamples() + 3L * gateP_;
@@ -106,7 +111,7 @@ bool OfdmStream::gatePass() {
 }
 
 void OfdmStream::reset() {
-    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; onSecond_ = false; unsure_ = false; out_.clear();
+    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; on_ = 0; newerAt_ = 0; unsure_ = false; out_.clear();
     st_ = OfdmStreamStatus();
 }
 
@@ -148,7 +153,7 @@ bool OfdmStream::pop(OfdmStreamFrame& o) {
 }
 
 OfdmFrame OfdmStream::refine(const OfdmStreamFrame& f, const OfdmAid& aid) const {
-    return (f.second ? *rx2_ : rx_).demodulateFrameAided(*f.z, f.zStart, f.cfoHz, aid);
+    return receiverOf(f.signal).demodulateFrameAided(*f.z, f.zStart, f.cfoHz, aid);
 }
 
 void OfdmStream::trim(size_t keep) {
@@ -189,19 +194,32 @@ void OfdmStream::search() {
     if (!failingSince_) failingSince_ = now;
     const uint64_t failing = now - failingSince_;
     const size_t skip = locked_ && z_.size() > win ? z_.size() - win : 0;   // the newest window only
-    OfdmAcq b;
-    OfdmAcq a = rx_.acquire(skip ? std::vector<cf>(z_.begin() + (long)skip, z_.end()) : z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, rx2_.get(), &b);
-    const bool second = rx2_ && sureMatch(b, rx2_->layout()) && b.rank > a.rank;
-    if (second) a = b;
+    const OfdmSearch found = rx_.search(skip ? std::vector<cf>(z_.begin() + (long)skip, z_.end()) : z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, otherPtrs_);
+    int signal = 0;
+    for (int i = 1; i <= (int)others_.size(); i++) {
+        const OfdmAcq& b = found.acq[(size_t)i];
+        if (sureMatch(b, receiverOf(i).layout()) && b.rank > found.acq[(size_t)signal].rank) signal = i;
+    }
+    const OfdmAcq& a = found.acq[(size_t)signal];
+    const OfdmAcq& u = found.unknown;
+    if (u.found && u.rank >= kSureRank && u.rank > a.rank) {   // nothing here can decode it: no lock. Said when a second preamble follows a whole number of frames after the first.
+        const uint64_t at = base_ + (uint64_t)skip + (uint64_t)u.frameStart;
+        const double apart = (double)at - (double)newerAt_;
+        if (!newerAt_ || std::abs(std::remainder(apart, (double)F)) > L.cfg().cpLen) newerAt_ = at;
+        else if (apart > F / 2) { st_.newerFormat = true; newerAt_ = at; }
+        if (tentative_ && unsure_ && rank_ < u.rank) { locked_ = tentative_ = unsure_ = false; st_.locked = false; }
+        return;
+    }
+    if (newerAt_ && now > newerAt_ + 3 * (uint64_t)F) { newerAt_ = 0; st_.newerFormat = false; }   // gone
     if (!a.found) return;
-    const bool sure = second || sureMatch(a, L);
+    const bool sure = signal || sureMatch(a, L);
     // Near a clean match: position and offset are right too. The first search that holds the preamble may have too few symbols for the timing, gives half the rank and a frame start
     // milliseconds off; the next one has it right.
-    const bool clean = a.rank >= kCleanPart * std::sqrt((float)((second ? rx2_->layout() : L).cfg().numCarriers - 1));
+    const bool clean = a.rank >= kCleanPart * std::sqrt((float)(receiverOf(signal).layout().cfg().numCarriers - 1));
     const double at = (double)(base_ + (uint64_t)skip + (uint64_t)a.frameStart);
     if (locked_) {
         if (tentative_ ? a.rank <= rank_ : !sure) return;
-        if (!tentative_ && second == onSecond_ && std::abs(std::remainder(at - nextStart_, (double)F)) < L.cfg().cpLen && std::abs(a.cfoHz - cfo_) < L.spacingHz()) {
+        if (!tentative_ && signal == on_ && std::abs(std::remainder(at - nextStart_, (double)F)) < L.cfg().cpLen && std::abs(a.cfoHz - cfo_) < L.spacingHz()) {
             confirm();   // the lock was right
             return;
         }
@@ -213,7 +231,7 @@ void OfdmStream::search() {
     if (!unsure_) zStale_ = true;
     unsureFrames_ = 0;
     rank_ = a.rank;
-    onSecond_ = second;
+    on_ = signal;
     nextStart_ = at;
     cfo_ = a.cfoHz;
     drift_ = 0;
@@ -221,6 +239,8 @@ void OfdmStream::search() {
 }
 
 void OfdmStream::confirm() {
+    newerAt_ = 0;
+    st_.newerFormat = false;
     if (!unsure_) return;
     unsure_ = false;
     zStale_ = true;
@@ -244,7 +264,7 @@ void OfdmStream::process() {
         of.cfoHz = cfo_;
         of.zStart = (int)(start - wlo);
         of.z = zp;
-        of.second = onSecond_;
+        of.signal = on_;
         of.frame = active().demodulateFrame(*zp, of.zStart, cfo_);
         const OfdmFrame& fr = of.frame;
         st_.frames++;

@@ -121,13 +121,13 @@ void noiseOnly(ProfileId id) {
 struct Lock { double seconds = -1; uint64_t start = 0; double cfo = 0; uint64_t searches = 0; bool second = false; };
 // stream time fed until the first good frame, and where the lock was
 Lock lockTime(const OfdmConfig& c, const OfdmConfig* other, const std::vector<float>& x) {
-    OfdmStream st(c, other);
+    OfdmStream st(c, other ? std::vector<OfdmConfig>{*other} : std::vector<OfdmConfig>{});
     OfdmStreamFrame f;
     Lock l;
     for (size_t i = 0; i < x.size(); i += 1200) {
         st.feed(x.data() + i, std::min<size_t>(1200, x.size() - i));
         while (st.pop(f))
-            if (f.good) { l.seconds = (double)(i + 1200) / c.fs; l.start = f.startSample; l.cfo = f.cfoHz; l.searches = st.status().searches; l.second = f.second; return l; }
+            if (f.good) { l.seconds = (double)(i + 1200) / c.fs; l.start = f.startSample; l.cfo = f.cfoHz; l.searches = st.status().searches; l.second = f.signal == 1; return l; }
     }
     return l;
 }

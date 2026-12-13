@@ -552,9 +552,13 @@ static bool rxDebugOff(const char* name) {
     return n == "KAALM_RX_NOBLANK" ? noBlank : n == "KAALM_RX_NOCPE" ? noCpe : noBurst;
 }
 
-std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz, int margin) const {
+std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const {
+    return symbolBins(z, symStart, cfoHz + L_.cfg().rxShiftBins * L_.spacingHz(), L_.firstBin(), L_.cfg().numCarriers);
+}
+
+std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart, double cfoHz, int first, int count) const {
     const OfdmConfig& c = L_.cfg();
-    const int N = c.fftSize, K = c.numCarriers;
+    const int N = c.fftSize;
     const int w0 = symStart + c.cpLen / 4;   // FFT window: inside the cyclic prefix, a quarter in (the middle position cost AWGN base-layer margin at 14 dB)
     std::vector<cf> a(N, cf(0, 0));
     const double dphi = -2 * kPi * cfoHz / c.fs;
@@ -583,20 +587,63 @@ std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart,
                 if (p2[i] > thr) for (int j = std::max(0, i - 4); j <= std::min(N - 1, i + 4); j++) a[j] = cf(0, 0);
     }
     fft(a, false);
-    std::vector<cf> y((size_t)(K + 2 * margin));
+    std::vector<cf> y((size_t)count);
     const float s = 1.f / (float)N;
-    for (int i = 0; i < K + 2 * margin; i++) y[(size_t)i] = a[(size_t)(((L_.firstBin() + i - margin) % N + N) % N)] * s;
+    for (int i = 0; i < count; i++) y[(size_t)i] = a[(size_t)(((first + i) % N + N) % N)] * s;
     return y;
 }
 
-OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const OfdmReceiver* other, OfdmAcq* otherAcq) const {
+namespace {
+// The signs of the products of a preamble's neighbouring carriers.
+std::vector<float> pairSigns(const OfdmLayout& L) {
+    const int K = L.cfg().numCarriers;
+    std::vector<float> sg((size_t)K), ws((size_t)std::max(0, K - 1));
+    for (int k = 0; k < K; k++) { const float v = L.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
+    for (int k = 0; k + 1 < K; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
+    return ws;
+}
+
+// How well the pairs [from, to) match at one place. Y[0] is carrier 0.
+struct PairMatch {
+    std::complex<double> acc = 0;
+    double mag = 1e-20, sq = 1e-30;
+    PairMatch(const std::vector<cf>& Y, const std::vector<float>& ws, int from, int to) {
+        for (int k = from; k < to; k++) {
+            const std::complex<double> u = std::complex<double>(Y[(size_t)k]) * std::conj(std::complex<double>(Y[(size_t)k + 1]));
+            acc += (double)ws[(size_t)k] * u;
+            mag += std::abs(u);
+            sq += std::norm(u);
+        }
+    }
+    void add(const PairMatch& o) { acc += o.acc; mag += o.mag; sq += o.sq; }
+    double rank() const { return std::abs(acc) / std::sqrt(sq); }
+};
+
+// The other signals of a search are looked for in groups, each with one correlation over the carriers its members have in common: a shared core with its
+// 16 words, or one seed at several widths (their preambles begin with the same signs: the narrowest is searched, the wider ones are checked at the place found).
+struct SeedGroup {
+    bool core = false;
+    std::vector<size_t> members;   // indices into the others, widest first
+    std::vector<float> ws;
+    int lo = 0, hi = 0;            // places (FFT bin of the first searched carrier) to try, both included
+    struct { double rank = -1, metric = -1, frac = 0; long start = 0; int place = 0, word = -1; } best;
+};
+int rxPlace(const OfdmLayout& L) { return L.firstBin() + L.cfg().rxShiftBins; }   // the bin carrier 0 arrives in when there is no offset
+constexpr double kCheckRank = 3.5;   // a fainter best match is chance (a real one in use is above 4.5): not worth the check
+constexpr int kMinOuter = 64;        // pairs outside the core from which they are checked by themselves
+constexpr double kOuterRank = 4;     // the carriers a wider signal has beyond the narrower one match by themselves: chance gives about 1 at the one place tried
+}  // namespace
+
+OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming) const { return search(z, otherTiming, {}).acq[0]; }
+
+OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, const std::vector<const OfdmReceiver*>& others) const {
     const OfdmConfig& c = L_.cfg();
     const int N = c.fftSize, cp = c.cpLen, P = L_.symbolLen(), K = c.numCarriers;
-    OfdmAcq acq;
+    OfdmSearch res;
+    res.acq.resize(1 + others.size());
     const long n = (long)z.size();
     const long lastD = n - N - cp - 1;   // last usable CP start for the correlation
-    if (other) *otherAcq = OfdmAcq();
-    if (lastD < 2L * P) return acq;
+    if (lastD < 2L * P) return res;
     // sliding cyclic-prefix correlation
     std::vector<std::complex<double>> pc(n - N + 1);
     std::vector<double> pe(n - N + 1);
@@ -640,26 +687,37 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
 
     // frame start (which symbol slot is the preamble) and integer offset from the preamble
     const int Smax = (int)std::ceil(c.maxCfoHz / L_.spacingHz());
-    struct Best { double metric = -1, rank = -1, cfo = 0; long start = 0; std::vector<float> ws; int at = 0; };   // at: its first carrier, counted from ours
-    std::vector<Best> seeds(other ? 2 : 1);   // this receiver's preamble, and the other one's
+    struct { double metric = -1, rank = -1, cfo = 0; long start = 0; } b;
     // The integer carrier offset: the known preamble is compared with the bins shifted by sh, over ALL K carriers (the margin of the bins
     // reaches past the band on both sides). A narrow band (a few dozen carriers) then still finds an offset of several kHz; with only the
     // band's own bins the overlap shrank with the shift and a 1 kHz band could not be found 1.2 kHz off.
     // The preamble is real +-1, so acc(sh) = sum_k s_k s_{k+1} u(k + sh) with u(m) = Y(m) conj(Y(m+1)) is a signed sum of the adjacent bin products, and
     // nrm(sh) = sum_k |Y(k+sh)| |Y(k+1+sh)| a window sum of the same products' magnitudes (prefix sums). The signs come from one table, not a hash per pair.
-    for (size_t q = 0; q < seeds.size(); q++) {
-        const OfdmLayout& L = q ? other->L_ : L_;
-        std::vector<float>& ws = seeds[q].ws;
-        const int Kq = L.cfg().numCarriers;
-        seeds[q].at = L.firstBin() - L_.firstBin();
-        if (seeds[q].at < 0 || seeds[q].at + Kq > K) throw std::invalid_argument("kaalm: the second signal must lie inside the first one's band");
-        ws.resize((size_t)std::max(0, Kq - 1));
-        std::vector<float> sg((size_t)Kq);
-        for (int k = 0; k < Kq; k++) { const float v = L.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
-        for (int k = 0; k + 1 < Kq; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
+    const std::vector<float> ws = pairSigns(L_);
+    std::vector<SeedGroup> groups;
+    std::vector<size_t> order(others.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) { return others[x]->L_.cfg().numCarriers > others[y]->L_.cfg().numCarriers; });
+    for (size_t i : order) {
+        const OfdmLayout& L = others[i]->L_;
+        const bool core = L.cfg().preambleWord >= 0;
+        SeedGroup* g = nullptr;
+        for (SeedGroup& h : groups) if (h.core == core && (core || others[h.members[0]]->L_.cfg().seed == L.cfg().seed)) g = &h;
+        const int place = rxPlace(L) + (core ? L.coreCarrier() : 0);
+        if (!g) { groups.emplace_back(); g = &groups.back(); g->core = core; g->lo = place - Smax; g->hi = place + Smax; }
+        g->members.push_back(i);
+        g->lo = std::min(g->lo, place - Smax);
+        g->hi = std::max(g->hi, place + Smax);
+        if (!core) g->ws = pairSigns(L);
+        else if (g->ws.empty()) for (int j = 0; j + 1 < kCoreCarriers; j++) g->ws.push_back((float)coreSign(j));
     }
-    const int nsh = 2 * Smax + 1, nb = K + 2 * Smax;
+    const int nsh = 2 * Smax + 1, pairs = (int)ws.size();
+    int lowBin = rxPlace(L_) - Smax, endBin = rxPlace(L_) + Smax + K;
+    for (const SeedGroup& g : groups) { lowBin = std::min(lowBin, g.lo); endBin = std::max(endBin, g.hi + (int)g.ws.size() + 1); }
+    const int nb = endBin - lowBin, at = rxPlace(L_) - Smax - lowBin;
     std::vector<double> ur((size_t)nb), ui((size_t)nb), pa((size_t)nb + 1), pq((size_t)nb + 1), ar((size_t)nsh), ai((size_t)nsh);
+    std::vector<float> fr, fi, gr, gi, iq, top;   // the groups' correlations: single precision is far finer than the noise
+    if (!groups.empty()) { fr.resize((size_t)nb); fi.resize((size_t)nb); }
     // A second peak this near the first in height is a signal of its own (one signal's correlation away from its peak stays under a twentieth of it): it is
     // tried as well, and the better preamble match wins. A fainter one only on the caller's word.
     const bool secondClear = second >= 0 && std::abs(S[second]) / (E[second] + 1e-20) >= 0.12 * bm;
@@ -673,7 +731,7 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
         const long d = phase + (long)j * P;
         if (d < -(long)(cp / 4)) continue;
         if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
-        const std::vector<cf> Y = symbolBins(z, (int)d, fFrac, Smax);
+        const std::vector<cf> Y = symbolBins(z, (int)d, fFrac, lowBin, nb);
         std::vector<double> mag((size_t)nb);
         for (int m = 0; m < nb; m++) mag[(size_t)m] = std::abs(Y[(size_t)m]);
         pa[0] = 0;
@@ -684,14 +742,12 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
             pa[(size_t)m + 1] = pa[(size_t)m] + mag[(size_t)m] * mag[(size_t)m + 1];
             pq[(size_t)m + 1] = pq[(size_t)m] + std::norm(u);
         }
-        for (Best& b : seeds) {
-        const int pairs = (int)b.ws.size(), at = b.at;
         double nrmMax = 0;
         for (int i = 0; i < nsh; i++) nrmMax = std::max(nrmMax, pa[(size_t)(i + at + pairs)] - pa[(size_t)(i + at)]);
         std::fill(ar.begin(), ar.end(), 0.0);
         std::fill(ai.begin(), ai.end(), 0.0);
         for (int k = 0; k < pairs; k++) {
-            const double w = b.ws[(size_t)k];
+            const double w = ws[(size_t)k];
             const double* pr = ur.data() + at + k;
             const double* pi = ui.data() + at + k;
             double* xr = ar.data();
@@ -711,18 +767,108 @@ OfdmAcq OfdmReceiver::acquire(const std::vector<cf>& z, bool otherTiming, const 
             const double rk = acc / std::sqrt((pq[(size_t)(i + at + pairs)] - pq[(size_t)(i + at)]) + 1e-30);
             if (rk > b.rank) { b.rank = rk; b.metric = mt; b.start = d; b.cfo = fFrac + sh * L_.spacingHz(); }
         }
+        if (groups.empty()) continue;
+        for (int m = 0; m < nb; m++) { fr[(size_t)m] = (float)ur[(size_t)m]; fi[(size_t)m] = (float)ui[(size_t)m]; }
+        for (SeedGroup& g : groups) {
+            const int np = (int)g.ws.size(), ns = g.hi - g.lo + 1, g0 = g.lo - lowBin, rows = g.core ? kCoreWords : 1;
+            gr.assign((size_t)(ns * rows), 0.f);
+            gi.assign((size_t)(ns * rows), 0.f);
+            for (int k = 0; k < np; k++) {
+                const float w = g.ws[(size_t)k];
+                const float* pr = fr.data() + g0 + k;
+                const float* pi = fi.data() + g0 + k;
+                float* xr = gr.data() + (k % rows) * ns;
+                float* xi = gi.data() + (k % rows) * ns;
+                for (int i = 0; i < ns; i++) { xr[i] += w * pr[i]; xi[i] += w * pi[i]; }
+            }
+            for (int h = 1; h < rows; h *= 2)   // the Walsh transform of the partial sums: row w becomes the sum for word w
+                for (int r = 0; r < rows; r++) {
+                    if (r & h) continue;
+                    for (std::vector<float>* v : {&gr, &gi}) {
+                        float* x = v->data() + r * ns;
+                        float* y = v->data() + (r + h) * ns;
+                        for (int i = 0; i < ns; i++) { const float p = x[i], q = y[i]; x[i] = p + q; y[i] = p - q; }
+                    }
+                }
+            double gMax = 0;
+            for (int i = 0; i < ns; i++) gMax = std::max(gMax, pa[(size_t)(i + g0 + np)] - pa[(size_t)(i + g0)]);
+            iq.resize((size_t)ns);
+            top.resize((size_t)ns);
+            for (int i = 0; i < ns; i++) {
+                const double nrm = pa[(size_t)(i + g0 + np)] - pa[(size_t)(i + g0)];
+                iq[(size_t)i] = nrm < 0.1 * gMax ? 0.f : (float)(1.0 / ((pq[(size_t)(i + g0 + np)] - pq[(size_t)(i + g0)]) + 1e-30));
+            }
+            for (int r = 0; r < rows; r++) {
+                int from = 0, to = ns;   // a known word only within the offset range of its own place, a word of no signal known here anywhere
+                if (g.core)
+                    for (size_t i : g.members) {
+                        const OfdmLayout& L = others[i]->L_;
+                        if (L.cfg().preambleWord != r) continue;
+                        from = rxPlace(L) + L.coreCarrier() - Smax - g.lo;
+                        to = from + nsh;
+                    }
+                const float* xr = gr.data() + r * ns;
+                const float* xi = gi.data() + r * ns;
+                for (int i = from; i < to; i++) top[(size_t)i] = (xr[i] * xr[i] + xi[i] * xi[i]) * iq[(size_t)i];
+                for (int i = from; i < to; i++) {
+                    if (top[(size_t)i] <= g.best.rank * std::abs(g.best.rank)) continue;
+                    g.best.rank = std::sqrt((double)top[(size_t)i]);
+                    g.best.metric = std::hypot(xr[i], xi[i]) / (pa[(size_t)(i + g0 + np)] - pa[(size_t)(i + g0)] + 1e-20);
+                    g.best.frac = fFrac;
+                    g.best.start = d;
+                    g.best.place = g.lo + i;
+                    g.best.word = g.core ? r : -1;
+                }
+            }
         }
     }
     }
-    for (size_t q = 0; q < seeds.size(); q++) {
-        OfdmAcq& a = q ? *otherAcq : acq;
-        a.metric = (float)seeds[q].metric;
-        a.rank = (float)seeds[q].rank;
-        a.found = seeds[q].metric > 0.3;
-        a.frameStart = (int)std::max(0L, seeds[q].start);
-        a.cfoHz = seeds[q].cfo;
+    auto put = [](OfdmAcq& a, double metric, double rank, long start, double cfo) {
+        a.metric = (float)metric;
+        a.rank = (float)rank;
+        a.found = metric > 0.3;
+        a.frameStart = (int)std::max(0L, start);
+        a.cfoHz = cfo;
+    };
+    put(res.acq[0], b.metric, b.rank, b.start, b.cfo);
+    // Which member of a group it is. The place found must be in its own offset range, and all of its carriers must match there.
+    for (const SeedGroup& g : groups) {
+        const auto& f = g.best;
+        if (!g.core && g.members.size() == 1) {
+            put(res.acq[1 + g.members[0]], f.metric, f.rank, f.start, f.frac + (f.place - rxPlace(others[g.members[0]]->L_)) * L_.spacingHz());
+            continue;
+        }
+        if (f.rank < kCheckRank) continue;
+        bool known = false;
+        for (size_t i : g.members) {
+            const OfdmLayout& L = others[i]->L_;
+            if (g.core && L.cfg().preambleWord != f.word) continue;
+            known = true;
+            const int Km = L.cfg().numCarriers, first = f.place - (g.core ? L.coreCarrier() : 0), np = (int)g.ws.size();
+            if (std::abs(first - rxPlace(L)) > Smax) continue;
+            const std::vector<float> w = pairSigns(L);
+            const std::vector<cf> Y = symbolBins(z, (int)f.start, f.frac, first, Km);
+            if (!g.core && Km - 1 > np) {
+                const PairMatch outer(Y, w, np, Km - 1);
+                if (outer.rank() < kOuterRank) continue;   // the narrower signal
+            }
+            if (g.core && Km - 1 - np >= kMinOuter) {
+                const int c0 = L.coreCarrier();
+                PairMatch outer(Y, w, 0, c0);
+                outer.add(PairMatch(Y, w, c0 + np, Km - 1));
+                if (outer.rank() < kOuterRank) {   // a known word in another signal than the one known here. With nothing sent out there it is a filter that cuts the band.
+                    const PairMatch core(Y, w, c0, c0 + np);
+                    if (outer.mag / (Km - 1 - np) > 0.25 * core.mag / np) known = false;
+                    continue;
+                }
+            }
+            const PairMatch all(Y, w, 0, Km - 1);
+            put(res.acq[1 + i], std::abs(all.acc) / all.mag, all.rank(), f.start, f.frac + (first - rxPlace(L)) * L_.spacingHz());
+            break;
+        }
+        if (g.core && !known) put(res.unknown, f.metric, f.rank, f.start, f.frac);
     }
-    return acq;
+    return res;
 }
 
 // The interpolated estimate carries the noise of the two or four reference tones it was drawn between. A channel that changes slowly

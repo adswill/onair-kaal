@@ -44,7 +44,12 @@ struct KaalmReceiver::Impl {
     OfdmConfig oc;
     std::unique_ptr<OfdmStream> stream;
     std::vector<std::unique_ptr<SlotRx>> slots;
-    std::vector<std::shared_ptr<const SlotCode>> codes[2];   // per code family and slot; the strong ones are made when the first strong signal arrives
+    const ProfileId opened;
+    std::vector<BroadcastProfile> signals;   // what the stream looks for: the first family, then the strong one at each of its levels
+    std::vector<std::vector<std::shared_ptr<const SlotCode>>> codes;   // per signal and slot; made when the first signal of the kind arrives
+    int signal = 0;          // the one `p` is
+    bool baseband = false;   // the stream takes baseband, with the signals of all levels around one centre
+    int centreBin = 0;       // that the baseband is moved up to
     KaalmStatus st;
     PictureAssembler pics;   // one for the channel: every station carries different pieces of the same pictures
     int sel = 0;
@@ -59,18 +64,19 @@ struct KaalmReceiver::Impl {
     std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> points;
     std::vector<uint8_t> pointSlot;   // which station each cell of a frame belongs to
 
-    explicit Impl(ProfileId id) : p(profileById(id)), oc((requireAvailable(p), ofdmConfigFor(p))) {
-        if (familyAvailable(p, CodeFamily::Strong)) {
-            const OfdmConfig strong = ofdmConfigFor(profileWithFamily(id, CodeFamily::Strong));
-            stream.reset(new OfdmStream(oc, &strong));
-        } else {
-            stream.reset(new OfdmStream(oc));
-        }
+    explicit Impl(ProfileId id) : opened(id), p(profileById(id)), oc((requireAvailable(p), ofdmConfigFor(p))) {
+        signals.push_back(p);
+        for (const LevelInfo& l : protectionLevels(id)) signals.push_back(profileWithLevel(id, l.level));
+        if (signals.size() == 1 && familyAvailable(p, CodeFamily::Strong)) signals.push_back(profileWithFamily(id, CodeFamily::Strong));
+        codes.resize(signals.size());
+        centreBin = centre(p);
+        if (hasLevels()) for (const BroadcastProfile& q : signals) centreBin = std::max(centreBin, centre(q));   // they share the baseband's centre: room for the widest above DC
+        stream = makeStream();
         frameSamples = stream->layout().frameSamples();
         for (int s = 0; s < p.slots; s++) slots.emplace_back(new SlotRx());
-        useFamily(CodeFamily::First);
+        useSignal(0);
         const int N = oc.fftSize;
-        const long long m = std::llround(oc.centerHz * (double)N / oc.fs);
+        const long long m = centreBin;
         osc.resize((size_t)N);
         for (int i = 0; i < N; i++)
             osc[(size_t)i] = std::polar(1.0f, (float)(2.0 * 3.14159265358979323846 * (double)((m * i) % N) / (double)N));
@@ -78,10 +84,24 @@ struct KaalmReceiver::Impl {
         st.slots.assign(p.slots, KaalmSlotStatus());
         for (auto& s : st.slots) s.levels = p.numLevels;
     }
-    // Take the bits of the coming superframes as this family's. Names, pictures, metadata and the audio decoders go on.
-    void useFamily(CodeFamily f) {
-        p = profileWithFamily(p.id, f);
-        auto& set = codes[(int)f];
+    // The bin a signal's baseband is centred on (Generator::renderBaseband).
+    static int centre(const BroadcastProfile& q) { const OfdmConfig c = ofdmConfigFor(q); return (int)std::llround(c.centerHz * (double)c.fftSize / c.fs); }
+    bool hasLevels() const { return signals.size() > 2; }
+    std::unique_ptr<OfdmStream> makeStream() const {
+        std::vector<OfdmConfig> c;
+        for (const BroadcastProfile& q : signals) {
+            c.push_back(ofdmConfigFor(q));
+            if (baseband) c.back().rxShiftBins = centreBin - centre(q);
+        }
+        const OfdmConfig first = c[0];
+        c.erase(c.begin());
+        return std::make_unique<OfdmStream>(first, c);
+    }
+    // Take the bits of the coming superframes as this signal's. Names, pictures, metadata and the audio decoders go on.
+    void useSignal(int n) {
+        signal = n;
+        p = signals[(size_t)n];
+        auto& set = codes[(size_t)n];
         if (set.empty()) {
             const ProfileBudget b = computeBudget(p);
             for (int s = 0; s < p.slots; s++) set.push_back(std::make_shared<const SlotCode>(p, s, b.slots[(size_t)s]));
@@ -283,8 +303,7 @@ struct KaalmReceiver::Impl {
             }
             return;
         }
-        const CodeFamily family = f.second ? CodeFamily::Strong : CodeFamily::First;
-        if (family != p.family) useFamily(family);
+        if (f.signal != signal) useSignal(f.signal);
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
         for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel || st.slots[s].data);
         decoding = false;
@@ -329,6 +348,7 @@ struct KaalmReceiver::Impl {
         st.driftPpm = os.driftPpm;
         st.searches = os.searches;
         st.relocks = os.relocks;
+        st.newerFormat = os.newerFormat;
         st.selectedSlot = sel;
     }
 };
@@ -356,7 +376,7 @@ const BroadcastProfile& KaalmReceiver::profile() const { return p_->p; }
 
 void KaalmReceiver::reset() {
     const int sel = p_->sel;
-    const ProfileId id = p_->p.id;
+    const ProfileId id = p_->opened;
     p_.reset(new Impl(id));
     selectSlot(sel);
 }
@@ -387,6 +407,10 @@ void KaalmReceiver::feed(const float* x, size_t n) {
 }
 
 void KaalmReceiver::feedBaseband(const std::complex<float>* iq, size_t n) {
+    if (!p_->baseband && p_->hasLevels()) {   // a stream takes one kind of input for its whole life
+        p_->baseband = true;
+        p_->stream = p_->makeStream();
+    }
     // The baseband goes up to the OFDM's centre frequency as a complex signal and stays complex (feeding the real part would fold the band at DC for a negative carrier offset).
     std::vector<std::complex<float>> x(n);
     for (size_t i = 0; i < n; i++) x[i] = iq[i] * p_->osc[(size_t)((p_->bbCount + i) % p_->osc.size())];

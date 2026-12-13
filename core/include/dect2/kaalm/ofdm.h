@@ -74,6 +74,9 @@ struct OfdmConfig {
     bool preambleAbsClip = false;   // clip the preamble at the data symbols' absolute level (not 2 dB under its own RMS ratio)
     float outRms = 0.2f;        // RMS of the transmitted audio
     double maxCfoHz = 5000;     // receiver carrier offset search range (tuner clock errors reach kHz at VHF: 30 ppm at 150 MHz is 4.5 kHz)
+    // Receiver only: the signal arrives this many bins above centerHz (baseband moved up by another amount than it was moved down). Not the same as another
+    // centerHz: a carrier's phase advances by its bin times the prefix from symbol to symbol, and that stays the one of centerHz.
+    int rxShiftBins = 0;
     // How KAAL is told apart on a waterfall (both ends must agree):
     float preambleBoost = 1.f;  // preamble amplitude relative to unit-power data: above 1 it shows as a bright line once per frame, and is easier to find
     bool stripes = false;       // two groups of carriers near the lower edge stay empty (24 wide and 10 wide: about 560 and 230 Hz): two dark lines. Bands of 400 carriers (9.4 kHz) up.
@@ -141,6 +144,10 @@ struct OfdmAcq {
     float metric = 0;        // preamble correlation quality 0..1
     float rank = 0;          // the same sum in units of what random signs give (about sqrt(K - 1) for a clean preamble of K carriers, 1 for noise): comparable between seeds
 };
+struct OfdmSearch {
+    std::vector<OfdmAcq> acq;   // this receiver's signal, then the others'
+    OfdmAcq unknown;            // a preamble core with a word that none of them has: a later level or format (no carrier offset: its place is not known)
+};
 struct OfdmFrame {
     std::vector<float> llr;  // bitsPerFrame() soft bits, transmit code-bit order, > 0 means 0
     float snrDb = 0;         // estimated per-cell SNR after equalisation
@@ -165,9 +172,10 @@ public:
     // Find the first complete frame in z (analytic signal): symbol timing and fractional offset from the cyclic prefix,
     // integer offset and frame start from the preamble. z needs at least two frames of samples when the start is unknown.
     // otherTiming: use the second cyclic-prefix timing peak, if there is one (a second signal of the same symbol length beside ours has its own; see acquire)
-    // other: a receiver whose configuration differs in the seed only. The same search also looks for its preamble and puts the answer in *otherAcq; the
-    // result for this one does not depend on it.
-    OfdmAcq acquire(const std::vector<cf>& z, bool otherTiming = false, const OfdmReceiver* other = nullptr, OfdmAcq* otherAcq = nullptr) const;
+    OfdmAcq acquire(const std::vector<cf>& z, bool otherTiming = false) const;
+    // The same search, also for the signals of other receivers (same sample rate, FFT size, prefix and frame length; any width, seed and place). The result for
+    // this one does not depend on them. At most one of the others with the same seed, and one of those with a preamble word, is found.
+    OfdmSearch search(const std::vector<cf>& z, bool otherTiming, const std::vector<const OfdmReceiver*>& others) const;
     // Demodulate the frame starting at `start` after removing a carrier offset of cfoHz. Needs frameSamples() samples from start.
     OfdmFrame demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const;
     // The same with the channel estimate refined from decoded (re-encoded) data cells as extra pilots.
@@ -176,8 +184,8 @@ public:
 private:
     OfdmFrame demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const;
     OfdmLayout L_;
-    // margin > 0: also `margin` bins below carrier 0 and above carrier K-1 (index i is carrier i - margin; the FFT wraps, so a band near DC reaches negative frequencies)
-    std::vector<cf> symbolBins(const std::vector<cf>& z, int symStart, double cfoHz, int margin = 0) const;
+    std::vector<cf> symbolBins(const std::vector<cf>& z, int symStart, double cfoHz) const;   // of the carriers
+    std::vector<cf> symbolBins(const std::vector<cf>& z, int symStart, double cfoHz, int first, int count) const;   // of any FFT bins (they wrap, so a band near DC reaches negative frequencies)
 };
 
 }  // namespace dect2::kaalm

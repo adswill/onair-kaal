@@ -61,15 +61,18 @@ struct KaalmStatus {
     uint64_t lostSuperframes = 0;           // bad frames plus gaps
     uint64_t searches = 0, relocks = 0;
     int selectedSlot = 0;
+    bool newerFormat = false;               // a KAAL signal is there whose protection level or format this build does not know: it needs a newer version
     std::vector<KaalmSlotStatus> slots;
 };
 
-// Finds and decodes both code families of its profile (profile.h) by itself, also when the sender changes family.
+// Finds and decodes both code families of its profile (profile.h) by itself, and every protection level of the strong one (protectionLevels), also when the
+// sender changes family or level.
 class KaalmReceiver {
 public:
     explicit KaalmReceiver(ProfileId id = ProfileId::Layered2x24);
     ~KaalmReceiver();
-    // The profile with the code family of the signal last received (the first family until something is).
+    // The profile with the code family and protection level of the signal last received (the first family until something is). The id is then the one of
+    // that level's row, not always the one the receiver was opened with.
     const BroadcastProfile& profile() const;
     void reset();
     // Slot whose audio, metadata and pictures are decoded in full (others: service table only). Clears nothing.
