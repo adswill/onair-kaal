@@ -777,6 +777,14 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
         if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) { v.format = k.slotInfo[(size_t)k.selected].format; v.sentWith = k.slotInfo[(size_t)k.selected].sentWith; }
+        // The station's name rides in every control block, so it is known from the first superframe; the metadata rotation brings the full
+        // station name much later (18 to 28 s on one-station signals). Until it does, show the control block's.
+        if (!k.slotInfo.empty()) {
+            const KaalmSlotView& cs = k.slotInfo[(size_t)std::clamp(k.selected, 0, (int)k.slotInfo.size() - 1)];
+            if (v.stationName.empty()) v.stationName = cs.name;
+            if (v.broadcastName.empty()) v.broadcastName = cs.name;
+            if (v.callsign.empty()) v.callsign = cs.callsign;
+        }
         if (k.slots > 1) for (int i = 0; i < k.slots; i++) {
             const KaalmSlotView& sv = k.slotInfo[(size_t)i];
             AutoStationTab t;
