@@ -16,8 +16,15 @@ constexpr float kGateRatio = 4.5f;
 // Another signal than the first is followed only on a sure match. The first one also on less (a real preamble in a deep fade), but then the search goes on beside it.
 constexpr float kSureRank = 4.5f, kSureRankNarrow = 0.75f;
 constexpr float kCleanPart = 0.75f;   // of a clean preamble's rank, sqrt(carriers - 1)
+// Two sure matches are two stations side by side: the one clearly nearer to where the receiver is tuned is meant, not the stronger one. One far from there is
+// followed, but its lock stays unsure until it decodes, so that a nearer station whose preamble comes later in the frame still takes over.
+constexpr double kFarHz = 2500, kNearerHz = 1000;
 constexpr int kUnsureFrames = 3;   // good frames after which an unsure lock is taken as it is
 bool sureMatch(const OfdmAcq& a, const OfdmLayout& L) { return a.found && a.rank >= std::min(kSureRank, kSureRankNarrow * std::sqrt((float)(L.cfg().numCarriers - 1))); }
+bool betterSure(float rank, double cfoHz, float thanRank, double thanCfoHz) {
+    const double d = std::abs(cfoHz) - std::abs(thanCfoHz);
+    return std::abs(d) > kNearerHz ? d < 0 : rank > thanRank;
+}
 constexpr size_t kBlock = 8192;   // analytic signal block (overlap-save): the middle half of every block is kept, the quarter at each end is context
 }  // namespace
 
@@ -111,7 +118,7 @@ bool OfdmStream::gatePass() {
 }
 
 void OfdmStream::reset() {
-    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; failingSince_ = 0; on_ = 0; newerAt_ = 0; unsure_ = false; out_.clear();
+    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; far_ = false; failingSince_ = 0; on_ = 0; newerAt_ = 0; unsure_ = false; out_.clear();
     st_ = OfdmStreamStatus();
 }
 
@@ -198,7 +205,8 @@ void OfdmStream::search() {
     int signal = 0;
     for (int i = 1; i <= (int)others_.size(); i++) {
         const OfdmAcq& b = found.acq[(size_t)i];
-        if (sureMatch(b, receiverOf(i).layout()) && b.rank > found.acq[(size_t)signal].rank) signal = i;
+        const OfdmAcq& s = found.acq[(size_t)signal];
+        if (sureMatch(b, receiverOf(i).layout()) && (signal || sureMatch(s, L) ? betterSure(b.rank, b.cfoHz, s.rank, s.cfoHz) : b.rank > s.rank)) signal = i;
     }
     const OfdmAcq& a = found.acq[(size_t)signal];
     const OfdmAcq& u = found.unknown;
@@ -207,7 +215,7 @@ void OfdmStream::search() {
         const double apart = (double)at - (double)newerAt_;
         if (!newerAt_ || std::abs(std::remainder(apart, (double)F)) > L.cfg().cpLen) newerAt_ = at;
         else if (apart > F / 2) { st_.newerFormat = true; newerAt_ = at; }
-        if (tentative_ && unsure_ && rank_ < u.rank) { locked_ = tentative_ = unsure_ = false; st_.locked = false; }
+        if (tentative_ && unsure_ && !far_ && rank_ < u.rank) { locked_ = tentative_ = unsure_ = false; st_.locked = false; }
         return;
     }
     if (newerAt_ && now > newerAt_ + 3 * (uint64_t)F) { newerAt_ = 0; st_.newerFormat = false; }   // gone
@@ -218,16 +226,18 @@ void OfdmStream::search() {
     const bool clean = a.rank >= kCleanPart * std::sqrt((float)(receiverOf(signal).layout().cfg().numCarriers - 1));
     const double at = (double)(base_ + (uint64_t)skip + (uint64_t)a.frameStart);
     if (locked_) {
-        if (tentative_ ? a.rank <= rank_ : !sure) return;
+        if (far_ ? !sure : tentative_ ? a.rank <= rank_ : !sure) return;
         if (!tentative_ && signal == on_ && std::abs(std::remainder(at - nextStart_, (double)F)) < L.cfg().cpLen && std::abs(a.cfoHz - cfo_) < L.spacingHz()) {
             confirm();   // the lock was right
             return;
         }
+        if (far_ && !betterSure(a.rank, a.cfoHz, rank_, cfo_)) return;
     }
     if (!locked_ || !tentative_) st_.relocks++;
     locked_ = true;
     tentative_ = true;
-    unsure_ = !(sure && clean);
+    far_ = sure && clean && std::abs(a.cfoHz) > kFarHz;
+    unsure_ = !(sure && clean) || far_;
     if (!unsure_) zStale_ = true;
     unsureFrames_ = 0;
     rank_ = a.rank;
@@ -242,7 +252,7 @@ void OfdmStream::confirm() {
     newerAt_ = 0;
     st_.newerFormat = false;
     if (!unsure_) return;
-    unsure_ = false;
+    unsure_ = far_ = false;
     zStale_ = true;
 }
 
@@ -286,7 +296,7 @@ void OfdmStream::process() {
             if (++bad_ >= maxBad || tentative_) {
                 locked_ = false;
                 if (!unsure_) searchedAt_ = tentative_ ? bufSize() : 0;   // beside an unsure lock the search never stopped
-                unsure_ = false;
+                unsure_ = far_ = false;
             }   // a lock found in a partial window is dropped at once when its first frame fails
             st_.badFrames++;
         }

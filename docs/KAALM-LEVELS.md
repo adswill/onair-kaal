@@ -62,10 +62,63 @@ Receiver (built for 16 kbit/s):
 Measured 1 dB above each level's threshold, 100 trials each in audio and in baseband, plain noise, offsets to +-4.5 kHz (baseband): every trial took the
 right level first and decoded the first whole superframe, as the receiver before did for the old family, Strong and Weak. One search of a noise window
 takes 4.1 ms in audio and 3.6 ms in baseband, 3.0 ms before (+36 %, +20 %). On white noise the prefix gate stops nearly all searches, so the receiver's
-whole CPU there is up 0 to 5 %. Fading was not measured.
+whole CPU there is up 0 to 5 %.
+
+### Fading, and another signal right beside it
+
+`build-lv/meas.cpp` (not in git), real audio, 50 trials each, up to 6 superframes (8.2 s) per trial. Times are from the start of the first whole superframe to the first decoded
+one; 1.46 s is the least. "Before" is the receiver before the levels, which was told the signal's id. The old family has the C/N of the same constellation and width.
+
+Echo with fading (two equal paths 1 ms apart, 0.5 Hz, offsets -250 to +1500 Hz), at the 90 % figures:
+
+| Signal | C/N | Mean / worst | Wrong first pick | No decode | Before: mean / worst, no decode |
+|---|---|---|---|---|---|
+| ExtraStrong | 28.4 dB | 1.57 / 2.82 s | 0 | 0 | - |
+| Strong | 24.6 dB | 1.54 / 2.83 s | 0 | 0 | 1.54 / 2.83 s, 0 |
+| Medium | 18.7 dB | 1.52 / 2.82 s | 0 | 0 | - |
+| Weak | 13.7 dB | 1.49 / 2.81 s | 0 | 0 | 1.49 / 2.81 s, 0 |
+| ExtraWeak | 8.7 dB | 1.49 / 2.81 s | 0 | 0 | - |
+| old strong | 24.6 dB | 1.57 / 2.82 s | 0 | 0 | 1.57 / 2.82 s, 0 |
+| old weak | 13.7 dB | 1.52 / 2.83 s | 0 | 0 | 1.52 / 2.83 s, 0 |
+
+A neighbour above it, edges 200 Hz apart, noise at the median C/N + 3 dB. No filter in front of the receiver. Each cell: mean / worst time; wrong first picks, locks on the
+neighbour, no decode (of 50). "First version" is the level search before the rule below. ExtraWeak does not fit beside another signal (24.9 and 30.8 kHz).
+
+| Signal, neighbour | Neighbour | Now | First version | Before the levels |
+|---|---|---|---|---|
+| ExtraStrong, Strong | equal | 1.46 / 1.47 s; 0, 0, 1 | 1.46 / 1.47 s; 29, 29, 1 | - |
+| ExtraStrong, Strong | +10 dB | 4.36 / 6.91 s; 12, 11, 16 | 1.46 / 1.46 s; 49, 49, 0 | - |
+| ExtraStrong, Weak | equal | 1.46 / 1.47 s; 0, 0, 1 | 1.46 / 1.47 s; 29, 28, 1 | - |
+| ExtraStrong, Weak | +10 dB | 2.11 / 6.90 s; 6, 6, 4 | 1.46 / 1.47 s; 42, 42, 0 | - |
+| Strong, Weak | equal | 1.46 / 1.47 s; 0, 0, 1 | 1.46 / 1.47 s; 21, 21, 1 | 1.52 / 2.84 s; 0, 0, 1 |
+| Strong, Weak | +10 dB | 1.52 / 2.83 s; 28, 28, 0 | 1.46 / 1.47 s; 42, 42, 0 | 3.64 / 6.90 s; 0, 0, 15 |
+| Medium, Strong | equal | 1.46 / 1.48 s; 0, 0, 1 | same | - |
+| Medium, Strong | +10 dB | 4.29 / 6.91 s; 0, 0, 26 | same | - |
+| Medium, Weak | equal | 1.46 / 1.47 s; 0, 0, 1 | same | - |
+| Medium, Weak | +10 dB | 2.32 / 6.90 s; 0, 0, 9 | same | - |
+| Weak, Strong | equal | 1.46 / 1.47 s; 0, 0, 1 | same | 1.46 / 1.47 s; 0, 0, 1 |
+| Weak, Strong | +10 dB | 4.45 / 6.91 s; 1, 0, 25 | same | 4.47 / 6.91 s; 0, 0, 26 |
+| old strong, Strong | equal | 1.46 / 1.48 s; 0, 0, 1 | same | 1.46 / 1.48 s; 0, 0, 1 |
+| old strong, Strong | +10 dB | 4.11 / 6.91 s; 0, 0, 31 | same | 4.11 / 6.91 s; 0, 0, 31 |
+| old strong, Weak | equal | 1.46 / 1.47 s; 0, 0, 1 | 1.46 / 1.47 s; 29, 28, 1 | 1.46 / 1.47 s; 0, 0, 1 |
+| old strong, Weak | +10 dB | 2.09 / 6.91 s; 2, 3, 8 | 1.61 / 2.83 s; 41, 41, 0 | 2.16 / 6.91 s; 0, 0, 9 |
+| old weak, Strong | equal | 1.46 / 1.47 s; 0, 0, 1 | same | 1.46 / 1.47 s; 0, 0, 1 |
+| old weak, Strong | +10 dB | 4.04 / 6.91 s; 0, 0, 31 | same | 4.04 / 6.91 s; 0, 0, 31 |
+| old weak, Weak | equal | 1.46 / 1.47 s; 0, 0, 1 | same | 1.46 / 1.47 s; 0, 0, 1 |
+| old weak, Weak | +10 dB | 2.38 / 6.91 s; 0, 0, 7 | same | 2.38 / 6.91 s; 0, 0, 7 |
+
+- Locks on the neighbour: up to 5 kHz of offset is searched, so a neighbour less than that away is a valid station too, and the stronger or earlier preamble won. New with the
+  levels, because before only the told width was looked for. Now, of two sure matches the one nearer to the tuned place wins (by more than 1 kHz), and a match more than 2.5 kHz
+  off stays open to a nearer one until its first superframe decodes. A lone station that far off locks as fast as before.
+- No decode beside a 10 dB stronger neighbour, as before the levels: symbol timing and the fine offset come from the cyclic prefix over the whole input, where the
+  neighbour dominates. With the input filtered to the signal's own band (+100 Hz) all seven runs tried (ExtraStrong, Medium, Weak and both old ones beside Strong, Medium beside Weak) gave 50 of 50, at most 1.48 s, no wrong pick.
+  So what a listener gets depends on the filter in front.
+- The one failure in every equal pair is the same trial: both signals' symbols start within 2 samples of each other and the distance is a whole number of carriers and a half,
+  so the two prefix correlations cancel and the search is never started. Also as before the levels.
 
 Old family against the receiver before the levels, same 60 input files (4, 8, 16, 32, 72 kbit/s, strong and weak id, audio and baseband; clean, noise
-with an offset, echo with fading): the decoded audio is the same bit for bit in all 60. Status and data points too in 54; the other six are 16 kbit/s in
+with an offset, echo with fading): the decoded audio is the same bit for bit in all 60. Before the rule for neighbours status and data points were the same too in 54; the other six are 16 kbit/s in
 baseband, where only the last digits of the floats differ, because that baseband is now moved up to bin 432. With the old bin all 60 are identical.
+With the rule, the files 2.6 kHz off differ in status as well: the search runs on until the first superframe decodes (12 to 18 searches instead of 5 to 8).
 
 Open: 4 kbit/s has room for a core of 33 carriers only, under the sure rank at ExtraWeak.

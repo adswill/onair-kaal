@@ -88,6 +88,7 @@ private:
     uint64_t failingSince_ = 0;                    // stream position of the first failed search of this run (0: none): after 1.5 frames of them every other frame's searches use the second timing peak
     bool locked_ = false, tentative_ = false;      // tentative: found in a partial window, not yet confirmed by a good frame
     bool unsure_ = false;                          // locked on a match that chance gives too: the search goes on until confirm() or a sure match
+    bool far_ = false;                // unsure only because the match is far from where the receiver is tuned (a neighbour perhaps)
     int unsureFrames_ = 0;                         // good frames of the unsure lock
     float rank_ = 0;                               // OfdmAcq::rank of the lock's match
     double nextStart_ = 0;                         // absolute, fractional

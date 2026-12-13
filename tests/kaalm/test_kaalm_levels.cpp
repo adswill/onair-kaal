@@ -182,6 +182,27 @@ void laterVersion() {
         CHECK(rx.status().newerFormat && rx.status().slots[0].superframesDecoded == 0, "word %d: not said to be newer", word);
     }
 }
+
+// A station of another level right beside the one tuned to (edges 200 Hz apart, so inside the offsets the search allows), equally strong and with its preamble first:
+// the receiver takes the station it is tuned to.
+void beside(ProtectionLevel wanted, ProtectionLevel neighbour) {
+    Generator g, h;
+    g.setProfile(kStrong16, wanted); h.setProfile(kStrong16, neighbour);
+    fill(g, 5); fill(h, 5);
+    const OfdmConfig a = ofdmConfigFor(g.profile()), b = ofdmConfigFor(h.profile());
+    const std::vector<float> x = g.render(), y = h.render();
+    const size_t F = (size_t)OfdmLayout(a).frameSamples();
+    std::vector<float> in(x.begin() + (long)(F / 2), x.begin() + (long)(F / 2 + 3 * F));   // the next preamble comes half a frame later, the neighbour's after a fifth, 600 samples off our symbols
+    const std::vector<cf> z = analyticSignal(y.data(), y.size());
+    const double shift = a.centerHz + g.profile().channelHz() / 2 + 200 + h.profile().channelHz() / 2 - b.centerHz;
+    for (size_t i = 0; i < in.size(); i++) in[i] += (float)(a.outRms / b.outRms) * (z[i + F * 4 / 5 + 600] * (cf)std::polar(1.0, 2 * M_PI * std::fmod(shift * (double)i / 48000, 1.0))).real();
+    kaalmtest::Rng rng(77);
+    in = kaalmtest::applyChannel(in, kaalmtest::Watterson{}, 20.5, g.profile().channelHz(), rng, a.outRms * a.outRms);
+    KaalmReceiver rx(kStrong16);
+    feed(rx, in);
+    CHECK(rx.profile().level == wanted && std::fabs(rx.status().cfoHz) < 50 && rx.status().slots[0].superframesDecoded >= 2, "level %d beside %d: took level %d at %+.0f Hz, %d superframes",
+          (int)wanted, (int)neighbour, (int)rx.profile().level, rx.status().cfoHz, (int)rx.status().slots[0].superframesDecoded);
+}
 }  // namespace
 
 int main() {
@@ -196,6 +217,9 @@ int main() {
     }
     change();
     laterVersion();
+    beside(ProtectionLevel::ExtraStrong, ProtectionLevel::Strong);
+    beside(ProtectionLevel::ExtraStrong, ProtectionLevel::Weak);
+    beside(ProtectionLevel::Strong, ProtectionLevel::Weak);
     printf(g_fail ? "FAILED (%d)\n" : "ok\n", g_fail);
     return g_fail ? 1 : 0;
 }
