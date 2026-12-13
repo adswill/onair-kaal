@@ -27,9 +27,13 @@ struct SlotInput {
     std::string name;           // service table name (16)
     std::string callsign;       // (12)
     int kbps = 0;               // audio rate of this service; 0 = the channel's. Others share the channel (framing.h, ratesFit)
-    std::vector<uint8_t> music4;        // ready packets of KAVA music version 4 (music4.h), one after the other, one for every 1.36 s: sent as they are; pcm only sets the length
+    std::vector<uint8_t> music4;        // ready packets of KAVA music version 4 (music4.h), one after the other, one for every 1.36 s: sent as they are; pcm only sets the length. Only where music4PacketsPerSuperframe() is not 0, and exactly enough for the whole render
     std::shared_ptr<DataPacker> data;   // set: a data service (data_stream.h) of that rate; pcm only sets the length
 };
+
+// Packets of KAVA music version 4 in one superframe of a service with this audio rate in this channel (1 or 2); 0: the new sound cannot go out
+// there (the first code family, a narrow old profile, another rate).
+size_t music4PacketsPerSuperframe(const BroadcastProfile& channel, int kbps);
 
 struct RenderStats {
     int superframes = 0;
@@ -54,6 +58,9 @@ public:
     void setMetadata(const StationMetadata& m) { md_ = m; }
     // The metadata of one slot, when it differs from the shared setMetadata (each slot has its own control stream, so its own name, callsign, now playing).
     void setSlotMetadata(int i, const StationMetadata& m) { slotMd_[i] = m; }
+    // The name and metadata of one slot for the first superframes of the next render: the sound of the render before is still playing then
+    // (music version 4 is heard later than it is sent). The ones of setSlot and setSlotMetadata follow.
+    void setSlotBefore(int i, int superframes, const std::string& name, const StationMetadata& m) { slotBefore_[i] = {superframes, name, m}; }
     // The song guide of one slot (guide.h): the tracks of this render with their start times, then the ones that follow. Not set: no guide.
     void setSlotGuide(int i, const GuideSchedule& g) { slotGuide_[i] = g; }
     void setPictures(const std::vector<Picture>& p) { pics_ = p; recs_.clear(); }
@@ -92,6 +99,8 @@ private:
     std::vector<SlotInput> in_;
     StationMetadata md_;
     std::map<int, StationMetadata> slotMd_;
+    struct Before { int superframes = 0; std::string name; StationMetadata md; };
+    std::map<int, Before> slotBefore_;
     std::map<int, GuideSchedule> slotGuide_;
     std::vector<Picture> pics_;
     std::vector<std::array<uint8_t, kPictureRecordBytes>> recs_;   // pictureRecords(pics_), cut once (it was cut and CRC'd again for every station in every superframe)
