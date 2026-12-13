@@ -115,7 +115,7 @@ struct KaalmRow {
     std::string linkReason;             // "" when the current link rate carries it; else a short reason (the row stays usable: warn only)
     double widthHz = 0;
     int needDb = 0;                     // measured base threshold, in the receiver's reported SNR; 0 = not measured yet
-    std::string text;                   // "16 kbit/s x 3 stations - 24 kHz - needs about 12 dB"
+    std::string text;                   // "16 kbit/s x 3 stations - 24 kHz - 12 dB SNR"
 };
 // The rows of the table for a number of stations and one signal variant, in the table's order (nothing hidden: rows over the width cap are listed, not ok).
 // linkRateHz > 0 also fills linkReason for the rows the link to SimTX cannot carry at that rate.
@@ -131,7 +131,7 @@ inline bool kaalmStrongSide(int protection) { return protection <= 2; }
 const dect2::kaalm::BroadcastProfile& kaalmSignal(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
 struct KaalmLevelChoice {
     int protection = 0;
-    std::string text;                   // "Medium: 7.1 kHz, everyday use"
+    std::string text;                   // "Medium: 7.1 kHz, 11 dB SNR"
 };
 // What the page offers for an id: five levels where the new signal has them, else strong and weak.
 std::vector<KaalmLevelChoice> kaalmLevelChoices(dect2::kaalm::ProfileId id, bool oldSignal);

@@ -234,7 +234,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
   "images": ["cover.jpg", "logo.png"],
   "pictures": ["cover.jpg"],
   "rates": [[16, "8 kbit/s"], [17, "16 kbit/s"], [18, "24 kbit/s"]],
-  "protections": [[1, "Extra strong: 4.3 kHz, ..."], [2, "Strong: 4.8 kHz, ..."], [3, "Medium: 7.1 kHz, everyday use"]],
+  "protections": [[1, "Extra strong: 4.3 kHz, 18 dB SNR"], [2, "Strong: 4.8 kHz, 16 dB SNR"], [3, "Medium: 7.1 kHz, 11 dB SNR"]],
   "values": {
     "stations": "1", "profile": "17", "strong": "1", "protection": "2", "oldsignal": "0", "level": "0.80", "guide": "1", "imprint": "",
     "titles": "1", "stationname": "Radio Nova", "website": "", "email": "", "social": "", "weather": "Sunny",

@@ -975,7 +975,7 @@ void drawKaalmTx(AppState& s) {
         if (levels.size() > 2) {
             std::string now;
             for (const KaalmLevelChoice& l : levels) if (l.protection == sent) now = l.text;
-            ImGui::TextUnformatted("How strong is the signal where people listen?");
+            ImGui::TextUnformatted("Protection level");
             ImGui::SetNextItemWidth(std::min(460.f, ImGui::GetContentRegionAvail().x));
             if (ImGui::BeginCombo("##protection", now.c_str())) {
                 for (const KaalmLevelChoice& l : levels) if (ImGui::Selectable(l.text.c_str(), l.protection == sent)) kaalmPickLevel(k.profile, k.protection, k.stations, l.protection);

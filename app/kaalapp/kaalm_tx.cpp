@@ -122,7 +122,7 @@ std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection,
             r.linkReason = lb;
         }
         char b[160], need[40];
-        if (r.needDb > 0) snprintf(need, sizeof need, "needs about %d dB", r.needDb); else snprintf(need, sizeof need, "needs: not measured yet");
+        if (r.needDb > 0) snprintf(need, sizeof need, "%d dB SNR", r.needDb); else snprintf(need, sizeof need, "SNR not measured yet");
         snprintf(b, sizeof b, "%d kbit/s x %d %s - %.*f kHz - %s", r.kbps, r.stations, r.stations == 1 ? "service" : "services", r.widthHz >= 9950 ? 0 : 1, r.widthHz / 1000, need);
         r.text = b;
         rows.push_back(r);
@@ -147,18 +147,21 @@ const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, 
 
 std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal) {
     std::vector<KaalmLevelChoice> out;
-    if (!oldSignal) {
-        static const char* const kName[6] = {"", "Extra strong", "Strong", "Medium", "Weak", "Extra weak"};
-        static const char* const kUse[6] = {"", "narrowest, only for a very clear signal", "narrow, for a clear signal", "everyday use", "for weak or fading signals", "widest, gets through when the others do not"};
-        for (const auto& i : dect2::kaalm::protectionLevels(id)) {
-            const int n = (int)i.level;
-            if (n < 1 || n > 5) continue;
+    static const char* const kName[6] = {"", "Extra strong", "Strong", "Medium", "Weak", "Extra weak"};
+    const dect2::kaalm::BroadcastProfile& own = dect2::kaalm::profileById(id);
+    const auto add = [&](int n) {   // the same numbers as the bit rate's row in the list below the menu
+        for (const KaalmRow& r : kaalmRowsFor(own.slots, oldSignal, n)) {
+            if (r.kbps != own.netKbps) continue;
             char b[120];
-            snprintf(b, sizeof b, "%s: %.1f kHz, %s", kName[n], i.widthHz / 1000, kUse[n]);
+            if (r.needDb > 0) snprintf(b, sizeof b, "%s: %.1f kHz, %d dB SNR", kName[n], r.widthHz / 1000, r.needDb);
+            else snprintf(b, sizeof b, "%s: %.1f kHz", kName[n], r.widthHz / 1000);
             out.push_back({n, b});
+            return;
         }
-    }
-    if (out.empty()) out = {{2, "Strong signal (narrower, needs 18 dB)"}, {4, "Weak signal OK (wider, needs 10 dB)"}};
+        out.push_back({n, kName[n]});
+    };
+    if (!oldSignal) for (const auto& i : dect2::kaalm::protectionLevels(id)) if ((int)i.level >= 1 && (int)i.level <= 5) add((int)i.level);
+    if (out.empty()) { add(2); add(4); }
     return out;
 }
 
