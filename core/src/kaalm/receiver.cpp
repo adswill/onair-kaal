@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/data_stream.h"
+#include "dect2/kaalm/music4.h"
 #include "dect2/kaalm/receiver.h"
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
@@ -20,9 +21,27 @@ struct SlotCode {
     SlotBudget budget;
     SlotPayloadLayout layout;
 };
+constexpr int kMusic4Groups = (int)(kMusic4Frames / 1920);   // 40 ms groups in the time of one packet
+constexpr double kMusic4Seconds = (double)kMusic4Frames / 48000;
+// What the station said one superframe ago.
+struct Before {
+    bool valid = false;
+    std::string nowPlaying;
+    GuideAssembler guide;
+};
+// Interleaved sound of `from` channels as `to` channels.
+void rechannel(std::vector<float>& a, int from, int to) {
+    if (from == to || a.empty()) return;
+    std::vector<float> o;
+    o.reserve(a.size() / (size_t)from * (size_t)to);
+    if (to == 1) for (size_t i = 0; i + 1 < a.size(); i += 2) o.push_back(0.5f * (a[i] + a[i + 1]));
+    else for (float v : a) { o.push_back(v); o.push_back(v); }
+    a.swap(o);
+}
 struct SlotRx {
     std::shared_ptr<const SlotCode> code;   // of the family being received
     std::unique_ptr<Decoder> dec;
+    std::unique_ptr<Music4Decoder> music4;   // instead of dec, for a service with that sound
     int channels = 0;
     ProfileInfo pi;
     std::vector<float> audio;
@@ -34,9 +53,26 @@ struct SlotRx {
     DataUnpacker unpack;               // a data service
     std::vector<std::vector<uint8_t>> messages;
     int rate = 0, layers = 0;          // what the decoder was built for
-    int newer = 0;                     // ... its KAVA version (0, 2 or 3)
+    int newer = 0;                     // ... its KAVA version (0, 2, 3 or 4), kNoCodec after a service this build cannot play
+    static constexpr int kNoCodec = -1;
+    Before before;
     std::vector<uint8_t> payload;      // of the last superframe
     std::vector<uint8_t> okByte;       // per payload byte: its level converged
+
+    bool saysMusic4() const { return haveCtl && !(ctl.audioChannels & kDataServiceFlag) && (ctl.audioChannels & kMusic4Flag); }
+    // The end of the sound so far, which a new decoder would lose.
+    void endMusic4() {
+        if (!music4) return;
+        music4->finish();
+        music4->read(audio);
+        music4.reset();
+    }
+    // Forget the sound so far: what comes next is not its continuation.
+    void dropMusic4() {
+        if (!music4) return;
+        music4.reset();
+        newer = kNoCodec;
+    }
 };
 }  // namespace
 
@@ -55,6 +91,8 @@ struct KaalmReceiver::Impl {
     int tooWide[kCoreWords] = {};   // per preamble word: the sample rate of a level that does not fit this receiver's
     KaalmStatus st;
     PictureAssembler pics;   // one for the channel: every station carries different pieces of the same pictures
+    size_t picsBefore = 0;   // complete before the newest superframe
+    size_t picsHeld() const { return slots[(size_t)sel]->saysMusic4() ? pics.completeCount() - picsBefore : 0; }   // too new for the sound
     int sel = 0;
     uint64_t lastStart = 0;
     bool haveLast = false;
@@ -133,6 +171,12 @@ struct KaalmReceiver::Impl {
 
     void concealGroups(int idx, int groups) {
         SlotRx& sr = *slots[idx];
+        if (sr.music4) {
+            for (int g = 0; g < groups; g += kMusic4Groups) sr.music4->lost();
+            sr.music4->read(sr.audio);
+            st.slots[idx].groupsConcealed += (uint64_t)groups;
+            return;
+        }
         if (!sr.dec) return;
         const std::vector<Packet> none((size_t)sr.layers);
         for (int g = 0; g < groups; g++) sr.dec->decodeGroup(none, sr.audio);
@@ -171,6 +215,8 @@ struct KaalmReceiver::Impl {
         ss.controlOk = payload.size() >= p.controlBytes() && (compact ? ControlBlock::unpackCompact(payload.data(), cb) : ControlBlock::unpack(payload.data(), cb));
         if (ss.controlOk) {
             if (compact) cb.audioLayers = (uint8_t)p.audioLayers;
+            sr.before.valid = !compact && (cb.audioChannels & kMusic4Flag) && sr.haveCtl && cb.superframe > sr.lastSf;   // else a new broadcast
+            if (sr.before.valid) { sr.before.nowPlaying = sr.meta.metadata().nowPlaying; sr.before.guide = sr.guide; }
             sr.ctl = cb;
             sr.haveCtl = true;
             sr.lastSf = cb.superframe;
@@ -205,28 +251,47 @@ struct KaalmReceiver::Impl {
         if (p.audioLayers == 0) return;
         const int G = p.groupsPerSuperframe();
         const int rate = canShareRates(p) && sr.haveCtl ? sr.ctl.rate : 0;
-        ss.unsupported = rate > kNumWidthRates;   // a rate this build does not know
-        if (rate > kNumWidthRates) return;
+        const uint8_t flags = sr.haveCtl && !p.autoLayers ? sr.ctl.audioChannels & kChannelFlags : 0;
         const int chans = sr.haveCtl ? sr.ctl.audioChannels & ~kChannelFlags : 0;
-        if (sr.haveCtl && chans != 1 && chans != 2) ss.unsupported = true;   // a flag this build does not know reads as a strange channel count
-        const int newer = !sr.haveCtl || p.autoLayers || !(sr.ctl.audioChannels & kNewCodecFlag) ? 0 : sr.ctl.audioChannels & kCodec3Flag ? 3 : 2;   // the KAVA version
+        const int newer = flags & kMusic4Flag ? 4 : !(flags & kNewCodecFlag) ? 0 : flags & kCodec3Flag ? 3 : 2;   // the KAVA version
+        // Announced, but nothing this build can play: not ours to guess at, and the old decoder would play noise.
+        auto cannotPlay = [&] {
+            sr.endMusic4();
+            sr.dec.reset();
+            sr.newer = SlotRx::kNoCodec;
+            ss.unsupported = true;
+            ss.audioLayersOk = 0;
+        };
+        ss.unsupported = false;
+        if (rate > kNumWidthRates) { cannotPlay(); return; }   // a rate this build does not know
+        if (sr.haveCtl && chans != 1 && chans != 2) { cannotPlay(); return; }   // a flag this build does not know reads as a strange channel count
+        const int kbps = rate ? kWidthRates[rate - 1] : p.netKbps;
+        const size_t packet = music4PacketBytes(kbps);
+        if (newer == 4 && (!kHasMusic4 || !packet || chans != 2 || flags != kMusic4Flag || G % kMusic4Groups)) { cannotPlay(); return; }
         if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate || newer != sr.newer)) {
+            sr.endMusic4();
+            if (sr.channels) rechannel(sr.audio, sr.channels, chans);   // sound nobody has taken yet
             sr.newer = newer;
             sr.channels = chans;
             sr.rate = rate;
             const BroadcastProfile& cp = rate ? rateProfile(p, rate - 1) : p;
             sr.layers = cp.audioLayers;
             Config cc = codecConfigFor(cp, sr.channels);
-            if (newer) {
-                cc.version = 2;
-                cc.shareGroups = G;
-                if (newer == 3 && codec3Fits(cc, cp.netKbps)) applyCodec3(cc, cp.netKbps);
-                else if (newer == 3) { ss.unsupported = true; return; }   // announced for a service that cannot carry it: not ours to guess at
+            sr.pi = profileInfo(cc);
+            if (newer == 4) {
+                sr.dec.reset();
+                sr.music4 = std::make_unique<Music4Decoder>(kbps);
+            } else {
+                if (newer) {
+                    cc.version = 2;
+                    cc.shareGroups = G;
+                    if (newer == 3 && codec3Fits(cc, cp.netKbps)) applyCodec3(cc, cp.netKbps);
+                    else if (newer == 3) { cannotPlay(); return; }   // announced for a service that cannot carry it
+                }
+                sr.dec.reset(new Decoder(cc));
             }
-            sr.dec.reset(new Decoder(cc));
-            sr.pi = profileInfo(codecConfigFor(cp, sr.channels));
         }
-        if (!sr.dec) return;   // channel layout not known yet: nothing can be decoded
+        if (!sr.dec && !sr.music4) return;   // channel layout not known yet: nothing can be decoded
 
         // layer-major audio, and for every byte of it whether the code block it came in decoded
         std::vector<uint8_t> aud, good;
@@ -271,6 +336,21 @@ struct KaalmReceiver::Impl {
             while (sr.messages.size() > 4096) sr.messages.erase(sr.messages.begin());   // nobody is taking them
             return;
         }
+        if (sr.music4) {
+            const int packets = G / kMusic4Groups;
+            int ok = 0;
+            rxprof::RxStage stage(rxprof::Codec);
+            for (int k = 0; k < packets; k++) {
+                const size_t o = (size_t)k * packet;
+                const bool whole = o + packet <= aud.size() && std::find(good.begin() + (long)o, good.begin() + (long)(o + packet), 0) == good.begin() + (long)(o + packet);
+                if (!whole) sr.music4->lost();
+                if (whole && sr.music4->packet(&aud[o], packet)) ok++;
+                else ss.groupsConcealed += kMusic4Groups;
+            }
+            sr.music4->read(sr.audio);
+            ss.audioLayersOk = ok == packets ? p.audioLayers : 0;   // it comes whole or not at all
+            return;
+        }
         std::vector<std::vector<Packet>> groups;
         unpackAudio(aud.data(), aud.size(), sr.pi, sr.layers, G, groups);
         for (int l = 0; l < sr.layers; l++) {
@@ -297,6 +377,7 @@ struct KaalmReceiver::Impl {
 
     void onFrame(const OfdmStreamFrame& f) {
         st.superframes++;
+        picsBefore = pics.completeCount();
         // gap since the previous frame (relock after a long dropout): conceal the missing superframes
         if (haveLast && f.startSample > lastStart) {
             const long long gaps = (long long)std::llround((double)(f.startSample - lastStart) / frameSamples) - 1;
@@ -406,7 +487,7 @@ void KaalmReceiver::retuned(double deltaHz) {
     const bool hard = std::fabs(deltaHz) >= m.p.channelHz() || (deltaHz != 0 && !m.decoding);
     m.stream->retuned(deltaHz, hard);
     if (!hard) { m.pump(); return; }
-    for (auto& s : m.slots) s->audio.clear();
+    for (auto& s : m.slots) { s->dropMusic4(); s->audio.clear(); s->before = Before(); }
     m.haveLast = false;
     m.blind = 0;
     m.pump();
@@ -414,6 +495,7 @@ void KaalmReceiver::retuned(double deltaHz) {
 
 void KaalmReceiver::selectSlot(int slot) {
     if (slot < 0 || slot >= p_->p.slots) return;
+    if (slot != p_->sel) for (auto& s : p_->slots) s->dropMusic4();   // picked again later, it would go on with the sound of then
     p_->sel = slot;
     p_->st.selectedSlot = slot;
 }
@@ -460,10 +542,31 @@ int KaalmReceiver::audioChannels(int slot) const {
     const int c = s.haveCtl ? s.ctl.audioChannels & ~kChannelFlags : 0;
     return c == 1 || c == 2 ? c : 0;
 }
-StationMetadata KaalmReceiver::metadata(int slot) const { return p_->slotAt(slot).meta.metadata(); }
-GuideView KaalmReceiver::guide(int slot) const { const SlotRx& s = p_->slotAt(slot); return s.guide.view(s.lastSf, 0, profile().superframeSeconds()); }
-std::vector<Picture> KaalmReceiver::pictures(int) const { return p_->pics.pictures(); }
-size_t KaalmReceiver::pictureCount() const { return p_->pics.completeCount(); }
+// Music version 4 is heard one packet after it came. What belongs to the sound waits with it: until the next superframe, the steps all of this comes in.
+StationMetadata KaalmReceiver::metadata(int slot) const {
+    const SlotRx& s = p_->slotAt(slot);
+    StationMetadata m = s.meta.metadata();
+    if (s.saysMusic4() && s.before.valid && !s.before.nowPlaying.empty()) m.nowPlaying = s.before.nowPlaying;
+    return m;
+}
+GuideView KaalmReceiver::guide(int slot) const {
+    const SlotRx& s = p_->slotAt(slot);
+    const double sf = profile().superframeSeconds();
+    if (!s.saysMusic4()) return s.guide.view(s.lastSf, 0, sf);
+    if (s.before.valid) {
+        const GuideView v = s.before.guide.view(s.lastSf - 1, sf - kMusic4Seconds, sf);
+        if (v.valid) return v;
+    }
+    GuideView v = s.guide.view(s.lastSf, 0, sf);
+    v.elapsedSec = std::max(0.0, v.elapsedSec - kMusic4Seconds);
+    return v;
+}
+std::vector<Picture> KaalmReceiver::pictures(int) const {
+    std::vector<Picture> v = p_->pics.pictures();   // the newest at the end
+    v.resize(v.size() - std::min(v.size(), p_->picsHeld()));
+    return v;
+}
+size_t KaalmReceiver::pictureCount() const { return p_->pics.completeCount() - p_->picsHeld(); }
 bool KaalmReceiver::lastControl(ControlBlock& out, int slot) const {
     const SlotRx& s = p_->slotAt(slot);
     if (!s.haveCtl) return false;

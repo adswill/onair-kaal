@@ -13,6 +13,7 @@
 // cancellation (level l re-uses the hard bits of the decoded lower levels when they all converged, otherwise the plain soft bits).
 // Audio packets whose bytes fall inside a failed level are dropped, the layered decoder plays whatever layers arrived and conceals a
 // group without layer 0. A lost superframe (fade, dropout) is concealed group by group, so the audio stays continuous.
+// A service with KAVA music version 4 (music4.h) is heard 1.36 s after it came; now playing, guide() and pictures() wait for the sound.
 // The other slots' base level is decoded as well (cheap) so that the service table can list every slot name.
 #pragma once
 #include "dect2/kaalm/framing.h"
