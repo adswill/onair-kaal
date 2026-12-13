@@ -56,7 +56,7 @@ int main() {
     RemoteState st;
     st.onAir = true;
     RemoteStation one;
-    one.name = "A \"quoted\" name"; one.songs = {"one", "two"}; one.playing = 1;
+    one.name = "A \"quoted\" name"; one.songs = {"one", "two"}; one.playing = 1; one.next = "Next: two, in 12 s";
     st.stations.push_back(one);
     srv.publish(st);
     const int p = srv.port();
@@ -64,6 +64,7 @@ int main() {
     CHECK(ask(p, "GET /api/state HTTP/1.1\r\nHost: x\r\n\r\n").find("401") != std::string::npos);
     CHECK(ask(p, "GET /api/state HTTP/1.1\r\nx-key: wrong\r\n\r\n").find("401") != std::string::npos);
     const std::string s = ask(p, "GET /api/state HTTP/1.1\r\nx-key: " + pw + "\r\n\r\n");
+    CHECK(s.find("\"playing\":1,\"next\":\"Next: two, in 12 s\"") != std::string::npos);
     CHECK(s.find("200 OK") != std::string::npos && s.find("A \\\"quoted\\\" name") != std::string::npos && s.find("\"songs\":[\"one\",\"two\"]") != std::string::npos);
     const std::string body = "action=remove&station=0&song=1";
     const std::string post = "POST /api/do HTTP/1.1\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";

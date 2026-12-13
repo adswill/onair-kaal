@@ -15,6 +15,7 @@ extern "C" {
 }
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -213,139 +214,251 @@ int TrackDecoder::read(float* stereo, int frames) {
     return i;
 }
 
+std::string nextSongText(const PlaylistStatus& s) {
+    std::string t = s.next.path.empty() ? "Next: the end of the list" : "Next: " + nowPlayingFor(s.next.path, s.next.title, s.next.artist);
+    if (s.nextIn >= 0) {
+        const int sec = (int)std::ceil(s.nextIn);
+        char b[32];
+        if (sec < 60) std::snprintf(b, sizeof b, ", in %d s", sec);
+        else std::snprintf(b, sizeof b, ", in %d:%02d", sec / 60, sec % 60);
+        t += b;
+    }
+    return t;
+}
+
 std::string readTitleTag(const std::string& path) {
     TrackDecoder d;
     std::string err;
     return d.open(path, 48000, err) ? d.title() : "";
 }
 
-PlaylistSource::PlaylistSource(const SlotConfig& c, int rate) : cfg_(c), rate_(rate), bad_(c.tracks.size(), 0) {
+PlaylistSource::PlaylistSource(const SlotConfig& c, int rate) : cfg_(c), rate_(rate > 0 ? rate : 1) {
     cfg_.sanitize();
-    latest_ = cfg_;
-    bad_.assign(cfg_.tracks.size(), 0);
-    cur_ = PlaylistCursor(cfg_.tracks.size(), cfg_.shuffle, cfg_.seed, cfg_.repeat, [this](size_t i) { return !bad_[i] && trackExists(cfg_.tracks[i]); });
+    list_ = std::make_shared<List>(cfg_);
+}
+
+PlaylistCursor PlaylistSource::cursorFor(const std::shared_ptr<List>& l, const SlotConfig& c) {
+    return PlaylistCursor(l->tracks.size(), l->shuffle, c.seed, l->repeat, [l](size_t i) { return !l->bad[i] && trackExists(l->tracks[i]); });
+}
+
+void PlaylistSource::Spot::step(int dir, bool manual) {
+    const bool here = standIn && dir > 0;
+    standIn = false;
+    if (here) return;
+    if (dir > 0) c.next(manual); else c.prev();
+}
+
+PlaylistSource::Spot PlaylistSource::placeOf(const std::string& path, int near) const {
+    Spot n;
+    n.c = cursorFor(list_, cfg_);
+    n.c.start();
+    const int count = (int)list_->tracks.size();
+    if (near < 0 || count == 0) { n.standIn = true; return n; }   // nothing was playing: the list starts at its first song
+    const int at = findTrack(list_->tracks, path, near);
+    n.c.jumpTo((size_t)(at >= 0 ? at : std::min(near, count - 1)));
+    n.standIn = at < 0;
+    return n;
+}
+
+void PlaylistSource::replace(Entry& e) const {
+    e.spot = placeOf(e.track.path, e.spot.c.current());
+    e.track.index = e.spot.standIn ? -1 : e.spot.c.current();
 }
 
 void PlaylistSource::update(const SlotConfig& c) {
     std::lock_guard<std::mutex> l(mu_);
-    latest_ = c;
-    latest_.sanitize();
-    edited_ = true;
+    cfg_ = c;
+    cfg_.sanitize();
+    if (cfg_.tracks == list_->tracks && cfg_.shuffle == list_->shuffle && cfg_.repeat == list_->repeat) return;   // only names changed
+    const std::shared_ptr<List> old = std::move(list_);
+    list_ = std::make_shared<List>(cfg_);
+    if (line_.empty()) return;
+    for (Entry& e : line_) replace(e);
+    if (picked_ && pickAt_ < 0 && !pick_.standIn) {   // a click that waits for the next pull(): the same song, or the one in its place
+        const int was = pick_.c.current();
+        if (was >= 0) pick_ = placeOf(old->tracks[(size_t)was], was);
+        else { pick_ = line_.back().spot; pick_.step(1, true); }   // it was the end of the list
+        pick_.standIn = false;
+    } else followRemoved();
+    st_.cur.index = line_.back().track.index;
+    nextOfNewest();
+}
+
+// The song pulled last may have left the list: the one in its place starts at the next pull()
+void PlaylistSource::followRemoved() {
+    const bool waiting = picked_ && pickAt_ < 0;
+    if (line_.back().spot.standIn) {
+        pick_ = line_.back().spot;
+        if (picked_ && !waiting) pick_.standIn = false;   // it was clicked for: the next click goes one further
+        picked_ = true;
+        pickAt_ = -1;
+        pickDir_ = 1;
+    } else if (waiting && pick_.standIn) picked_ = false;   // it is back
 }
 
 SlotConfig PlaylistSource::config() const {
     std::lock_guard<std::mutex> l(mu_);
-    return latest_;
+    return cfg_;
 }
 
-int PlaylistSource::applyEdit() {
-    SlotConfig next;
-    {
-        std::lock_guard<std::mutex> l(mu_);
-        if (!edited_) return -2;
-        edited_ = false;
-        next = latest_;
-    }
-    const bool sameList = next.tracks == cfg_.tracks && next.shuffle == cfg_.shuffle && next.repeat == cfg_.repeat;
-    const int was = st_.cur.index;
-    const std::string playing = dec_ && was >= 0 ? cfg_.tracks[(size_t)was] : std::string();
-    {
-        std::lock_guard<std::mutex> l(mu_);
-        cfg_ = next;
-    }
-    if (sameList) return -2;   // only names changed
-    bad_.assign(cfg_.tracks.size(), 0);
-    cur_ = PlaylistCursor(cfg_.tracks.size(), cfg_.shuffle, cfg_.seed, cfg_.repeat, [this](size_t i) { return !bad_[i] && trackExists(cfg_.tracks[i]); });
-    const int first = cur_.start();
-    if (!playing.empty()) {
-        size_t at = cfg_.tracks.size();
-        if ((size_t)was < cfg_.tracks.size() && cfg_.tracks[(size_t)was] == playing) at = (size_t)was;
-        else for (size_t i = 0; i < cfg_.tracks.size() && at == cfg_.tracks.size(); i++) if (cfg_.tracks[i] == playing) at = i;
-        if (at < cfg_.tracks.size()) {   // still there: it carries on
-            cur_.jumpTo(at);
-            std::lock_guard<std::mutex> l(mu_);
-            st_.cur.index = (int)at;
-            st_.next = TrackInfo();
-            const int nx = cur_.peekNext();
-            if (nx >= 0) { st_.next.index = nx; st_.next.path = cfg_.tracks[(size_t)nx]; st_.next.label = fileStem(st_.next.path); }
-            return -2;
-        }
-        if (!cfg_.tracks.empty()) {   // it was removed: the song now in its place
-            const size_t take = std::min((size_t)was, cfg_.tracks.size() - 1);
-            cur_.jumpTo(take);
-            return (int)take;
-        }
-    }
-    return first;   // nothing was playing (an empty or finished list) or the list is now empty
+void PlaylistSource::setSent(std::function<double()> fn) {
+    std::lock_guard<std::mutex> l(mu_);
+    sent_ = std::move(fn);
 }
 
-// opens track idx; on failure marks it bad and returns false
-bool PlaylistSource::openCurrent(int idx) {
+double PlaylistSource::sentFrames() const { return sent_ ? std::max(0.0, sent_() * rate_) : pulled_; }
+
+void PlaylistSource::advance() {
+    const double now = sentFrames();
+    while (line_.size() > 1 && (!sent_ || line_[1].startFrame <= now)) {
+        line_.pop_front();
+        if (picked_ && pickAt_ >= 0 && --pickAt_ <= 0) picked_ = false;   // the chosen song is on the air
+    }
+}
+
+void PlaylistSource::choose(int dir) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (line_.empty()) return;
+    advance();
+    const int at = picked_ ? pickAt_ : 0;   // -1: a chosen song that has not been pulled
+    clicks_++;
+    pickDir_ = dir;
+    if (dir > 0 && at >= 0 && at + 1 < (int)line_.size() && line_[(size_t)at + 1].spot.c.place() != line_[(size_t)at].spot.c.place()) {
+        pickAt_ = at + 1;   // the list has moved on to it by itself
+        pick_ = line_[(size_t)pickAt_].spot;
+    } else {
+        if (at >= 0) pick_ = line_[(size_t)at].spot;
+        pick_.step(dir, true);
+        pickAt_ = -1;
+        const Spot& newest = line_.back().spot;   // clicked back to the song that is playing: it carries on
+        if (!newest.standIn && newest.c.place() == pick_.c.place()) pickAt_ = (int)line_.size() - 1;
+    }
+    picked_ = pickAt_ != 0;
+}
+
+TrackInfo PlaylistSource::trackAt(int idx) const {
+    TrackInfo t;
+    if (idx < 0) return t;
+    t.index = idx;
+    t.path = list_->tracks[(size_t)idx];
+    t.label = fileStem(t.path);
+    return t;
+}
+
+void PlaylistSource::nextOfNewest() { st_.next = trackAt(line_.back().spot.c.peekNext()); }
+
+bool PlaylistSource::open(const std::string& path) {
     auto d = std::make_unique<TrackDecoder>();
     std::string err;
-    if (!d->open(cfg_.tracks[(size_t)idx], rate_, err)) { bad_[(size_t)idx] = 1; return false; }
+    if (!d->open(path, rate_, err)) return false;
     dec_ = std::move(d);
     freshOpen_ = true;
     return true;
 }
 
-void PlaylistSource::change(int idx, double atSec) {
-    std::lock_guard<std::mutex> l(mu_);
-    st_.cur = TrackInfo();
-    if (idx >= 0) {
-        st_.cur.index = idx;
-        st_.cur.path = cfg_.tracks[(size_t)idx];
-        st_.cur.title = dec_ ? dec_->title() : "";
-        st_.cur.label = trackLabel(st_.cur.path, st_.cur.title);
-        st_.cur.artist = dec_ ? dec_->artist() : "";
-        st_.cur.seconds = dec_ ? dec_->seconds() : 0;
+void PlaylistSource::play(Spot s, int dir, uint64_t click, std::shared_ptr<List> l, double atSec) {
+    s.standIn = false;
+    while (s.c.current() >= 0 && !open(l->tracks[(size_t)s.c.current()])) {   // an unreadable file is skipped
+        l->bad[(size_t)s.c.current()] = 1;
+        s.step(dir, true);
     }
-    st_.next = TrackInfo();
-    const int nx = cur_.peekNext();
-    if (nx >= 0) { st_.next.index = nx; st_.next.path = cfg_.tracks[(size_t)nx]; st_.next.label = fileStem(st_.next.path); }
+    const int idx = s.c.current();
+    if (idx < 0) dec_.reset();
+    std::lock_guard<std::mutex> g(mu_);
+    Entry e;
+    if (idx >= 0) {
+        e.track.index = idx;
+        e.track.path = l->tracks[(size_t)idx];
+        e.track.title = dec_->title();
+        e.track.label = trackLabel(e.track.path, e.track.title);
+        e.track.artist = dec_->artist();
+        e.track.seconds = dec_->seconds();
+    }
+    e.spot = std::move(s);
+    e.startFrame = blockStart_ + atSec * rate_;
+    e.number = ++st_.changes;
+    const bool edited = l != list_;   // while the file was being opened
+    if (edited) replace(e);
+    line_.push_back(std::move(e));
+    if (picked_ && pickAt_ < 0 && click == clicks_) pickAt_ = (int)line_.size() - 1;
+    if (edited && !(picked_ && pickAt_ < 0 && !pick_.standIn)) followRemoved();
+    st_.cur = line_.back().track;
     st_.finished = idx < 0;
-    st_.changes++;
     if (idx >= 0) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, atSec});
+    nextOfNewest();
     changes_ = st_.changes;
     framesDone_ = 0;
     elapsedFrames_ = 0;
+    advance();
 }
-
 int PlaylistSource::pull(float* stereo, int n) {
     int i = 0;
     int guard = 0;
-    {   // the guide's timeline of this block starts with the track that is already playing
+    bool want = false;
+    Spot spot;
+    int dir = 1;
+    uint64_t click = 0;
+    std::shared_ptr<List> list;
+    {
         std::lock_guard<std::mutex> l(mu_);
+        // the guide's timeline of this block starts with the track that is already playing
         marks_.clear();
-        blockSec_ = (double)n / (rate_ > 0 ? rate_ : 1);
-        if (st_.cur.index >= 0 && dec_) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, -framesDone_ / (rate_ > 0 ? rate_ : 1)});
-    }
-    // an edit of the list, a request from the buttons, or the very first track
-    int want = started_ ? applyEdit() : -2;   // -2 nothing to do, -1 finish, else the track to open
-    if (!started_) { applyEdit(); started_ = true; want = cur_.start(); }
-    else if (want != -2) {}
-    else if (skipReq_.exchange(false)) { want = cur_.next(true); }
-    else if (prevReq_.exchange(false)) { want = cur_.prev(); }
-    while (true) {
-        if (want != -2) {
-            while (want >= 0 && !openCurrent(want)) want = cur_.next(true);   // an unreadable file is skipped
-            if (want < 0) dec_.reset();
-            change(want, (double)i / (rate_ > 0 ? rate_ : 1));
-            want = -2;
+        blockSec_ = (double)n / rate_;
+        if (!st_.cur.path.empty() && dec_) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, -framesDone_ / rate_});
+        blockStart_ = pulled_;
+        pulled_ += n;
+        list = list_;
+        click = clicks_;
+        if (line_.empty()) { want = true; spot.c = cursorFor(list_, cfg_); spot.c.start(); }   // the very first track
+        else if (picked_ && pickAt_ < 0) {   // a button, or an edit of the list
+            const Spot& newest = line_.back().spot;
+            if (!pick_.standIn && !newest.standIn && newest.c.place() == pick_.c.place()) pickAt_ = (int)line_.size() - 1;   // the list reached it by itself after the click
+            else { want = true; spot = pick_; dir = pickDir_; }
         }
+    }
+    while (true) {
+        if (want) play(std::move(spot), dir, click, list, (double)i / rate_);
         if (i >= n || !dec_) break;
         const int got = dec_->read(stereo + 2 * (size_t)i, n - i);
-        if (got > 0) freshOpen_ = false;
-        else if (freshOpen_ && st_.cur.index >= 0) bad_[(size_t)st_.cur.index] = 1;   // it opened but has no sound: skip it from now on (it was reopened up to 64 times a block)
         i += got;
         framesDone_ += got;
         elapsedFrames_ = framesDone_;
-        if (i >= n) break;
-        if (++guard > 64) break;
-        want = cur_.next(false);   // the track ended: the next one continues inside this block
+        std::lock_guard<std::mutex> l(mu_);
+        if (got > 0) freshOpen_ = false;
+        else if (freshOpen_ && st_.cur.index >= 0) list_->bad[(size_t)st_.cur.index] = 1;   // it opened but has no sound: skip it from now on (it was reopened up to 64 times a block)
+        if (i >= n || ++guard > 64) break;
+        want = true;   // the track ended: the next one continues inside this block
+        dir = 1;
+        list = list_;
+        click = ~0ull;   // not a click
+        spot = line_.back().spot;
+        spot.step(1, false);
     }
     if (i < n) std::memset(stereo + 2 * (size_t)i, 0, (size_t)(n - i) * 2 * sizeof(float));
     return n;
+}
+
+PlaylistStatus PlaylistSource::onAir() {
+    std::lock_guard<std::mutex> l(mu_);
+    PlaylistStatus s;
+    if (line_.empty()) return s;
+    advance();
+    const Entry& e = line_.front();
+    const double now = sentFrames();
+    s.cur = e.track;
+    s.changes = e.number;
+    s.finished = e.track.path.empty();
+    if (!s.finished) s.elapsed = sent_ ? std::max(0.0, now - e.startFrame) / rate_ : elapsedFrames_ / rate_;
+    const int at = picked_ ? pickAt_ : line_.size() > 1 ? 1 : 0;
+    if (at > 0) { s.next = line_[(size_t)at].track; s.nextIn = (line_[(size_t)at].startFrame - now) / rate_; }
+    else if (at < 0) { s.next = trackAt(pick_.c.current()); s.nextIn = (pulled_ - now) / rate_; }
+    else { s.next = st_.next; if (s.cur.seconds > 0) s.nextIn = std::max(0.0, s.cur.seconds - s.elapsed); }
+    if (s.next.title.empty()) {
+        std::lock_guard<std::mutex> p(pmu_);
+        const auto it = probe_.find(s.next.path);
+        if (it != probe_.end()) { s.next.title = it->second.title; s.next.artist = it->second.artist; s.next.label = it->second.label; }
+    }
+    return s;
 }
 
 dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
@@ -353,13 +466,17 @@ dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
     std::vector<Mark> marks;
     uint64_t counter = 0;
     double blockSec = 0;
+    std::shared_ptr<List> list;
+    std::vector<int> ahead;
     {
         std::lock_guard<std::mutex> l(mu_);
         marks = marks_;
         blockSec = blockSec_;
         counter = st_.changes;
+        list = list_;
+        if (!marks.empty()) ahead = line_.back().spot.c.peekAhead(maxUpcoming);
     }
-    g.trackCount = (uint16_t)std::min<size_t>(cfg_.tracks.size(), 65535);
+    g.trackCount = (uint16_t)std::min<size_t>(list->tracks.size(), 65535);
     if (marks.empty()) return g;
     for (const Mark& m : marks) {
         dect2::kaalm::GuideTrack t;
@@ -369,11 +486,10 @@ dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
         t.startSec = m.atSec;
         g.tracks.push_back(std::move(t));
     }
-    const std::vector<int> ahead = cur_.peekAhead(maxUpcoming);
     std::lock_guard<std::mutex> pl(pmu_);   // the reader thread fills probe_: the guide shows the file name until a file has been read
     bool queued = false;
     for (size_t k = 0; k < ahead.size(); k++) {
-        const std::string& path = cfg_.tracks[(size_t)ahead[k]];
+        const std::string& path = list->tracks[(size_t)ahead[k]];
         auto it = probe_.find(path);
         if (it == probe_.end() && std::find(pq_.begin(), pq_.end(), path) == pq_.end()) { pq_.push_back(path); queued = true; }
         dect2::kaalm::GuideTrack t;
@@ -398,11 +514,11 @@ void PlaylistSource::probeLoop() {
         if (pstop_) return;
         const std::string path = pq_.front();
         l.unlock();
-        Probe p{fileStem(path), 0};
+        Probe p{fileStem(path), 0, "", ""};
         if (path.find("://") == std::string::npos) {   // a web address is never opened just for its title (it could take seconds)
             TrackDecoder d;
             std::string err;
-            if (d.open(path, rate_, err)) { p.label = trackLabel(path, d.title()); p.seconds = d.seconds(); }
+            if (d.open(path, rate_, err)) { p.label = trackLabel(path, d.title()); p.seconds = d.seconds(); p.title = d.title(); p.artist = d.artist(); }
         }
         l.lock();
         if (!pq_.empty() && pq_.front() == path) pq_.pop_front();
@@ -420,7 +536,7 @@ PlaylistSource::~PlaylistSource() {
 PlaylistStatus PlaylistSource::status() const {
     std::lock_guard<std::mutex> l(mu_);
     PlaylistStatus s = st_;
-    s.elapsed = elapsedFrames_.load() / (rate_ > 0 ? rate_ : 1);
+    s.elapsed = elapsedFrames_.load() / rate_;
     return s;
 }
 

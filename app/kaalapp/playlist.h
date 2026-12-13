@@ -54,6 +54,11 @@ std::string beaconTextFor(const std::string& service, const std::string& nowPlay
 
 // 0 .. n-1 in play order. Not shuffled: 0, 1, 2 ...; shuffled: a Fisher-Yates permutation that depends only on (n, seed, round).
 std::vector<size_t> playOrder(size_t n, bool shuffle, uint32_t seed, uint32_t round = 0);
+// The order a list plays in its round: playOrder, with the first two songs of a round swapped when it would start with the last song of the round before.
+// Two songs always take turns. Rounds before the first one (Previous at the very start) have the first one's order.
+std::vector<size_t> roundOrder(size_t n, bool shuffle, uint32_t seed, int64_t round);
+// Where a song is in a list: at index `near`, else the nearest one with that path; -1 when it is not there
+int findTrack(const std::vector<std::string>& tracks, const std::string& path, int near);
 
 // Where the list is. usable(i) false skips a track (a missing file); every move returns the track index, or -1 when nothing can be played
 // (the list ended in Play once, or no track is usable).
@@ -65,15 +70,17 @@ public:
     void jumpTo(size_t idx);           // make track idx the current one (the list was edited while it plays)
     int current() const { return cur_; }
     int next(bool manual = false);     // the track that follows; manual (the Skip button) leaves Repeat one
-    int prev();
+    int prev();                        // after the end of a Play once list: its last track
     int peekNext() const;              // what next() would give, without moving
     std::vector<int> peekAhead(size_t k) const;   // the next k tracks in play order (shuffle and repeat applied), without moving; shorter when the list ends
     bool finished() const { return finished_; }
+    int64_t place() const { return round_ * (int64_t)n_ + pos_ + (finished_ ? 1 : 0); }   // counts on over the rounds: one place, one turn of one song
 private:
     int land(long pos, int dir);
     size_t n_ = 0;
     bool shuffle_ = false;
-    uint32_t seed_ = 1, round_ = 0;
+    uint32_t seed_ = 1;
+    int64_t round_ = 0;
     RepeatMode repeat_ = RepeatMode::List;
     std::function<bool(size_t)> usable_;
     std::vector<size_t> order_;

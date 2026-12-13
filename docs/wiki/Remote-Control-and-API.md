@@ -228,6 +228,7 @@ These **restart** a running broadcast.
       "mono": false, "follow": false, "shuffle": true, "repeat": 0,
       "source": "songs", "url": "", "dataPort": 0, "status": "",
       "playing": 2,
+      "next": "Next: Daft Punk - One More Time, in 12 s",
       "songs": ["Song One", "Song Two", "Song Three"]
     }
   ],

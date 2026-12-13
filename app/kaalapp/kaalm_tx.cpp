@@ -572,6 +572,7 @@ bool KaalmTxController::start(const KaalmTxConfig& c, std::string& err) {
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
+    for (auto& l : lag_) l = 0;
     occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
@@ -684,6 +685,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                     feed[i]->push(in.pcm);   // all services first: their encoders work side by side
                     lag[i] = Music4Feed::lagSeconds(kava);
                 }
+                lag_[i] = lag[i];
                 inputs.push_back(std::move(in));
             }
             dect2::kaalm::StationMetadata meta = c.meta;
