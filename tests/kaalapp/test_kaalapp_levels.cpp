@@ -130,7 +130,7 @@ static void addNoise(std::vector<cf32>& q, double cnDb, double widthHz) {
 // The sender goes from its narrowest level to its widest and back: the filter opens again and follows.
 static void changeTest(ProfileId id) {
     std::vector<cf32> q;
-    const ProtectionLevel seq[] = {ProtectionLevel::ExtraStrong, ProtectionLevel::ExtraWeak, ProtectionLevel::Strong};
+    const ProtectionLevel seq[] = {ProtectionLevel::ExtraStrong, protectionLevels(id).back().level, ProtectionLevel::Strong};
     const double part = 16;
     for (ProtectionLevel l : seq) { auto s = station(id, l, part, 0, "Mine"); s.resize((size_t)(part * kRate)); q.insert(q.end(), s.begin(), s.end()); }
     const auto list = protectionLevels(id);
@@ -159,14 +159,17 @@ static void autoTest(ProfileId id, const LevelInfo& l) {
     rx.configure(kRate);
     double first = -1;
     float width = 0;
+    bool newer = false;
     for (size_t p = 0; p < q.size() && first < 0; p += 16384) {
         rx.feed(q.data() + p, std::min<size_t>(16384, q.size() - p));
         const auto v = rx.viewShared();
+        newer = newer || v->status == kaalapp::cannotReadText(true, 0) || v->status.find("too wide for this radio") != std::string::npos;
         if (v->kind == kaalapp::AutoKind::Music && v->stationName == "Mine") { first = (double)p / kRate; width = (float)v->bandwidthHz; }
     }
     const kaalapp::AutoView v = rx.view();
     printf("automatic, %d %s: first %.1f s, width %.0f, detector %.0f, %d receivers\n", profileById(id).netKbps, l.name, first, width, v.detectedWidthHz, rx.variantReceivers());
     fflush(stdout);
+    CHECK(!newer, "automatic, %d kbit/s %s: said to be a newer signal or too wide", profileById(id).netKbps, l.name);
     CHECK(first >= 0 && first <= 16, "automatic, %d kbit/s %s: after %.1f s", profileById(id).netKbps, l.name, first);
     CHECK(first < 0 || std::fabs(width - l.widthHz) < 1, "automatic, %d kbit/s %s: width %.0f", profileById(id).netKbps, l.name, width);
 }
@@ -190,7 +193,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) if (!std::strncmp(argv[i], "only=", 5)) only = argv[i] + 5;
     if (shard.index == 0) { filterTest(); matchTest(); }
     int levels = 0;
-    for (int rate : {4, 8, 16})
+    for (int rate : {4, 8, 16, 32})
         for (ProfileId id : profileList(1)) {
             if (profileById(id).netKbps != rate || profileById(id).variant != SignalVariant::Strong) continue;
             const auto list = protectionLevels(id);
@@ -224,7 +227,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
-    CHECK(levels == 15, "%d levels, 15 expected", levels);
+    CHECK(levels == 19, "%d levels, 19 expected", levels);
     if (g_fail) { printf("%d FAILED\n", g_fail); return 1; }
     printf("OK\n");
     return 0;

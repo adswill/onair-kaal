@@ -129,6 +129,7 @@ public:
     void setProfile(dect2::kaalm::ProfileId id);   // takes effect at the next feed()
     // Opens the receiver at a higher sample rate at the next feed(), until a reset. It does so by itself when the signal asks for it (KaalmStatus::needsSampleRate).
     void openAtRate(int sampleRate);
+    int openedRate() const;
     // Stream time (seconds of IQ fed since the last reset) at which the first audio / the first audible audio (peak above 2 %) reached the output;
     // -1 until then. The output is the sound device, or nothing when silent (tests): the time is the same.
     double firstAudioSec() const;

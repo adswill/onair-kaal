@@ -14,6 +14,7 @@
 #include <kaan/kaan.h>
 #include <atomic>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <condition_variable>
@@ -979,11 +980,13 @@ std::string lockedStatus(const KaalmRxView& k) {
 std::string signalText(const AutoView& v) {
     if (v.bandwidthHz <= 0) return std::string();
     char b[64];
-    std::snprintf(b, sizeof b, "%.1f kHz wide", v.bandwidthHz / 1000.0);
-    if (v.levelName.empty()) return b;
+    std::snprintf(b, sizeof b, "%.1f kHz", v.bandwidthHz / 1000.0);
+    std::string t = b;
+    if (v.needDb > 0) { std::snprintf(b, sizeof b, ", %.0f dB SNR", v.needDb); t += b; }
+    if (v.levelName.empty()) return t;
     std::string l = v.levelName;
     l[0] = (char)std::toupper((unsigned char)l[0]);
-    return l + ", " + b;
+    return l + ": " + t;
 }
 std::string cannotReadText(bool newerFormat, int needsRate) {
     if (newerFormat) return "This station uses a newer KAAL signal. Please update KAAL.";

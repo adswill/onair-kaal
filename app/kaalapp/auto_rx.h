@@ -64,7 +64,8 @@ struct AutoView {
 // build cannot play, "This signal needs OnAir KAAL 1.9 or newer (you have 1.8)."
 std::string lockedStatus(const KaalmRxView& k);
 
-// "Extra weak, 19.6 kHz wide": the level (when the signal has one) and the width of what is received; empty when the width is not known.
+// "Medium: 7.1 kHz, 11 dB SNR": the level (when the signal has one), the width of what is received and the signal-to-noise it needs (when known); empty when the
+// width is not known.
 std::string signalText(const AutoView& v);
 // What a station this build cannot read needs: a newer version, or a radio with a higher sample rate. Empty: nothing of the kind was seen.
 std::string cannotReadText(bool newerFormat, int needsRate);

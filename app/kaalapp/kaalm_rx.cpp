@@ -202,7 +202,7 @@ struct KaalmRx::Impl {
     ChannelPlan plan;                 // a profile with protection levels: the band follows the signal found
     BandFilter band;
     FormatWatch watch;
-    int engRate = 0;                  // the sample rate the receiver was opened at
+    int engRate = 0;                  // the sample rate the receiver was opened at (written under mu)
     int wantRate = 0;                 // ... and the one it is to be opened at, 0 = the profile's own (under mu)
     bool rateChanged = false;
     uint64_t decodedSeen = 0;         // superframes read so far, as plan last saw them
@@ -472,6 +472,7 @@ void KaalmRx::setDataSink(DataSink cb) { std::lock_guard<std::mutex> lk(p_->mu);
 void KaalmRx::setAudioTap(std::function<void(const int16_t*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->tap = std::move(cb); }
 void KaalmRx::setProfile(ProfileId id) { std::lock_guard<std::mutex> lk(p_->mu); if (id != p_->profile) { p_->profile = id; p_->profileChanged = true; } }
 void KaalmRx::openAtRate(int r) { std::lock_guard<std::mutex> lk(p_->mu); p_->wantRate = r; p_->rateChanged = true; }
+int KaalmRx::openedRate() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->engRate; }
 void KaalmRx::setRecordDir(const std::string& d) { std::lock_guard<std::mutex> lk(p_->mu); p_->recDir = d; }
 void KaalmRx::setRecording(bool on) { p_->recWanted = on; }
 KaalmRxView KaalmRx::view() const {

@@ -262,7 +262,7 @@ void drawSignalLine(const AutoView& v, bool on) {
     ImGui::ProgressBar(v.signal, ImVec2(110, ImGui::GetTextLineHeight()), "");
     ImGui::SameLine();
     if (const std::string t = signalText(v); !t.empty()) { ImGui::TextUnformatted(t.c_str()); ImGui::SameLine(0, 12); }
-    if (v.needDb > 0) ImGui::TextDisabled("Needs about %.0f dB, you have %.0f dB", v.needDb, (double)v.snrDb);
+    if (v.needDb > 0) ImGui::TextDisabled("You have %.0f dB", (double)v.snrDb);
     else ImGui::TextDisabled("Signal %.0f dB", (double)v.snrDb);
     if (!v.status.empty()) { ImGui::SameLine(0, 12); ImGui::TextDisabled("%s", v.status.c_str()); }
 }
