@@ -64,4 +64,8 @@ right level first and decoded the first whole superframe, as the receiver before
 takes 4.1 ms in audio and 3.6 ms in baseband, 3.0 ms before (+36 %, +20 %). On white noise the prefix gate stops nearly all searches, so the receiver's
 whole CPU there is up 0 to 5 %. Fading was not measured.
 
+Old family against the receiver before the levels, same 60 input files (4, 8, 16, 32, 72 kbit/s, strong and weak id, audio and baseband; clean, noise
+with an offset, echo with fading): the decoded audio is the same bit for bit in all 60. Status and data points too in 54; the other six are 16 kbit/s in
+baseband, where only the last digits of the floats differ, because that baseband is now moved up to bin 432. With the old bin all 60 are identical.
+
 Open: 4 kbit/s has room for a core of 33 carriers only, under the sure rank at ExtraWeak.
