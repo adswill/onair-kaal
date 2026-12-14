@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The new KAVA sound is the same on every computer: the same music gives the same packets and the same packets the same sound, bit for bit, on
-// macOS, Linux and Windows. The numbers below were made on macOS arm64.
+// macOS, Linux and Windows. The numbers below were made on macOS arm64 with the KAVA of KAAL 2.0.
 #include "kava.h"
 #include <cstdint>
 #include <cstdio>
@@ -27,10 +27,12 @@ int main() {
     }
     struct Want { int kbit; uint64_t packets, sound; };
     const Want want[] = {
-        {4, 0xe0a831db1729665full, 0x91a9e24498f0520aull},
-        {8, 0x842d0692f9be1640ull, 0x6a53371e1aad17c0ull},
-        {16, 0xfac0f580a41b2506ull, 0x0a06bb89550743c7ull},
-        {32, 0x3b1bc390bd209634ull, 0xeb55372a41ce91e3ull},
+        {4, 0x9c47e8ffc87452e0ull, 0xea7377c623bbcef0ull},
+        {8, 0x173e3b32c1212837ull, 0x347fe81b4b64f027ull},
+        {16, 0x95a28c6b9ac09d64ull, 0x9dfb96c848df37f9ull},
+        {32, 0xfb69ada16f9614b4ull, 0xb6e576175aa88319ull},
+        {72, 0xb7f011aae37b0d76ull, 0x1617ef0015ef91a8ull},
+        {128, 0x543e127e849d6d87ull, 0x2d08de0e29479616ull},
     };
     int bad = 0;
     for (const Want& w : want) {
