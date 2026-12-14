@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/m2.h"
+#include "dect2/kaalm/framing.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -52,7 +53,8 @@ OfdmConfig m2OfdmConfig(const M2Profile& m) {
 }
 
 M2Format::M2Format(const M2Profile& p)
-    : p_(p), layout_(m2OfdmConfig(p)), full_(part(p, p.full), layout_, false), backup_(part(p, p.backup), layout_, true) {
+    : p_(p), layout_(m2OfdmConfig(p)), full_(part(p, p.full), layout_, false, {{kM2FullUsedBytes - kPictureRecordBytes, SIZE_MAX}}),   // the record and the zeros after it
+      backup_(part(p, p.backup), layout_, true, {{0, kControlBytes}}) {
     if (p.spread < 1 || p.spread > kM2MaxSpread) throw std::invalid_argument("kaalm: spread");
     delay_.assign(layout_.bitsPerFrame(), (uint8_t)(p.spread - 1));   // the backup
     // Full part: inside every code column of every codeword the bits are shuffled and take the delays in turn. A column sits on one label bit position.

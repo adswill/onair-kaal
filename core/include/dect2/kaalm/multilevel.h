@@ -27,13 +27,17 @@ std::vector<uint8_t> slotOfCells(size_t numCells, int slots);
 // over the whole frame. Counts are within one cell of the exact share.
 std::vector<uint8_t> slotOfCellsWeighted(size_t numCells, const std::vector<int>& weights);
 
+// A stretch of the bytes of level 0 that a receiver can often predict: it goes out where knowing it helps most (docs/KAALM-LEVELS.md).
+struct ByteRange { size_t from = 0, to = 0; };
+
 class MultilevelMapper {
 public:
     // Throws std::invalid_argument for a slot outside the profile.
     MultilevelMapper(const BroadcastProfile& p, int slot);
     // For a frame with two constellations (OfdmConfig::robustCells): codes the robust cells, or the others, with the levels, family and shaped64 of `part`
     // (the rest of it is not read). Throws std::invalid_argument when the bits per cell of part are not those of these cells.
-    MultilevelMapper(const BroadcastProfile& part, const OfdmLayout& frame, bool robust);
+    // predictable: its stretches of predictable bytes (the other constructor takes the control block and the picture records).
+    MultilevelMapper(const BroadcastProfile& part, const OfdmLayout& frame, bool robust, const std::vector<ByteRange>& predictable = {});
     const BroadcastProfile& profile() const { return p_; }
     int slot() const { return slot_; }
     const std::vector<LevelPlan>& levels() const { return plan_; }
@@ -46,6 +50,12 @@ public:
     void encode(const std::vector<std::vector<uint8_t>>& info, std::vector<uint8_t>& frameBits) const;
     // The coded bit stream of one level (codewords + filler, bitsAvail bits): used by SIC at the receiver and by tests.
     std::vector<uint8_t> levelBits(int level, const std::vector<uint8_t>& infoBytes) const;
+
+    // Where an info bit of a level (counted through its bytes, most significant bit first) lies in levelBits(), and in the soft bits of decodeLevel().
+    size_t codedPosition(int level, size_t infoBit) const {
+        const size_t at = infoAt_[(size_t)level].empty() ? infoBit : infoAt_[(size_t)level][infoBit], k = (size_t)plan_[(size_t)level].k;
+        return at / k * (size_t)plan_[(size_t)level].n + at % k;
+    }
 
     // Puts one value per coded bit of a level (bitsAvail of them) where encode() puts that bit: inFrame has a place for every bit of the frame.
     void placeLevel(int level, const std::vector<uint8_t>& perCodedBit, std::vector<uint8_t>& inFrame) const;
@@ -64,11 +74,14 @@ public:
     struct LevelDecode {
         std::vector<uint8_t> infoBytes;   // infoBytes of the level (best effort when not all codewords converged)
         std::vector<uint8_t> hardBits;    // decided coded bit stream (bitsAvail bits, filler = 0): feeds the next level's cancellation
+        std::vector<uint8_t> wordOk;      // per codeword: its syndrome checked
         int codewordsOk = 0;              // codewords whose syndrome checked
         int codewords = 0;
         bool allOk() const { return codewordsOk == codewords; }
     };
     LevelDecode decodeLevel(int level, const std::vector<float>& levelLlr, int maxIter = 0) const;   // 0 = the family's own limit
+    // Decodes the codewords of r that failed again, from these soft bits (changed since); the others keep their result.
+    void decodeFailed(int level, const std::vector<float>& levelLlr, LevelDecode& r, int maxIter = 0) const;
     // The slot's cells whose full label is certain once levels 0..levelsDone-1 are decided: the remaining bits are sliced from the
     // equalised cell and only a cell whose both axes lie within `confidence` of the constellation spacing from their point counts.
     // cells / known are sized like eqCells (other slots' cells stay unknown): the input of OfdmReceiver::demodulateFrameAided.
@@ -77,6 +90,7 @@ public:
 
 private:
     void setup();   // codes, bit orders and whitening of plan_
+    void spread(const std::vector<ByteRange>& predictable);   // fills infoAt_ of level 0
     BroadcastProfile p_;
     int slot_;
     std::vector<LevelPlan> plan_;
@@ -85,6 +99,7 @@ private:
     int bps_ = 2;
     std::vector<std::shared_ptr<const LdpcLong>> codes_;
     std::vector<std::vector<uint32_t>> order_;  // per level: the codeword bit (index into the hard bits) that each label bit position carries
+    std::vector<std::vector<uint32_t>> infoAt_; // per level: codeword * k + place in it of every info bit; empty = in order
     std::vector<std::vector<uint8_t>> white_;   // per level: whitening bits XORed onto the coded stream on its way to the cells
     uint32_t levelSeed(int level) const { return 0xC0FFEEu + (uint32_t)level; }
 };

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/framing.h"
+#include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/data_stream.h"
 #include <algorithm>
 #include <cstring>
@@ -427,6 +428,13 @@ std::vector<size_t> sharedPictureOffsets(const BroadcastProfile& p, const SlotBu
     for (size_t i = (size_t)p.pictureRecordsPerSlot(); i > 0; i--)
         if (i * kPictureRecordBytes <= b.infoBytes) off.push_back(b.infoBytes - i * kPictureRecordBytes);
     return off;
+}
+
+std::vector<ByteRange> predictableBytes(const BroadcastProfile& p, const SlotBudget& b) {
+    std::vector<ByteRange> r{{0, p.controlBytes()}};
+    for (size_t o : slotPayloadLayout(p, b).pictureRecOff) r.push_back({o, o + kPictureRecordBytes});
+    if (canShareRates(p)) for (size_t o : sharedPictureOffsets(p, b)) r.push_back({o, o + kPictureRecordBytes});
+    return r;
 }
 
 int shareRateIndex(int kbps) {

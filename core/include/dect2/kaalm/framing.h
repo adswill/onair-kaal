@@ -189,6 +189,9 @@ struct SlotPayloadLayout {
     std::vector<size_t> pictureRecOff;      // payload offset of every whole picture record (each inside one level)
 };
 SlotPayloadLayout slotPayloadLayout(const BroadcastProfile& p, const SlotBudget& b);
+// The bytes of a slot's first level that a receiver can often predict: the control block and the picture records, wherever a service of any rate has them.
+struct ByteRange;
+std::vector<ByteRange> predictableBytes(const BroadcastProfile& p, const SlotBudget& b);
 // ---- services with different rates --------------------------------------------------------------------------------------
 // The services of a channel can take different audio rates: their audio then lies in one shared space, made of what every slot has
 // between its control block and its picture records, in slot order. Service 0's audio comes first, then service 1's, and so on.

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/multilevel.h"
+#include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
@@ -91,9 +92,10 @@ MultilevelMapper::MultilevelMapper(const BroadcastProfile& p, int slot) : p_(p),
     const std::vector<uint8_t> so = slotOfCells(b.dataCells, p.slots);
     for (size_t j = 0; j < so.size(); j++) if (so[j] == slot) { cellIdx_.push_back((uint32_t)j); bit0_.push_back((uint32_t)(j * bps_)); }
     setup();
+    if (p.family == CodeFamily::Strong) spread(predictableBytes(p, b.slots[slot]));
 }
 
-MultilevelMapper::MultilevelMapper(const BroadcastProfile& part, const OfdmLayout& frame, bool robust) : p_(part), slot_(0), bps_(part.bitsPerCell()) {
+MultilevelMapper::MultilevelMapper(const BroadcastProfile& part, const OfdmLayout& frame, bool robust, const std::vector<ByteRange>& predictable) : p_(part), slot_(0), bps_(part.bitsPerCell()) {
     for (size_t j = 0; j < frame.dataCellsPerFrame(); j++) {
         if (frame.isRobust(j) != robust) continue;
         if (frame.cellBits(j) != bps_) throw std::invalid_argument("kaalm: bits per cell of this part");
@@ -102,9 +104,39 @@ MultilevelMapper::MultilevelMapper(const BroadcastProfile& part, const OfdmLayou
     }
     plan_ = levelPlans(p_, cellIdx_.size());
     setup();
+    spread(predictable);
+}
+
+// The predictable bits go to the codewords in turn and inside a codeword to the info bits on the lowest label level, evenly over them: the channel carries
+// those worst, so it loses least by sending there what is known. The other bits fill the places left, in order. Part of the signal format.
+void MultilevelMapper::spread(const std::vector<ByteRange>& predictable) {
+    const LevelPlan& lp = plan_.at(0);
+    const size_t C = (size_t)lp.codewords, k = (size_t)lp.k;
+    std::vector<uint8_t> first(lp.infoBytes, 0);
+    size_t bits = 0;
+    for (const ByteRange& r : predictable)
+        for (size_t i = r.from; i < std::min(r.to, first.size()); i++) if (!first[i]) { first[i] = 1; bits += 8; }
+    if (!bits) return;
+    std::vector<uint32_t> low;
+    for (int i = 0; i < lp.k; i++) if ((p_.shaped64 ? kShapedColumns[i / lp.Z] % 3 : i % lp.axisBits) == lp.axisBits - 1) low.push_back((uint32_t)i);
+    const size_t each = std::min((bits + C - 1) / C, low.size());
+    std::vector<uint32_t> at(C * k, 0);
+    std::vector<uint8_t> used(C * k, 0), placed(C * k, 0);
+    size_t q = 0;
+    for (size_t i = 0; i < lp.infoBytes * 8 && q < each * C; i++)
+        if (first[i >> 3]) {
+            at[i] = (uint32_t)(q % C * k + low[q / C * low.size() / each]);
+            used[at[i]] = placed[i] = 1;
+            q++;
+        }
+    size_t to = 0;
+    for (size_t i = 0; i < at.size(); i++)
+        if (!placed[i]) { while (used[to]) to++; at[i] = (uint32_t)to++; }
+    infoAt_[0] = std::move(at);
 }
 
 void MultilevelMapper::setup() {
+    infoAt_.resize(plan_.size());
     for (const auto& lp : plan_) {
         if (p_.family == CodeFamily::Strong) codes_.push_back(LdpcLong::strong(lp.kb, lp.Z));
         else codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
@@ -127,14 +159,11 @@ void MultilevelMapper::setup() {
 std::vector<uint8_t> MultilevelMapper::levelBits(int level, const std::vector<uint8_t>& infoBytes) const {
     const LevelPlan& lp = plan_.at(level);
     std::vector<uint8_t> out(lp.bitsAvail, 0);
-    std::vector<uint8_t> info(lp.k), cw(lp.n);
+    std::vector<uint8_t> info((size_t)lp.codewords * lp.k, 0), cw(lp.n);
+    const std::vector<uint32_t>& at = infoAt_[(size_t)level];
+    for (size_t bit = 0; bit < std::min(lp.infoBytes, infoBytes.size()) * 8; bit++) info[at.empty() ? bit : at[bit]] = (infoBytes[bit >> 3] >> (7 - (bit & 7))) & 1;
     for (int c = 0; c < lp.codewords; c++) {
-        for (int i = 0; i < lp.k; i++) {
-            const size_t bit = (size_t)c * lp.k + i;
-            const size_t byte = bit >> 3;
-            info[i] = (bit < lp.infoBytes * 8 && byte < infoBytes.size()) ? (infoBytes[byte] >> (7 - (bit & 7))) & 1 : 0;
-        }
-        codes_[level]->encode(info.data(), cw.data());
+        codes_[level]->encode(info.data() + (size_t)c * lp.k, cw.data());
         std::copy(cw.begin(), cw.end(), out.begin() + (size_t)c * lp.n);
     }
     return out;
@@ -229,21 +258,25 @@ MultilevelMapper::LevelDecode MultilevelMapper::decodeLevel(int level, const std
     const LevelPlan& lp = plan_.at(level);
     LevelDecode r;
     r.codewords = lp.codewords;
-    r.infoBytes.assign(lp.infoBytes, 0);
+    r.wordOk.assign((size_t)lp.codewords, 0);
     r.hardBits.assign(lp.bitsAvail, 0);
-    std::vector<uint8_t> hard(lp.n);
-    for (int c = 0; c < lp.codewords; c++) {
-        const float* in = llr.data() + (size_t)c * lp.n;
-        const auto res = p_.family == CodeFamily::Strong ? codes_[level]->decodeFast(in, nullptr, hard.data(), maxIter > 0 ? maxIter : 50)
-                                                         : codes_[level]->decode(in, nullptr, hard.data(), maxIter > 0 ? maxIter : 40);
-        if (res.converged) r.codewordsOk++;
-        std::copy(hard.begin(), hard.end(), r.hardBits.begin() + (size_t)c * lp.n);
-        for (int i = 0; i < lp.k; i++) {
-            const size_t bit = (size_t)c * lp.k + i;
-            if (bit < lp.infoBytes * 8 && hard[i]) r.infoBytes[bit >> 3] |= (uint8_t)(0x80 >> (bit & 7));
-        }
-    }
+    decodeFailed(level, llr, r, maxIter);
     return r;
+}
+
+void MultilevelMapper::decodeFailed(int level, const std::vector<float>& llr, LevelDecode& r, int maxIter) const {
+    const LevelPlan& lp = plan_.at(level);
+    for (int c = 0; c < lp.codewords; c++) {
+        if (r.wordOk[(size_t)c]) continue;
+        const float* in = llr.data() + (size_t)c * lp.n;
+        uint8_t* hard = r.hardBits.data() + (size_t)c * lp.n;
+        const auto res = p_.family == CodeFamily::Strong ? codes_[level]->decodeFast(in, nullptr, hard, maxIter > 0 ? maxIter : 50)
+                                                         : codes_[level]->decode(in, nullptr, hard, maxIter > 0 ? maxIter : 40);
+        if (res.converged) { r.codewordsOk++; r.wordOk[(size_t)c] = 1; }
+    }
+    r.infoBytes.assign(lp.infoBytes, 0);
+    for (size_t bit = 0; bit < lp.infoBytes * 8; bit++)
+        if (r.hardBits[codedPosition(level, bit)]) r.infoBytes[bit >> 3] |= (uint8_t)(0x80 >> (bit & 7));
 }
 
 void MultilevelMapper::knownCells(int levelsDone, const std::vector<cf>& eqCells, const std::vector<std::vector<uint8_t>>& lowerBits,
