@@ -91,8 +91,17 @@ void MetadataAssembler::add(const MetaChunk& c) {
     for (size_t k = 0; k < c.len; k++) got_[i][c.offset + k] = true;
 }
 
+void MetadataAssembler::addBlock(const ControlBlock& cb, bool compact) {
+    if (cb.meta.len > 0) add(cb.meta);
+    if (!themeSuperframe(cb.superframe)) return;
+    uint8_t major = 0, minor = 0;
+    const bool says = compact ? readVersionChunk(cb.meta, major, minor) : cb.meta.item == MetaItem::Theme && cb.meta.len > 0;
+    theme_ = says ? serviceThemeOf(cb.meta.data[compact ? 2 : 0]) : ServiceTheme::None;
+}
+
 StationMetadata MetadataAssembler::metadata() const {   // by value: the shared member it filled raced when two threads asked at once
     StationMetadata md_;
+    md_.theme = theme_;
     md_.broadcastName = getStr((const uint8_t*)buf_[0].data(), buf_[0].size());
     md_.stationName = getStr((const uint8_t*)buf_[1].data(), buf_[1].size());
     md_.callsign = getStr((const uint8_t*)buf_[2].data(), buf_[2].size());
@@ -203,10 +212,17 @@ void appVersion(uint8_t& major, uint8_t& minor) {
     major = (uint8_t)std::min(a, 255); minor = (uint8_t)std::min(b, 255);
 }
 
-MetaChunk versionChunk(uint8_t major, uint8_t minor) {
+MetaChunk versionChunk(uint8_t major, uint8_t minor, ServiceTheme theme) {
     MetaChunk c;
     c.item = (MetaItem)15; c.len = 0; c.total = 0x56; c.offset = 1;
-    c.data[0] = major; c.data[1] = minor;
+    c.data[0] = major; c.data[1] = minor; c.data[2] = (uint8_t)theme;
+    return c;
+}
+
+MetaChunk themeChunk(ServiceTheme theme) {
+    MetaChunk c;
+    c.item = MetaItem::Theme; c.len = 1; c.total = 1;
+    c.data[0] = (uint8_t)theme;
     return c;
 }
 

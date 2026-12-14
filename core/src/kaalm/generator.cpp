@@ -256,13 +256,16 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         if (md.bio.size() > kBioItemBytes) md.bio.resize(kBioItemBytes);
         if (!name.empty()) md.stationName = name;
         if (!in_[slot].callsign.empty()) md.callsign = in_[slot].callsign;
+        const uint32_t every = md.theme == ServiceTheme::None ? kVersionEvery : kThemeEvery;
         if (!versionChunk_) scheduleMetadataCompact(metadataChunks(md, 8), (uint32_t)gsf, cb, guide);   // as 1.8 and older send
-        else if (versionSuperframe((uint32_t)gsf)) cb.meta = versionChunk(cb.senderMajor, cb.senderMinor);
-        else scheduleMetadataCompact(metadataChunks(md, 8), metaSuperframe((uint32_t)gsf), cb, guide);
+        else if (versionSuperframe((uint32_t)gsf, every)) cb.meta = versionChunk(cb.senderMajor, cb.senderMinor, md.theme);
+        else scheduleMetadataCompact(metadataChunks(md, 8), metaSuperframe((uint32_t)gsf, every), cb, guide);
         const auto ctl = cb.packCompact();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     } else {
-        scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb, guide);
+        if (baseMd.theme == ServiceTheme::None) scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb, guide);
+        else if (themeSuperframe((uint32_t)gsf)) cb.meta = themeChunk(baseMd.theme);
+        else scheduleMetadata(metadataChunks(baseMd), metaSuperframe((uint32_t)gsf, kThemeEvery), cb, guide);
         if (const auto e = slotEarly_.find(slot); e != slotEarly_.end() && st.music4) {
             const uint64_t groups = (uint64_t)gps, end = (gsf + 1) * groups;
             const auto newest = [&](const std::vector<EarlySong>& songs) {

@@ -48,6 +48,7 @@ struct KaalmSlotStatus {
     int kbps = 0;                           // this service's own audio rate when the services differ, else 0
     bool data = false;                      // a data service (data_stream.h): its bytes come from takeData(), it has no audio
     uint64_t dataBytes = 0;                 // received in whole messages so far
+    ServiceTheme theme = ServiceTheme::None;   // the look the service asks for; every station's, played or not
     int senderMajor = 0, senderMinor = 0;   // version of the app that sent it (control block, from 1.9); 0.0 = older or not known yet
     int earlyOf = -1;                       // not a station: the early copy of that slot's song list (skip_store.h)
     bool hasBackup = false;                 // a KAAL-M2 signal: the next four are its own
