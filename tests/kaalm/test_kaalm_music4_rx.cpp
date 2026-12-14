@@ -301,9 +301,9 @@ int main() {
     unknown(kM4 | kNewCodecFlag, one(16), "two codecs at once");
     unknown(kM4, one(24), "music version 4 at a bitrate it does not have");
     const std::vector<float> pcm = music(10 * 1.36 - 0.1);
-    Packets p[4];
-    const int rates[4] = {4, 8, 16, 32};
-    for (int i = 0; i < 4; i++) {
+    Packets p[6];
+    const int rates[6] = {4, 8, 16, 32, 72, 128};
+    for (int i = 0; i < 6; i++) {
         const auto t0 = std::chrono::steady_clock::now();
         p[i] = packets(rates[i], pcm);
         const auto t1 = std::chrono::steady_clock::now();

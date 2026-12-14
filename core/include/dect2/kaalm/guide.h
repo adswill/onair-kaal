@@ -74,6 +74,7 @@ public:
     void add(const MetaChunk& c, uint32_t superframe);
     // superframe: the newest control block seen; extraSec: wall time since it arrived (smooth progress between superframes).
     GuideView view(uint32_t superframe, double extraSec = 0, double superframeSeconds = 2.4) const;
+    void current(uint16_t counter, uint32_t superframe);   // the play counter, known from elsewhere than the clock chunk
     void clear();
 private:
     struct Part { std::string buf; std::vector<uint8_t> have; };

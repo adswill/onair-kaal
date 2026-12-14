@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -84,6 +85,21 @@ public:
     // with their start times relative to its first frame (negative: already playing), then the next `maxUpcoming` ones in play order
     // (shuffle and repeat applied) with their length and title when they could be read (0 / file name until then).
     dect2::kaalm::GuideSchedule guideSchedule(size_t maxUpcoming = 8);
+
+    // ---- early copy: a second source plays the same list ahead of this one ---------------------------------------------------------
+    // Both are pulled by the same thread, the main one first, with blocks of the same length.
+    static constexpr double kEarlyLeadSec = 240;      // the early source starts at least this far ahead, whole songs only
+    static constexpr double kEarlyMinLeadSec = 120;   // less than this left (the main source's Next button): it goes one song further at its next song
+    // Makes this source the early copy of `main`, which must outlive its pulls. Call before the first pull of either. From then on both count songs by
+    // their turn in the play order, so a song has the same number in both, and Previous counts back.
+    void runAheadOf(PlaylistSource* main);
+    // The songs of this source start at the same place in a packet of this many frames as they did in `early`: where that does not come out by itself
+    // (the first song, Next), up to one packet of silence goes before the song. Packets of `early` can then be sent again.
+    void alignTo(PlaylistSource* early, int packetFrames);
+    struct SongStart { int64_t number; std::string path; double frame; };   // frame: counted from the first pull
+    std::vector<SongStart> starts() const;   // the newest kMaxStarts songs pulled, in the order they were played
+    std::optional<SongStart> ended() const;   // Play once: where the list came to its end (no path, the number after the last song's)
+    uint16_t songNumber() const { return number_.load(); }   // the guide's play counter of the newest song pulled
 private:
     struct List {   // one version of the song list; an edit makes a new one
         explicit List(const SlotConfig& c) : tracks(c.tracks), shuffle(c.shuffle), repeat(c.repeat), bad(c.tracks.size()) {}
@@ -94,6 +110,7 @@ private:
     };
     struct Spot {   // a place in the play order
         PlaylistCursor c;
+        int64_t number = 1;     // its turn, counted over the steps
         bool standIn = false;   // its song was removed: this is the song that took its place, so it is also the next one
         void step(int dir, bool manual);
     };
@@ -108,6 +125,11 @@ private:
     void followRemoved();
     TrackInfo trackAt(int idx) const;                 // index, path and label from the file name
     void nextOfNewest();
+    struct Plan { Spot at; double left = 0; std::shared_ptr<List> list; };   // the song being pulled (or chosen to be next), and its seconds still to come
+    bool plan(Plan& p);
+    double lengthOf(const std::string& path);         // seconds, 0 unknown; reads the file when nobody has yet
+    bool stillPlanned(const Plan& p);                 // the early copy's song is still the main source's song of that number
+    Spot songAhead(const Plan& p, bool goOn, double aheadSec);
     bool open(const std::string& path);
     void play(Spot s, int dir, uint64_t click, std::shared_ptr<List> l, double atSec);   // transmit thread: opens the song of s (or the first one after it that opens)
 
@@ -126,6 +148,15 @@ private:
     uint64_t clicks_ = 0;
 
     std::unique_ptr<TrackDecoder> dec_;
+    PlaylistSource* main_ = nullptr;    // set: this is the early copy of that one
+    PlaylistSource* early_ = nullptr;   // set: songs start where they do in this one's packets
+    int packet_ = 0;
+    bool steady_ = false;               // songs are numbered by their turn, not by every change
+    size_t silence_ = 0;                // frames still to come before the song just opened
+    std::deque<SongStart> starts_;      // guarded by mu_
+    std::optional<SongStart> ended_;    // guarded by mu_
+    static constexpr size_t kMaxStarts = 512;
+    std::atomic<uint16_t> number_{0};
     bool freshOpen_ = false;   // dec_ was just opened and has not given a frame yet
     double framesDone_ = 0;
     mutable std::mutex mu_;

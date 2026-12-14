@@ -231,6 +231,13 @@ AutoReceiver* kaalmRxDemo() {
     return d ? d->a->rx.get() : nullptr;
 }
 
+void kaalmRxDemoSkip(AutoView& v) {   // ONAIR_KAALM_DEMO_SKIP: 1 the next song is still on its way, 2 it is there, 3 skipped
+    const char* e = std::getenv("ONAIR_KAALM_DEMO_SKIP");
+    if (!e || !g_demo || v.kind == AutoKind::Searching) return;
+    v.skip.offered = true; v.skip.possible = *e != '1'; v.skip.ahead = *e == '3';
+    if (!v.guide.upcoming.empty()) v.skip.title = v.guide.upcoming[0].title;
+}
+
 std::vector<StationView> kaalmRxDemoStations() {
     std::vector<StationView> v;
     Demo* d = demo();
@@ -561,6 +568,19 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::PopFont();
     if (!v.format.empty() || !v.sentWith.empty())   // "32 kbit/s stereo  -  sent with KAAL 1.9"
         ImGui::TextDisabled("%s", (v.format + (v.format.empty() || v.sentWith.empty() ? "" : "  -  ") + v.sentWith).c_str());
+    if (const SkipButtons b = skipButtons(v.skip); b.skip) {
+        ImGui::BeginDisabled(!b.enabled);
+        if (ImGui::Button("Skip")) out.skip = true;
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", b.tip.c_str());
+        if (b.back) {
+            ImGui::SameLine();
+            if (ImGui::Button("Back to live")) out.backToLive = true;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Returns to what is on air now.");
+            ImGui::SameLine(0, 12);
+            ImGui::TextDisabled("Ahead of live");
+        }
+    }
     const std::vector<Thumb>* thumbs = v.selected >= 0 && v.selected < 8 ? &v.thumbs[v.selected] : &v.thumbs[0];
     drawGuide(v.guide, [thumbs](const std::string& title) { return thumbTexture(*thumbs, title); });   // progress and the list of the next songs
     ImGui::EndGroup();

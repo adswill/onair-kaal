@@ -6,6 +6,7 @@
 #include "dect2/kaalm/music4.h"
 #include "dect2/kaalm/receiver.h"
 #include "dect2/kaalm/rxprof.h"
+#include "dect2/kaalm/skip_store.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -99,6 +100,9 @@ struct KaalmReceiver::Impl {
     size_t picsBefore = 0;   // complete before the newest superframe
     size_t picsHeld() const { return slots[(size_t)sel]->saysMusic4() ? pics.completeCount() - picsBefore : 0; }   // too new for the sound
     int sel = 0;
+    SkipStore skip;          // of the selected slot, while it has an early copy
+    int earlySlot = -1;      // the slot that carries it
+    uint64_t unheard = 0;    // samples since the last good superframe
     uint64_t lastStart = 0;
     bool haveLast = false;
     int blind = 0;           // superframes in a row that looked like signal but gave no control block: a lock on the wrong place
@@ -196,8 +200,41 @@ struct KaalmReceiver::Impl {
     SlotRx& slotAt(int s) { return *slots.at(s < 0 ? sel : s); }
     const SlotRx& slotAt(int s) const { return *slots.at(s < 0 ? sel : s); }
 
+    // Finds the selected slot's early copy in the newest superframe.
+    void followEarly() {
+        int e = -1;
+        for (int s = 0; s < p.slots; s++) {
+            const SlotRx& sr = *slots[(size_t)s];
+            const bool early = sr.haveCtl && (sr.ctl.audioChannels & kEarlyCopyFlag);
+            st.slots[(size_t)s].earlyOf = early ? sr.ctl.early.of : -1;
+            if (early && s != sel && sr.ctl.early.of == sel && slots[(size_t)sel]->saysMusic4()) e = s;
+        }
+        if (e != earlySlot) leaveSkip();
+        earlySlot = e;
+        for (int s : {sel, e}) if (e >= 0 && st.slots[(size_t)s].controlOk && !skip.inTime(slots[(size_t)s]->ctl.superframe)) leaveSkip();
+    }
+    void leaveSkip() {   // forget it all; what is heard is live again
+        std::vector<float> none;
+        if (skip.ahead()) slots[(size_t)sel]->music4 = skip.goLive(none, none);
+        skip.clear();
+        earlySlot = -1;
+    }
+    // live: the service's own packets of the same time are there. Where the early copy's list has ended, the live sound goes on.
+    void playAhead(int packets, bool live) {
+        SlotRx& sr = *slots[(size_t)sel];
+        const size_t had = sr.audio.size();
+        skip.play(packets, sr.audio);
+        if (skip.starved()) { leaveSkip(); return; }
+        const size_t past = std::min((size_t)skip.pastEnd() * 2, sr.audio.size() - had);
+        if (!live || !past) return;
+        std::vector<float> rest(sr.audio.end() - (long)past, sr.audio.end());
+        sr.music4 = skip.goLive(rest, {});
+        std::copy(rest.begin(), rest.end(), sr.audio.end() - (long)past);
+    }
+
     void concealGroups(int idx, int groups) {
         SlotRx& sr = *slots[idx];
+        if (idx == sel && skip.ahead()) { playAhead(groups / kMusic4Groups, false); return; }
         if (sr.m2) return;   // m2Missing
         if (sr.music4) {
             for (int g = 0; g < groups; g += kMusic4Groups) sr.music4->lost();
@@ -300,9 +337,10 @@ struct KaalmReceiver::Impl {
         ss.unsupported = false;
         if (rate > kNumWidthRates) { cannotPlay(); return; }   // a rate this build does not know
         if (sr.haveCtl && chans != 1 && chans != 2) { cannotPlay(); return; }   // a flag this build does not know reads as a strange channel count
+        if ((flags & kEarlyCopyFlag) && newer != 4) { cannotPlay(); return; }   // only music version 4 has early copies
         const int kbps = rate ? kWidthRates[rate - 1] : p.netKbps;
         const size_t packet = music4PacketBytes(kbps);
-        if (newer == 4 && (!kHasMusic4 || !packet || chans != 2 || flags != kMusic4Flag || G % kMusic4Groups)) { cannotPlay(); return; }
+        if (newer == 4 && (!kHasMusic4 || !packet || chans != 2 || (flags & ~kEarlyCopyFlag) != kMusic4Flag || G % kMusic4Groups)) { cannotPlay(); return; }
         if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate || newer != sr.newer)) {
             sr.endMusic4();
             if (sr.channels) rechannel(sr.audio, sr.channels, chans);   // sound nobody has taken yet
@@ -373,6 +411,10 @@ struct KaalmReceiver::Impl {
         }
         if (sr.music4) {
             const int packets = G / kMusic4Groups;
+            if (idx == earlySlot) { if (ss.controlOk) skip.early(sr.ctl, kbps, aud, good, packets); return; }
+            if (idx == sel && earlySlot >= 0 && ss.controlOk) skip.live(sr.ctl.superframe, kbps, aud, good, packets);
+            if (idx == sel && skip.ahead()) { playAhead(packets, ss.controlOk); ss.audioLayersOk = p.audioLayers; return; }
+            const size_t had = sr.audio.size();
             int ok = 0;
             rxprof::RxStage stage(rxprof::Codec);
             for (int k = 0; k < packets; k++) {
@@ -383,6 +425,7 @@ struct KaalmReceiver::Impl {
                 else ss.groupsConcealed += kMusic4Groups;
             }
             sr.music4->read(sr.audio);
+            if (idx == sel) skip.blend(sr.audio, had);
             ss.audioLayersOk = ok == packets ? p.audioLayers : 0;   // it comes whole or not at all
             return;
         }
@@ -517,7 +560,7 @@ struct KaalmReceiver::Impl {
         if (haveLast && f.startSample > lastStart) {
             const long long gaps = (long long)std::llround((double)(f.startSample - lastStart) / frameSamples) - 1;
             for (long long k = 0; k < std::min<long long>(gaps, 10); k++)
-                for (int s = 0; s < p.slots; s++) concealGroups(s, p.groupsPerSuperframe());
+                for (int s = 0; s < p.slots; s++) if (s != sel || !skip.ahead()) concealGroups(s, p.groupsPerSuperframe());   // ahead: it goes on where it was
             if (gaps > 0) st.lostSuperframes += (uint64_t)gaps;
         }
         lastStart = f.startSample;
@@ -537,14 +580,17 @@ struct KaalmReceiver::Impl {
             }
             return;
         }
+        unheard = 0;
         if (f.signal != signal) useSignal(f.signal);
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
         if (isM2()) { m2Frame(f); return; }
-        for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel || st.slots[s].data);
+        for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel || s == earlySlot || st.slots[s].data);
+        followEarly();
         decoding = false;
         for (int s = 0; s < p.slots; s++) decoding = decoding || st.slots[s].controlOk;
         blind = decoding ? 0 : blind + 1;
         if (decoding) stream->confirm();
+        if (earlySlot >= 0) playSlot(earlySlot);   // into the store
         playSlot(sel);
         for (int s = 0; s < p.slots; s++)
             if (s != sel && st.slots[s].data) playSlot(s);
@@ -578,6 +624,7 @@ struct KaalmReceiver::Impl {
             blind = 0;
             m2Lost();
         }
+        if (earlySlot >= 0 && unheard > (uint64_t)(SkipStore::kMaxGap + 1) * (uint64_t)frameSamples) leaveSkip();
         const OfdmStreamStatus& os = stream->status();
         st.locked = os.locked;
         st.cfoHz = os.cfoHz;
@@ -627,6 +674,7 @@ void KaalmReceiver::retuned(double deltaHz) {
     const bool hard = std::fabs(deltaHz) >= m.p.channelHz() || (deltaHz != 0 && !m.decoding);
     m.stream->retuned(deltaHz, hard);
     if (!hard) { m.pump(); return; }
+    m.leaveSkip();
     m.m2Lost();
     if (m.m2) m.m2->numbered = false;
     for (auto& s : m.slots) { s->dropMusic4(); s->audio.clear(); s->before = Before(); }
@@ -637,6 +685,7 @@ void KaalmReceiver::retuned(double deltaHz) {
 
 void KaalmReceiver::selectSlot(int slot) {
     if (slot < 0 || slot >= p_->p.slots) return;
+    if (slot != p_->sel) p_->leaveSkip();
     if (slot != p_->sel) for (auto& s : p_->slots) s->dropMusic4();   // picked again later, it would go on with the sound of then
     p_->sel = slot;
     p_->st.selectedSlot = slot;
@@ -646,6 +695,7 @@ void KaalmReceiver::setBackupCodec(const M2BackupCodec& c) { p_->backupCodec = c
 void KaalmReceiver::setAidedPasses(int n) { p_->aidedPasses = std::max(0, n); }
 
 void KaalmReceiver::feed(const float* x, size_t n) {
+    p_->unheard += n;
     p_->stream->feed(x, n);
     p_->pump();
 }
@@ -659,11 +709,41 @@ void KaalmReceiver::feedBaseband(const std::complex<float>* iq, size_t n) {
     std::vector<std::complex<float>> x(n);
     for (size_t i = 0; i < n; i++) x[i] = iq[i] * p_->osc[(size_t)((p_->bbCount + i) % p_->osc.size())];
     p_->bbCount += n;
+    p_->unheard += n;
     p_->stream->feedComplex(x.data(), n);
     p_->pump();
 }
 
 const KaalmStatus& KaalmReceiver::status() const { return p_->st; }
+SkipState KaalmReceiver::skipState() const {
+    SkipState s;
+    if (p_->earlySlot < 0) return s;
+    s.offered = true;
+    s.possible = p_->skip.possible();
+    s.ahead = p_->skip.ahead();
+    s.title = p_->skip.nextTitle();
+    s.number = p_->skip.heardNumber();
+    s.slot = p_->earlySlot;
+    return s;
+}
+bool KaalmReceiver::skip(std::vector<float>* unplayed) {
+    Impl& m = *p_;
+    SlotRx& sr = *m.slots[(size_t)m.sel];
+    std::vector<float>& old = unplayed ? *unplayed : sr.audio;
+    if (m.earlySlot < 0 || !m.skip.possible(std::max(SkipStore::kNeed, (int64_t)old.size() / 2))) return false;
+    std::vector<float> after;
+    if (m.skip.ahead()) after = m.skip.following();
+    else if (sr.music4) { sr.music4->finish(); sr.music4->read(after); }   // it is made anew for the live sound
+    m.skip.skip(old, after);
+    return true;
+}
+bool KaalmReceiver::backToLive(std::vector<float>* unplayed) {
+    Impl& m = *p_;
+    if (!m.skip.ahead()) return false;
+    SlotRx& sr = *m.slots[(size_t)m.sel];
+    sr.music4 = m.skip.goLive(unplayed ? *unplayed : sr.audio, m.skip.following());
+    return true;
+}
 std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> KaalmReceiver::constellation() const { return p_->points; }
 
 std::vector<std::vector<uint8_t>> KaalmReceiver::takeData(int slot) {
@@ -690,11 +770,13 @@ StationMetadata KaalmReceiver::metadata(int slot) const {
     const SlotRx& s = p_->slotAt(slot);
     StationMetadata m = s.meta.metadata();
     if (s.saysMusic4() && s.before.valid && !s.before.nowPlaying.empty()) m.nowPlaying = s.before.nowPlaying;
+    if (p_->skip.ahead() && (slot < 0 || slot == p_->sel)) m.nowPlaying = p_->skip.heardTitle();
     return m;
 }
 GuideView KaalmReceiver::guide(int slot) const {
     const SlotRx& s = p_->slotAt(slot);
     const double sf = profile().superframeSeconds();
+    if (p_->skip.ahead() && (slot < 0 || slot == p_->sel)) return p_->skip.guide(s.guide.view(s.lastSf, 0, sf));
     if (!s.saysMusic4()) return s.guide.view(s.lastSf, 0, sf);
     if (s.before.valid) {
         const GuideView v = s.before.guide.view(s.lastSf - 1, sf - kMusic4Seconds, sf);

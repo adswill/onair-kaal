@@ -48,6 +48,7 @@ struct KaalmSlotStatus {
     bool data = false;                      // a data service (data_stream.h): its bytes come from takeData(), it has no audio
     uint64_t dataBytes = 0;                 // received in whole messages so far
     int senderMajor = 0, senderMinor = 0;   // version of the app that sent it (control block, from 1.9); 0.0 = older or not known yet
+    int earlyOf = -1;                       // not a station: the early copy of that slot's song list (skip_store.h)
     bool hasBackup = false;                 // a KAAL-M2 signal: the next four are its own
     M2Sound playing = M2Sound::None;        // what the newest sound came from (Lost: the gap is covered)
     uint64_t piecesFull = 0, piecesBackup = 0, piecesLost = 0;   // of 1.36 s of sound each, counted when they come, one piece before they are heard
@@ -71,6 +72,16 @@ struct KaalmStatus {
     bool newerFormat = false;               // a KAAL signal is there whose protection level or format this build does not know: it needs a newer version
     int needsSampleRate = 0;                // a signal of this bitrate is there at a level too wide for this receiver: one opened at this sample rate decodes it (0: none)
     std::vector<KaalmSlotStatus> slots;
+};
+
+// The listener's Skip on a station that also sends an early copy of its song list (skip_store.h).
+struct SkipState {
+    bool offered = false;    // the selected slot has an early copy
+    bool possible = false;   // the next song has begun to arrive: skip() works
+    bool ahead = false;      // what is heard comes from the early copy
+    std::string title;       // of the song skip() goes to, "" until known
+    int number = -1;         // the song counter of what is heard (GuideView::counter), -1 unknown
+    int slot = -1;           // the one that carries the early copy
 };
 
 // Finds and decodes both code families of its profile (profile.h) by itself, and every protection level of the strong one (protectionLevels), also when the
@@ -101,6 +112,12 @@ public:
     void feedBaseband(const std::complex<float>* iq, size_t n);
 
     const KaalmStatus& status() const;
+    SkipState skipState() const;
+    // Plays the song after the one being heard, from its start, out of what was received early; it works again while ahead. `unplayed`: the sound (stereo) taken but not
+    // heard yet; it is replaced by as much of the new sound, with 40 ms of overlap. Null: there is none. False and nothing changed when it is not possible (yet).
+    // metadata() and guide() of the selected slot follow what is heard. A hard retune, selectSlot to another one and a signal lost for 10 superframes go back to live.
+    bool skip(std::vector<float>* unplayed = nullptr);
+    bool backToLive(std::vector<float>* unplayed = nullptr);   // false when not ahead
     // The received data points of each station (equalised cells, unit average power), from the last good superframe: what a constellation
     // view draws. At most 600 per station, spread over the frame. Empty until the first good superframe.
     std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> constellation() const;

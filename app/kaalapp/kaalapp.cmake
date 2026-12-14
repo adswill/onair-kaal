@@ -56,7 +56,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater aac sweepid cleanup settings link rtl view playlist picture kaalm_tx m2 m2_auto newsound stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_rx kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
+foreach(t updater aac sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_rx kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -70,6 +70,11 @@ foreach(t updater aac sweepid cleanup settings link rtl view playlist picture ka
       add_test(NAME kaalapp_kaalm_tx_${part} COMMAND test_kaalapp_kaalm_tx ${part})
     endforeach()
     set_tests_properties(kaalapp_kaalm_tx_lag PROPERTIES RUN_SERIAL TRUE)
+  elseif(t STREQUAL "highrate")
+    foreach(part one several lost pace)
+      add_test(NAME kaalapp_highrate_${part} COMMAND test_kaalapp_highrate ${part})
+    endforeach()
+    set_tests_properties(kaalapp_highrate_pace PROPERTIES RUN_SERIAL TRUE LABELS soak)   # it keeps to the clock
   elseif(t MATCHES "^(widthswitch|neighbour|levels|offsets|rxchannel|autorx_wide|m2_auto)$")   # many independent scenarios: slices side by side (tests/kaalapp/shard.h)
     if(t STREQUAL "autorx_wide")
       set(slices 4)

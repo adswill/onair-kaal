@@ -28,6 +28,7 @@ struct AutoStationTab {
 };
 
 struct AutoView {
+    dect2::kaalm::SkipState skip;   // KaalmRxView::skip of a KAAL-M station
     AutoKind kind = AutoKind::Searching;
     std::string profileText;            // for a tooltip only
     std::string broadcastName;   // the whole station; stationName is the selected service
@@ -67,6 +68,9 @@ std::string lockedStatus(const KaalmRxView& k);
 // "Medium: 7.1 kHz, 11 dB SNR": the level (when the signal has one), the width of what is received and the signal-to-noise it needs (when known); empty when the
 // width is not known.
 std::string signalText(const AutoView& v);
+// Skip and Back to live, for a station that also sends its next songs early (SkipState::offered); nothing is drawn for any other.
+struct SkipButtons { bool skip = false, enabled = false, back = false; std::string tip; };
+SkipButtons skipButtons(const dect2::kaalm::SkipState& s);
 // What a station this build cannot read needs: a newer version, or a radio with a higher sample rate. Empty: nothing of the kind was seen.
 std::string cannotReadText(bool newerFormat, int needsRate);
 
@@ -98,6 +102,8 @@ public:
     // Async mode: every music receiver decodes its superframes on its own worker thread (see KaalmRx::setAsync); flush() waits for the queued ones.
     void setAsync(bool on);
     void flush();
+    bool skip();         // the listener's Skip, KaalmRx::skip; view().skip says what is possible
+    bool backToLive();
     AutoView view() const;   // a copy of the newest snapshot; never waits for the receivers
     std::shared_ptr<const AutoView> viewShared() const;   // the snapshot itself (no copy): replaced by the feeding thread at the end of every feed()
     // Stream time (seconds of IQ since the last reset) of the first audio / first audible audio the picked receiver delivered; -1 until then.

@@ -110,8 +110,8 @@ int main() {
     const std::string wav = (std::filesystem::temp_directory_path() / ("kaalm_newsound_" + std::to_string(getpid()) + ".wav")).string();
     std::string err;
 
-    for (int kbps : {4, 8, 16, 24, 32, 72}) {   // the list says what goes out
-        const bool has = kHasMusic4 && music4PacketBytes(kbps) != 0;
+    for (int kbps : {4, 8, 16, 24, 32, 72, 128, 192}) {   // the list says what goes out
+        const bool has = kHasMusic4 && kbps != 24 && kbps != 192;
         for (const bool old : {true, false}) {
             bool seen = false;
             for (const KaalmRow& r : kaalmRowsFor(2, old, 2)) {
@@ -134,7 +134,7 @@ int main() {
     }
 
     KaalmTxController ctl;   // the same one for every run: a restart begins anew
-    for (int kbps : {4, 8, 16, 32}) {
+    for (int kbps : {4, 8, 16, 32, 72, 128}) {
         KaalmTxConfig c = config(1, kbps);
         const BroadcastProfile& p = kaalmSignal(c.profile, false, c.protection);
         const double lag = (double)(music4DelayFrames(kbps) - kMusic4Frames) / 48000;

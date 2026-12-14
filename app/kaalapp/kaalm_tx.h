@@ -45,6 +45,7 @@ struct KaalmSlotConfig {
     std::string name, callsign;
     bool mono = false;                      // this station in mono (the narrow rates always are)
     int kbps = 0;                           // its own audio rate; 0: the profile's. A mix that does not fit is sent at the profile's rate
+    int earlyKbps = 0;                      // a song list (PlaylistSource) also goes out ahead of itself at this rate, as one more service, so that a listener can skip; 0: not
     std::shared_ptr<dect2::kaalm::DataPacker> data;   // set: a data service, it has no sound
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> serviceBioFn;   // when set, asked once per segment for this service's own bio (sent as MetaItem::ServiceBio; empty = none)
@@ -125,7 +126,9 @@ struct KaalmRow {
 // Every text ends with " - new KAVA" or " - old KAVA": the sound that goes out at this bit rate with this signal (a service set to mono always has the old one).
 std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz = 0);
 // The same for the signal and the level (1 .. 5) picked on the Transmit page: the widths and needs of what Start would send.
-std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz = 0, bool backup = false);
+// early: the services as Start would send them (KaalmTxConfig, its profile is not used); the widths and needs then have room for the early copies they ask for.
+struct KaalmTxConfig;
+std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz = 0, bool backup = false, const KaalmTxConfig* early = nullptr);
 
 // ---- old or new signal, and how strong it must arrive --------------------------------------------------------------------------
 // `protection` is dect2::kaalm::ProtectionLevel as a number. Extra strong and strong are sent under the strong id of the bit rate, the others under the weak one.
@@ -142,7 +145,7 @@ struct KaalmLevelChoice {
     std::string text;                   // "Medium: 7.1 kHz, 11 dB SNR"
 };
 // What the page offers for an id: five levels where the new signal has them, else strong and weak.
-std::vector<KaalmLevelChoice> kaalmLevelChoices(dect2::kaalm::ProfileId id, bool oldSignal, bool backup = false);
+std::vector<KaalmLevelChoice> kaalmLevelChoices(dect2::kaalm::ProfileId id, bool oldSignal, bool backup = false, const KaalmTxConfig* early = nullptr);
 // The one of those choices that is sent for a saved level: a bit rate without it uses strong or weak, whichever side the id is on.
 int kaalmLevelSent(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
 // Picks a level: the id moves to its strong or weak side.
@@ -192,6 +195,26 @@ private:
 // The one amber line of the Transmit page while the link takes the signal slower than it is sent.
 std::string kaalmSlowLinkMessage(double measuredHz, double rateHz);
 
+// The early copies asked for (KaalmSlotConfig::earlyKbps) become services of their own behind the stations: the profile gets room for them. Start does this.
+// False: one cannot be sent, `err` says why in plain words. Without any, nothing is changed. `of`: for each slot the station it is the early copy of, -1 none.
+bool kaalmPlaceEarlyCopies(KaalmTxConfig& c, int (&of)[8], std::string& err);
+// The reason a station cannot have an early copy, "" when it can: for the Transmit page.
+std::string kaalmEarlyCopyRefusal(const KaalmTxConfig& c, int station);
+
+// "Let listeners skip songs" of the Transmit page: what each station can have, and what is sent.
+struct KaalmEarlyFit {
+    struct Station {
+        std::vector<int> rates;   // the bit rates of an early copy that fit beside everything else that is sent; the station's own one first, then lower ones
+        std::string refusal;      // why there are none
+        int own = 0, sent = 0;    // the station's own rate; the early copy's, 0: none is sent
+    } station[8];
+    dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;   // of the signal with the early copies; none sent: the config's own
+    std::vector<int> all;         // the rates of every service of that signal, the early copies last
+};
+// Takes c.slot[].earlyKbps as it is set on the page (kEarlySameKbps or a rate) and leaves the rate Start sends. A rate that does not fit (any more) becomes the
+// next lower one that does; an early copy that cannot be sent is left out, so it never keeps a broadcast from starting. Nothing asked for: c is not changed.
+KaalmEarlyFit kaalmFitEarlyCopies(KaalmTxConfig& c);
+
 class KaalmTxController {
 public:
     ~KaalmTxController() { stop(); }
@@ -239,6 +262,7 @@ public:
 
 private:
     void produce(KaalmTxConfig c);
+    int earlyOf_[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // set by start()
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void produceHf(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
@@ -268,7 +292,7 @@ private:
     uint16_t infoId_ = 0;
     std::vector<dect2::kaalm::Picture> carousel() const;   // the cover pictures, then the pictures with the information card between them; call with mu_ held
     std::vector<dect2::kaalm::Picture> serviceCarousel(int service) const;   // one service's lyrics, cover and next covers as service 1 of its own signal (KAAL-FM's blocks); mu_ held
-    void followSong(int service, const std::string& path, int number);   // producer thread: a new song brings its cover and lyrics
+    void followSong(int service, const std::string& path, int number, bool early = false);   // producer thread: a new song brings its cover and lyrics
     dect2::kaalm::Picture words_[8];   // the lyrics on air for each service, id 0: none; guarded by mu_
     void followUpcoming(int service, const dect2::kaalm::GuideSchedule& g);   // producer thread: the covers of the next songs
     std::string thumbKey_[8];
