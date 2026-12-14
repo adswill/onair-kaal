@@ -923,7 +923,7 @@ void drawKaalmTx(AppState& s) {
                 const int kbpsNow = serviceKbps(k, s.settings.kaalmSlots[i]);
                 if (kbpsNow >= 16) {
                     ImGui::BeginDisabled(planNow(s, P).fit.station[i].sent > 0);
-                    ImGui::Checkbox("Mono (clearer sound at low bitrates)", &s.settings.kaalmSlots[i].mono);
+                    ImGui::Checkbox("Mono (always the old KAVA)", &s.settings.kaalmSlots[i].mono);
                     ImGui::EndDisabled();
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && planNow(s, P).fit.station[i].sent > 0) ImGui::SetTooltip("Not while listeners can skip songs.");
                 } else ImGui::TextDisabled("Mono (this bitrate is always mono)");

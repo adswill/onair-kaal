@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <string>
 #include "channel_fit.h"
+#include "dect2/common/per_thread.h"
 #include "dect2/kaalm/ofdm.h"
 #include <algorithm>
 #include <bit>
@@ -40,7 +41,7 @@ struct FftPlan {
 };
 
 const FftPlan& fftPlan(size_t n) {
-    thread_local std::map<size_t, FftPlan> cache;
+    std::map<size_t, FftPlan>& cache = perThread<std::map<size_t, FftPlan>, struct FftPlans>();
     auto it = cache.find(n);
     if (it != cache.end()) return it->second;
     FftPlan p;

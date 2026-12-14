@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/per_thread.h"
 #include "dect2/kaal/kaal_fec.h"
 #include <cmath>
 #include <cstring>
@@ -328,7 +329,7 @@ void ldpc2304Encode(Ldpc2304Rate rate, const uint8_t* info, uint8_t* out) {
 bool ldpc2304Decode(Ldpc2304Rate rate, const float* llr, uint8_t* info, int maxIter, float alpha, int* iterationsUsed) {
     const Code2304& c = code2304(rate);
     const int N = kNb2 * kZ2, K = c.kb * kZ2;
-    thread_local std::vector<float> R, post, q;
+    std::vector<float>&R = perThread<std::vector<float>, struct LdpcR>(), &post = perThread<std::vector<float>, struct LdpcPost>(), &q = perThread<std::vector<float>, struct LdpcQ>();
     R.assign(c.var.size(), 0.f);
     post.assign(llr, llr + N);
     q.assign(c.maxDeg, 0.f);

@@ -11,7 +11,7 @@ Use it only on your own network: the connection is not encrypted.
 Control a whole KAAL broadcast from a script, another program, a home-automation system or a browser: start and stop it, change songs,
 names and station information, send what is playing, upload files, and send your own data over the air.
 
-This guide describes the API of OnAir KAAL 1.8. It has been the same since 1.4; everything that worked then still works. 1.8 adds M4A and AAC to the songs you can upload and add.
+This guide describes the API of OnAir KAAL 1.9. It has been the same since 1.4; everything that worked then still works. 1.9 adds `protection`, `oldsignal` and `servicebio`, and `nowplaying` and `nowplayingfile` for each service.
 
 - [Turning it on](#turning-it-on)
 - [How a request looks](#how-a-request-looks)
@@ -48,6 +48,8 @@ For example:
     curl "http://localhost:8073/api/start?key=PASSWORD"
     curl "http://localhost:8073/api/next?key=PASSWORD&service=2"
     curl -G "http://localhost:8073/api/nowplaying" -d key=PASSWORD --data-urlencode "title=Daft Punk - One More Time"
+    # the bio of service 2 (the station's is bio=), changes on air: curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "servicebio=Late-night jazz, every night from 22:00"
+    # fixed text for service 2, changes on air: curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "nowplaying=Late show"
 
 The rules:
 
@@ -184,8 +186,9 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `country` | Two letters, for example `LT` | 2 |
 | `language` | Two letters, for example `en` | 2 |
 | `schedule` | Programme schedule: one show per line, `HH:MM name` (lines separated by `%0A` in an address) | 1500 |
-| `bio` | About the station (all of it goes on air, up to 500 characters; a longer text takes longer to arrive, and receivers older than this show the first 255) | 500 |
-| `nowplaying` | A fixed now-playing text, when no song information is sent | 64 |
+| `bio` | About the station (all of it goes on air, up to 500 characters; a longer text takes longer to arrive, and receivers older than this show the first 255). Always the station's, whatever `service=` says | 500 |
+| `servicebio` | About one service (all of it goes on air, up to 500 characters; a longer text takes longer to arrive, and receivers older than this show the first 255). Add `service=2` (1 to 8) for that service; without it, service 1. Empty sends none, and listeners then see no text for that service. Wide signals only (not the narrow single-service ones) | 500 |
+| `nowplaying` | A fixed now-playing text, when no song information is sent. Add `service=2` (1 to 8) for that service; without it, service 1 | 64 |
 | `titles` | on / off: use the song titles as now-playing text | |
 | `guide` | on / off: send the song guide (what is playing and what comes next) | |
 
@@ -198,10 +201,12 @@ These **restart** a running broadcast.
 | `stations` | 1 to 8 | Number of services on the signal |
 | `bitrate` | kbit/s, for example `32` | Sound quality of each service. Only rates the current number of services allows are taken: `rates` in `/api/state` lists them. |
 | `profile` | a number from `rates` in `/api/state` | Picks one row of that list exactly (rate and signal kind) |
-| `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. |
+| `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. The same as `protection=strong` and `protection=weak`. |
+| `protection` | `extra strong`, `strong`, `medium`, `weak` or `extra weak`, or 1 to 5 in that order | How strong the signal is where people listen. A weaker one gets through better and is wider. The bitrate stays. `protections` in `/api/state` lists what the current bitrate has; where a level is missing, 1 and 2 send strong, 3 to 5 send weak. |
+| `oldsignal` | on / off | `on`: KAAL 1.8 and older can receive the station too, with only strong and weak to choose from. `off`: listeners need a newer version. |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
-| `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop |
+| `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop. Also takes `service=N`. |
 
 #### SimTX link
 
@@ -213,6 +218,8 @@ These **restart** a running broadcast.
 | `port` | 1 to 65535 | Its port |
 | `linkrate` | samples per second | The link's sample rate (switches `match` off) |
 | `match` | on / off | The link rate follows the signal |
+
+Every signal also carries the version of the app that sends it (wide signals in every control block, narrow and many-station signals every 16 superframes as a metadata chunk that older receivers skip). Receivers show it as *sent with KAAL 1.9*, and when they cannot play a signal from a newer version they say *This signal needs OnAir KAAL x.y or newer (you have a.b).* instead of *Locked, buffering...*. There is nothing to set.
 
 ### Reading the state: /api/state
 
@@ -235,15 +242,18 @@ These **restart** a running broadcast.
   "folder": ["Song One.flac", "Song Two.mp3", "Song Three.wav"],
   "images": ["cover.jpg", "logo.png"],
   "pictures": ["cover.jpg"],
-  "rates": [[16, "8 kbit/s"], [17, "16 kbit/s"], [18, "24 kbit/s"]],
+  "rates": [[16, "24 kbit/s x 1 service - 7.4 kHz - 17 dB SNR - old KAVA"], [18, "16 kbit/s x 1 service - 4.8 kHz - 16 dB SNR - new KAVA"]],
+  "protections": [[1, "Extra strong: 4.3 kHz, 18 dB SNR"], [2, "Strong: 4.8 kHz, 16 dB SNR"], [3, "Medium: 7.1 kHz, 11 dB SNR"]],
   "values": {
-    "stations": "1", "profile": "17", "strong": "1", "level": "0.80", "guide": "1", "imprint": "",
+    "stations": "1", "profile": "17", "strong": "1", "protection": "2", "oldsignal": "0", "level": "0.80", "guide": "1", "imprint": "",
     "titles": "1", "stationname": "Radio Nova", "website": "", "email": "", "social": "", "weather": "Sunny",
-    "position": "", "schedule": "", "nowplaying": "", "bio": "", "country": "", "language": "",
+    "position": "", "schedule": "", "nowplaying": "", "bio": "", "servicebio": "", "country": "", "language": "",
     "nowplayingfile": "", "host": "127.0.0.1", "port": "1234", "match": "1", "linkrate": "250000"
   }
 }
 ```
+
+Each entry of `rates` is the number for `profile` and the text of the list. The text ends with the sound that is sent at that bit rate: `new KAVA` (4, 8, 16 and 32 kbit/s in the new signal, always stereo, heard about 2 seconds later than the old one) or `old KAVA`. A service set to mono always has the old sound.
 
 (The numbers in `rates` above are made up; read them from your own app.)
 
@@ -263,6 +273,7 @@ These **restart** a running broadcast.
 | `images` | Pictures in the music folder, as `/api/picture?add=` takes them |
 | `pictures` | The pictures the station sends now, in order |
 | `rates` | The bitrates possible for the current number of services and signal kind: `[profile, text]` pairs, for `/api/set?profile=` |
+| `protections` | What the current bitrate can be sent as: `[number, text]` pairs, for `/api/set?protection=` |
 | `values` | The current value of every `/api/set` setting, as text |
 
 ### Uploading songs and pictures

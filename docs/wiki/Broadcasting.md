@@ -62,5 +62,6 @@ On the **Signal** tab:
 - **USB**: upper sideband to 11.75 kHz, for any USB radio.
 - **KAAL-FM**: an FM stereo station with RDS that any FM radio plays, plus two small digital stations beside it.
 - **KAAN**: analog, 12 kHz wide, mono sound to 5 kHz. Other radios hear only noise; this app turns it back into clean sound, with quiet passages much cleaner than USB. No names or pictures.
+- **KAAL-HF**: a message (up to 1000 characters) and a file (up to 48 KB) over short wave, again and again, in one voice channel (2.7 kHz). No sound. Four speeds, from *Very weak*, which gets through at -11 dB, to *Fast* for a strong signal. The app shows how long a listener needs.
 
 KAAL-AM, USB and KAAN send the first service only.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/per_thread.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/simd.h"
 #if defined(DECT2_X86_DISPATCH)
@@ -194,7 +195,7 @@ DECT2_SIMD_BODY void forwardBody(float* __restrict re, float* __restrict im, int
     // bit reversal as a gather from a copy (re[i] = old re[rev[i]], what the swaps of the involution give) with the first stage (half = 1,
     // no multiplications) in the same pass: the swap loop's branch (j > i) was mispredicted half the time and cost more than all the
     // butterflies
-    thread_local std::vector<float> scratch;
+    std::vector<float>& scratch = perThread<std::vector<float>, struct FftScratch>();
     if (scratch.size() < 2 * (size_t)n) scratch.resize(2 * (size_t)n);
     float* __restrict cr = scratch.data();
     float* __restrict ci = cr + n;
@@ -375,7 +376,7 @@ DECT2_AVX2_TARGET static void syrkLowerTAvx2(const float* x, int rows, int n, fl
     std::memset(a, 0, sizeof(float) * (size_t)n * n);
     constexpr int RB = 256;
     const int np = (n + 3 + 15) & ~15;   // row length of the copy: room for the tiles past the last column and row
-    thread_local std::vector<float> buf;
+    std::vector<float>& buf = perThread<std::vector<float>, struct SyrkCopy>();
     for (int r0 = 0; r0 < rows; r0 += RB) {
         const int nr = std::min(RB, rows - r0);
         buf.assign((size_t)nr * np, 0.f);
