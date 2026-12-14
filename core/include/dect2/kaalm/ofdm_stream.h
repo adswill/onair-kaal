@@ -21,6 +21,8 @@
 
 namespace dect2::kaalm {
 
+class EchoPlace;
+
 struct OfdmStreamFrame {
     uint64_t startSample = 0;          // absolute index of the frame's first sample in the fed stream
     double cfoHz = 0;                  // carrier offset used for this frame
@@ -48,6 +50,7 @@ public:
     // others: configurations with another preamble, and perhaps another width, place and other pilots; sample rate, symbols and frame length are the same. A search looks
     // for all of them and follows the one whose preamble matches best; while locked only that one is looked at. Signal 0 is c, 1.. the others.
     explicit OfdmStream(const OfdmConfig& c, const std::vector<OfdmConfig>& others = {});
+    ~OfdmStream();
     const OfdmReceiver& receiver() const { return rx_; }
     const OfdmLayout& layout() const { return rx_.layout(); }
     void reset();
@@ -94,6 +97,7 @@ private:
     float rank_ = 0;                               // OfdmAcq::rank of the lock's match
     double nextStart_ = 0;                         // absolute, fractional
     double cfo_ = 0, drift_ = 0;                   // drift in samples per frame
+    std::unique_ptr<EchoPlace> echoes_;            // where the signal's paths arrive: they say where its window goes
     int bad_ = 0;
     size_t searchedAt_ = 0;                        // buffer length at the last search
     OfdmStreamStatus st_;

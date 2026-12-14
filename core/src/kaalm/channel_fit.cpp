@@ -77,10 +77,12 @@ int lowRank(int n, const std::function<cd(int, int)>& a, std::vector<cf>& B) {
 
 constexpr double kRates[] = {0.0005, 0.003, 0.008, 0.016, 0.03, 0.05, 0.075, 0.11};   // turns per symbol (48 ms: 0.01 to 2.3 Hz)
 constexpr double kWidths[] = {0.03, 0.1, 0.25, 0.5, 0.8, 1.2, 1.8};                    // half the spread of the delays, ms
+constexpr double kPathWidths[] = {0.03, 0.1, 0.2};   // the same of each of several paths
+constexpr size_t kMostPaths = 4;
 constexpr int kMostTaps = 28;   // reference tones along the carriers looked at together
 }  // namespace
 
-bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vector<uint8_t>& skip, int T, double turnsPerMs, ChannelFit& out) {
+bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vector<uint8_t>& skip, int T, double turnsPerMs, const std::vector<EchoPath>& paths, ChannelFit& out) {
     const int K = (int)kn.size();
     std::vector<int> use;   // carriers with reference tones
     for (int k = 0; k < K; k++) if (!skip[k] && kn[k].size() >= 2) use.push_back(k);
@@ -158,50 +160,67 @@ bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vect
         }
     }
     // along the carriers: the most likely place and spread of the delays. Segments of the reference tones, every symbol a sample of each.
-    auto corrF = [&](double at, double width, double dk) { return sinc(2 * width * turnsPerMs * dk) * std::polar(1.0, -2 * kPi * at * turnsPerMs * dk); };
-    auto freqFactor = [&](int first, int n, double at, double width, Factor& f) {
+    struct Delays { double width; std::vector<EchoPath> at; };   // every path as wide, powers with the sum 1
+    auto corrF = [&](const Delays& d, double dk) {
+        cd s = 0;
+        for (const EchoPath& p : d.at) s += std::polar(p.power, -2 * kPi * p.at * turnsPerMs * dk);
+        return s * sinc(2 * d.width * turnsPerMs * dk);
+    };
+    auto freqFactor = [&](int first, int n, const Delays& d, Factor& f) {
         std::vector<cd> m((size_t)n * n);
         for (int i = 0; i < n; i++)
             for (int j = 0; j <= i; j++) {
-                m[i * n + j] = corrF(at, width, use[first + i] - use[first + j]);
+                m[i * n + j] = corrF(d, use[first + i] - use[first + j]);
                 if (i == j) m[i * n + j] += 0.5 * (vA[T / 2][first + i] + vA[T / 2 + 1][first + i]) + 1e-5;
             }
         return f.make(n, std::move(m));
     };
     const int seg = std::min(M, kMostTaps);
-    double width = kWidths[0], at = 0;
-    best = -1e300;
+    std::vector<Delays> tried;
     for (double w : kWidths)
         for (int c = -4; c <= 4; c++) {
             const double mid = c * std::max(0.5 * w, 0.05);
-            if (std::abs(mid) > 1.6) continue;
-            double quad = 0, det = 0, num = 0;
-            bool ok = true;
-            for (int s = 0; ok && s + seg <= M; s += seg) {
-                Factor f;
-                if (!(ok = freqFactor(s, seg, mid, w, f))) break;
-                x.resize(seg);
-                int rows = 0;
-                for (int t = 1; t <= T; t += 2, rows++) {
-                    for (int i = 0; i < seg; i++) x[i] = A[t][s + i];
-                    f.forward(x.data());
-                    for (const cd& v : x) quad += std::norm(v);
-                }
-                det += f.logDet * rows;
-                num += (double)rows * seg;
-            }
-            if (!ok || quad <= 0) continue;
-            const double like = -num * std::log(quad / num) - det;
-            if (like > best) { best = like; width = w; at = mid; }
+            if (std::abs(mid) <= 1.6) tried.push_back({w, {{mid, 1.0}}});
         }
+    if (paths.size() > 1) {
+        std::vector<EchoPath> p = paths;
+        std::sort(p.begin(), p.end(), [](const EchoPath& a, const EchoPath& b) { return a.power > b.power; });
+        if (p.size() > kMostPaths) p.resize(kMostPaths);
+        double all = 0;
+        for (const EchoPath& e : p) all += e.power;
+        for (EchoPath& e : p) e.power /= all;
+        for (double w : kPathWidths) tried.push_back({w, p});
+    }
+    best = -1e300;
+    const Delays* most = &tried[0];
+    for (const Delays& d : tried) {
+        double quad = 0, det = 0, num = 0;
+        bool ok = true;
+        for (int s = 0; ok && s + seg <= M; s += seg) {
+            Factor f;
+            if (!(ok = freqFactor(s, seg, d, f))) break;
+            x.resize(seg);
+            int rows = 0;
+            for (int t = 1; t <= T; t += 2, rows++) {
+                for (int i = 0; i < seg; i++) x[i] = A[t][s + i];
+                f.forward(x.data());
+                for (const cd& v : x) quad += std::norm(v);
+            }
+            det += f.logDet * rows;
+            num += (double)rows * seg;
+        }
+        if (!ok || quad <= 0) continue;
+        const double like = -num * std::log(quad / num) - det;
+        if (like > best) { best = like; most = &d; }
+    }
     // what the solver works with: the channel is Bf z Bt^T with independent z of the same power
     out.K = K;
     out.T = T;
     out.power = power;
-    out.rf = lowRank(K, [&](int i, int j) { return corrF(at, width, i - j); }, out.Bf);
+    out.rf = lowRank(K, [&](int i, int j) { return corrF(*most, i - j); }, out.Bf);
     out.rt = lowRank(3 * (T + 1), [&](int i, int j) { return cd(corrT(rate, (i - j) / 3.0)); }, out.Bt);   // three places in every symbol, for the change within it
     // values the channel has room for, for the error of the estimate
-    out.freedom = (2 * width * turnsPerMs * K + 1) * (4 * rate * T + 1);
+    out.freedom = (double)most->at.size() * (2 * most->width * turnsPerMs * K + 1) * (4 * rate * T + 1);
     return true;
 }
 

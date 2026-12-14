@@ -5,6 +5,7 @@
 // changes, how far its echoes spread and how strong the noise is are taken from the reference tones themselves (the most likely of a set of values), so a
 // steady channel is averaged over the whole frame and a fast one is followed.
 #pragma once
+#include "echo_place.h"
 #include <complex>
 #include <cstdint>
 #include <vector>
@@ -28,7 +29,7 @@ struct ChannelFit {
 };
 
 // knots[k]: of carrier k in rising t, without the common phase drift and timing slope. Carriers with fewer than two do not count, nor those in skip.
-// turnsPerMs: carrier spacing in kHz. False: too few reference tones. Gives everything but H, dH and error: solve() does.
-bool fitChannel(const std::vector<std::vector<ChannelKnot>>& knots, const std::vector<uint8_t>& skip, int T, double turnsPerMs, ChannelFit& out);
+// turnsPerMs: carrier spacing in kHz. paths: where the echoes seem to lie, in ms; believed when that is more likely than one spread of delays. False: too few reference tones. Gives everything but H, dH and error: solve() does.
+bool fitChannel(const std::vector<std::vector<ChannelKnot>>& knots, const std::vector<uint8_t>& skip, int T, double turnsPerMs, const std::vector<EchoPath>& paths, ChannelFit& out);
 
 }  // namespace dect2::kaalm

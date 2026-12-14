@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/ofdm_stream.h"
+#include "echo_place.h"
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
@@ -28,7 +29,7 @@ bool betterSure(float rank, double cfoHz, float thanRank, double thanCfoHz) {
 constexpr size_t kBlock = 8192;   // analytic signal block (overlap-save): the middle half of every block is kept, the quarter at each end is context
 }  // namespace
 
-OfdmStream::OfdmStream(const OfdmConfig& c, const std::vector<OfdmConfig>& others) : rx_(c) {
+OfdmStream::OfdmStream(const OfdmConfig& c, const std::vector<OfdmConfig>& others) : rx_(c), echoes_(std::make_unique<EchoPlace>(c)) {
     for (const OfdmConfig& o : others) {
         if (o.fs != c.fs || o.fftSize != c.fftSize || o.cpLen != c.cpLen || o.nSymbols != c.nSymbols) throw std::invalid_argument("kaalm: the signals of a stream must have the same symbols");
         others_.emplace_back(new OfdmReceiver(o));
@@ -117,8 +118,10 @@ bool OfdmStream::gatePass() {
     return st_.gateRatio >= kGateRatio;
 }
 
+OfdmStream::~OfdmStream() = default;
+
 void OfdmStream::reset() {
-    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; far_ = false; failingSince_ = 0; on_ = 0; newerAt_ = 0; unsure_ = false; out_.clear();
+    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; echoes_->clear(); cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; far_ = false; failingSince_ = 0; on_ = 0; newerAt_ = 0; unsure_ = false; out_.clear();
     st_ = OfdmStreamStatus();
 }
 
@@ -243,6 +246,7 @@ void OfdmStream::search() {
     rank_ = a.rank;
     on_ = signal;
     nextStart_ = at;
+    echoes_ = std::make_unique<EchoPlace>(active().layout().cfg());   // each signal has its own grid of reference tones
     cfo_ = a.cfoHz;
     drift_ = 0;
     bad_ = 0;
@@ -298,8 +302,11 @@ void OfdmStream::process() {
             // AFC and timing: the pilots saw a residual offset and a start error; the drift estimate integrates the timing error
             cfo_ += 0.7 * fr.residualCfoHz;
             const double terr = std::max(-24.0, std::min(24.0, fr.timingSamples));
-            nextStart_ += F + 0.8 * terr + drift_;
-            drift_ += 0.25 * terr;
+            const double clockErr = echoes_->add(fr.echoes, nextStart_ - (double)(of.startSample));
+            const double by = echoes_->move(0.8 * terr);   // where the mean delay of this frame asks for, if no echo is cut off there
+            echoes_->moved(by);
+            nextStart_ += F + by + drift_;
+            drift_ += echoes_->several() ? 0.1 * clockErr : 0.25 * terr;   // the mean delay of several paths jumps as they fade, their places do not
             drift_ = std::max(-0.01 * F, std::min(0.01 * F, drift_));
             bad_ = 0;
             failingSince_ = 0;

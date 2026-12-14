@@ -1123,6 +1123,20 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     fr.residualCfoHz = (cfoHz - cfoIn) + resid;   // only the second pass's leftover was reported: the AFC never learnt the first correction
     // The window starts cpLen - cpLen / 4 samples before the useful part, which shows up as a constant slope: not a timing error.
     fr.timingSamples = -theta * c.fftSize / (2 * kPi) - (double)(c.cpLen - c.cpLen / 4);
+    {
+        const int step = c.pilotDx / c.pilotDy, n = (K - 1) / step + 1;   // the reference tones' grid; the tones at the edges may lie beside it
+        fr.echoes.assign((size_t)n, cf(0, 0));
+        const double turn = step * (theta + 2 * kPi * (c.cpLen - c.cpLen / 4) / c.fftSize);
+        std::vector<cf> h((size_t)n);
+        for (int t = 1; t <= T; t++) {
+            for (int i = 0; i < n; i++) {
+                const float s = (float)std::sin(kPi * (i + 0.5) / n);   // tapered: a strong path must not look like weak ones beside it
+                h[(size_t)i] = known[t][i * step] && !hot[i * step] ? Hk[t][i * step] * (s * s) : cf(0, 0);
+            }
+            for (int m = 0; m < n; m++) for (int i = m; i < n; i++) fr.echoes[(size_t)m] += h[(size_t)i] * std::conj(h[(size_t)(i - m)]);
+        }
+        for (int m = 0; m < n; m++) fr.echoes[(size_t)m] *= cf(std::polar(1.0, turn * m)) / (float)T;
+    }
 
     // frequency interpolation and equalisation
     H.assign(T + 1, std::vector<cf>(K));
@@ -1146,7 +1160,12 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         }
     }
     fit = ChannelFit();
-    fitted = fitChannel(flat, hot, T, L_.spacingHz() / 1000, fit) && (!aid || fit.rate > kFastRate);   // the aided pass below averages over a few symbols: right for a slow channel
+    std::vector<EchoPath> paths;   // of this frame, in ms from its mean delay
+    if (!fr.echoes.empty()) {
+        paths = echoPaths(std::vector<std::complex<double>>(fr.echoes.begin(), fr.echoes.end()), 2 * kPi * (c.pilotDx / c.pilotDy) / c.fftSize);
+        for (EchoPath& p : paths) p.at = (p.at - fr.timingSamples) * 1000 / c.fs;
+    }
+    fitted = fitChannel(flat, hot, T, L_.spacingHz() / 1000, paths, fit) && (!aid || fit.rate > kFastRate);   // the aided pass below averages over a few symbols: right for a slow channel
     if (fitted) {
         std::vector<std::vector<cf>> rot(T + 1, std::vector<cf>(K)), seen(T + 1, std::vector<cf>(K));
         std::vector<std::vector<float>> w(T + 1, std::vector<float>(K, 0.f));
