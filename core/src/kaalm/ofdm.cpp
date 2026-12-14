@@ -996,6 +996,7 @@ void OfdmReceiver::smoothEstimate(const std::vector<std::vector<cf>>& Y, std::ve
 
 constexpr double kFastRate = 0.012;   // turns per symbol: above it the cells help to follow the channel (demod)
 constexpr int kFastRounds = 3;
+constexpr double kMostFreedom = 0.6;  // values of the channel per reference tone: the fastest fading that can be read stays under 0.4, another signal gives 0.8 to 1.2
 constexpr int kPhaseRounds = 4;      // of taking out the common angle of every symbol
 constexpr double kClearSnr = 4;       // and the SNR they need to be of use
 constexpr double kClear = 15;         // a cell this far above the noise is taken as its nearest point
@@ -1024,7 +1025,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     const auto& cells = L_.cells();
     const NearestPoint nearest(L_);
     ChannelFit fit;
-    bool fitted = false;
+    bool fitted = false, foreign = false;
     double fitSnr = 0;
     std::vector<std::vector<ChannelKnot>> flat;   // the reference tones without the common phase drift and slope
     for (int round = 0; round < kPhaseRounds; round++) {
@@ -1173,6 +1174,10 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
                 }
             preambleWeight = e0 > 0 && n0 > 0 && n1 > 0 ? (float)std::min(1.0, e1 / n1 / (e0 / n0)) : 0.f;
             if (n1 > 0) fit.noise = std::max(fit.noise, e1 / n1);   // along the symbols alone a very fast channel and noise look the same: what does not agree between carriers is noise
+            // Another signal's reference tones look like a channel that changes as fast and echoes as long as can be, which has room for as many values as there
+            // are tones: it goes through all of them and leaves no noise. Such a fit says nothing: all of their power is noise, and no signal was heard.
+            foreign = fit.freedom > kMostFreedom * n1;
+            if (foreign) fit.noise = std::max(fit.noise, fit.power);
             pilots();
             fit.solve(seen, w);
         }
@@ -1183,6 +1188,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         double heard = 0, count0 = 0;
         for (const auto& c0 : cells) if (!hot[c0.car]) { heard += std::norm(fit.H[c0.sym + 1][c0.car]); count0++; }
         fitSnr = heard / std::max(count0, 1.0) / std::max(fit.noise, 1e-9);
+        if (foreign) fitSnr = std::min(fitSnr, 0.01);
         for (int more = 0; fitSnr > kClearSnr && fit.rate > kFastRate && more < kFastRounds; more++) {
             std::vector<std::vector<cf>> X(T + 1, std::vector<cf>(K));
             for (int s = 0; s < T; s++) for (int k = 0; k < K; k++) if (L_.isPilot(s, k)) X[s + 1][k] = L_.pilotValue(s, k);
