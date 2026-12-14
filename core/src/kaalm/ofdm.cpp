@@ -349,15 +349,16 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
         for (int s = 0; s < c_.nSymbols; s++)
             if (r < dataCarriers_[s].size()) cells_.push_back({(uint16_t)s, (uint16_t)dataCarriers_[s][perm[s][r]]});
     if (c_.robustCells == 0) return;
-    if (c_.robustCells < 0 || (size_t)c_.robustCells > cells_.size()) throw std::invalid_argument("robust cells");
-    // Symbol s gets its even share q of them, on every (D / q)-th of its D data carriers; the start moves by a golden section from symbol to symbol.
+    // In every symbol one data carrier in (cells / robust cells) is one, counted from a start that steps through T even phases: symbols get the same
+    // number within one, and the step of 20 phases gives the carriers nearly the same number too.
     std::vector<std::vector<uint8_t>> mask((size_t)c_.nSymbols, std::vector<uint8_t>((size_t)K, 0));
     const long long R = c_.robustCells, T = c_.nSymbols;
+    long long count = 0;
     for (int s = 0; s < c_.nSymbols; s++) {
-        const long long D = (long long)dataCarriers_[s].size(), q = (s + 1) * R / T - s * R / T, o = s * std::llround(D * 0.6180339887) % D;
-        if (q > D) throw std::invalid_argument("robust cells");
-        for (long long i = 0; i < D; i++) mask[s][(size_t)dataCarriers_[s][(size_t)i]] = (i * q + o) % D < q;
+        const long long D = (long long)dataCarriers_[s].size(), phase = s * 20 % T * D;
+        for (long long i = 0; i < D; i++) count += mask[s][(size_t)dataCarriers_[s][(size_t)i]] = (i * R + phase) % (T * D) < R;
     }
+    if (count != R) throw std::invalid_argument("robust cells");   // symbols of different size, or more than there are cells
     uint32_t at = 0;
     for (const Cell& cl : cells_) {
         robust_.push_back(mask[cl.sym][cl.car]);

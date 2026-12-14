@@ -154,6 +154,14 @@ void MultilevelMapper::encode(const std::vector<std::vector<uint8_t>>& info, std
     }
 }
 
+void MultilevelMapper::placeLevel(int level, const std::vector<uint8_t>& perCodedBit, std::vector<uint8_t>& inFrame) const {
+    const LevelPlan& lp = plan_.at(level);
+    size_t pos = 0;
+    for (const uint32_t base : bit0_)
+        for (int axis = 0; axis < 2; axis++)
+            for (int b = 0; b < lp.axisBits; b++) inFrame[base + axis * (bps_ / 2) + lp.axisBitOffset + b] = perCodedBit[order_[level][pos++]];
+}
+
 std::vector<float> MultilevelMapper::levelLlrFromFrame(int level, const std::vector<float>& frameLlr) const {
     const LevelPlan& lp = plan_.at(level);
     const int h = bps_ / 2;

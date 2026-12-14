@@ -47,6 +47,9 @@ public:
     // The coded bit stream of one level (codewords + filler, bitsAvail bits): used by SIC at the receiver and by tests.
     std::vector<uint8_t> levelBits(int level, const std::vector<uint8_t>& infoBytes) const;
 
+    // Puts one value per coded bit of a level (bitsAvail of them) where encode() puts that bit: inFrame has a place for every bit of the frame.
+    void placeLevel(int level, const std::vector<uint8_t>& perCodedBit, std::vector<uint8_t>& inFrame) const;
+
     // ---- receive ----
     // Level soft bits (positive = bit 0, bitsAvail values) picked out of the whole-frame LLR vector of OfdmReceiver (no cancellation).
     std::vector<float> levelLlrFromFrame(int level, const std::vector<float>& frameLlr) const;
