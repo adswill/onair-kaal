@@ -244,6 +244,7 @@ PlaylistCursor PlaylistSource::cursorFor(const std::shared_ptr<List>& l, const S
 void PlaylistSource::Spot::step(int dir, bool manual) {
     const bool here = standIn && dir > 0;
     standIn = false;
+    number += dir;
     if (here) return;
     if (dir > 0) c.next(manual); else c.prev();
 }
@@ -261,7 +262,9 @@ PlaylistSource::Spot PlaylistSource::placeOf(const std::string& path, int near) 
 }
 
 void PlaylistSource::replace(Entry& e) const {
+    const int64_t number = e.spot.number;
     e.spot = placeOf(e.track.path, e.spot.c.current());
+    e.spot.number = number;
     e.track.index = e.spot.standIn ? -1 : e.spot.c.current();
 }
 
@@ -276,7 +279,8 @@ void PlaylistSource::update(const SlotConfig& c) {
     for (Entry& e : line_) replace(e);
     if (picked_ && pickAt_ < 0 && !pick_.standIn) {   // a click that waits for the next pull(): the same song, or the one in its place
         const int was = pick_.c.current();
-        if (was >= 0) pick_ = placeOf(old->tracks[(size_t)was], was);
+        const int64_t number = pick_.number;
+        if (was >= 0) { pick_ = placeOf(old->tracks[(size_t)was], was); pick_.number = number; }
         else { pick_ = line_.back().spot; pick_.step(1, true); }   // it was the end of the list
         pick_.standIn = false;
     } else followRemoved();
@@ -358,12 +362,23 @@ bool PlaylistSource::open(const std::string& path) {
 
 void PlaylistSource::play(Spot s, int dir, uint64_t click, std::shared_ptr<List> l, double atSec) {
     s.standIn = false;
+    const int64_t number = s.number;
     while (s.c.current() >= 0 && !open(l->tracks[(size_t)s.c.current()])) {   // an unreadable file is skipped
         l->bad[(size_t)s.c.current()] = 1;
         s.step(dir, true);
+        s.number = number;   // it had no turn
     }
     const int idx = s.c.current();
     if (idx < 0) dec_.reset();
+    silence_ = 0;
+    if (early_ && idx >= 0) {
+        for (const SongStart& b : early_->starts()) {
+            if (b.number != number || b.path != l->tracks[(size_t)idx]) continue;
+            const double ahead = std::fmod(b.frame - (blockStart_ + atSec * rate_), packet_);   // whole numbers, also as double
+            silence_ = (size_t)std::llround(ahead < 0 ? ahead + packet_ : ahead) % (size_t)packet_;
+        }
+        atSec += (double)silence_ / rate_;
+    }
     std::lock_guard<std::mutex> g(mu_);
     Entry e;
     if (idx >= 0) {
@@ -375,7 +390,7 @@ void PlaylistSource::play(Spot s, int dir, uint64_t click, std::shared_ptr<List>
         e.track.seconds = dec_->seconds();
     }
     e.spot = std::move(s);
-    e.startFrame = blockStart_ + atSec * rate_;
+    e.startFrame = std::round(blockStart_ + atSec * rate_);
     e.number = ++st_.changes;
     const bool edited = l != list_;   // while the file was being opened
     if (edited) replace(e);
@@ -384,13 +399,100 @@ void PlaylistSource::play(Spot s, int dir, uint64_t click, std::shared_ptr<List>
     if (edited && !(picked_ && pickAt_ < 0 && !pick_.standIn)) followRemoved();
     st_.cur = line_.back().track;
     st_.finished = idx < 0;
-    if (idx >= 0) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, atSec});
+    number_ = (uint16_t)(steady_ ? number : (int64_t)st_.changes);
+    if (idx >= 0) {
+        starts_.push_back({steady_ ? number : (int64_t)st_.changes, line_.back().track.path, line_.back().startFrame});
+        if (starts_.size() > kMaxStarts) starts_.pop_front();
+    }
+    if (idx >= 0) marks_.push_back({number_, st_.cur.label, st_.cur.seconds, atSec});
     nextOfNewest();
     changes_ = st_.changes;
     framesDone_ = 0;
     elapsedFrames_ = 0;
     advance();
 }
+
+void PlaylistSource::runAheadOf(PlaylistSource* main) {
+    main_ = main;
+    steady_ = main->steady_ = true;
+}
+
+void PlaylistSource::alignTo(PlaylistSource* early, int packetFrames) {
+    early_ = early;
+    packet_ = std::max(1, packetFrames);
+}
+
+std::vector<PlaylistSource::SongStart> PlaylistSource::starts() const {
+    std::lock_guard<std::mutex> l(mu_);
+    return {starts_.begin(), starts_.end()};
+}
+
+bool PlaylistSource::plan(Plan& p) {
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        if (line_.empty()) return false;
+        p.list = list_;
+        const bool waiting = picked_ && pickAt_ < 0;   // it starts at the next pull()
+        p.at = waiting ? pick_ : line_.back().spot;
+        if (!waiting) { p.left = std::max(0.0, st_.cur.seconds + ((double)silence_ - framesDone_) / rate_); return true; }
+        if (p.at.standIn) { p.at.number++; p.at.standIn = false; }
+    }
+    if (p.at.c.current() >= 0) p.left = lengthOf(p.list->tracks[(size_t)p.at.c.current()]);
+    return true;
+}
+
+double PlaylistSource::lengthOf(const std::string& path) {
+    {
+        std::lock_guard<std::mutex> l(pmu_);
+        const auto it = probe_.find(path);
+        if (it != probe_.end()) return it->second.seconds;
+    }
+    if (path.find("://") != std::string::npos) return 0;
+    Probe p{fileStem(path), 0, "", ""};
+    TrackDecoder d;
+    std::string err;
+    if (d.open(path, rate_, err)) p = {trackLabel(path, d.title()), d.seconds(), d.title(), d.artist()};
+    std::lock_guard<std::mutex> l(pmu_);
+    probe_[path] = p;
+    return p.seconds;
+}
+
+bool PlaylistSource::stillPlanned(const Plan& p) {
+    std::lock_guard<std::mutex> l(mu_);
+    Entry& e = line_.back();
+    Spot s = p.at;
+    if (s.number > e.spot.number) return false;   // the main source has gone past it
+    while (s.number < e.spot.number) s.step(1, false);
+    const int i = s.c.current();
+    if ((i < 0 ? std::string() : p.list->tracks[(size_t)i]) != e.track.path) return false;
+    if (list_ != p.list) { list_ = p.list; e.spot = std::move(s); e.track.index = st_.cur.index = i; nextOfNewest(); }   // edited, but not here
+    return true;
+}
+
+// The early copy's next song. goOn: the one after its own, or one further when the main source is close behind; else a fresh start.
+// aheadSec: what the main source has pulled of this block beyond the place where the song starts.
+PlaylistSource::Spot PlaylistSource::songAhead(const Plan& p, bool goOn, double aheadSec) {
+    Spot s = p.at;
+    double lead = p.left + aheadSec;
+    const auto further = [&] {   // false: the list ends here
+        if (s.c.peekNext() < 0) return false;
+        lead += lengthOf(p.list->tracks[(size_t)s.c.current()]);
+        s.step(1, false);
+        return true;
+    };
+    s.step(1, false);
+    if (goOn) {
+        const int64_t mine = line_.back().spot.number;
+        while (s.number <= mine && s.c.current() >= 0)
+            if (!further()) s.step(1, false);
+        if (lead < kEarlyMinLeadSec && s.c.current() >= 0) further();
+    } else {
+        // a list of songs without a length never adds up
+        for (size_t k = 0; lead < kEarlyLeadSec && k < kMaxTracks && s.c.current() >= 0 && further(); k++) {}
+    }
+    return s;
+}
+
 int PlaylistSource::pull(float* stereo, int n) {
     int i = 0;
     int guard = 0;
@@ -404,26 +506,41 @@ int PlaylistSource::pull(float* stereo, int n) {
         // the guide's timeline of this block starts with the track that is already playing
         marks_.clear();
         blockSec_ = (double)n / rate_;
-        if (!st_.cur.path.empty() && dec_) marks_.push_back({(uint16_t)st_.changes, st_.cur.label, st_.cur.seconds, -framesDone_ / rate_});
+        if (!st_.cur.path.empty() && dec_) marks_.push_back({number_, st_.cur.label, st_.cur.seconds, ((double)silence_ - framesDone_) / rate_});
         blockStart_ = pulled_;
         pulled_ += n;
         list = list_;
         click = clicks_;
-        if (line_.empty()) { want = true; spot.c = cursorFor(list_, cfg_); spot.c.start(); }   // the very first track
+        if (main_) {}
+        else if (line_.empty()) { want = true; spot.c = cursorFor(list_, cfg_); spot.c.start(); }   // the very first track
         else if (picked_ && pickAt_ < 0) {   // a button, or an edit of the list
             const Spot& newest = line_.back().spot;
             if (!pick_.standIn && !newest.standIn && newest.c.place() == pick_.c.place()) pickAt_ = (int)line_.size() - 1;   // the list reached it by itself after the click
-            else { want = true; spot = pick_; dir = pickDir_; }
+            else { want = true; spot = pick_; dir = pickDir_; if (spot.standIn) spot.number++; }
         }
+    }
+    Plan plan;
+    if (main_) {
+        if (!main_->plan(plan)) { std::memset(stereo, 0, (size_t)n * 2 * sizeof(float)); return n; }
+        if (line_.empty() || !stillPlanned(plan)) { want = true; spot = songAhead(plan, false, (double)n / rate_); }
+        std::lock_guard<std::mutex> l(mu_);
+        list = list_ = plan.list;
     }
     while (true) {
         if (want) play(std::move(spot), dir, click, list, (double)i / rate_);
         if (i >= n || !dec_) break;
+        if (silence_) {
+            const size_t k = std::min(silence_, (size_t)(n - i));
+            std::memset(stereo + 2 * (size_t)i, 0, k * 2 * sizeof(float));
+            silence_ -= k;
+            i += (int)k;
+        }
+        if (i >= n) break;
         const int got = dec_->read(stereo + 2 * (size_t)i, n - i);
         i += got;
         framesDone_ += got;
         elapsedFrames_ = framesDone_;
-        std::lock_guard<std::mutex> l(mu_);
+        std::unique_lock<std::mutex> l(mu_);
         if (got > 0) freshOpen_ = false;
         else if (freshOpen_ && st_.cur.index >= 0) list_->bad[(size_t)st_.cur.index] = 1;   // it opened but has no sound: skip it from now on (it was reopened up to 64 times a block)
         if (i >= n || ++guard > 64) break;
@@ -431,6 +548,7 @@ int PlaylistSource::pull(float* stereo, int n) {
         dir = 1;
         list = list_;
         click = ~0ull;   // not a click
+        if (main_) { l.unlock(); spot = songAhead(plan, true, (double)(n - i) / rate_); continue; }
         spot = line_.back().spot;
         spot.step(1, false);
     }
@@ -472,7 +590,7 @@ dect2::kaalm::GuideSchedule PlaylistSource::guideSchedule(size_t maxUpcoming) {
         std::lock_guard<std::mutex> l(mu_);
         marks = marks_;
         blockSec = blockSec_;
-        counter = st_.changes;
+        counter = number_;
         list = list_;
         if (!marks.empty()) ahead = line_.back().spot.c.peekAhead(maxUpcoming);
     }
