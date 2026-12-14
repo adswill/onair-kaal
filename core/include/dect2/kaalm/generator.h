@@ -63,6 +63,8 @@ public:
     void setSlotBefore(int i, int superframes, const std::string& name, const StationMetadata& m) { slotBefore_[i] = {superframes, name, m}; }
     // The song guide of one slot (guide.h): the tracks of this render with their start times, then the ones that follow. Not set: no guide.
     void setSlotGuide(int i, const GuideSchedule& g) { slotGuide_[i] = g; }
+    // Slot i (music packets) is the early copy of slot `of`: the songs of both, in the order they are played.
+    void setSlotEarly(int i, int of, const std::vector<EarlySong>& early, const std::vector<EarlySong>& live) { slotEarly_[i] = {of, early, live}; }
     void setPictures(const std::vector<Picture>& p) { pics_ = p; recs_.clear(); }
     // Letters shown on the waterfall (imprint.h), "" for none. Signals under 9 kHz wide never carry them.
     void setImprint(const std::string& text) { imprint_ = text; }
@@ -102,6 +104,8 @@ private:
     struct Before { int superframes = 0; std::string name; StationMetadata md; };
     std::map<int, Before> slotBefore_;
     std::map<int, GuideSchedule> slotGuide_;
+    struct Early { int of = 0; std::vector<EarlySong> early, live; };
+    std::map<int, Early> slotEarly_;
     std::vector<Picture> pics_;
     std::vector<std::array<uint8_t, kPictureRecordBytes>> recs_;   // pictureRecords(pics_), cut once (it was cut and CRC'd again for every station in every superframe)
     std::string imprint_;

@@ -45,6 +45,7 @@ struct KaalmSlotConfig {
     std::string name, callsign;
     bool mono = false;                      // this station in mono (the narrow rates always are)
     int kbps = 0;                           // its own audio rate; 0: the profile's. A mix that does not fit is sent at the profile's rate
+    int earlyKbps = 0;                      // a song list (PlaylistSource) also goes out ahead of itself at this rate, as one more service, so that a listener can skip; 0: not
     std::shared_ptr<dect2::kaalm::DataPacker> data;   // set: a data service, it has no sound
     std::function<std::string()> nowPlayingFn;   // when set, asked once per segment for this slot's now-playing text (slot 0 falls back to KaalmTxConfig::nowPlayingFn)
     std::function<std::string()> serviceBioFn;   // when set, asked once per segment for this service's own bio (sent as MetaItem::ServiceBio; empty = none)
@@ -187,6 +188,12 @@ private:
 // The one amber line of the Transmit page while the link takes the signal slower than it is sent.
 std::string kaalmSlowLinkMessage(double measuredHz, double rateHz);
 
+// The early copies asked for (KaalmSlotConfig::earlyKbps) become services of their own behind the stations: the profile gets room for them. Start does this.
+// False: one cannot be sent, `err` says why in plain words. Without any, nothing is changed. `of`: for each slot the station it is the early copy of, -1 none.
+bool kaalmPlaceEarlyCopies(KaalmTxConfig& c, int (&of)[8], std::string& err);
+// The reason a station cannot have an early copy, "" when it can: for the Transmit page.
+std::string kaalmEarlyCopyRefusal(const KaalmTxConfig& c, int station);
+
 class KaalmTxController {
 public:
     ~KaalmTxController() { stop(); }
@@ -234,6 +241,7 @@ public:
 
 private:
     void produce(KaalmTxConfig c);
+    int earlyOf_[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // set by start()
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void produceHf(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
@@ -263,7 +271,7 @@ private:
     uint16_t infoId_ = 0;
     std::vector<dect2::kaalm::Picture> carousel() const;   // the cover pictures, then the pictures with the information card between them; call with mu_ held
     std::vector<dect2::kaalm::Picture> serviceCarousel(int service) const;   // one service's lyrics, cover and next covers as service 1 of its own signal (KAAL-FM's blocks); mu_ held
-    void followSong(int service, const std::string& path, int number);   // producer thread: a new song brings its cover and lyrics
+    void followSong(int service, const std::string& path, int number, bool early = false);   // producer thread: a new song brings its cover and lyrics
     dect2::kaalm::Picture words_[8];   // the lyrics on air for each service, id 0: none; guarded by mu_
     void followUpcoming(int service, const dect2::kaalm::GuideSchedule& g);   // producer thread: the covers of the next songs
     std::string thumbKey_[8];

@@ -288,6 +288,7 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
         c.slot[i].kbps = sc.kbps;
+        c.slot[i].earlyKbps = sc.earlyKbps;
         P.dataIn[i].reset();
         P.web[i].reset();
         if (sc.web && !sc.data) {

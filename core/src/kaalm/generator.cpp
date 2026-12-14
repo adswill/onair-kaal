@@ -249,6 +249,26 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     } else {
         scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb, guide);
+        if (const auto e = slotEarly_.find(slot); e != slotEarly_.end() && st.music4) {
+            const uint64_t groups = (uint64_t)gps, end = (gsf + 1) * groups;
+            const auto newest = [&](const std::vector<EarlySong>& songs) {
+                const EarlySong* n = nullptr;
+                for (const EarlySong& s : songs) if (s.startGroup < end) n = &s;
+                return n;
+            };
+            cb.audioChannels |= kEarlyCopyFlag;
+            cb.early = EarlyMark();
+            cb.early.of = (uint8_t)e->second.of;
+            cb.meta = MetaChunk();
+            if (const EarlySong* s = newest(e->second.early)) {
+                cb.early.number = s->number; cb.early.startSf = (uint32_t)(s->startGroup / groups); cb.early.startGroup = (uint8_t)(s->startGroup % groups); cb.early.seconds = s->seconds;
+                StationMetadata title;
+                title.nowPlaying = s->title;
+                const std::vector<MetaChunk> c = metadataChunks(title);
+                if (!c.empty()) cb.meta = c[(size_t)(gsf % c.size())];
+            }
+            if (const EarlySong* s = newest(e->second.live)) { cb.early.liveNumber = s->number; cb.early.liveStartSf = (uint32_t)(s->startGroup / groups); cb.early.liveStartGroup = (uint8_t)(s->startGroup % groups); }
+        }
         if (controlHook_) controlHook_(cb);
         const auto ctl = cb.pack();
         std::copy(ctl.begin(), ctl.end(), payload.begin());

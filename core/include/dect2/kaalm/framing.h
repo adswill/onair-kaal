@@ -63,6 +63,23 @@ private:
     std::array<std::vector<bool>, 14> got_;   // which bytes of each buffer have arrived (a continuation counts only when whole)
 };
 
+// ---- early copy ------------------------------------------------------------------------------------------------------
+// The control block of an early copy (kEarlyCopyFlag) says this in the place of the service name and the callsign, and its metadata chunks are the title
+// of song `number` (MetaItem::NowPlaying). A start is where the song's first sample comes out of the decoder: the superframe whose packets hold it and the 40 ms
+// group in it. The newest song that has begun by the end of the superframe's packets is named.
+struct EarlyMark {
+    uint8_t of = 0;                // the service it is the early copy of
+    uint16_t number = 0;           // the song counter (guide.h), 0 none yet
+    uint32_t startSf = 0;
+    uint8_t startGroup = 0;
+    uint16_t seconds = 0;          // its length, 0 unknown
+    uint16_t liveNumber = 0;       // the same for the service itself
+    uint32_t liveStartSf = 0;
+    uint8_t liveStartGroup = 0;
+};
+// A song of an early copy, or of the service it belongs to: a sender's list of them
+struct EarlySong { uint16_t number = 0; uint64_t startGroup = 0; /* 40 ms groups since superframe 0 */ uint16_t seconds = 0; std::string title; };
+
 // ---- control block -----------------------------------------------------------------------------------------------
 struct ControlBlock {
     uint8_t profile = 0;          // ProfileId
@@ -80,6 +97,7 @@ struct ControlBlock {
     // these bytes (they were zero and only the CRC covers them), so a receiver that cannot decode the rest can still say which version it needs.
     // Full control block only: the compact one has no spare byte.
     uint8_t senderMajor = 0, senderMinor = 0;
+    EarlyMark early;              // with kEarlyCopyFlag in audioChannels; slotName and callsign are not sent then
     std::array<uint8_t, kControlBytes> pack() const;                       // with sync word and CRC-16
     static bool unpack(const uint8_t* d, ControlBlock& out);               // false when the sync word or CRC fails
     // Compact form (kCompactControlBytes) of the narrow audio ladder: sync, profile, 24-bit superframe counter, one 8-byte metadata

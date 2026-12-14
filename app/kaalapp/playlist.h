@@ -24,6 +24,7 @@ struct SlotConfig {
     bool useFileName = false;     // the service name follows the current track (title tag, else the file name)
     bool mono = false;            // send this station in mono: all of its bitrate goes to one channel
     int kbps = 0;                 // this service's own audio rate; 0: the one chosen for the whole signal
+    int earlyKbps = 0;            // the song list also goes out some songs ahead, at this rate (4, 8, 16 or 32), so that listeners can skip; 0: not
     std::string callsign;         // station callsign of the slot, up to 12 characters
     bool web = false;             // a web stream (url) instead of songs
     std::string url;

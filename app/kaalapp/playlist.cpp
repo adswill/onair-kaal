@@ -89,6 +89,7 @@ void SlotConfig::sanitize() {
     callsign = cutText(callsign, kSlotCallsignMax);
     nowPlaying = cutText(nowPlaying, kNowPlayingMax);
     if (dataPort < 0 || dataPort > 65535) dataPort = 0;
+    if (earlyKbps != 4 && earlyKbps != 8 && earlyKbps != 16 && earlyKbps != 32) earlyKbps = 0;
     for (char& c : url) if (c == '\n' || c == '\r') c = ' ';
     url = cutText(url, 1000);
     if (tracks.size() > kMaxTracks) tracks.resize(kMaxTracks);
