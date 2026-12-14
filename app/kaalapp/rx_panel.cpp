@@ -124,7 +124,7 @@ void poll(Rx& r) {
     if (!r.in.connected()) {
         r.stations.clear();
         r.view = kaalapp::AutoView(); r.viewSnap.reset();
-        if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) { r.view = d->view(); r.stations = kaalapp::kaalmRxDemoStations(); }   // developer: synthetic broadcast, no radio
+        if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) { r.view = d->view(); kaalapp::kaalmRxDemoSkip(r.view); r.stations = kaalapp::kaalmRxDemoStations(); }   // developer: synthetic broadcast, no radio
         return;
     }
     if (r.autoRx) {   // the receiver publishes a new snapshot a few times a second: copy it (pictures, lyrics, guide) only then, not every frame
@@ -347,6 +347,8 @@ void drawRxPanel(kaalapp::AppState& a) {
                 kaalapp::OnAirOut oo;
                 kaalapp::drawOnAir(r.view, io, oo);
                 if (oo.pickStation >= 0) applyPick(oo.pickStation, oo.pickStationId);
+                if (oo.skip && r.autoRx) r.autoRx->skip();
+                if (oo.backToLive && r.autoRx) r.autoRx->backToLive();
             }
     }
     if (wide) { ImGui::EndChild(); ImGui::SameLine(); ImGui::BeginChild("##rxside", ImVec2(0, bodyH), ImGuiChildFlags_Borders); ImGui::PushTextWrapPos(0.f); }

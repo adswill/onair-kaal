@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The pure helpers of the onair-kaal receive view: channel width of the profile, exact click tuning.
+#include "auto_rx.h"
 #include "settings.h"
 #include "../../app/ui/freq_digits.h"
 #include <cmath>
@@ -79,6 +80,24 @@ int main() {
         CHECK(fdigits::moveCursor(first, -1, first, last) == first);
         CHECK(fdigits::moveCursor(last, 1, first, last) == last);
         CHECK(fdigits::moveCursor(5, -1, first, last) == 4 && fdigits::moveCursor(5, 1, first, last) == 6);
+    }
+    {   // the listener's Skip
+        dect2::kaalm::SkipState k;
+        k.possible = k.ahead = true;   // means nothing without an early copy
+        kaalapp::SkipButtons b = kaalapp::skipButtons(k);
+        CHECK(!b.skip && !b.enabled && !b.back && b.tip.empty());
+        k = {};
+        k.offered = true;
+        b = kaalapp::skipButtons(k);
+        CHECK(b.skip && !b.enabled && !b.back && b.tip == "The next song is still on its way.");
+        k.possible = true;
+        CHECK(kaalapp::skipButtons(k).enabled && kaalapp::skipButtons(k).tip == "Plays the next song from the start.");
+        k.title = "Moby - Porcelain";
+        CHECK(kaalapp::skipButtons(k).tip == "Plays Moby - Porcelain from the start.");
+        k.ahead = true;
+        k.possible = false;   // further ahead than what has arrived: only back
+        b = kaalapp::skipButtons(k);
+        CHECK(b.skip && !b.enabled && b.back);
     }
     return fails ? 1 : 0;
 }

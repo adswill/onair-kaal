@@ -68,6 +68,9 @@ std::string lockedStatus(const KaalmRxView& k);
 // "Medium: 7.1 kHz, 11 dB SNR": the level (when the signal has one), the width of what is received and the signal-to-noise it needs (when known); empty when the
 // width is not known.
 std::string signalText(const AutoView& v);
+// Skip and Back to live, for a station that also sends its next songs early (SkipState::offered); nothing is drawn for any other.
+struct SkipButtons { bool skip = false, enabled = false, back = false; std::string tip; };
+SkipButtons skipButtons(const dect2::kaalm::SkipState& s);
 // What a station this build cannot read needs: a newer version, or a radio with a higher sample rate. Empty: nothing of the kind was seen.
 std::string cannotReadText(bool newerFormat, int needsRate);
 

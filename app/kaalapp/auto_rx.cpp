@@ -980,6 +980,16 @@ std::string lockedStatus(const KaalmRxView& k) {
     return "Locked, buffering...";
 }
 
+SkipButtons skipButtons(const dect2::kaalm::SkipState& s) {
+    SkipButtons b;
+    if (!s.offered) return b;
+    b.skip = true;
+    b.enabled = s.possible;
+    b.back = s.ahead;
+    b.tip = !s.possible ? "The next song is still on its way." : s.title.empty() ? "Plays the next song from the start." : "Plays " + s.title + " from the start.";
+    return b;
+}
+
 std::string signalText(const AutoView& v) {
     if (v.bandwidthHz <= 0) return std::string();
     char b[64];
