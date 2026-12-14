@@ -588,8 +588,85 @@ static void refusals(const std::vector<std::string>& songs) {
     CHECK(back.kaalmSlots[0].earlyKbps == 0 && back.kaalmSlots[1].earlyKbps == 8 && back.kaalmSlots[2].earlyKbps == 0);
 }
 
+// "Let listeners skip songs" of the Transmit page: which early copies fit, and what is sent
+static void fits() {
+    const auto profile = [](int stations, int kbps) {
+        for (km::ProfileId id : km::profileList(stations)) if (km::profileById(id).netKbps == kbps && km::profileById(id).variant == km::SignalVariant::Strong) return id;
+        CHECK(!"no such signal");
+        return km::ProfileId::Layered2x24;
+    };
+    const auto config = [&](int stations, int kbps) {
+        KaalmTxConfig c;
+        c.profile = profile(stations, kbps);
+        c.oldSignal = false;
+        c.protection = 2;
+        c.slotB = stations > 1;
+        for (int i = 0; i < stations; i++) c.slot[i].source = std::make_shared<PlaylistSource>(SlotConfig());
+        return c;
+    };
+    const auto width = [](km::ProfileId id) { return kaalmSignal(id, false, 2).widthHz(); };
+    const auto has = [](const std::string& t, const char* w) { if (t.find(w) == std::string::npos) fprintf(stderr, "reason: %s\n", t.c_str()); return t.find(w) != std::string::npos; };
+    const auto rowText = [](const KaalmTxConfig* early) { std::string t; for (const KaalmRow& r : kaalmRowsFor(1, false, 2, 48000, early)) t += r.text + r.linkReason + "\n"; for (const KaalmLevelChoice& l : kaalmLevelChoices(km::profileList(1)[0], false, early)) t += l.text + "\n"; return t; };
+    {   // off: the config and the signal stay as they are, and so do the lists of the page
+        for (int n : {1, 2, 8}) {
+            KaalmTxConfig c = config(n, 16);
+            c.slot[0].kbps = n == 2 ? 8 : 0;
+            const KaalmTxConfig was = c;
+            const KaalmEarlyFit f = kaalmFitEarlyCopies(c);
+            CHECK(f.profile == was.profile && c.profile == was.profile && c.slotB == was.slotB && (int)f.all.size() == n);
+            for (int i = 0; i < 8; i++) CHECK(!f.station[i].sent && !c.slot[i].earlyKbps && c.slot[i].kbps == was.slot[i].kbps && c.slot[i].mono == was.slot[i].mono && c.slot[i].source == was.slot[i].source);
+        }
+        const KaalmTxConfig c = config(1, 16);
+        CHECK(rowText(&c) == rowText(nullptr));
+    }
+    Settings set;
+    set.kaalmSlots[0].earlyKbps = kEarlySameKbps;
+    set.kaalmSlots[1].earlyKbps = 16;
+    const Settings back = Settings::parse(set.text());
+    CHECK(back.kaalmSlots[0].earlyKbps == kEarlySameKbps && back.kaalmSlots[1].earlyKbps == 16 && back.kaalmSlots[2].earlyKbps == 0);
+    if (!km::kHasMusic4) return;
+    {   // the same quality, and the lower rates
+        KaalmTxConfig c = config(1, 16);
+        c.slot[0].earlyKbps = kEarlySameKbps;
+        CHECK(rowText(&c) != rowText(nullptr));
+        KaalmEarlyFit f = kaalmFitEarlyCopies(c);
+        CHECK(f.station[0].own == 16 && f.station[0].sent == 16 && c.slot[0].earlyKbps == 16 && f.station[0].refusal.empty());
+        CHECK((f.station[0].rates == std::vector<int>{16, 8, 4}) && (f.all == std::vector<int>{16, 16}));
+        CHECK(kaalmSignal(f.profile, false, 2).slots == 2 && width(f.profile) > width(c.profile));
+        int of[8];
+        std::string err;
+        KaalmTxConfig sent = c;
+        CHECK(kaalmPlaceEarlyCopies(sent, of, err) && sent.profile == f.profile);   // what Start makes of it
+        c.slot[0].earlyKbps = 8;
+        f = kaalmFitEarlyCopies(c);
+        CHECK(f.station[0].sent == 8 && c.slot[0].earlyKbps == 8 && (f.all == std::vector<int>{16, 8}));
+    }
+    {   // the same does not fit beside the others: the next lower one that does
+        KaalmTxConfig c = config(2, 24);
+        c.slot[0].kbps = 32; c.slot[1].kbps = 16;
+        c.slot[0].earlyKbps = kEarlySameKbps;
+        const KaalmEarlyFit f = kaalmFitEarlyCopies(c);
+        CHECK(f.station[0].own == 32 && f.station[0].sent == 16 && c.slot[0].earlyKbps == 16 && (f.all == std::vector<int>{32, 16, 16}));
+    }
+    const auto refused = [&](KaalmTxConfig c, const char* why) {   // left out, and the rest goes out as without it
+        c.slot[0].earlyKbps = kEarlySameKbps;
+        const km::ProfileId was = c.profile;
+        const KaalmEarlyFit f = kaalmFitEarlyCopies(c);
+        CHECK(has(f.station[0].refusal, why) && f.station[0].rates.empty() && !f.station[0].sent && !c.slot[0].earlyKbps && f.profile == was);
+    };
+    refused(config(8, 16), "8 services at most");
+    KaalmTxConfig c = config(1, 16);
+    struct Live : IAudioSource { size_t read(float*, size_t n) override { return n; } int sampleRate() const override { return kFs; } int channels() const override { return 2; } bool isLive() const override { return true; } };
+    c.slot[0].source = std::make_shared<Live>(); refused(c, "live input");
+    c = config(1, 16); c.slot[0].mono = true; refused(c, "mono");
+    c = config(1, 16); c.oldSignal = true; refused(c, "new signal");
+    c = config(1, 16); c.mic = c.slot[0].source; refused(c, "microphone");
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";   // one part by its name; nothing: all
+    if (only.empty() || only == "fits") fits();
+    if (only == "fits") { if (!fails) printf("kaalapp_skip fits: ok\n"); return fails ? 1 : 0; }
     const fs::path dir = fs::temp_directory_path() / ("kaalapp_skip_test_" + std::to_string((long)getpid()));
     fs::create_directories(dir);
     SlotConfig c;
