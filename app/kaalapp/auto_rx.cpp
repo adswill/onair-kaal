@@ -30,6 +30,7 @@ namespace {
 // The thresholds come from the measured profile table (BroadcastProfile::baseThresholdDb / fullThresholdDb).
 std::string qualityText(const KaalmRxView& k) {
     const int base = k.baseNeedDb, full = k.fullNeedDb;
+    if (k.playing == dect2::kaalm::M2Sound::Backup) return "Backup sound";
     if (k.speech && k.audioLayersOk > 0) return "Speech";
     char b[96];
     if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";

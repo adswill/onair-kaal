@@ -171,12 +171,12 @@ std::string kHzText(double hz) {
 }
 
 // The signal that Start sends with these settings
-const dect2::kaalm::BroadcastProfile& signalNow(const KaalmTxSettings& k) { return kaalmSignal((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection); }
+const dect2::kaalm::BroadcastProfile& signalNow(const KaalmTxSettings& k) { return kaalmSignal((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection, k.backupSound); }
 
 // Set KAAL_TX_DEBUG=1 to print what Start really configures.
 void debugPrint(const KaalmTxConfig& c, int stations) {
     if (!getenv("KAAL_TX_DEBUG")) return;
-    const auto& p = kaalmSignal(c.profile, c.oldSignal, c.protection);
+    const auto& p = kaalmSignal(c);
     const auto b = dect2::kaalm::computeBudget(p);
     fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f stations=%d %s signal, protection %d\n", (int)c.profile, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, stations, c.oldSignal ? "old" : "new", (int)p.level);
     for (size_t i = 0; i < b.slots.size(); i++)
@@ -273,6 +273,7 @@ void startMusic(AppState& s, Panel& P) {
     c.profile = (dect2::kaalm::ProfileId)k.profile;
     c.oldSignal = k.oldSignal;
     c.protection = k.protection;
+    c.backupSound = k.backupSound;
     const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -357,7 +358,7 @@ void startMusic(AppState& s, Panel& P) {
     c.meta.country = k.country;
     c.meta.language = k.language;
     c.level = k.level;
-    c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / kaalmSignal(c.profile, c.oldSignal, c.protection).superframeSeconds()));   // short segments: edits are on air in seconds
+    c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / kaalmSignal(c).superframeSeconds()));   // short segments: edits are on air in seconds
     c.sendGuide = k.sendGuide;
     c.imprint = k.imprint;
     c.toWav = k.toWav;
@@ -513,6 +514,7 @@ void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
         } else if (c.key == "profile") { for (const bool strong : {true, false}) for (const KaalmRow& r : kaalmRows(k.stations, strong)) if ((int)r.id == num) k.profile = num; }
         else if (c.key == "strong") kaalmPickLevel(k.profile, k.protection, k.stations, on ? 2 : 4);
         else if (c.key == "protection") kaalmPickLevel(k.profile, k.protection, k.stations, num);
+        else if (c.key == "backupsound") k.backupSound = on;
         else if (c.key == "oldsignal") k.oldSignal = on;
         else if (c.key == "level") k.level = (float)atof(c.value.c_str());
         else if (c.key == "guide") k.sendGuide = on;
@@ -583,13 +585,13 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
     }
     for (const auto& p : P.pics.items) r.pictures.push_back(fileName(p.source));
     const auto id = (dect2::kaalm::ProfileId)k.profile;
-    for (const KaalmRow& row : kaalmRowsFor(k.stations, k.oldSignal, k.protection)) r.rates.push_back({(int)row.id, row.text});
-    for (const KaalmLevelChoice& l : kaalmLevelChoices(id, k.oldSignal)) r.protections.push_back({l.protection, l.text});
+    for (const KaalmRow& row : kaalmRowsFor(k.stations, k.oldSignal, k.protection, 0, k.backupSound)) r.rates.push_back({(int)row.id, row.text});
+    for (const KaalmLevelChoice& l : kaalmLevelChoices(id, k.oldSignal, k.backupSound)) r.protections.push_back({l.protection, l.text});
     char level[16];
     snprintf(level, sizeof level, "%.2f", k.level);
     const LinkConfig& l = s.settings.link;
     auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
-    r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(kaalmStrongSide(k.protection))}, {"protection", std::to_string(kaalmLevelSent(id, k.oldSignal, k.protection))}, {"oldsignal", flag(k.oldSignal)}, {"level", level},
+    r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(kaalmStrongSide(k.protection))}, {"protection", std::to_string(kaalmLevelSent(id, k.oldSignal, k.protection))}, {"oldsignal", flag(k.oldSignal)}, {"backupsound", flag(k.backupSound && kaalmBackupOffered(id, k.oldSignal, k.protection))}, {"level", level},
                 {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"servicebio", k.serviceBio[0]}, {"country", k.country},
                 {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
                 {"linkrate", std::to_string((long)linkRateNow(s, k))}};
@@ -971,7 +973,7 @@ void drawKaalmTx(AppState& s) {
     ImGui::SeparatorText("Quality");
     {
         ImGui::BeginDisabled(run);
-        const std::vector<KaalmLevelChoice> levels = kaalmLevelChoices((dect2::kaalm::ProfileId)k.profile, k.oldSignal);
+        const std::vector<KaalmLevelChoice> levels = kaalmLevelChoices((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.backupSound);
         const int sent = kaalmLevelSent((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection);
         if (levels.size() > 2) {
             std::string now;
@@ -984,7 +986,11 @@ void drawKaalmTx(AppState& s) {
             }
         } else
             for (const KaalmLevelChoice& l : levels) if (ImGui::RadioButton(l.text.c_str(), l.protection == sent)) kaalmPickLevel(k.profile, k.protection, k.stations, l.protection);
-        const std::vector<KaalmRow> rows = kaalmRowsFor(k.stations, k.oldSignal, k.protection, s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz);
+        if (kaalmBackupOffered((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection)) {
+            ImGui::Checkbox("Backup sound", &k.backupSound);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Keeps playing in lower quality when the signal fades. About a quarter wider.");
+        }
+        const std::vector<KaalmRow> rows = kaalmRowsFor(k.stations, k.oldSignal, k.protection, s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz, k.backupSound);
         const float rowH = ImGui::GetTextLineHeightWithSpacing();
         if (ImGui::BeginChild("##rates", ImVec2(0, rowH * 7.f + 12.f), true)) {
             for (const KaalmRow& r : rows) {

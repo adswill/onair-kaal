@@ -68,6 +68,7 @@ std::string KaalmTxSettings::text() const {
     o << "profile=" << profile << "\n"
       << "oldSignal=" << (oldSignal ? 1 : 0) << "\n"
       << "protection=" << protection << "\n"
+      << "backupSound=" << (backupSound ? 1 : 0) << "\n"
       << "stations=" << stations << "\n"
       << "slotB=" << (slotB ? 1 : 0) << "\n"
       << "titlesNow=" << (titlesAsNowPlaying ? 1 : 0) << "\n"
@@ -115,6 +116,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         if (k == "profile") { hasProfile = true; if (num(v, d)) s.profile = (int)std::max(-2e9, std::min(2e9, d)); }
         else if (k == "oldSignal") { hasSignal = true; s.oldSignal = v == "1"; }
         else if (k == "protection") s.protection = std::atoi(v.c_str());
+        else if (k == "backupSound") s.backupSound = v == "1";
         else if (k == "stations") { if (num(v, d)) s.stations = (int)std::max(-2e9, std::min(2e9, d)); }
         else if (k == "slotB") { if (num(v, d)) s.slotB = d != 0; }
         else if (k == "titlesNow") { if (num(v, d)) s.titlesAsNowPlaying = d != 0; }

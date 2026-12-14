@@ -28,6 +28,7 @@ struct KaalmTxSettings {
     bool oldSignal = false; // send the first signal, which KAAL 1.8 and older receive too. A settings file written before this choice existed means it
     int protection = 2;     // how strong the signal must arrive (dect2::kaalm::ProtectionLevel, 1 extra strong .. 5 extra weak). sanitize() keeps it on the same
                             // side as the profile id (1, 2 strong; 3 .. 5 weak); a bit rate without the five levels uses only the side
+    bool backupSound = false;   // the backup sound (KaalmTxConfig::backupSound); kept, but without effect, where it is not offered
     int stations = 2;       // 1 .. 8; follows the variant id (sanitize); for an old narrow id it is the stepper value
     KaalmSlotSettings slot[2];
     bool slotB = false;     // legacy: read only to migrate an old profile number

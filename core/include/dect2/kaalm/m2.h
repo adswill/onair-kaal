@@ -34,6 +34,9 @@ struct M2Profile {
 };
 constexpr int kM2MaxSpread = 16;
 
+// C/N in the signal's own width from which each sound plays (docs/KAALM-M2.md)
+constexpr double kM2FullNeedDb = 15.5, kM2BackupNeedDb = 7.0;
+
 OfdmConfig m2OfdmConfig(const M2Profile& p);
 // The signal as a row of the profile table: what profileWithLevel(16 kbit/s, ProtectionLevel::StrongBackup) gives.
 BroadcastProfile m2BroadcastProfile(const M2Profile& p = {});
