@@ -45,7 +45,8 @@ int main() {
     app.expandAll = true;
     kaalapp::loadSettings(app);
     int conflicts = 0, frames = 0;
-    for (int tab = 0; tab < 4; tab++) {
+    for (int round = 0; round < 2; round++) for (int tab = 0; tab < 4; tab++) {
+        if (round) app.settings.kaalmSlots[0].earlyKbps = kaalapp::kEarlySameKbps;   // again with "Let listeners skip songs" on
         for (int f = 0; f < 4; f++) {
             if (f == 0) app.startTab = tab;
             io.DeltaTime = 1.f / 60.f;
@@ -58,7 +59,7 @@ int main() {
                 if (p.val_i >= g.FrameCount - 1 && p.val_i > 0) { printf("tab %d frame %d: ID %08x used twice\n", tab, f, (unsigned)p.key); conflicts++; }
         }
     }
-    CHECK(frames == 16, "drew %d frames", frames);
+    CHECK(frames == 32, "drew %d frames", frames);
     CHECK(conflicts == 0, "%d ID conflicts", conflicts);
     CHECK(errorCount == 0, "%d ImGui errors", errorCount);
     ImGui::DestroyContext();

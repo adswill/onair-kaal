@@ -36,6 +36,7 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -51,7 +52,16 @@ int linkTestState();   // ui.cpp: 1 the SimTX link tab found SimTX, 2 it did not
 
 namespace {
 
+// What Start would send with "Let listeners skip songs" as it is set, and the choices of the Signal tab with it. While on air: what is being sent.
+struct SendPlan {
+    std::string key;                        // the settings it was made from
+    KaalmEarlyFit fit;
+    std::vector<KaalmRow> rows, anyLinkRows;   // the second without the link rate, for the remote control
+    std::vector<KaalmLevelChoice> levels;
+};
+
 struct Panel {
+    SendPlan plan;   // ask planNow() for it
     std::string fileChecked, fileError;   // the file last read from disk, and what was wrong with it
     KaalmTxSettings set;
     KaalmTxController ctl;
@@ -173,18 +183,101 @@ std::string kHzText(double hz) {
 // The signal that Start sends with these settings
 const dect2::kaalm::BroadcastProfile& signalNow(const KaalmTxSettings& k) { return kaalmSignal((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection, k.backupSound); }
 
+// The service's own bit rate, the signal's when it has none
+int serviceKbps(const KaalmTxSettings& k, const SlotConfig& sc) { const auto& p = signalNow(k); return sc.kbps && dect2::kaalm::canShareRates(p) ? sc.kbps : p.netKbps; }
+bool playsSongs(const Panel& P, const SlotConfig& sc, int i) { return !sc.data && !sc.web && P.src[i] != 1; }
+// Mono is no choice under 16 kbit/s (the page hides it): a tick left from a higher rate does not keep an early copy away
+bool monoForSkip(const KaalmTxSettings& k, const SlotConfig& sc) { return sc.mono && serviceKbps(k, sc) >= 16; }
+
+// Made again only when a setting it depends on changed, and not while on air
+const SendPlan& planNow(const AppState& s, Panel& P) {
+    SendPlan& plan = P.plan;
+    if (P.ctl.running() && !P.restart && !plan.key.empty()) return plan;
+    const KaalmTxSettings& k = P.set;
+    const double link = s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz;
+    std::ostringstream o;
+    o << k.kind << ' ' << k.stations << ' ' << k.profile << ' ' << k.oldSignal << ' ' << k.protection << ' ' << k.backupSound << ' ' << (P.mic != nullptr) << ' ' << std::lround(link);
+    for (int i = 0; i < k.stations && i < kKaalmStationSlots; i++) {
+        const SlotConfig& sc = s.settings.kaalmSlots[i];
+        o << ' ' << playsSongs(P, sc, i) << ' ' << sc.mono << ' ' << sc.kbps << ' ' << sc.earlyKbps;
+    }
+    if (o.str() == plan.key) return plan;
+    plan.key = o.str();
+    static const std::shared_ptr<IAudioSource> songs = std::make_shared<PlaylistSource>(SlotConfig());   // stands for any song list
+    KaalmTxConfig c;
+    c.kind = (TxKind)k.kind;
+    c.profile = (dect2::kaalm::ProfileId)k.profile;
+    c.oldSignal = k.oldSignal;
+    c.protection = k.protection;
+    c.mic = P.mic;
+    c.slotB = k.stations > 1;
+    bool asked = false;
+    for (int i = 0; i < k.stations && i < kKaalmStationSlots; i++) {
+        const SlotConfig& sc = s.settings.kaalmSlots[i];
+        c.slot[i].kbps = sc.kbps;
+        c.slot[i].mono = monoForSkip(k, sc);
+        if (!playsSongs(P, sc, i)) continue;
+        c.slot[i].source = songs;
+        c.slot[i].earlyKbps = sc.earlyKbps;
+        asked = asked || sc.earlyKbps;
+    }
+    c.backupSound = k.backupSound;
+    const KaalmTxConfig* early = asked ? &c : nullptr;
+    plan.anyLinkRows = kaalmRowsFor(k.stations, k.oldSignal, k.protection, 0, k.backupSound, early);
+    plan.rows = link > 0 ? kaalmRowsFor(k.stations, k.oldSignal, k.protection, link, k.backupSound, early) : plan.anyLinkRows;
+    plan.levels = kaalmLevelChoices(c.profile, k.oldSignal, k.backupSound, early);
+    KaalmTxConfig fitted = c;
+    plan.fit = kaalmFitEarlyCopies(fitted);
+    return plan;
+}
+
+// The signal that goes out, with room for the early copies
+const dect2::kaalm::BroadcastProfile& signalSent(const AppState& s, Panel& P) { return kaalmSignal(planNow(s, P).fit.profile, P.set.oldSignal, P.set.protection, P.set.backupSound); }
+
+// "Skip for service A: not in mono." -> "Not in mono."
+std::string skipReason(const std::string& refusal) {
+    const size_t at = refusal.find(": ");
+    std::string t = at == std::string::npos ? refusal : refusal.substr(at + 2);
+    if (!t.empty()) t[0] = (char)toupper((unsigned char)t[0]);
+    return t.empty() ? "Only a KAAL-M signal can carry it." : t;
+}
+
+// "Let listeners skip songs" of service i, below its songs
+void drawSkipOption(const AppState& s, Panel& P, SlotConfig& sc, int i, bool run) {
+    const KaalmEarlyFit::Station& f = planNow(s, P).fit.station[i];
+    const bool refused = f.rates.empty();
+    bool on = sc.earlyKbps != 0;
+    ImGui::BeginDisabled(run || refused);
+    if (ImGui::Checkbox("Let listeners skip songs##early", &on)) sc.earlyKbps = on ? kEarlySameKbps : 0;
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", refused ? skipReason(f.refusal).c_str() : "Sends the next songs early as a second copy. The signal gets wider.");
+    if (!on || refused) return;
+    const auto text = [&](int kbps) { return kbps == f.own ? std::string("Same quality") : std::to_string(kbps) + " kbit/s"; };
+    const float w = 150, gap = 24;   // beside the tick box where there is room
+    ImGui::SameLine(0, gap);
+    if (ImGui::GetContentRegionAvail().x < w + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Early copy").x) ImGui::NewLine();
+    ImGui::BeginDisabled(run);
+    ImGui::SetNextItemWidth(w);
+    if (ImGui::BeginCombo("Early copy##earlykbps", text(f.sent ? f.sent : f.rates.front()).c_str())) {
+        for (const int r : f.rates) if (ImGui::Selectable(text(r).c_str(), r == f.sent)) sc.earlyKbps = r == f.own ? kEarlySameKbps : r;
+        ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+}
+
 // Set KAAL_TX_DEBUG=1 to print what Start really configures.
-void debugPrint(const KaalmTxConfig& c, int stations) {
+void debugPrint(const KaalmTxConfig& c, const dect2::kaalm::BroadcastProfile& p, int stations) {   // p: with room for the early copies
     if (!getenv("KAAL_TX_DEBUG")) return;
-    const auto& p = kaalmSignal(c);
     const auto b = dect2::kaalm::computeBudget(p);
-    fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f stations=%d %s signal, protection %d\n", (int)c.profile, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, stations, c.oldSignal ? "old" : "new", (int)p.level);
+    fprintf(stderr, "[kaal-tx] profile id=%d (%s) slots=%d layers=%d bandwidth=%.0f Hz level=%.2f stations=%d %s signal, protection %d\n", (int)p.id, p.name, p.slots, p.audioLayers, p.channelHz(), c.level, stations, c.oldSignal ? "old" : "new", (int)p.level);
     for (size_t i = 0; i < b.slots.size(); i++)
         fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
 
 // The link rate this page sends at: the usual rate that carries the chosen signal when 'Match to signal' is on, else the rate of the SimTX link tab.
-double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
+double linkRateNow(const AppState& s, Panel& P) {
+    const KaalmTxSettings& k = P.set;
     const LinkConfig& l = s.settings.link;
     // KAAL-AM and USB are centred on the carrier, not on the band: the link has to hold twice the farther edge
     const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmDigitalLowEdgeHz, kKaalAmHighEdgeHz)
@@ -192,7 +285,7 @@ double linkRateNow(const AppState& s, const KaalmTxSettings& k) {
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaalHf ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
-                   : signalNow(k).widthHz();
+                   : signalSent(s, P).widthHz();
     return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, w);
 }
 
@@ -289,7 +382,6 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
         c.slot[i].kbps = sc.kbps;
-        c.slot[i].earlyKbps = sc.earlyKbps;
         P.dataIn[i].reset();
         P.web[i].reset();
         if (sc.web && !sc.data) {
@@ -329,6 +421,7 @@ void startMusic(AppState& s, Panel& P) {
         pl->pull(nullptr, 0);   // opens the first track now: the name and the now-playing text start right
         P.pl[i] = pl;
         c.slot[i].source = pl;
+        if (c.kind == TxKind::KaalM && sc.earlyKbps) { c.slot[i].earlyKbps = sc.earlyKbps; c.slot[i].mono = monoForSkip(k, sc); }
         c.slot[i].songFn = [pl, api] { return api->active() ? std::string() : pl->status().cur.path; };
         c.slot[i].songNumberFn = [pl] { return (int)pl->songNumber(); };
         c.slot[i].guideFn = [pl, api] { return api->active() ? api->schedule() : pl->guideSchedule(8); };
@@ -351,6 +444,9 @@ void startMusic(AppState& s, Panel& P) {
     }
     if (hfKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; }
     c.slotB = stations > 1;
+    c.mic = P.mic;
+    kaalmFitEarlyCopies(c);   // as planNow() shows it: an early copy that does not fit is left out; Start makes room for the others
+    for (int i = 0; i < stations; i++) if (!c.slot[i].earlyKbps) c.slot[i].mono = s.settings.kaalmSlots[i].mono;
     c.meta.stationName = c.slot[0].name;   // the station name stays the chosen one; only the service table name follows the song
     c.meta.callsign = c.slot[0].callsign;
     c.meta.broadcastName = k.stationName;
@@ -359,7 +455,7 @@ void startMusic(AppState& s, Panel& P) {
     c.meta.country = k.country;
     c.meta.language = k.language;
     c.level = k.level;
-    c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / kaalmSignal(c).superframeSeconds()));   // short segments: edits are on air in seconds
+    c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / signalSent(s, P).superframeSeconds()));   // short segments: edits are on air in seconds
     c.sendGuide = k.sendGuide;
     c.imprint = k.imprint;
     c.toWav = k.toWav;
@@ -367,14 +463,13 @@ void startMusic(AppState& s, Panel& P) {
     c.seconds = k.toWav ? k.wavSeconds : 0;
     c.net = s.settings.link.net();
     c.reconnect = k.reconnect;
-    c.sampleRateHz = linkRateNow(s, k);
-    debugPrint(c, stations);
+    c.sampleRateHz = linkRateNow(s, P);
+    debugPrint(c, signalSent(s, P), stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // before the first segment is made
     P.ctl.setStationInfo(k.card().text());
     P.fileChecked.clear();
     updateSendFile(P);
     P.ctl.setBroadcastSound(k.broadcastSound);
-    c.mic = P.mic;
     P.ctl.setAmLoudness(P.set.amLoudness);
     P.ctl.setHfText(k.hfText);
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
@@ -586,8 +681,8 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
     }
     for (const auto& p : P.pics.items) r.pictures.push_back(fileName(p.source));
     const auto id = (dect2::kaalm::ProfileId)k.profile;
-    for (const KaalmRow& row : kaalmRowsFor(k.stations, k.oldSignal, k.protection, 0, k.backupSound)) r.rates.push_back({(int)row.id, row.text});
-    for (const KaalmLevelChoice& l : kaalmLevelChoices(id, k.oldSignal, k.backupSound)) r.protections.push_back({l.protection, l.text});
+    for (const KaalmRow& row : planNow(s, P).anyLinkRows) r.rates.push_back({(int)row.id, row.text});
+    for (const KaalmLevelChoice& l : planNow(s, P).levels) r.protections.push_back({l.protection, l.text});
     char level[16];
     snprintf(level, sizeof level, "%.2f", k.level);
     const LinkConfig& l = s.settings.link;
@@ -595,7 +690,7 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
     r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(kaalmStrongSide(k.protection))}, {"protection", std::to_string(kaalmLevelSent(id, k.oldSignal, k.protection))}, {"oldsignal", flag(k.oldSignal)}, {"backupsound", flag(k.backupSound && kaalmBackupOffered(id, k.oldSignal, k.protection))}, {"level", level},
                 {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"servicebio", k.serviceBio[0]}, {"country", k.country},
                 {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
-                {"linkrate", std::to_string((long)linkRateNow(s, k))}};
+                {"linkrate", std::to_string((long)linkRateNow(s, P))}};
     for (int i = 1; i < 8; i++) {   // services 2 to 8: nowplaying2.., nowplayingfile2.. (set them with /api/set?service=N&nowplaying=...)
         r.values.push_back({"nowplaying" + std::to_string(i + 1), k.npText(i)});
         r.values.push_back({"nowplayingfile" + std::to_string(i + 1), k.npFile(i)});
@@ -788,9 +883,14 @@ void drawKaalmTx(AppState& s) {
                         rates.push_back(r);
                         used += r;
                     }
-                    const int room = pr.netKbps * pr.slots;
+                    int room = pr.netKbps * pr.slots;
                     ImGui::SameLine();
-                    if (dect2::kaalm::ratesFit(pr, rates)) ImGui::TextDisabled("All services: %d of %d kbit/s used", used, room);
+                    if (dect2::kaalm::ratesFit(pr, rates)) {
+                        const SendPlan& plan = planNow(s, P);
+                        const auto& out = signalSent(s, P);
+                        if (out.slots > pr.slots) { used = std::accumulate(plan.fit.all.begin(), plan.fit.all.end(), 0); room = out.netKbps * out.slots; }   // with the early copies
+                        ImGui::TextDisabled("All services: %d of %d kbit/s used", used, room);
+                    }
                     else {
                         ImGui::TextColored(kWarn, "%d kbit/s do not fit in %d. Lower a service, or all go out at %d.", used, room, pr.netKbps);
                         // the narrowest signal for this many services that holds the chosen rates
@@ -810,9 +910,12 @@ void drawKaalmTx(AppState& s) {
                         }
                     }
                 }
-                const int kbpsNow = own && dect2::kaalm::canShareRates(pr) ? own : pr.netKbps;
+                const int kbpsNow = serviceKbps(k, s.settings.kaalmSlots[i]);
                 if (kbpsNow >= 16) {
+                    ImGui::BeginDisabled(planNow(s, P).fit.station[i].sent > 0);
                     ImGui::Checkbox("Mono (clearer sound at low bitrates)", &s.settings.kaalmSlots[i].mono);
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && planNow(s, P).fit.station[i].sent > 0) ImGui::SetTooltip("Not while listeners can skip songs.");
                 } else ImGui::TextDisabled("Mono (this bitrate is always mono)");
             }
             ImGui::PushID(i);
@@ -863,6 +966,7 @@ void drawKaalmTx(AppState& s) {
             } else {
                 const PlaylistStatus st = liveStatus(i);
                 drawSongs(s.settings.kaalmSlots[i], 2 + i, live(i) ? &st : nullptr, false, k.stations > 1 ? 5.f : 10.f);
+                drawSkipOption(s, P, s.settings.kaalmSlots[i], i, run);
             }
             ImGui::PopID();
             ImGui::PopID();
@@ -974,7 +1078,7 @@ void drawKaalmTx(AppState& s) {
     ImGui::SeparatorText("Quality");
     {
         ImGui::BeginDisabled(run);
-        const std::vector<KaalmLevelChoice> levels = kaalmLevelChoices((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.backupSound);
+        const std::vector<KaalmLevelChoice> levels = planNow(s, P).levels;
         const int sent = kaalmLevelSent((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection);
         if (levels.size() > 2) {
             std::string now;
@@ -988,10 +1092,13 @@ void drawKaalmTx(AppState& s) {
         } else
             for (const KaalmLevelChoice& l : levels) if (ImGui::RadioButton(l.text.c_str(), l.protection == sent)) kaalmPickLevel(k.profile, k.protection, k.stations, l.protection);
         if (kaalmBackupOffered((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection)) {
+            const bool skips = planNow(s, P).fit.profile != (dect2::kaalm::ProfileId)k.profile;   // the early copy makes it a signal of two services
+            ImGui::BeginDisabled(skips);
             ImGui::Checkbox("Backup sound", &k.backupSound);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Keeps playing in lower quality when the signal fades. About a quarter wider.");
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", skips ? "Not together with \"Let listeners skip songs\"." : "Keeps playing in lower quality when the signal fades. About 30 % wider.");
         }
-        const std::vector<KaalmRow> rows = kaalmRowsFor(k.stations, k.oldSignal, k.protection, s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz, k.backupSound);
+        const std::vector<KaalmRow> rows = planNow(s, P).rows;
         const float rowH = ImGui::GetTextLineHeightWithSpacing();
         if (ImGui::BeginChild("##rates", ImVec2(0, rowH * 7.f + 12.f), true)) {
             for (const KaalmRow& r : rows) {
@@ -1009,8 +1116,8 @@ void drawKaalmTx(AppState& s) {
     }   // KAAL-M only
     // B. Occupied width, Start / Stop and the status
     if (!analogKind && kaalmIsVariant(k.profile)) {
-        const auto& cur = signalNow(k);
-        const double rateNow = linkRateNow(s, k);
+        const auto& cur = signalSent(s, P);
+        const double rateNow = linkRateNow(s, P);
         if (s.settings.link.matchSignal) ImGui::Text("Occupies %s kHz - link rate follows the signal: %.0f Hz (set SimTX's Bandwidth to this)", kHzText(cur.widthHz()).c_str(), rateNow);
         else ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(kaalmLinkCarriesHz(rateNow)).c_str());
         const std::string msg = kaalmOutputMessage(cur, k.toWav, rateNow);   // the one warning of the page; Start is never refused

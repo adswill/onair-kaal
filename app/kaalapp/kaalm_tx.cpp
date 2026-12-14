@@ -157,15 +157,21 @@ std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double lin
 
 std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) { return kaalmRowsFor(stations, true, strong ? 2 : 4, linkRateHz); }
 
-std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz, bool backup) {
+std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz, bool backup, const KaalmTxConfig* early) {
     using namespace dect2::kaalm;
     const bool strong = kaalmStrongSide(protection);
     std::vector<KaalmRow> rows;
     for (ProfileId id : profileList(stations)) {
         if ((profileById(id).variant == SignalVariant::Strong) != strong) continue;
-        const BroadcastProfile& p = kaalmSignal(id, oldSignal, protection, backup);
+        ProfileId sent = id;
+        if (early) {
+            KaalmTxConfig c = *early;
+            c.profile = id; c.oldSignal = oldSignal; c.protection = protection;
+            sent = kaalmFitEarlyCopies(c).profile;
+        }
+        const BroadcastProfile& p = kaalmSignal(sent, oldSignal, protection, backup);
         KaalmRow r;
-        r.id = id; r.kbps = p.netKbps; r.stations = p.slots; r.strong = strong;
+        r.id = id; r.kbps = p.netKbps; r.stations = stations; r.strong = strong;
         r.ok = true;
         r.widthHz = p.widthHz();
         r.needDb = p.level != ProtectionLevel::Standard ? (int)std::ceil(kaalmNeedDb(p)) : p.baseThresholdDb;
@@ -213,12 +219,12 @@ const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, 
     return made.emplace(key, profileWithLevel(id, level)).first->second;   // Standard: the new signal's own strong or weak row
 }
 
-std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal, bool backup) {
+std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal, bool backup, const KaalmTxConfig* early) {
     std::vector<KaalmLevelChoice> out;
     static const char* const kName[6] = {"", "Extra strong", "Strong", "Medium", "Weak", "Extra weak"};
     const dect2::kaalm::BroadcastProfile& own = dect2::kaalm::profileById(id);
     const auto add = [&](int n) {   // the same numbers as the bit rate's row in the list below the menu
-        for (const KaalmRow& r : kaalmRowsFor(own.slots, oldSignal, n, 0, backup)) {
+        for (const KaalmRow& r : kaalmRowsFor(own.slots, oldSignal, n, 0, backup, early)) {
             if (r.kbps != own.netKbps) continue;
             char b[120];
             if (r.needDb > 0) snprintf(b, sizeof b, "%s: %.1f kHz, %d dB SNR", kName[n], r.widthHz / 1000, r.needDb);
@@ -605,10 +611,12 @@ std::string kaalmEarlyCopyRefusal(const KaalmTxConfig& c, int i) {
     return std::string();
 }
 
-bool kaalmPlaceEarlyCopies(KaalmTxConfig& c, int (&of)[8], std::string& err) {
+namespace {
+// kaalmPlaceEarlyCopies without the sources: the services, their rates and the profile. `total`: the services with the early copies.
+bool placeEarlyRates(KaalmTxConfig& c, int (&of)[8], int& total, std::string& err) {
     std::fill(std::begin(of), std::end(of), -1);
     const int stations = std::min(8, kaalmSignal(c.profile, c.oldSignal, c.protection).slots);
-    int total = stations;
+    total = stations;
     for (int i = 0; i < stations; i++) {
         if (c.slot[i].earlyKbps <= 0 || (i > 0 && !c.slotB)) continue;
         err = kaalmEarlyCopyRefusal(c, i);
@@ -636,7 +644,16 @@ bool kaalmPlaceEarlyCopies(KaalmTxConfig& c, int (&of)[8], std::string& err) {
     }
     for (int i = 0; i < total; i++)
         if ((of[i] >= 0 || c.slot[i].earlyKbps > 0) && !newSoundKbps(p, rates[(size_t)i])) { err = "Skip: this signal cannot carry the new KAVA sound."; return false; }
-    for (int i = stations; i < total; i++) {
+    c.profile = wider;
+    return true;
+}
+}  // namespace
+
+bool kaalmPlaceEarlyCopies(KaalmTxConfig& c, int (&of)[8], std::string& err) {
+    int total = 0;
+    if (!placeEarlyRates(c, of, total, err)) return false;
+    for (int i = 0; i < total; i++) {
+        if (of[i] < 0) continue;
         const auto main = std::dynamic_pointer_cast<PlaylistSource>(c.slot[of[i]].source);
         const auto early = std::make_shared<PlaylistSource>(main->config());
         early->runAheadOf(main.get());
@@ -644,8 +661,68 @@ bool kaalmPlaceEarlyCopies(KaalmTxConfig& c, int (&of)[8], std::string& err) {
         c.slot[i].songFn = [early] { return early->status().cur.path; };
         c.slot[i].songNumberFn = [early] { return (int)early->songNumber(); };
     }
-    c.profile = wider;
     return true;
+}
+
+KaalmEarlyFit kaalmFitEarlyCopies(KaalmTxConfig& c) {
+    KaalmEarlyFit f;
+    f.profile = c.profile;
+    const auto& p = kaalmSignal(c.profile, c.oldSignal, c.protection);
+    const int stations = std::min(8, p.slots);
+    KaalmTxConfig t;   // what decides, without the texts and the early copies
+    t.kind = c.kind; t.profile = c.profile; t.oldSignal = c.oldSignal; t.protection = c.protection; t.mic = c.mic; t.slotB = c.slotB;
+    std::vector<int> rates;
+    bool own = false;
+    for (int i = 0; i < stations; i++) {
+        t.slot[i].source = c.slot[i].source; t.slot[i].data = c.slot[i].data; t.slot[i].mono = c.slot[i].mono; t.slot[i].kbps = c.slot[i].kbps;
+        rates.push_back(c.slot[i].kbps ? c.slot[i].kbps : p.netKbps);
+        own = own || rates.back() != p.netKbps;
+    }
+    if (own && !dect2::kaalm::ratesFit(p, rates))   // without the early copies these all go out at the profile's rate: with them too
+        for (int i = 0; i < stations; i++) { t.slot[i].kbps = 0; rates[(size_t)i] = p.netKbps; }
+    const auto options = [&](int i) {   // beside the early copies `t` has for the others
+        KaalmEarlyFit::Station& s = f.station[i];
+        const int had = t.slot[i].earlyKbps;
+        s.own = rates[(size_t)i];
+        s.rates.clear();
+        t.slot[i].earlyKbps = s.own;
+        s.refusal = kaalmEarlyCopyRefusal(t, i);
+        if (s.refusal.empty())
+            for (const int r : {s.own, 16, 8, 4}) {
+                if (r > s.own || (!s.rates.empty() && r >= s.rates.back())) continue;
+                KaalmTxConfig one = t;
+                one.slot[i].earlyKbps = r;
+                int of[8], total = 0;
+                std::string err;
+                if (placeEarlyRates(one, of, total, err)) s.rates.push_back(r);
+                else if (s.refusal.empty()) s.refusal = err;
+            }
+        if (!s.rates.empty()) s.refusal.clear();
+        t.slot[i].earlyKbps = had;
+    };
+    bool any = false;
+    for (int i = 0; i < stations && (i == 0 || c.slotB); i++) {
+        const int asked = c.slot[i].earlyKbps;
+        if (!asked) continue;
+        options(i);
+        KaalmEarlyFit::Station& s = f.station[i];
+        for (const int r : s.rates) if (!s.sent && (asked < 0 || r <= asked || r == s.rates.back())) s.sent = r;
+        t.slot[i].earlyKbps = s.sent;
+        any = any || s.sent;
+    }
+    for (int i = 0; i < stations && (i == 0 || c.slotB); i++) options(i);
+    for (int i = 0; i < 8; i++) {
+        if (c.slot[i].earlyKbps) c.slot[i].earlyKbps = i < stations ? f.station[i].sent : 0;
+        if (any && i < stations) c.slot[i].kbps = t.slot[i].kbps;
+    }
+    f.all = rates;
+    if (any) {
+        int of[8], total = 0;
+        std::string err;
+        if (placeEarlyRates(t, of, total, err)) f.profile = t.profile;
+        for (int i = stations; i < total; i++) f.all.push_back(t.slot[i].kbps);
+    }
+    return f;
 }
 
 bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
