@@ -10,8 +10,6 @@
 namespace dect2::kaalm {
 
 namespace {
-constexpr uint32_t kM2Seed = 0x4b414d32u;   // "KAM2": pilots and outer preamble carriers. Part of the signal format.
-
 // The strong family's 16 kbit/s row with the carriers of M2 and the code of one part.
 BroadcastProfile part(const M2Profile& m, const LevelSpec& code) {
     BroadcastProfile p = profileWithFamily(widthProfileId(1, 3, SignalVariant::Strong), CodeFamily::Strong);
@@ -24,7 +22,27 @@ BroadcastProfile part(const M2Profile& m, const LevelSpec& code) {
     p.preambleWord = m.preambleWord;
     return p;
 }
+// A frame's soft bits with those that are no numbers as 0. Empty when there are none: digital silence (0 / 0) is a missing frame, as to the code nothing but
+// zeros is a valid codeword.
+std::vector<float> usable(const std::vector<float>& llr, size_t bits) {
+    if (!llr.empty() && llr.size() != bits) throw std::invalid_argument("kaalm: soft bits of another signal");
+    std::vector<float> v = llr;
+    bool any = false;
+    for (float& x : v) {
+        if (!std::isfinite(x)) x = 0.f;
+        any = any || x != 0.f;
+    }
+    if (!any) v.clear();
+    return v;
+}
 }  // namespace
+
+BroadcastProfile m2BroadcastProfile(const M2Profile& m) {
+    BroadcastProfile p = part(m, m.full);
+    p.level = ProtectionLevel::StrongBackup;
+    p.baseThresholdDb = p.fullThresholdDb = p.fadingDb = 0;   // those of another row
+    return p;
+}
 
 OfdmConfig m2OfdmConfig(const M2Profile& m) {
     OfdmConfig c = ofdmConfigFor(part(m, m.full));
@@ -70,20 +88,26 @@ std::vector<uint8_t> M2Sender::next(const std::vector<uint8_t>& full, const std:
     return out;
 }
 
-M2Piece M2Decoder::push(const std::vector<float>& frameLlr) {
-    const size_t S = (size_t)f_.profile().spread, bits = f_.layout().bitsPerFrame();
-    if (!frameLlr.empty() && frameLlr.size() != bits) throw std::invalid_argument("kaalm: soft bits of another signal");
-    heard_.push_front(frameLlr);
-    if (heard_.size() > S) heard_.pop_back();
-    // Digital silence has no soft bits (0 / 0). A frame without any is a missing one: to the code, nothing but zeros is a valid codeword.
-    bool any = false;
-    for (float& v : heard_.front()) {
-        if (!std::isfinite(v)) v = 0.f;
-        any = any || v != 0.f;
-    }
-    if (!any) heard_.front().clear();
+void M2Sender::setState(const State& s) {
+    if (!s.empty() && (s.size() != (size_t)f_.profile().spread || s.front().size() != f_.layout().bitsPerFrame())) throw std::invalid_argument("kaalm: pieces of another signal");
+    pieces_ = s;
+}
 
+M2Piece M2Decoder::backupOf(const std::vector<float>& frameLlr) const {
     M2Piece r;
+    const std::vector<float> llr = usable(frameLlr, f_.layout().bitsPerFrame());
+    if (llr.empty()) return r;
+    auto d = f_.backup().decodeLevel(0, f_.backup().levelLlrFromFrame(0, llr));
+    r.backupOk = d.allOk();
+    r.backup = std::move(d.infoBytes);
+    return r;
+}
+
+M2Piece M2Decoder::push(const std::vector<float>& frameLlr, const M2Piece* backup) {
+    const size_t S = (size_t)f_.profile().spread, bits = f_.layout().bitsPerFrame();
+    M2Piece r = backup ? *backup : backupOf(frameLlr);
+    heard_.push_front(usable(frameLlr, bits));
+    if (heard_.size() > S) heard_.pop_back();
     r.index = frames_++ - (int64_t)(S - 1);
     for (const auto& h : heard_) r.framesHeard += !h.empty();
     const int kb = f_.full().levels()[0].kb;
@@ -96,11 +120,6 @@ M2Piece M2Decoder::push(const std::vector<float>& frameLlr) {
         auto d = f_.full().decodeLevel(0, f_.full().levelLlrFromFrame(0, llr));
         r.fullOk = d.allOk();
         r.full = std::move(d.infoBytes);
-    }
-    if (any) {
-        auto d = f_.backup().decodeLevel(0, f_.backup().levelLlrFromFrame(0, heard_.front()));
-        r.backupOk = d.allOk();
-        r.backup = std::move(d.infoBytes);
     }
     return r;
 }

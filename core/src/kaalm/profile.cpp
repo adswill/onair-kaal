@@ -4,6 +4,7 @@
 #include <cmath>
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
+#include "dect2/kaalm/m2.h"
 #include "dect2/kaalm/profile.h"
 #include <algorithm>
 #include <cstdint>
@@ -435,8 +436,14 @@ std::vector<LevelInfo> protectionLevels(ProfileId id) {
     return out;
 }
 
+bool hasBackupLevel(ProfileId id) {
+    const RateLevels* rl = levelsOf(profileById(id));
+    return rl && rl->kbps == 16;
+}
+
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
     if (level == ProtectionLevel::Standard) return profileWithFamily(id, CodeFamily::Strong);
+    if (level == ProtectionLevel::StrongBackup && hasBackupLevel(id)) return m2BroadcastProfile();
     if (const RateLevels* rl = levelsOf(profileById(id)))
         for (const LevelRow& r : rl->rows) {
             if (r.level != level) continue;
@@ -478,6 +485,10 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
         if (p.netKbps != 16) {   // each bitrate has sequences of its own, so that a receiver of another one does not take its preamble for a newer format
             c.seed += (uint32_t)p.netKbps << 8;
             c.coreSeed += (uint32_t)p.netKbps << 8;
+        }
+        if (p.level == ProtectionLevel::StrongBackup) {
+            c.seed = kM2Seed;
+            c.robustCells = M2Profile{}.backupCells;
         }
     }
     const double df = c.fs / c.fftSize;

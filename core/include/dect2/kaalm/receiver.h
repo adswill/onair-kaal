@@ -14,10 +14,13 @@
 // Audio packets whose bytes fall inside a failed level are dropped, the layered decoder plays whatever layers arrived and conceals a
 // group without layer 0. A lost superframe (fade, dropout) is concealed group by group, so the audio stays continuous.
 // A service with KAVA music version 4 (music4.h) is heard 1.36 s after it came; now playing, guide() and pictures() wait for the sound.
+// KAAL-M2 (m2.h, ProtectionLevel::StrongBackup): a piece of the sound comes full, as a backup (setBackupCodec) or not at all, and the sound changes between
+// the two without a jump. Level 0 of the slot status is then the backup, level 1 the full part.
 // The other slots' base level is decoded as well (cheap) so that the service table can list every slot name.
 #pragma once
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/guide.h"
+#include "dect2/kaalm/m2.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/kava_codec.h"
 #include "dect2/kaalm/ofdm_stream.h"
@@ -45,6 +48,9 @@ struct KaalmSlotStatus {
     bool data = false;                      // a data service (data_stream.h): its bytes come from takeData(), it has no audio
     uint64_t dataBytes = 0;                 // received in whole messages so far
     int senderMajor = 0, senderMinor = 0;   // version of the app that sent it (control block, from 1.9); 0.0 = older or not known yet
+    bool hasBackup = false;                 // a KAAL-M2 signal: the next four are its own
+    M2Sound playing = M2Sound::None;        // what the newest sound came from (Lost: the gap is covered)
+    uint64_t piecesFull = 0, piecesBackup = 0, piecesLost = 0;   // of 1.36 s of sound each, counted when they come, one piece before they are heard
     bool unsupported = false;               // the control block reads but its audio uses something this build cannot play (a newer sender)
 };
 
@@ -87,6 +93,8 @@ public:
     int selectedSlot() const;
     // Aided channel re-estimation passes between levels (default 1; 0 = off). For measurements.
     void setAidedPasses(int n);
+    // The decoder for the backup audio of KAAL-M2. Without one only its full sound is played. Takes effect with the next start of the sound; reset() keeps it.
+    void setBackupCodec(const M2BackupCodec& c);
 
     void feed(const float* passband, size_t n);
     // Complex baseband at the receiver's sample rate as produced by Generator::renderBaseband (the channel centre at 0 Hz).

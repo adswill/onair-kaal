@@ -12,6 +12,7 @@
 #include "dect2/kaalm/data_stream.h"
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/guide.h"
+#include "dect2/kaalm/m2.h"
 #include "dect2/kaalm/multilevel.h"
 #include <functional>
 #include <map>
@@ -28,6 +29,7 @@ struct SlotInput {
     std::string callsign;       // (12)
     int kbps = 0;               // audio rate of this service; 0 = the channel's. Others share the channel (framing.h, ratesFit)
     std::vector<uint8_t> music4;        // ready packets of KAVA music version 4 (music4.h), one after the other, one for every 1.36 s: sent as they are; pcm only sets the length. Only where music4PacketsPerSuperframe() is not 0, and exactly enough for the whole render
+    std::vector<uint8_t> backup;        // ProtectionLevel::StrongBackup only: ready packets of the backup audio (kM2BackupAudioBytes each, M2BackupCodec), one for every one in music4, or none at all: then the backup only says the names
     std::shared_ptr<DataPacker> data;   // set: a data service (data_stream.h) of that rate; pcm only sets the length
 };
 
@@ -49,6 +51,8 @@ public:
     // family: the code family to send (profile.h). Receivers older than the strong family do not lock on it. Throws std::invalid_argument when the profile has no such code.
     void setProfile(ProfileId id, CodeFamily family = CodeFamily::First);
     // The strong family at a protection level (profileWithLevel).
+    // StrongBackup (KAAL-M2) sends ready packets only (SlotInput::music4 and backup). Every superframe holds parts of the last M2Profile::spread pieces: pass
+    // m2State() on to the next generator, and end with flush().
     void setProfile(ProfileId id, ProtectionLevel level);
     const BroadcastProfile& profile() const { return p_; }
     // Slot i of the profile (throws std::out_of_range otherwise).
@@ -86,10 +90,17 @@ public:
     std::vector<float> render();
     // Complex baseband at 48 kHz: the passband signal's analytic form shifted to the channel centre.
     std::vector<cf> renderBaseband();
+    // KAAL-M2: the pieces that are only partly sent after the last render. A new Generator per segment takes them over (after setProfile, beside
+    // setCarouselPosition), and the signal is the same as that of one long render.
+    M2Sender::State m2State() const { return m2_ ? m2_->state() : M2Sender::State(); }
+    void setM2State(const M2Sender::State& s);
+    // KAAL-M2: the end of a broadcast. The spread - 1 superframes that bring the last pieces whole; they count in carouselPosition(). Nothing for other signals.
+    std::vector<float> flush();
+    std::vector<cf> flushBaseband() { return toBaseband(flush()); }
     // Centre frequency of the occupied band in the passband output (Hz).
     double centerHz() const;
     const RenderStats& stats() const { return stats_; }
-    // Level byte vectors of one superframe of one slot (what a receiver must recover): for tests.
+    // Level byte vectors of one superframe of one slot (what a receiver must recover): for tests. KAAL-M2: the backup and the full part of that piece.
     std::vector<std::vector<uint8_t>> slotLevelBytes(int slot, int superframe);
 private:
     std::function<void(ControlBlock&)> controlHook_;
@@ -111,6 +122,9 @@ private:
     RenderStats stats_;
     struct SlotState;
     std::vector<std::shared_ptr<SlotState>> st_;
+    std::shared_ptr<M2Sender> m2_;   // KAAL-M2 only
+    bool isM2() const { return p_.level == ProtectionLevel::StrongBackup; }
+    std::vector<cf> toBaseband(const std::vector<float>& x) const;
     void prepare();
     void useProfile(const BroadcastProfile& p);
 };
