@@ -90,6 +90,9 @@ class M2Decoder {
 public:
     explicit M2Decoder(const M2Profile& p = {}) : f_(p) {}
     const M2Format& format() const { return f_; }
+    // What to do with a full part or a backup (second argument true) that failed: known.h.
+    using Again = std::function<void(const MultilevelMapper&, bool backup, const std::vector<float>& levelLlr, MultilevelMapper::LevelDecode&)>;
+    void setAgain(Again a) { again_ = std::move(a); }
     // frameLlr: OfdmFrame::llr. backup: what backupOf() gave for this frame, when it was asked before.
     M2Piece push(const std::vector<float>& frameLlr, const M2Piece* backup = nullptr);
     // Only the backup in this frame (backup, backupOk), without taking the frame: its control block says where the frame belongs.
@@ -100,6 +103,8 @@ private:
     M2Format f_;
     std::deque<std::vector<float>> heard_;   // soft bits of the last `spread` frames, newest first; empty = missing
     int64_t frames_ = 0;
+    Again again_;
+    MultilevelMapper::LevelDecode decode(const MultilevelMapper& m, bool backup, const std::vector<float>& frameLlr) const;
 };
 
 // The codec of the backup audio, 2 kbit/s: the signal layer and the receiver take its packets as they are. Each function made by encoder() or decoder() is one

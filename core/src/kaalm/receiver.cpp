@@ -5,6 +5,7 @@
 #include "dect2/kaalm/data_stream.h"
 #include "dect2/kaalm/music4.h"
 #include "dect2/kaalm/receiver.h"
+#include "dect2/kaalm/known.h"
 #include "dect2/kaalm/rxprof.h"
 #include "dect2/kaalm/skip_store.h"
 #include <algorithm>
@@ -111,6 +112,9 @@ struct KaalmReceiver::Impl {
     std::vector<std::complex<float>> osc;
     int frameSamples = 0;
     int aidedPasses = 1;
+    bool useKnown = true;
+    KnownBits known;
+    double frameAt = 0;               // of the frame in hand, in superframes
     // KAAL-M2: which piece a frame brings. The numbers are those of the control blocks, the distance of the frames in the stream fills in between.
     struct M2Rx {
         M2Decoder dec;
@@ -177,13 +181,28 @@ struct KaalmReceiver::Impl {
         return std::make_unique<OfdmStream>(first, c);
     }
     // Take the bits of the coming superframes as this signal's. Names, pictures, metadata and the audio decoders go on.
+    // A code level of a strong-family signal failed: once more with what can be told beforehand.
+    void tryKnown(const MultilevelMapper& m, const KnownBits::Places& w, int idx, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
+        if (!useKnown) return;
+        st.slots[(size_t)idx].knownTried++;
+        st.slots[(size_t)idx].knownSaved += known.decode(m, llr, w, idx, frameAt, d);
+    }
     void useSignal(int n) {
         signal = n;
         p = signals[(size_t)n];
+        known = KnownBits(p.superframeSeconds(), isM2() ? M2Profile{}.spread - 1 : 0);
         st.slots.resize((size_t)p.slots);
         for (auto& s : st.slots) { s.levels = isM2() ? 2 : p.numLevels; s.hasBackup = isM2(); }
         if (isM2()) {   // its frames have a decoder of their own
-            if (!m2) m2 = std::make_unique<M2Rx>();
+            if (!m2) {
+                m2 = std::make_unique<M2Rx>();
+                m2->dec.setAgain([this](const MultilevelMapper& m, bool backup, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
+                    KnownBits::Places w;
+                    if (backup) w.control = true;
+                    else { w.pictures = {kM2FullUsedBytes - kPictureRecordBytes}; w.zerosFrom = kM2FullUsedBytes; w.zerosTo = m.levels()[0].infoBytes; }
+                    tryKnown(m, w, 0, llr, d);
+                });
+            }
             return;
         }
         m2.reset();
@@ -259,6 +278,7 @@ struct KaalmReceiver::Impl {
             if (compact) cb.audioLayers = (uint8_t)p.audioLayers;
             sr.before.valid = !compact && (cb.audioChannels & kMusic4Flag) && sr.haveCtl && cb.superframe > sr.lastSf;   // else a new broadcast
             if (sr.before.valid) { sr.before.nowPlaying = sr.meta.metadata().nowPlaying; sr.before.guide = sr.guide; }
+            if (!compact) known.control(idx, payload.data(), frameAt);
             sr.ctl = cb;
             sr.haveCtl = true;
             sr.lastSf = cb.superframe;
@@ -289,6 +309,13 @@ struct KaalmReceiver::Impl {
         SlotDecodeOptions opt;
         opt.aidedPasses = full ? aidedPasses : 0;
         opt.stopOnFail = !decoding;   // no control block since the lock: likely noise, stop at the first failed level
+        const auto recordsAt = [&] { return canShareRates(p) && sr.haveCtl && sr.ctl.rate != 0 ? sharedPictureOffsets(p, sr.code->budget) : sr.code->layout.pictureRecOff; };
+        if (p.family == CodeFamily::Strong && !p.autoLayers && p.numLevels == 1) opt.again = [&](int, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
+            KnownBits::Places w;
+            w.control = true;
+            w.pictures = recordsAt();
+            tryKnown(sr.code->mapper, w, idx, llr, d);
+        };
         const SlotDecode sd = decodeSlotLevels(sr.code->mapper, sf.frame, maxLevel, opt,
                                                [&](const OfdmAid& aid) { return stream->refine(sf, aid); });
         std::vector<uint8_t> payload;
@@ -308,10 +335,8 @@ struct KaalmReceiver::Impl {
 
         readControl(idx, payload);
         // pictures: whole records, from every station (each carries different pieces); a record inside a failed level fails its CRC anyway
-        const SlotPayloadLayout& L = sr.code->layout;
-        const bool shared = canShareRates(p) && sr.haveCtl && sr.ctl.rate != 0;
-        for (size_t o : shared ? sharedPictureOffsets(p, sr.code->budget) : L.pictureRecOff)
-            if (o + kPictureRecordBytes <= payload.size() && okByte[o] && okByte[o + kPictureRecordBytes - 1]) pics.addRecord(&payload[o]);
+        for (size_t o : recordsAt())
+            if (o + kPictureRecordBytes <= payload.size() && okByte[o] && okByte[o + kPictureRecordBytes - 1]) { pics.addRecord(&payload[o]); known.picture(&payload[o]); }
         sr.payload = std::move(payload);
         sr.okByte = std::move(okByte);
     }
@@ -481,7 +506,7 @@ struct KaalmReceiver::Impl {
             m2->numbered = false;   // the next programme counts anew, and the superframes heard since belong to its first pieces
             return;
         }
-        if (d.fullOk) pics.addRecord(&d.full[music4PacketBytes(16)]);
+        if (d.fullOk) { pics.addRecord(&d.full[music4PacketBytes(16)]); known.picture(&d.full[music4PacketBytes(16)]); }
         const uint8_t* full = d.fullOk && kHasMusic4 ? d.full.data() : nullptr;
         const uint8_t* backup = d.backupOk && backupCodec.decoder && anything(d.backup, kControlBytes) ? d.backup.data() + kControlBytes : nullptr;
         const uint64_t f0 = sr.m2->fullPieces, b0 = sr.m2->backupPieces, l0 = sr.m2->lostPieces;
@@ -564,6 +589,7 @@ struct KaalmReceiver::Impl {
             if (gaps > 0) st.lostSuperframes += (uint64_t)gaps;
         }
         lastStart = f.startSample;
+        frameAt = (double)f.startSample / frameSamples;
         haveLast = true;
         if (!f.good) {
             decoding = false;
@@ -678,6 +704,7 @@ void KaalmReceiver::retuned(double deltaHz) {
     m.m2Lost();
     if (m.m2) m.m2->numbered = false;
     for (auto& s : m.slots) { s->dropMusic4(); s->audio.clear(); s->before = Before(); }
+    m.known = KnownBits(m.p.superframeSeconds(), m.isM2() ? M2Profile{}.spread - 1 : 0);
     m.haveLast = false;
     m.blind = 0;
     m.pump();
@@ -692,6 +719,7 @@ void KaalmReceiver::selectSlot(int slot) {
 }
 int KaalmReceiver::selectedSlot() const { return p_->sel; }
 void KaalmReceiver::setBackupCodec(const M2BackupCodec& c) { p_->backupCodec = c; }
+void KaalmReceiver::setKnownBits(bool on) { p_->useKnown = on; }
 void KaalmReceiver::setAidedPasses(int n) { p_->aidedPasses = std::max(0, n); }
 
 void KaalmReceiver::feed(const float* x, size_t n) {

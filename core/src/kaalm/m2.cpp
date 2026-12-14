@@ -95,11 +95,18 @@ void M2Sender::setState(const State& s) {
     pieces_ = s;
 }
 
+MultilevelMapper::LevelDecode M2Decoder::decode(const MultilevelMapper& m, bool backup, const std::vector<float>& frameLlr) const {
+    const std::vector<float> llr = m.levelLlrFromFrame(0, frameLlr);
+    auto d = m.decodeLevel(0, llr);
+    if (again_ && !d.allOk()) again_(m, backup, llr, d);
+    return d;
+}
+
 M2Piece M2Decoder::backupOf(const std::vector<float>& frameLlr) const {
     M2Piece r;
     const std::vector<float> llr = usable(frameLlr, f_.layout().bitsPerFrame());
     if (llr.empty()) return r;
-    auto d = f_.backup().decodeLevel(0, f_.backup().levelLlrFromFrame(0, llr));
+    auto d = decode(f_.backup(), true, llr);
     r.backupOk = d.allOk();
     r.backup = std::move(d.infoBytes);
     return r;
@@ -119,7 +126,7 @@ M2Piece M2Decoder::push(const std::vector<float>& frameLlr, const M2Piece* backu
             const size_t ago = S - 1 - f_.delays()[i];
             if (ago < heard_.size() && !heard_[ago].empty()) llr[i] = heard_[ago][i];
         }
-        auto d = f_.full().decodeLevel(0, f_.full().levelLlrFromFrame(0, llr));
+        auto d = decode(f_.full(), false, llr);
         r.fullOk = d.allOk();
         r.full = std::move(d.infoBytes);
     }

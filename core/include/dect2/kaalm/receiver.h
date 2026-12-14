@@ -39,6 +39,7 @@ struct KaalmSlotStatus {
     int audioLayersOk = 0;                  // audio layers received in the last superframe (smallest over its groups)
     uint64_t superframesDecoded = 0;        // superframes with at least level 0 ok
     uint64_t superframesFull = 0;           // all levels ok
+    uint64_t knownTried = 0, knownSaved = 0;   // failed pieces tried again with known bits (known.h), and those that decoded so
     uint64_t superframesFailed = 0;         // level 0 failed
     uint64_t levelOkCount[kMaxLevels] = {}; // superframes in which each level converged (selected slot only: other slots run level 0)
     uint64_t codewordsOk = 0, codewordsBad = 0;   // totals over all levels
@@ -104,6 +105,8 @@ public:
     int selectedSlot() const;
     // Aided channel re-estimation passes between levels (default 1; 0 = off). For measurements.
     void setAidedPasses(int n);
+    // Pieces that fail are tried again with the bytes that can be told beforehand (known.h; default on). For measurements.
+    void setKnownBits(bool on);
     // The decoder for the backup audio of KAAL-M2. Without one only its full sound is played. Takes effect with the next start of the sound; reset() keeps it.
     void setBackupCodec(const M2BackupCodec& c);
 

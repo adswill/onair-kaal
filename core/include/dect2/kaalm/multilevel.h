@@ -105,7 +105,10 @@ private:
 };
 
 // ---- successive decoding of one slot ------------------------------------------------------------------------------
+// A second try at a level that failed: may put a better result into its LevelDecode (known.h).
+using SecondTry = std::function<void(int level, const std::vector<float>& levelLlr, MultilevelMapper::LevelDecode&)>;
 struct SlotDecodeOptions {
+    SecondTry again;
     bool perCellNoise = true;     // weight every cell by its own noise variance (false reproduces the old flat weighting)
     int aidedPasses = 1;          // after a decoded level re-estimate the channel with the decoded cells as extra pilots (0 = never)
     float aidConfidence = 0.2f;   // see MultilevelMapper::knownCells
