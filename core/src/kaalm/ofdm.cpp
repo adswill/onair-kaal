@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <string>
+#include "channel_fit.h"
 #include "dect2/kaalm/ofdm.h"
 #include <algorithm>
 #include <bit>
@@ -991,6 +992,12 @@ void OfdmReceiver::smoothEstimate(const std::vector<std::vector<cf>>& Y, std::ve
     }
 }
 
+constexpr double kFastRate = 0.012;   // turns per symbol: above it the cells help to follow the channel (demod)
+constexpr int kFastRounds = 3;
+constexpr int kPhaseRounds = 4;      // of taking out the common angle of every symbol
+constexpr double kClearSnr = 4;       // and the SNR they need to be of use
+constexpr double kClear = 15;         // a cell this far above the noise is taken as its nearest point
+
 OfdmFrame OfdmReceiver::demodulateFrame(const std::vector<cf>& z, int start, double cfoHz) const { return demod(z, start, cfoHz, nullptr); }
 OfdmFrame OfdmReceiver::demodulateFrameAided(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid& aid) const { return demod(z, start, cfoHz, &aid); }
 
@@ -1014,7 +1021,11 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     std::vector<std::vector<cf>> H;
     const auto& cells = L_.cells();
     const NearestPoint nearest(L_);
-    for (int round = 0; round < 2; round++) {
+    ChannelFit fit;
+    bool fitted = false;
+    double fitSnr = 0;
+    std::vector<std::vector<ChannelKnot>> flat;   // the reference tones without the common phase drift and slope
+    for (int round = 0; round < kPhaseRounds; round++) {
     for (int pass = 0; pass < 2; pass++) {
         Y.assign(T + 1, {});
         for (int t = 0; t <= T; t++) {
@@ -1099,7 +1110,11 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
                 known[t][k] = 1;
             }
         }
-        if (std::abs(resid) < 0.4 || pass == 1) break;
+        if (std::abs(resid) < 0.4 || pass == 1) {
+            flat.assign(K, {});
+            for (int k = 0; k < K; k++) for (const Knot& n : kn[k]) flat[k].push_back({n.t, derot(n, k), n.b});
+            break;
+        }
         cfoHz += resid;   // second pass with the corrected offset
     }
     fr.residualCfoHz = (cfoHz - cfoIn) + resid;   // only the second pass's leftover was reported: the AFC never learnt the first correction
@@ -1127,8 +1142,81 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
             H[t][k] = h * cf((float)std::cos(theta * k), (float)std::sin(theta * k));
         }
     }
-    if (!aid) smoothEstimate(Y, H, hot, theta, omega, rho);
-    if (aid && aid->cells && aid->known) {
+    fit = ChannelFit();
+    fitted = fitChannel(flat, hot, T, L_.spacingHz() / 1000, fit) && (!aid || fit.rate > kFastRate);   // the aided pass below averages over a few symbols: right for a slow channel
+    if (fitted) {
+        std::vector<std::vector<cf>> rot(T + 1, std::vector<cf>(K)), seen(T + 1, std::vector<cf>(K));
+        std::vector<std::vector<float>> w(T + 1, std::vector<float>(K, 0.f));
+        for (int t = 0; t <= T; t++)
+            for (int k = 0; k < K; k++) { const double a = theta * k + (omega + rho * (k - kc)) * t; rot[t][k] = cf((float)std::cos(a), (float)std::sin(a)); }
+        auto know = [&](int t, int k, cf x) { if (!hot[k]) { w[t][k] = std::norm(x); seen[t][k] = Y[t][k] / x * std::conj(rot[t][k]); } };
+        float preambleWeight = 0, preambleGain = 1;
+        auto pilots = [&] {
+            for (int k = 0; k < K; k++) if (!L_.isEmpty(k)) { know(0, k, L_.preambleValue(k) * preambleGain); w[0][k] *= preambleWeight; }
+            for (int s = 0; s < T; s++) for (int k = 0; k < K; k++) if (L_.isPilot(s, k)) know(s + 1, k, L_.pilotValue(s, k));
+        };
+        pilots();
+        fit.solve(seen, w);
+        {   // The preamble is clipped harder than the rest, which makes it weaker and less exact: measured against what the other symbols say of it.
+            double up = 0, down = 0, e0 = 0, n0 = 0, e1 = 0, n1 = 0;
+            for (int k = 0; k < K; k++)
+                if (!L_.isEmpty(k) && !hot[k]) { up += (seen[0][k] * std::conj(fit.H[0][k])).real(); down += std::norm(fit.H[0][k]); }
+            if (up > 0.5 * down && up < 2 * down) preambleGain = (float)(up / down);
+            for (int t = 0; t <= T; t++)
+                for (int k = 0; k < K; k++) {
+                    if (t ? w[t][k] <= 0 : L_.isEmpty(k) || hot[k]) continue;
+                    const cf x = t ? cf(std::sqrt(w[t][k]), 0) : L_.preambleValue(k);
+                    (t ? e1 : e0) += std::norm(x) * std::norm(seen[t][k] - fit.H[t][k] * (t ? 1.f : preambleGain));
+                    (t ? n1 : n0) += 1;
+                }
+            preambleWeight = e0 > 0 && n0 > 0 && n1 > 0 ? (float)std::min(1.0, e1 / n1 / (e0 / n0)) : 0.f;
+            if (n1 > 0) fit.noise = std::max(fit.noise, e1 / n1);   // along the symbols alone a very fast channel and noise look the same: what does not agree between carriers is noise
+            pilots();
+            fit.solve(seen, w);
+        }
+        // A channel that changes fast: the cells whose point is clear are reference tones too, and what the change within a symbol leaks from every
+        // carrier into the others is taken away (first order: the channel moves in a straight line during a symbol).
+        const std::vector<std::vector<cf>> Y0 = Y;
+        // Not with another signal's reference tones or noise, which this would fit itself to: the SNR is that of the reference tones alone.
+        double heard = 0, count0 = 0;
+        for (const auto& c0 : cells) if (!hot[c0.car]) { heard += std::norm(fit.H[c0.sym + 1][c0.car]); count0++; }
+        fitSnr = heard / std::max(count0, 1.0) / std::max(fit.noise, 1e-9);
+        for (int more = 0; fitSnr > kClearSnr && fit.rate > kFastRate && more < kFastRounds; more++) {
+            std::vector<std::vector<cf>> X(T + 1, std::vector<cf>(K));
+            for (int s = 0; s < T; s++) for (int k = 0; k < K; k++) if (L_.isPilot(s, k)) X[s + 1][k] = L_.pilotValue(s, k);
+            for (size_t j = 0; j < cells.size(); j++) {
+                const int t = cells[j].sym + 1, k = cells[j].car;
+                if (aid && aid->cells && aid->known && (*aid->known)[j]) { X[t][k] = (*aid->cells)[j]; w[t][k] = 1; continue; }
+                const cf h = fit.H[t][k] * rot[t][k];
+                if (std::norm(h) < 1e-20f) continue;
+                const cf x = nearest(j, Y[t][k] / h);
+                X[t][k] = x;
+                w[t][k] = 0;
+                // of the power of a cell, the part that is not noise; a point that the cell misses by far more than the noise does not count
+                if (std::norm(Y[t][k] - h * x) < 4 * (fit.noise + fit.error) && std::norm(h) > kClear * (fit.noise + fit.error)) know(t, k, x);
+            }
+            std::vector<cf> a(c.fftSize);
+            double left = 0, count = 0;
+            for (int t = 1; t <= T; t++) {
+                std::fill(a.begin(), a.end(), cf(0, 0));
+                for (int k = 0; k < K; k++) a[k] = fit.dH[t][k] * rot[t][k] * X[t][k];
+                fft(a, true);
+                for (int i = 0; i < c.fftSize; i++) a[i] *= ((float)i - 0.5f * (c.fftSize - 1)) / ((float)P * c.fftSize);
+                fft(a, false);
+                for (int k = 0; k < K; k++) Y[t][k] = Y0[t][k] - a[k];
+            }
+            pilots();
+            for (size_t j = 0; j < cells.size(); j++) { const int t = cells[j].sym + 1, k = cells[j].car; if (w[t][k] > 0) know(t, k, X[t][k]); }
+            fit.solve(seen, w);
+            for (int s = 0; s < T; s++)   // the noise that is left, at the reference tones
+                for (int k = 0; k < K; k++)
+                    if (L_.isPilot(s, k) && !hot[k]) { left += std::norm(Y[s + 1][k] - fit.H[s + 1][k] * rot[s + 1][k] * L_.pilotValue(s, k)); count++; }
+            if (count > 0) fit.noise = std::min(fit.noise, 1.1 * left / count);
+        }
+        sigma2 = std::max(fit.noise, 1e-9);
+        for (int t = 1; t <= T; t++) for (int k = 0; k < K; k++) H[t][k] = fit.H[t][k] * rot[t][k];
+    } else if (!aid) smoothEstimate(Y, H, hot, theta, omega, rho);
+    if (!fitted && aid && aid->cells && aid->known) {
         // raw estimates at pilots and known data cells, with the slope and the per symbol rotation removed so they are smooth
         std::vector<std::vector<cf>> D(T + 1, std::vector<cf>(K, cf(0, 0)));
         std::vector<std::vector<float>> W(T + 1, std::vector<float>(K, 0.f));
@@ -1195,7 +1283,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
             rot[t] = cf((float)r.real(), (float)r.imag());
             worst = std::max(worst, std::abs(std::arg(r)));
         }
-        if (round == 0 && worst > 0.05) {   // a clean signal (under 3 degrees everywhere) is not estimated twice
+        if (round + 1 < kPhaseRounds && worst > 0.05) {   // a clean signal (under 3 degrees everywhere) is not estimated twice
             for (int t = 1; t <= T; t++) cpe[t] *= std::conj(rot[t]);
             continue;
         }
@@ -1244,11 +1332,12 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         const float h2 = std::max(std::norm(h), 1e-12f);
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
-        fr.cellNoiseVar[j] = ((float)(sigma2 * 1.25) + extra[k] + extraT[t]) / h2;
+        fr.cellNoiseVar[j] = ((fitted ? (float)(sigma2 * 1.25 + fit.error) : (float)(sigma2 * 1.25)) + extra[k] + extraT[t]) / h2;
         qamDemap(x, fr.cellNoiseVar[j], L_.cellBits(j), &fr.llr[L_.cellBit0(j)], c.shaped64);
         pw += h2;
     }
     fr.snrDb = (float)(10 * std::log10(std::max(pw / std::max<size_t>(cells.size(), 1), 1e-20) / sigma2));
+    if (fitted) fr.snrDb = (float)(10 * std::log10(std::max(fitSnr, 1e-20)));
     return fr;
 }
 
