@@ -49,10 +49,12 @@ static void noWrongContent(int tries, int first) {
     const MultilevelMapper strong(p, 0);
     const M2Format f;
     KnownBits::Places ws, wf, wb;
-    ws.control = wb.control = wb.sealed = true;
+    ws.control = wb.control = true;
+    ws.sealAt = wb.sealAt = kControlBytes - 2;
+    wf.sealAt = kM2FullUsedBytes;
     ws.pictures = slotPayloadLayout(p, computeBudget(p).slots[0]).pictureRecOff;
     wf.pictures = {kM2FullUsedBytes - kPictureRecordBytes};
-    wf.zerosFrom = kM2FullUsedBytes; wf.zerosTo = f.fullBytes();
+    wf.zerosFrom = kM2FullUsedBytes + 2; wf.zerosTo = f.fullBytes();
     const Kind kinds[3] = {{"strong", &strong, ws, 0.56f, 0.8f}, {"M2 full", &f.full(), wf, 0.56f, 0.8f}, {"M2 backup", &f.backup(), wb, 0.9f, 1.4f}};
     std::atomic<int> next{first}, saved{0}, wrong{0}, guessed{0}, noise{0}, neighbours{0};   // neighbours: noticed by the checksum
     std::vector<std::thread> pool;
@@ -73,7 +75,9 @@ static void noWrongContent(int tries, int first) {
         if (k.w.control) { const auto c = cb.pack(); std::copy(c.begin(), c.end(), info.begin()); }
         for (size_t o : k.w.pictures) std::copy(record.begin(), record.end(), info.begin() + (long)o);
         std::fill(info.begin() + (long)k.w.zerosFrom, info.begin() + (long)k.w.zerosTo, (uint8_t)0);
-        if (k.w.sealed) sealM2Backup(info.data());
+        sealPiece(info.data(), info.size(), k.w.sealAt);
+        Bytes right = info;   // as the receiver hands it on
+        if (!KnownBits::open(k.w, right)) check(false, "a sealed piece opens");
         // the memory
         KnownBits known(1.36, 0);
         ControlBlock old = cb;
@@ -96,8 +100,8 @@ static void noWrongContent(int tries, int first) {
         auto d = k.m->decodeLevel(0, llr);
         if (d.allOk()) {
             Bytes head = d.infoBytes;
-            if (!k.w.sealed || d.infoBytes == info) return;
-            if (!openM2Backup(head.data())) { neighbours++; return; }
+            if (d.infoBytes == info) return;
+            if (!KnownBits::open(k.w, head)) { neighbours++; return; }
             wrong++;
             printf("WRONG: try %d, %s, decoded by itself, noise %.3f\n", t, k.name, sd);
             return;
@@ -107,7 +111,7 @@ static void noWrongContent(int tries, int first) {
         guessed += std::count(g.mask.begin(), g.mask.end(), 0xFF) >= 32;
         const bool ok = known.decode(*k.m, llr, k.w, 0, 42.0, d);
         ok ? saved++ : noise += how == 4;
-        if (ok ? d.infoBytes == info && how != 4 : d.infoBytes == before) return;
+        if (ok ? d.infoBytes == right && how != 4 : d.infoBytes == before) return;
         int apart = 0;
         for (size_t i = 0; i < bits.size(); i++) apart += d.hardBits[i] != bits[i];
         wrong++;
@@ -115,7 +119,7 @@ static void noWrongContent(int tries, int first) {
     };
     for (int i = 0; i < 3; i++) pool.emplace_back([&] { for (int t; (t = next++) < first + tries;) one(t); });
     for (auto& t : pool) t.join();
-    printf("%d tries: %d failed pieces guessed, %d saved, %d on noise refused, %d wrong; %d wrong backups noticed by their checksum\n", tries, guessed.load(), saved.load(), noise.load(), wrong.load(), neighbours.load());
+    printf("%d tries: %d failed pieces guessed, %d saved, %d on noise refused, %d wrong; %d wrong pieces noticed by their checksum\n", tries, guessed.load(), saved.load(), noise.load(), wrong.load(), neighbours.load());
     check(wrong == 0, "no wrong content");
     check(guessed > tries / 2 && saved > tries / 20 && noise > tries / 10, "the tries try something");
 }
@@ -124,8 +128,8 @@ static void noWrongContent(int tries, int first) {
 static void undetected(int tries, int only) {
     const ProfileId id = widthProfileId(1, 3, SignalVariant::Strong);
     const M2Format f;
-    const MultilevelMapper s(profileWithLevel(id, ProtectionLevel::Strong), 0), m(profileWithLevel(id, ProtectionLevel::Medium), 0), w(profileWithLevel(id, ProtectionLevel::Weak), 0);
-    const struct { const char* name; const MultilevelMapper* m; bool sealed; } kinds[] = {{"strong", &s, false}, {"medium", &m, false}, {"weak", &w, false}, {"M2 full", &f.full(), false}, {"M2 backup", &f.backup(), true}};
+    const MultilevelMapper s(profileWithLevel(id, ProtectionLevel::Strong), 0), m(profileWithLevel(id, ProtectionLevel::Medium), 0), w(profileWithLevel(id, ProtectionLevel::Weak), 0), e(profileWithLevel(id, ProtectionLevel::ExtraWeak), 0), x(profileWithLevel(id, ProtectionLevel::ExtraStrong), 0);
+    const struct { const char* name; const MultilevelMapper* m; size_t sealAt; } kinds[] = {{"strong", &s, kControlBytes - 2}, {"medium", &m, kControlBytes - 2}, {"weak", &w, kControlBytes - 2}, {"M2 full", &f.full(), kM2FullUsedBytes}, {"M2 backup", &f.backup(), kControlBytes - 2}, {"extra weak", &e, kControlBytes - 2}, {"extra strong", &x, kControlBytes - 2}};
     for (const auto& k : kinds) {
         if (only >= 0 && &k != &kinds[only]) continue;
         const auto run = [&](float sd, int n, uint64_t seed, int count[4]) {   // count: decoded, wrong, wrong that the checksum takes, coded bits off at the least
@@ -135,7 +139,7 @@ static void undetected(int tries, int only) {
                 for (int t; (t = next++) < n;) {
                     kaalmtest::Rng r(seed + (uint64_t)t);
                     Bytes info = randomBytes(r, k.m->levels()[0].infoBytes);
-                    if (k.sealed) { const auto c = ControlBlock().pack(); std::copy(c.begin(), c.end(), info.begin()); sealM2Backup(info.data()); }
+                    sealPiece(info.data(), info.size(), k.sealAt);
                     const std::vector<uint8_t> bits = k.m->levelBits(0, info);
                     std::vector<float> llr(bits.size());
                     for (size_t i = 0; i < llr.size(); i++) llr[i] = ((bits[i] ? -1.f : 1.f) + sd * (float)r.gauss()) * 2 / (sd * sd);
@@ -147,7 +151,7 @@ static void undetected(int tries, int only) {
                     int apart = 0;
                     for (size_t i = 0; i < bits.size(); i++) apart += d.hardBits[i] != bits[i];
                     for (int was = least; apart < was && !least.compare_exchange_weak(was, apart);) {}
-                    taken += !k.sealed || openM2Backup(d.infoBytes.data());
+                    taken += openPiece(d.infoBytes.data(), d.infoBytes.size(), k.sealAt);
                 }
             });
             for (auto& t : pool) t.join();

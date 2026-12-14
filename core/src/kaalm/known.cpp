@@ -91,11 +91,6 @@ KnownBits::Guess KnownBits::guess(const MultilevelMapper& m, const std::vector<f
             float most = kManyCandidates;
             for (const Chunk& k : s.chunks) if (const float v = soft.score(k.data()); v >= most) { most = v; best = &k; }
             if (best) { std::copy(best->begin(), best->end(), c.begin() + kMeta); set(kMeta, best->data(), kChunk); } else all = false;
-            if (all && !w.sealed) {
-                const uint16_t crc = crc16(c.data(), kCheck);
-                const uint8_t v[2] = {(uint8_t)(crc >> 8), (uint8_t)crc};
-                set(kCheck, v, 2);
-            }
         }
     }
     static const Record none = [] { Record r; r.fill(0xFF); return r; }();
@@ -109,6 +104,13 @@ KnownBits::Guess KnownBits::guess(const MultilevelMapper& m, const std::vector<f
     }
     if (w.zerosTo > w.zerosFrom) { const std::vector<uint8_t> zero(w.zerosTo - w.zerosFrom, 0); set(w.zerosFrom, zero.data(), zero.size()); }
     return g;
+}
+
+bool KnownBits::open(const Places& w, std::vector<uint8_t>& b) {
+    if (!w.sealAt || (w.zeros && std::all_of(b.begin(), b.end(), [](uint8_t v) { return v == 0; }))) return true;
+    if (!openPiece(b.data(), b.size(), w.sealAt)) return false;
+    if (!w.control) b[w.sealAt] = b[w.sealAt + 1] = 0;   // spare bytes
+    return true;
 }
 
 bool KnownBits::decode(const MultilevelMapper& m, const std::vector<float>& llr, const Places& w, int slot, double at, MultilevelMapper::LevelDecode& d) const {
@@ -126,12 +128,13 @@ bool KnownBits::decode(const MultilevelMapper& m, const std::vector<float>& llr,
     if (!r.allOk()) return false;
     ControlBlock cb;
     std::vector<uint8_t> head = r.infoBytes;
-    if (w.sealed && !openM2Backup(head.data())) return false;
+    if (!open(w, head)) return false;
     if (w.control && !ControlBlock::unpack(head.data(), cb)) return false;
     PictureRecord pr;
-    for (const size_t o : w.pictures) if (!emptyRecord(&r.infoBytes[o]) && !parsePictureRecord(&r.infoBytes[o], pr)) return false;
-    for (size_t i = w.zerosFrom; i < w.zerosTo; i++) if (r.infoBytes[i]) return false;
+    for (const size_t o : w.pictures) if (!emptyRecord(&head[o]) && !parsePictureRecord(&head[o], pr)) return false;
+    for (size_t i = w.zerosFrom; i < w.zerosTo; i++) if (head[i]) return false;
     d = std::move(r);
+    d.infoBytes = std::move(head);
     return true;
 }
 

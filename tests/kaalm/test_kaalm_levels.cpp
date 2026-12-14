@@ -4,6 +4,7 @@
 // The protection levels of every bitrate that has them (docs/KAALM-LEVELS.md), sender side: the same payload at every level, Strong and Weak the strong family's own
 // signals sample for sample, every level's signal, through noise and a carrier offset, decoded by a demodulator that is told the level, and by a receiver that is told
 // the bitrate only: it finds the level, follows a change of it, and says when a signal has a level of a later version.
+#include "dect2/kaalm/m2.h"
 #include "dect2/kaalm/generator.h"
 #include "dect2/kaalm/ofdm_stream.h"
 #include "dect2/kaalm/receiver.h"
@@ -104,9 +105,9 @@ void decodes(const Rate& rate, const LevelInfo& info) {
     OfdmStreamFrame f;
     while (st.pop(f)) {
         if (!f.good) continue;
-        const SlotDecode d = decodeSlotLevels(map, f.frame, 1, SlotDecodeOptions(), [&](const OfdmAid& a) { return st.refine(f, a); });
+        SlotDecode d = decodeSlotLevels(map, f.frame, 1, SlotDecodeOptions(), [&](const OfdmAid& a) { return st.refine(f, a); });
         ControlBlock cb;
-        if (d.lv[0].allOk() && ControlBlock::unpack(d.lv[0].infoBytes.data(), cb) && cb.slotName == "Levels" && cb.profile == (uint8_t)p.id) right++;
+        if (d.lv[0].allOk() && openPiece(d.lv[0].infoBytes.data(), d.lv[0].infoBytes.size(), p.controlBytes() - 2) && ControlBlock::unpack(d.lv[0].infoBytes.data(), cb) && cb.slotName == "Levels" && cb.profile == (uint8_t)p.id) right++;
     }
     CHECK(right >= SF - 1, "%d kbit/s, %s: %d of %d superframes", rate.kbps, info.name, right, SF);
     printf("%2d kbit/s, %-13s %5.2f kHz at %4.1f dB: %d/%d superframes\n", rate.kbps, info.name, info.widthHz / 1e3, snr, right, SF);

@@ -5,6 +5,7 @@
 // version 4 (packets of Music4Encoder), or of a sound this build does not know. Everything else of the signal is the Generator's own.
 #pragma once
 #include "dect2/kaalm/generator.h"
+#include "dect2/kaalm/m2.h"
 #include "dect2/kaalm/music4.h"
 #include "dect2/kaalm/ofdm.h"
 #include <algorithm>
@@ -103,7 +104,9 @@ public:
                 size_t src = 0;
                 for (int l = 0; l < p_.audioLayers; src += L.layerLen[l], l++) std::copy_n(a.begin() + (long)src, L.layerLen[l], y.begin() + (long)L.layerOff[l]);
             }
-            map_[(size_t)s].encode(km::splitIntoLevels(y, b), bits);
+            auto levels = km::splitIntoLevels(y, b);
+            if (p_.sealed()) km::sealPiece(levels[0].data(), levels[0].size(), p_.controlBytes() - 2);
+            map_[(size_t)s].encode(levels, bits);
         }
         if (shared && at != pool.size()) throw std::runtime_error("test signal: these services do not fit");
         return mod_.modulateFrame(bits);

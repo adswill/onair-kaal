@@ -74,16 +74,22 @@ M2Format::M2Format(const M2Profile& p)
     full_.placeLevel(0, coded, delay_);
 }
 
-static uint16_t backupCrc(const uint8_t* d) { return crc16(d + kControlBytes, kM2BackupAudioBytes, crc16(d, kControlBytes - 2)); }
-static void putCrc(uint8_t* d, uint16_t v) { d[kControlBytes - 2] = (uint8_t)(v >> 8); d[kControlBytes - 1] = (uint8_t)v; }
+static uint16_t pieceCrc(const uint8_t* d, size_t n, size_t at) { return crc16(d + at + 2, n - at - 2, crc16(d, at)); }
+static void putCrc(uint8_t* d, size_t at, uint16_t v) { d[at] = (uint8_t)(v >> 8); d[at + 1] = (uint8_t)v; }
 
-void sealM2Backup(uint8_t* d) { putCrc(d, backupCrc(d)); }
+void sealPiece(uint8_t* d, size_t n, size_t at) { putCrc(d, at, pieceCrc(d, n, at)); }
+
+bool openPiece(uint8_t* d, size_t n, size_t at) {
+    if (pieceCrc(d, n, at) != (uint16_t)(d[at] << 8 | d[at + 1])) return false;
+    putCrc(d, at, crc16(d, at));
+    return true;
+}
+
+void sealM2Backup(uint8_t* d) { sealPiece(d, kM2BackupBytes, kControlBytes - 2); }
 
 bool openM2Backup(uint8_t* d) {
     if (std::all_of(d, d + kM2BackupBytes, [](uint8_t b) { return b == 0; })) return true;
-    if (backupCrc(d) != (uint16_t)(d[kControlBytes - 2] << 8 | d[kControlBytes - 1])) return false;
-    putCrc(d, crc16(d, kControlBytes - 2));
-    return true;
+    return openPiece(d, kM2BackupBytes, kControlBytes - 2);
 }
 
 std::vector<uint8_t> M2Sender::next(const std::vector<uint8_t>& full, const std::vector<uint8_t>& backup) {
@@ -110,7 +116,7 @@ void M2Sender::setState(const State& s) {
 MultilevelMapper::LevelDecode M2Decoder::decode(const MultilevelMapper& m, bool backup, const std::vector<float>& frameLlr) const {
     const std::vector<float> llr = m.levelLlrFromFrame(0, frameLlr);
     auto d = m.decodeLevel(0, llr);
-    if (again_ && !d.allOk()) again_(m, backup, llr, d);
+    if (again_) again_(m, backup, llr, d);
     return d;
 }
 

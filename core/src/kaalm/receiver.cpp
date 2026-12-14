@@ -181,9 +181,15 @@ struct KaalmReceiver::Impl {
         return std::make_unique<OfdmStream>(first, c);
     }
     // Take the bits of the coming superframes as this signal's. Names, pictures, metadata and the audio decoders go on.
-    // A code level of a strong-family signal failed: once more with what can be told beforehand.
-    void tryKnown(const MultilevelMapper& m, const KnownBits::Places& w, int idx, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
-        if (!useKnown) return;
+    // A piece of a strong-family signal, right after its decoder: it counts only with the right checksum (the code alone lets wrong ones through near its limit).
+    // If it failed, once more with what can be told beforehand.
+    void finishPiece(const MultilevelMapper& m, const KnownBits::Places& w, int idx, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d, bool retry = true) {
+        if (d.allOk()) {
+            if (KnownBits::open(w, d.infoBytes)) return;
+            std::fill(d.wordOk.begin(), d.wordOk.end(), (uint8_t)0);   // any of them may be the wrong one
+            d.codewordsOk = 0;
+        }
+        if (!useKnown || !retry) return;
         st.slots[(size_t)idx].knownTried++;
         st.slots[(size_t)idx].knownSaved += known.decode(m, llr, w, idx, frameAt, d);
     }
@@ -198,9 +204,10 @@ struct KaalmReceiver::Impl {
                 m2 = std::make_unique<M2Rx>();
                 m2->dec.setAgain([this](const MultilevelMapper& m, bool backup, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
                     KnownBits::Places w;
-                    if (backup) w.control = w.sealed = true;
-                    else { w.pictures = {kM2FullUsedBytes - kPictureRecordBytes}; w.zerosFrom = kM2FullUsedBytes; w.zerosTo = m.levels()[0].infoBytes; }
-                    tryKnown(m, w, 0, llr, d);
+                    w.zeros = true;
+                    if (backup) { w.control = true; w.sealAt = kControlBytes - 2; }
+                    else { w.pictures = {kM2FullUsedBytes - kPictureRecordBytes}; w.sealAt = kM2FullUsedBytes; w.zerosFrom = kM2FullUsedBytes + 2; w.zerosTo = m.levels()[0].infoBytes; }
+                    finishPiece(m, w, 0, llr, d);
                 });
             }
             return;
@@ -310,11 +317,12 @@ struct KaalmReceiver::Impl {
         opt.aidedPasses = full ? aidedPasses : 0;
         opt.stopOnFail = !decoding;   // no control block since the lock: likely noise, stop at the first failed level
         const auto recordsAt = [&] { return canShareRates(p) && sr.haveCtl && sr.ctl.rate != 0 ? sharedPictureOffsets(p, sr.code->budget) : sr.code->layout.pictureRecOff; };
-        if (p.family == CodeFamily::Strong && !p.autoLayers && p.numLevels == 1) opt.again = [&](int, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
+        if (p.sealed()) opt.again = [&](int, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
             KnownBits::Places w;
             w.control = true;
+            w.sealAt = p.controlBytes() - 2;
             w.pictures = recordsAt();
-            tryKnown(sr.code->mapper, w, idx, llr, d);
+            finishPiece(sr.code->mapper, w, idx, llr, d, !p.autoLayers);
         };
         const SlotDecode sd = decodeSlotLevels(sr.code->mapper, sf.frame, maxLevel, opt,
                                                [&](const OfdmAid& aid) { return stream->refine(sf, aid); });
@@ -542,7 +550,6 @@ struct KaalmReceiver::Impl {
             return;
         }
         M2Piece b = m.dec.backupOf(f.frame.llr);
-        b.backupOk = b.backupOk && openM2Backup(b.backup.data());
         ss.levelOk[0] = b.backupOk;
         ss.codewordsOk += b.backupOk;
         ss.codewordsBad += !b.backupOk;

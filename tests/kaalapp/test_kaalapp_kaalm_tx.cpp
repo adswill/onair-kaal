@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include <unistd.h>
 
 using namespace kaalapp;
 using dect2::kaalm::ProfileId;
@@ -214,7 +215,10 @@ bool readWav(const std::string& p, std::vector<float>& x, int& rate) {
 int main(int argc, char** argv) {
     // one part per run ("wav", "clicks", "net", "variants", "link", "rows", "rx", "levels", "lag"), so ctest can run them side by side; no argument: all
     auto part = [&](const char* n) { return argc < 2 || std::string(argv[1]) == n; };
-    const std::string dir = std::filesystem::temp_directory_path().string();
+    // of this run alone: another one at the same time, from another work tree too, wrote the same files and the receiver here got half of each
+    const std::filesystem::path own = std::filesystem::temp_directory_path() / ("kaalm_tx_test_" + std::to_string(getpid()));
+    std::filesystem::create_directories(own);
+    const std::string dir = own.string();
     if (part("wav")) {   // every profile: a WAV of 5 s, right format, fast enough
         for (const auto& info : kaalmProfileInfos()) {
             KaalmTxConfig c;
@@ -706,6 +710,8 @@ int main(int argc, char** argv) {
         CHECK(ctl.maxWriteGapMs() < 300);   // blocks are 85 ms apart when the sender is never starved
         printf("lag spike test: underruns %llu, silent blocks %zu, longest gap between writes %.0f ms\n", (unsigned long long)ctl.underruns(), pc.silentBlocks.load(), ctl.maxWriteGapMs());
     }
+    std::error_code gone;
+    std::filesystem::remove_all(own, gone);
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("kaalm_tx tests passed\n");
     return 0;

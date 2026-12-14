@@ -335,7 +335,7 @@ SlotDecode decodeSlotLevels(const MultilevelMapper& m, const OfdmFrame& fr0, int
         {
             rxprof::RxStage st(rxprof::Ldpc);
             r.lv[l] = m.decodeLevel(l, llr);
-            if (opt.again && !r.lv[l].allOk()) opt.again(l, llr, r.lv[l]);
+            if (opt.again) opt.again(l, llr, r.lv[l]);
         }
         r.ok[l] = r.lv[l].allOk();
         r.levelsRun = l + 1;

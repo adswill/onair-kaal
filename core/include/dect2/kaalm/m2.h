@@ -66,6 +66,10 @@ private:
 // control block's own one back; false: the piece is wrong. The zeros before a sender's first piece have none and are taken as they are. kM2BackupBytes each.
 void sealM2Backup(uint8_t* backup);
 bool openM2Backup(uint8_t* backup);
+// The same for any piece of n bytes whose checksum lies at byte `at`: a whole superframe of a service (behind its control block), or the full part of M2, where it
+// takes the first two of the spare bytes (kM2FullUsedBytes). open puts back the checksum of the bytes before it, which is what a control block has.
+void sealPiece(uint8_t* d, size_t n, size_t at);
+bool openPiece(uint8_t* d, size_t n, size_t at);
 
 // Sender: the frame bits of frame 0, 1, 2 ...
 class M2Sender {

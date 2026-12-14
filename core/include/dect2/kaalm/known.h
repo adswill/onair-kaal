@@ -20,7 +20,8 @@ public:
     // What lies where in the bytes of a level.
     struct Places {
         bool control = false;             // a full control block at the start
-        bool sealed = false;              // it is an M2 backup, whose checksum covers the sound too (sealM2Backup): nobody can tell it beforehand
+        size_t sealAt = 0;                // where the checksum of the whole piece lies (sealPiece), 0: it has none. Nobody can tell it beforehand
+        bool zeros = false;               // a piece of nothing but zeros has no checksum and is right (M2)
         std::vector<size_t> pictures;     // picture records
         size_t zerosFrom = 0, zerosTo = 0;
     };
@@ -35,6 +36,9 @@ public:
 
     // Tries again what failed of d, whose soft bits are llr. False: d is as it was. at: as above, for this piece.
     bool decode(const MultilevelMapper& m, const std::vector<float>& llr, const Places& w, int slot, double at, MultilevelMapper::LevelDecode& d) const;
+
+    // Is this decoded piece what was sent, as far as its checksum can tell? Puts back the bytes the checksum took (openPiece).
+    static bool open(const Places& w, std::vector<uint8_t>& bytes);
 
     // The guess alone: value and mask (bits that are sure) of every byte of the level. everything: also what changes from one superframe to the next.
     struct Guess { std::vector<uint8_t> value, mask; };

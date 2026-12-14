@@ -356,9 +356,13 @@ std::vector<float> Generator::render() {
         if (isM2()) {
             auto piece = slotLevelBytes(0, sf);
             sealM2Backup(piece[0].data());
+            piece[1].resize(m2_->format().fullBytes(), 0);
+            sealPiece(piece[1].data(), piece[1].size(), kM2FullUsedBytes);
             bits = m2_->next(piece[1], piece[0]);
         } else for (int s = 0; s < p_.slots; s++) {
-            st_[s]->mapper->encode(slotLevelBytes(s, sf), bits);
+            auto piece = slotLevelBytes(s, sf);
+            if (p_.sealed()) sealPiece(piece[0].data(), piece[0].size(), p_.controlBytes() - 2);
+            st_[s]->mapper->encode(piece, bits);
         }
         std::function<float(int, int)> gain;
         if (!letters.empty()) {

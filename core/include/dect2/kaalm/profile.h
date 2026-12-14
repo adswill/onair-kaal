@@ -135,6 +135,8 @@ struct BroadcastProfile {
     int firstCarrier = 13;      // in 23.4375 Hz steps (305 Hz); the narrower strong family rows start higher, so both families share one centre
     int bitsPerCell() const { int m = 0; for (int i = 0; i < numLevels; i++) m += levels[i].axisBits; return 2 * m; }
     size_t controlBytes() const { return autoLayers ? kCompactControlBytes : kControlBytes; }
+    // The checksum of the control block covers the whole superframe of its service (sealPiece), so that wrong sound is never played.
+    bool sealed() const { return family == CodeFamily::Strong && numLevels == 1; }
     // Picture records (264 bytes) every station's superframe has room for, on top of the audio: about 10% more channel at 16 and 32 kbit/s.
     // Stations send different pieces, so more stations deliver a picture sooner. Below 8 kbit/s there is no room worth taking.
     // (It must not depend on the number of stations: the width of a station is planned for one and multiplied.)
