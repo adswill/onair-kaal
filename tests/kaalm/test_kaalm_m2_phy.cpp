@@ -6,7 +6,8 @@
 //  G2 without noise every piece comes back, also when the receiver starts later, for a spread of 6 and of 4
 //  G3 in noise the full part needs about 15.6 dB and the backup about 6.7 dB
 //  G4 a whole lost frame costs no full piece with spreading, and does without it
-// and the sender's bits are pinned, the preamble is found, and a silent or missing frame does not pass for data.
+// and: the sender's bits are pinned, the preamble is found, a silent or missing frame does not pass for data, and the steps that look at a cell's constellation
+// use that cell's own one.
 #include "dect2/kaalm/m2.h"
 #include "hf_channel.h"
 #include <algorithm>
@@ -211,6 +212,33 @@ void silence() {
     }
 }
 
+// The steps that look at a cell's constellation use the backup cells' own one.
+void perCell() {
+    const M2Format f;
+    const OfdmLayout& L = f.layout();
+    const OfdmReceiver rx(f.ofdm());
+    Signal s = makeSignal(6, 1, 81);
+    // Sender: the outer points of the 16 move outward too, to lower the peaks.
+    std::vector<cf> z = analyticSignal(s.x.data(), s.x.size());
+    OfdmFrame fr = rx.demodulateFrame(z, kPad, 0);
+    int moved = 0;
+    for (size_t j = 0; j < fr.eqCells.size(); j++) if (L.isRobust(j)) moved += std::fabs(fr.eqCells[j].real()) > 1.04f;   // the outer level is 0.949
+    // Receiver: a weak tone on carrier 100, 16 dB under it, is noticed only when the other cells are measured from the right points.
+    const double amp = f.ofdm().outRms * std::sqrt(2.0 / 261) * std::pow(10, -16 / 20.0), hz = 113 * 23.4375 + 7;
+    for (size_t i = 0; i < s.x.size(); i++) s.x[i] += (float)(amp * std::cos(2 * 3.14159265358979 * hz * (double)i / 48000));
+    z = analyticSignal(s.x.data(), s.x.size());
+    fr = rx.demodulateFrame(z, kPad, 0);
+    double on = 0, off = 0;
+    int nOn = 0, nOff = 0;
+    for (size_t j = 0; j < fr.eqCells.size(); j++) {
+        const int k = L.cells()[j].car;
+        if (k == 100) { on += fr.cellNoiseVar[j]; nOn++; } else if (std::abs(k - 100) > 40) { off += fr.cellNoiseVar[j]; nOff++; }
+    }
+    printf("per cell: %d backup cells moved outward; noise of the disturbed carrier %.4f, of the others %.4f\n", moved, on / nOn, off / nOff);
+    CHECK(moved >= 20, "only %d outer points of the backup cells moved", moved);
+    CHECK(on / nOn > 0.02 + off / nOff, "the disturbed carrier was not noticed");
+}
+
 void format() {
     const Signal s = makeSignal(6, 2, 71);
     M2Sender tx(s.p);
@@ -242,6 +270,7 @@ int main() {
     noise();
     lostFrame();
     silence();
+    perCell();
     printf(g_fail ? "FAILED (%d)\n" : "ok\n", g_fail);
     return g_fail ? 1 : 0;
 }
