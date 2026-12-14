@@ -36,7 +36,7 @@ std::string qualityText(const KaalmRxView& k) {
     if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
     if (k.audioLayersOk <= 0) {
         if (k.hasBackup && k.snrDb >= (float)base) return "Waiting for the sound";   // strong enough: its first backup comes a frame after the lock
-        if (base) std::snprintf(b, sizeof b, "Needs about %d dB, you have %.0f dB", base, (double)k.snrDb); else return "Signal too weak for this quality";
+        if (base) std::snprintf(b, sizeof b, "Needs about %d dB, you have %.0f dB", base, std::floor((double)k.snrDb)); else return "Signal too weak for this quality";
         return b;
     }
     const char* head = k.audioLayersOk <= 1 ? "Mono" : "Stereo";
