@@ -65,10 +65,10 @@ private:
 };
 const char* nameOf(bool backup) { return backup ? "Backup FM" : "Plain FM"; }
 // The station's signal, mean power 1, the first `skip` seconds cut off (tuned into while it is on air).
-std::vector<cf32> station(bool backup, int song, double sec, double skip) {
+std::vector<cf32> station(bool backup, int song, double sec, double skip, ProfileId id = kId, int protection = 2) {
     std::vector<cf32> q;
     KaalmTxConfig c;
-    c.profile = kId; c.oldSignal = false; c.protection = 2; c.backupSound = backup;
+    c.profile = id; c.oldSignal = false; c.protection = protection; c.backupSound = backup;
     c.slot[0].source = std::make_shared<Song>(song); c.slot[0].name = nameOf(backup);
     c.seconds = sec + skip; c.segmentSuperframes = 4; c.sampleRateHz = kRate; c.level = 0.5f;
     c.sinkFactory = [&q] { return std::unique_ptr<dect2::TxSink>(new Keep(&q)); };
@@ -253,6 +253,28 @@ int main(int argc, char** argv) {
         CHECK(signalText(v) == "Strong with backup: 5.9 kHz, 16 dB SNR", "'%s'", signalText(v).c_str());
         int needs = 0, have = 99;
         CHECK(std::sscanf(need.c_str(), "Needs about %d dB, you have %d dB", &needs, &have) == 2 && needs == 7 && have < needs, "'%s'", need.c_str());
+    }
+    const struct { int kbps; SignalVariant side; int protection; double betweenDb; const char* text; } other[] = {
+        {16, SignalVariant::Weak, 3, 7, "Medium with backup: 9.1 kHz, 11 dB SNR"}, {16, SignalVariant::Weak, 4, 4, "Weak with backup: 12.9 kHz, 7 dB SNR"}, {32, SignalVariant::Strong, 2, 12, "Strong with backup: 10.3 kHz, 16 dB SNR"}};
+    for (const auto& o : other) {   // the other signals with a backup: found without a setting, the full sound, and the backup between the two needs
+        if (!want("G5")) continue;
+        const double sec = 24;
+        const ProfileId id = widthProfileId(1, shareRateIndex(o.kbps), o.side);
+        const double width = kaalmSignal(id, false, o.protection, true).widthHz();
+        const std::vector<cf32> s = station(true, 0, sec, 15.0, id, o.protection);
+        for (const double db : {25.0, o.betweenDb}) {
+            std::vector<cf32> q;
+            add(q, s, (size_t)(pre * kRate), 37);
+            noise(q, db, width);
+            const Run r = receive(q);
+            const AutoView& v = r.seen.back().v;
+            const char* word = db == 25.0 ? "Full quality" : "Backup sound";
+            const double first = r.firstSound(pre), f = r.firstQuality(pre, word, width);
+            const int bad = r.badSeconds(pre + first + 1.5, pre + sec, 0);
+            printf("G5 %s at %.0f dB: first sound %.2f s, '%s' from %.2f s, '%s', seconds not whole %d\n", signalText(v).c_str(), db, first, v.quality.c_str(), f, v.stationName.c_str(), bad);
+            CHECK(first >= 0 && first < 7 && f >= 0 && f < 7 + full && v.quality == word && bad == 0, "first %.2f, %s %.2f, bad %d", first, word, f, bad);
+            CHECK(signalText(v) == o.text && v.stationName == nameOf(true), "'%s'", signalText(v).c_str());
+        }
     }
     for (const bool begin : {false, true}) {
         if (!want("G4")) continue;

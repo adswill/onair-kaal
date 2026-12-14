@@ -101,7 +101,7 @@ public:
         const auto& p = dect2::kaalm::profileById(id);
         widths_.clear();
         for (const auto& l : dect2::kaalm::protectionLevels(id)) if (l.sampleRate <= sampleRate) widths_.push_back(l.widthHz);
-        if (dect2::kaalm::hasBackupLevel(id)) widths_.push_back(dect2::kaalm::profileWithLevel(id, dect2::kaalm::ProtectionLevel::StrongBackup).widthHz());
+        for (const auto& l : dect2::kaalm::backupLevels(id)) if (l.sampleRate <= sampleRate) widths_.push_back(l.widthHz);
         on_ = !widths_.empty();
         widths_.push_back(p.widthHz());   // the first code family
         std::sort(widths_.begin(), widths_.end());

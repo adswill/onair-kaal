@@ -49,7 +49,6 @@ const M2Profile& m2ProfileOf(const BroadcastProfile& p);   // the one profileWit
 
 // Of 16 kbit/s, strong signal.
 constexpr size_t kM2FullUsedBytes = M2Profile().fullUsedBytes();   // 2984
-constexpr double kM2FullNeedDb = M2Profile().fullNeedDb, kM2BackupNeedDb = M2Profile().backupNeedDb;
 
 OfdmConfig m2OfdmConfig(const M2Profile& p);
 // The signal as a row of the profile table: what profileWithLevel(its bitrate, its level) gives.

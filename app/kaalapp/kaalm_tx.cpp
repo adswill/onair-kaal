@@ -68,7 +68,7 @@ public:
 private:
     std::map<uint16_t, std::pair<std::string, uint16_t>> titles_;   // what the songs pulled so far are called, and their length
 };
-constexpr int kM2TailFrames = dect2::kaalm::M2Profile().spread - 1;   // KAAL-M2: what a piece comes later
+int m2TailFrames(const dect2::kaalm::BroadcastProfile& p) { return dect2::kaalm::m2ProfileOf(p).spread - 1; }   // KAAL-M2: what a piece comes later
 // The tracks of one service, moved to where they are heard when the sound comes lagSec later. The track before stays in front until then.
 class HeardTracks {
 public:
@@ -190,32 +190,47 @@ std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection,
     return rows;
 }
 
+// The level with the backup that belongs to a plain one (the numbers of ProtectionLevel). Standard: there is none.
+static dect2::kaalm::ProtectionLevel backupLevelOf(ProfileId id, int protection) {
+    using namespace dect2::kaalm;
+    const ProtectionLevel want = protection == (int)ProtectionLevel::Strong ? ProtectionLevel::StrongBackup : protection == (int)ProtectionLevel::Medium ? ProtectionLevel::MediumBackup
+                               : protection == (int)ProtectionLevel::Weak ? ProtectionLevel::WeakBackup : ProtectionLevel::Standard;
+    for (const LevelInfo& l : backupLevels(id)) if (l.level == want) return want;
+    return ProtectionLevel::Standard;
+}
+
 bool kaalmBackupOffered(ProfileId id, bool oldSignal, int protection) {
     using namespace dect2::kaalm;
-    return !oldSignal && protection == (int)ProtectionLevel::Strong && hasBackupLevel(id) && profileById(id).variant == SignalVariant::Strong && hasKavaBackup();
+    return !oldSignal && hasKavaBackup() && kaalmStrongSide(protection) == (profileById(id).variant == SignalVariant::Strong) && backupLevelOf(id, protection) != ProtectionLevel::Standard;
+}
+
+std::string kaalmBackupText(ProfileId id, int protection) {
+    if (!kaalmBackupOffered(id, false, protection)) return "";
+    const dect2::kaalm::BroadcastProfile &with = kaalmSignal(id, false, protection, true), &plain = kaalmSignal(id, false, protection);
+    char b[160];
+    snprintf(b, sizeof b, "Keeps playing in lower quality when the signal fades, down to %.0f dB SNR. About %.0f %% wider.",
+             std::ceil(dect2::kaalm::m2ProfileOf(with).backupNeedDb), 100 * (with.widthHz() / plain.widthHz() - 1));
+    return b;
 }
 
 const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c) {
     const KaalmSlotConfig& s = c.slot[0];
-    return kaalmSignal(c.profile, c.oldSignal, c.protection, c.backupSound && s.source && !s.data && (s.kbps == 0 || s.kbps == 16));
+    return kaalmSignal(c.profile, c.oldSignal, c.protection, c.backupSound && s.source && !s.data);
 }
 
 const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, int protection, bool backup) {
     using namespace dect2::kaalm;
-    if (backup && kaalmBackupOffered(id, oldSignal, protection)) {
-        static const BroadcastProfile m2 = profileWithLevel(id, ProtectionLevel::StrongBackup);
-        return m2;
-    }
     const BroadcastProfile& own = profileById(id);
     if (oldSignal || !own.variantProfile || !familyAvailable(own, CodeFamily::Strong)) return own;
     static std::mutex mu;
     static std::map<std::pair<int, int>, BroadcastProfile> made;
     std::lock_guard<std::mutex> l(mu);
-    const auto key = std::make_pair((int)id, protection);
+    const ProtectionLevel withBackup = backup && kaalmBackupOffered(id, oldSignal, protection) ? backupLevelOf(id, protection) : ProtectionLevel::Standard;
+    const auto key = std::make_pair((int)id, withBackup != ProtectionLevel::Standard ? (int)withBackup : protection);
     const auto it = made.find(key);
     if (it != made.end()) return it->second;
-    ProtectionLevel level = ProtectionLevel::Standard;
-    for (const LevelInfo& i : protectionLevels(id)) if ((int)i.level == protection) level = i.level;
+    ProtectionLevel level = withBackup;
+    if (level == ProtectionLevel::Standard) for (const LevelInfo& i : protectionLevels(id)) if ((int)i.level == protection) level = i.level;
     return made.emplace(key, profileWithLevel(id, level)).first->second;   // Standard: the new signal's own strong or weak row
 }
 
@@ -274,7 +289,7 @@ dect2::kaalm::ProfileId kaalmWithStations(int id, int stations) {
 int kaalmMigrateProfile(int legacyProfile) { return (int)dect2::kaalm::migrateProfileId(legacyProfile); }
 
 double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p) {
-    if (p.level == dect2::kaalm::ProtectionLevel::StrongBackup) return dect2::kaalm::kM2FullNeedDb;
+    if (dect2::kaalm::isBackupLevel(p.level)) return dect2::kaalm::m2ProfileOf(p).fullNeedDb;
     if (p.level != dect2::kaalm::ProtectionLevel::Standard)
         for (const auto& l : dect2::kaalm::protectionLevels(p.id)) if (l.level == p.level) return l.neededCnDb;
     if (p.baseThresholdDb > 0) return p.baseThresholdDb;
@@ -786,7 +801,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         dect2::RationalResampler rs;
         const double linkRate = rate_.load();
         const auto& prof = kaalmSignal(c);
-        const bool m2 = prof.level == dect2::kaalm::ProtectionLevel::StrongBackup;
+        const bool m2 = dect2::kaalm::isBackupLevel(prof.level);
         dect2::kaalm::M2Sender::State m2State;   // its pieces that are only partly sent at the end of a segment
         if (!c.toWav && linkRate != (double)prof.sampleRate && !rs.configure((double)prof.sampleRate, linkRate)) {
             fail("this sample rate cannot be made");
@@ -940,7 +955,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             if (m2 && c.seconds > 0 && elapsed + segSec >= c.seconds) {   // the end of the programme: the frames that bring the last pieces whole
                 if (c.toWav) { const auto x = g.flush(); seg.real.insert(seg.real.end(), x.begin(), x.end()); }
                 else { const auto x = g.flushBaseband(); seg.iq.insert(seg.iq.end(), x.begin(), x.end()); }
-                segSf += (uint64_t)kM2TailFrames;
+                segSf += (uint64_t)m2TailFrames(prof);
             }
             if (m2) m2State = g.m2State();
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -1378,9 +1393,9 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         if (!stopReq_) setStatus("sending at " + std::to_string((long)rate) + " Hz");
     }
     const auto& prof = kaalmSignal(c);
-    const bool tail = c.kind == TxKind::KaalM && prof.level == dect2::kaalm::ProtectionLevel::StrongBackup;   // whole segments and the frames after them
+    const bool tail = c.kind == TxKind::KaalM && dect2::kaalm::isBackupLevel(prof.level);   // whole segments and the frames after them
     const double segSec = prof.superframeSeconds() * std::max(1, c.segmentSuperframes);
-    const double length = tail ? std::ceil(c.seconds / segSec - 1e-9) * segSec + kM2TailFrames * prof.superframeSeconds() : c.seconds;
+    const double length = tail ? std::ceil(c.seconds / segSec - 1e-9) * segSec + m2TailFrames(prof) * prof.superframeSeconds() : c.seconds;
     const size_t limit = c.seconds > 0 ? (size_t)std::llround(length * rate) : (size_t)-1;
     size_t sent = 0;
     std::vector<dect2::cf32> block;

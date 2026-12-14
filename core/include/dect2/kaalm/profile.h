@@ -174,7 +174,6 @@ std::vector<LevelInfo> protectionLevels(ProfileId id);
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level);
 // The levels with a backup of the sound, as protectionLevels(); neededCnDb is that of the full sound. 16 kbit/s: strong, medium, weak; 32 kbit/s: strong.
 std::vector<LevelInfo> backupLevels(ProfileId id);
-bool hasBackupLevel(ProfileId id);   // one station at 16 kbit/s: StrongBackup, the only one the program offers
 // Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
 void requireAvailable(const BroadcastProfile& p);
 const std::vector<ProfileId>& allProfiles();

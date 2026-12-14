@@ -296,11 +296,12 @@ struct KaalmRx::Impl {
         v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate;
         v.needDb = needBaseDb(p);
         v.levelName = levelOf(p).name;
-        v.hasBackup = p.level == dect2::kaalm::ProtectionLevel::StrongBackup;
+        v.hasBackup = dect2::kaalm::isBackupLevel(p.level);
         if (v.hasBackup) {
-            v.levelName = "strong with backup";
-            v.baseNeedDb = (int)std::ceil(dect2::kaalm::kM2BackupNeedDb);
-            v.needDb = v.fullNeedDb = (int)std::ceil(dect2::kaalm::kM2FullNeedDb);
+            const dect2::kaalm::M2Profile& m = dect2::kaalm::m2ProfileOf(p);
+            for (const auto& l : dect2::kaalm::backupLevels(p.id)) if (l.level == p.level) v.levelName = std::string(l.name) + " with backup";
+            v.baseNeedDb = (int)std::ceil(m.backupNeedDb);
+            v.needDb = v.fullNeedDb = (int)std::ceil(m.fullNeedDb);
         }
     }
     // each profile receiver is fed at its own OFDM rate (48 / 96 / 192 kHz): the input is brought to that, not to 48 kHz. The width is the opened profile's, not that of

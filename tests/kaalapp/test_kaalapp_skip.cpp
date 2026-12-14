@@ -641,7 +641,7 @@ static void fits() {
             kaalmFitEarlyCopies(k);
             int at[8];
             std::string why;
-            CHECK(kaalmPlaceEarlyCopies(k, at, why) && kaalmSignal(k).slots == 2 && !km::hasBackupLevel(k.profile));
+            CHECK(kaalmPlaceEarlyCopies(k, at, why) && kaalmSignal(k).slots == 2 && km::backupLevels(k.profile).empty());
             CHECK(kaalmSignal(k).widthHz() == kaalmSignal(f.profile, false, 2).widthHz() && (!kaalmBackupOffered(config(1, 16).profile, false, 2) || alone > width(config(1, 16).profile)));
         }
         int of[8];

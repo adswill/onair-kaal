@@ -2,10 +2,10 @@
 
 Status: the signal layer is `core/include/dect2/kaalm/m2.h` (`M2Sender`, `M2Decoder`), tested in `tests/kaalm/test_kaalm_m2_phy.cpp`. `Generator` and `KaalmReceiver` send and receive it as
 `ProtectionLevel::StrongBackup` of 16 kbit/s, tested in `tests/kaalm/test_kaalm_m2_chain.cpp` with a stand-in for the backup codec. The codec is KAVA's 2 kbit/s
-backup sound (`core/include/dect2/kaalm/m2_kava.h`). The app sends it as the option "Backup sound" of 16 kbit/s strong, offered only when the KAVA library it is built with has the
+backup sound (`core/include/dect2/kaalm/m2_kava.h`). The app sends it as the option "Backup sound" of 16 kbit/s strong, medium and weak and 32 kbit/s strong, offered only when the KAVA library it is built with has the
 backup codec (`hasKavaBackup()`), and receives it: `tests/kaalapp/test_kaalapp_m2.cpp`, and by the automatic receiver `tests/kaalapp/test_kaalapp_m2_auto.cpp`.
 One station. This page describes the signal of 16 kbit/s, strong; three more are built the same way with other numbers ("The other signals", at the end): 16 kbit/s medium and
-weak, and 32 kbit/s strong. The engine sends and receives them, the app offers none of them yet. The spread S is not final: 6 is the default, 4 works by changing
+weak, and 32 kbit/s strong. The app offers all four. The spread S is not final: 6 is the default, 4 works by changing
 `M2Profile::spread` only.
 
 The audio is sent twice. Piece p is what frame p brings in (1.36 s of audio, pictures, and the backup of the same time).
@@ -119,8 +119,8 @@ Where the full part does not decode (under about 15 dB) the end of a programme i
 
 ## In the app
 
-The automatic receiver needs no setting: the receiver of 16 kbit/s strong finds this signal as one more width of its rate (the width detector and the channel filter know
-5.91 kHz). The window says "Strong with backup: 5.9 kHz, 16 dB SNR", and as quality "Waiting for the sound" (locked, the first backup is still to come), "Backup sound", "Full
+The automatic receiver needs no setting: the receiver of 16 or 32 kbit/s strong finds these signals as more widths of its rate (the width detector and the channel filter know
+`backupLevels()`). The window says "Strong with backup: 5.9 kHz, 16 dB SNR", and as quality "Waiting for the sound" (locked, the first backup is still to come), "Backup sound", "Full
 quality", or, with less than the backup needs, "Needs about 7 dB, you have 6 dB".
 
 Measured with `test_kaalapp_m2_auto` (250 kHz of IQ, C/N in 5.91 kHz, one run each, seconds after the signal appears or the sender changes):
@@ -134,6 +134,8 @@ Measured with `test_kaalapp_m2_auto` (250 kHz of IQ, C/N in 5.91 kHz, one run ea
 
 The frame lost about 2 kHz off is the automatic centring, which moves the signal just as it locks; it is the same for every signal. Next to a 16 kbit/s strong station with 1 kHz
 between their edges, at the same level, each plays its own programme when tuned to.
+
+The other three, 37 Hz off: first sound 4.2 s, full 9.6 s (16 medium, 32 strong) and 8.3 s (16 weak) at 25 dB; all of it backup at 7, 12 and 4 dB.
 
 Not measured here: fading and tracking. When a frame loses its preamble only, the rest of it is spoiled too, because the timing slope is taken from the preamble.
 

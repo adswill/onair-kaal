@@ -459,11 +459,6 @@ std::vector<LevelInfo> backupLevels(ProfileId id) {
     return out;
 }
 
-bool hasBackupLevel(ProfileId id) {
-    const RateLevels* rl = levelsOf(profileById(id));
-    return rl && rl->kbps == 16;
-}
-
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
     if (level == ProtectionLevel::Standard) return profileWithFamily(id, CodeFamily::Strong);
     const RateLevels* rl = levelsOf(profileById(id));

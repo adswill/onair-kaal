@@ -387,7 +387,7 @@ std::vector<ProfileId> WidthDetector::match(double widthHz, const bool classFoun
             if (p.variant != dect2::kaalm::SignalVariant::Strong) continue;
             double best = -1;   // one receiver finds every protection level of its rate: the strong signal's
             for (const auto& l : dect2::kaalm::protectionLevels(id)) { const double e = off(l.widthHz, l.sampleRate); if (e >= 0 && (best < 0 || e < best)) best = e; }
-            if (dect2::kaalm::hasBackupLevel(id)) { const double e = off(dect2::kaalm::profileWithLevel(id, dect2::kaalm::ProtectionLevel::StrongBackup).widthHz(), 48000); if (e >= 0 && (best < 0 || e < best)) best = e; }
+            for (const auto& l : dect2::kaalm::backupLevels(id)) { const double e = off(l.widthHz, l.sampleRate); if (e >= 0 && (best < 0 || e < best)) best = e; }
             if (best >= 0) levels.push_back({id, best});
         }
     auto nearer = [](const C& a, const C& b) { return a.d < b.d; };

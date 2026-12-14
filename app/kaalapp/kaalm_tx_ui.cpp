@@ -1106,7 +1106,7 @@ void drawKaalmTx(AppState& s) {
             ImGui::BeginDisabled(skips);
             ImGui::Checkbox("Backup sound", &k.backupSound);
             ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", skips ? "Not together with \"Let listeners skip songs\"." : "Keeps playing in lower quality when the signal fades. About 30 % wider.");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", skips ? "Not together with \"Let listeners skip songs\"." : kaalmBackupText((dect2::kaalm::ProfileId)k.profile, k.protection).c_str());
         }
         const std::vector<KaalmRow> rows = planNow(s, P).rows;
         const float rowH = ImGui::GetTextLineHeightWithSpacing();

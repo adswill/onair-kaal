@@ -138,9 +138,10 @@ inline bool kaalmStrongSide(int protection) { return protection <= 2; }
 // without a new signal, and the old narrow ids, are always sent as the old one. The reference stays good (made once).
 // backup: with the backup sound, where it is offered; elsewhere it changes nothing.
 const dect2::kaalm::BroadcastProfile& kaalmSignal(dect2::kaalm::ProfileId id, bool oldSignal, int protection, bool backup = false);
-const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c);   // what start() sends: no backup for a data service or another audio rate
-// The backup sound works with one service of 16 kbit/s, the new signal at Strong, and a KAVA library that has it.
+const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c);   // what start() sends: no backup for a data service
+// The backup sound works with one service, the new signal at a level that has it (16 kbit/s: Strong, Medium, Weak; 32 kbit/s: Strong), and a KAVA library that has it.
 bool kaalmBackupOffered(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
+std::string kaalmBackupText(dect2::kaalm::ProfileId id, int protection);   // what it brings and costs there, for the page; "" where it is not offered
 struct KaalmLevelChoice {
     int protection = 0;
     std::string text;                   // "Medium: 7.1 kHz, 11 dB SNR"
