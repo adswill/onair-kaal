@@ -433,7 +433,7 @@ int main(int argc, char** argv) {
         CHECK(readWav(c.wavPath, x, rate));
         dect2::kaalm::KaalmReceiver rx(ProfileId::Layered2x24);
         rx.selectSlot(0);
-        rx.feed(x.data(), x.size());
+        for (size_t at = 0; at < x.size(); at += 8192) rx.feed(x.data() + at, std::min<size_t>(8192, x.size() - at));   // in blocks, as live reception does
         { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
         const auto& st = rx.status();
         const bool ok = st.locked && st.slots.size() > 0 && st.slots[0].superframesDecoded >= 2 && st.slots[0].name == "Round Trip";
@@ -512,7 +512,7 @@ int main(int argc, char** argv) {
         CHECK(readWav(c.wavPath, x, rate));
         dect2::kaalm::KaalmReceiver rx(ProfileId::Layered2x24);
         rx.selectSlot(0);
-        rx.feed(x.data(), x.size());
+        for (size_t at = 0; at < x.size(); at += 8192) rx.feed(x.data() + at, std::min<size_t>(8192, x.size() - at));   // in blocks, as live reception does
         { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
         const auto gv = rx.guide(0);
         const auto& gst = rx.status();

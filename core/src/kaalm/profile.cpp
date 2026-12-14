@@ -364,10 +364,22 @@ ProfileId migrateProfileId(int oldId) {
 }
 
 namespace {
-// Carriers of one station in the strong family with half the pilots, {strong, weak} signal: the fewest that carry the payload of the first family's row
-// (control block, pictures, audio) with the same bits per cell and code rate. Part of the signal format.
-struct SparseRow { int kbps, carriers[2]; };
-constexpr SparseRow kSparse[] = {{16, {203, 455}}, {8, {101, 193}}, {4, {49, 92}}};
+// Carriers of the strong family's signals, {strong, weak} signal by number of stations: the fewest that carry the payload of the first family's row (control
+// block, pictureRecordsPerSlot() pictures, audio of every station) with the same bits per cell and code rate. Part of the signal format.
+constexpr int kStrongDx = 32;   // a pilot on every 32nd carrier of a symbol, moved by 8 from symbol to symbol: every 8th carrier has some, and both edges always
+struct SparseRow { int kbps, carriers[2][kMaxVariantStations]; };
+constexpr SparseRow kSparse[] = {
+    {72, {{817, 1632, 2447, 3262, 4077}, {2447, 4892, 7337, 9782, 12227}}},
+    {32, {{386, 769, 1153, 1537, 1920, 2304, 2687, 3071}, {742, 1483, 2222, 2963, 3702, 4443, 5182, 5923}}},
+    {24, {{283, 564, 845, 1125, 1406, 1687, 1968, 2248}, {544, 1085, 1627, 2168, 2709, 3251, 3792, 4334}}},
+    {16, {{197, 391, 585, 780, 974, 1168, 1363, 1557}, {440, 878, 1316, 1754, 2191, 2629, 3067, 3505}}},
+    {8, {{98, 193, 289, 384, 480, 575, 671, 767}, {187, 371, 555, 740, 924, 1108, 1293, 1477}}},
+    {4, {{47, 93, 137, 183, 228, 273, 318, 363}, {89, 176, 263, 350, 437, 524, 611, 698}}},
+    {2, {{26, 50, 78, 103, 129, 154, 179, 205}, {48, 94, 140, 186, 232, 278, 324, 370}}},
+    {1, {{16, 30, 45, 59, 77, 92, 107, 122}, {28, 54, 79, 105, 131, 156, 196, 223}}},
+    {128, {{1421, 2839, 4257, 5675, 7093}, {2736, 5470, 8204, 10937, 13671}}},
+    {192, {{2108, 4214, 6320, 8425}, {4068, 8134, 12200, 16266}}},
+    {256, {{2796, 5589, 8382, 11175}, {5395, 10788, 16180, 21573}}}};
 }  // namespace
 
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family) {
@@ -379,11 +391,11 @@ BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family) {
     p.shaped64 = family == CodeFamily::Strong && p.numLevels == 1 && p.levels[0].axisBits == 3 && p.levels[0].kb >= 17;
     if (family == CodeFamily::Strong && p.variantProfile)
         for (const SparseRow& r : kSparse) {
-            const int k = r.carriers[(int)p.variant] * p.slots;
             if (r.kbps != p.netKbps) continue;
+            const int k = r.carriers[(int)p.variant][p.slots - 1];
             p.firstCarrier += (p.numCarriers - k) / 2;
-            p.numCarriers = k;
-            p.pilotDx = 16;
+            p.numCarriers = k;   // the sample rate stays the first family's: a receiver looks for both in one input
+            p.pilotDx = kStrongDx;
         }
     return p;
 }
@@ -395,28 +407,28 @@ struct LevelRow { ProtectionLevel level; const char* name; const char* text; Lev
 struct RateLevels { int kbps, core; LevelRow rows[5]; };
 constexpr RateLevels kLevels[] = {
     {32, 177, {
-        {ProtectionLevel::ExtraStrong, "extra strong", "32 kbit/s, extra strong signal", {3, 20}, 359, 1, 17.5},
-        {ProtectionLevel::Strong, "strong", "", {3, 18}, 400, -1, 15.7},
-        {ProtectionLevel::Medium, "medium", "32 kbit/s, medium signal", {2, 18}, 597, 2, 10.7},
-        {ProtectionLevel::Weak, "weak", "", {2, 14}, 769, -1, 8.0}}},   // extra weak would be 1648 carriers, 38.6 kHz: over kMaxChannelHz. Its word 3 stays reserved
+        {ProtectionLevel::ExtraStrong, "extra strong", "32 kbit/s, extra strong signal", {3, 20}, 348, 1, 17.4},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 386, -1, 15.6},
+        {ProtectionLevel::Medium, "medium", "32 kbit/s, medium signal", {2, 18}, 578, 2, 10.6},
+        {ProtectionLevel::Weak, "weak", "", {2, 14}, 742, -1, 7.9}}},   // extra weak would be about 1600 carriers, 37.5 kHz: over kMaxChannelHz. Its word 3 stays reserved
     {16, 177, {
-        {ProtectionLevel::ExtraStrong, "extra strong", "16 kbit/s, extra strong signal", {3, 20}, 183, 1, 17.5},
-        {ProtectionLevel::Strong, "strong", "", {3, 18}, 203, -1, 15.6},
-        {ProtectionLevel::Medium, "medium", "16 kbit/s, medium signal", {2, 18}, 304, 2, 10.7},
-        {ProtectionLevel::Weak, "weak", "", {2, 12}, 455, -1, 6.7},
-        {ProtectionLevel::ExtraWeak, "extra weak", "16 kbit/s, extra weak signal", {1, 13}, 837, 3, 1.8}}},
+        {ProtectionLevel::ExtraStrong, "extra strong", "16 kbit/s, extra strong signal", {3, 20}, 177, 1, 17.4},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 197, -1, 15.5},
+        {ProtectionLevel::Medium, "medium", "16 kbit/s, medium signal", {2, 18}, 294, 2, 10.5},
+        {ProtectionLevel::Weak, "weak", "", {2, 12}, 440, -1, 6.6},
+        {ProtectionLevel::ExtraWeak, "extra weak", "16 kbit/s, extra weak signal", {1, 13}, 811, 3, 1.7}}},
     {8, 81, {
-        {ProtectionLevel::ExtraStrong, "extra strong", "8 kbit/s, extra strong signal", {3, 20}, 91, 1, 17.5},
-        {ProtectionLevel::Strong, "strong", "", {3, 18}, 101, -1, 15.6},
-        {ProtectionLevel::Medium, "medium", "8 kbit/s, medium signal", {2, 18}, 151, 2, 10.7},
-        {ProtectionLevel::Weak, "weak", "", {2, 14}, 193, -1, 7.9},
-        {ProtectionLevel::ExtraWeak, "extra weak", "8 kbit/s, extra weak signal", {1, 13}, 413, 3, 1.8}}},
+        {ProtectionLevel::ExtraStrong, "extra strong", "8 kbit/s, extra strong signal", {3, 20}, 88, 1, 17.4},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 98, -1, 15.5},
+        {ProtectionLevel::Medium, "medium", "8 kbit/s, medium signal", {2, 18}, 146, 2, 10.6},
+        {ProtectionLevel::Weak, "weak", "", {2, 14}, 187, -1, 7.8},
+        {ProtectionLevel::ExtraWeak, "extra weak", "8 kbit/s, extra weak signal", {1, 13}, 400, 3, 1.7}}},
     {4, 33, {
-        {ProtectionLevel::ExtraStrong, "extra strong", "4 kbit/s, extra strong signal", {3, 20}, 44, 1, 17.6},
-        {ProtectionLevel::Strong, "strong", "", {3, 18}, 49, -1, 15.8},
-        {ProtectionLevel::Medium, "medium", "4 kbit/s, medium signal", {2, 18}, 72, 2, 10.7},
-        {ProtectionLevel::Weak, "weak", "", {2, 14}, 92, -1, 8.0},
-        {ProtectionLevel::ExtraWeak, "extra weak", "4 kbit/s, extra weak signal", {1, 13}, 196, 3, 1.8}}},
+        {ProtectionLevel::ExtraStrong, "extra strong", "4 kbit/s, extra strong signal", {3, 20}, 43, 1, 17.5},
+        {ProtectionLevel::Strong, "strong", "", {3, 18}, 47, -1, 15.7},
+        {ProtectionLevel::Medium, "medium", "4 kbit/s, medium signal", {2, 18}, 70, 2, 10.6},
+        {ProtectionLevel::Weak, "weak", "", {2, 14}, 89, -1, 7.9},
+        {ProtectionLevel::ExtraWeak, "extra weak", "4 kbit/s, extra weak signal", {1, 13}, 189, 3, 1.7}}},
 };
 const RateLevels* levelsOf(const BroadcastProfile& p) {
     if (p.variantProfile && p.slots == 1) for (const RateLevels& r : kLevels) if (r.kbps == p.netKbps) return &r;
@@ -455,7 +467,7 @@ BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
             p.numCarriers = r.carriers;
             p.firstCarrier = 13;
             p.sampleRate = variantSampleRate(r.carriers);
-            p.pilotDx = 16;
+            p.pilotDx = kStrongDx;
             p.shaped64 = r.code.axisBits == 3 && r.code.kb >= 17;
             p.preambleWord = r.word;
             p.coreCarriers = rl->core;

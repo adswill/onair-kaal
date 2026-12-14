@@ -10,7 +10,7 @@ The audio is sent twice. Piece p is what frame p brings in (1.36 s of audio, pic
 
 | Part | Cells | Points, code | Codewords | Bytes per frame | Sent in |
 |---|---|---|---|---|---|
-| Full | 5343 | shaped 64, strong 18/24 | 3, Z = 445 (n = 10680) | 3003, of which 2984 used, the rest zero | frames p .. p + S - 1 |
+| Full | 5322 | shaped 64, strong 18/24 | 3, Z = 443 (n = 10632) | 2990, of which 2984 used, the rest zero | frames p .. p + S - 1 |
 | Backup | 1704 | 16, strong 12/24 | 1, Z = 284 (n = 6816) | 426: control block 86, backup audio 340 | frame p + S - 1, whole |
 
 The audio delay grows by S - 1 frames (6.8 s at S = 6, 4.08 s at S = 4).
@@ -20,25 +20,26 @@ The audio delay grows by S - 1 frames (6.8 s at S = 6, 4.08 s at S = 4).
 As the strong family's 16 kbit/s signals; `ofdmConfigFor` gives everything not said here (pilot values, boosts, clipping, symbol joins).
 
 - 48 kHz, FFT 2048 (23.4375 Hz), prefix 128, 1 preamble + 29 data symbols = 65280 samples = 1.36 s.
-- 261 carriers, carrier 0 on bin 13 (304.7 Hz): 6.12 kHz. Pilots every 16 carriers, moved by 4 from symbol to symbol (dy 4), and both edge carriers: 243 data cells in
-  every symbol, 7047 in a frame.
+- 252 carriers, carrier 0 on bin 13 (304.7 Hz): 5.91 kHz. Pilots every 32 carriers, moved by 8 from symbol to symbol (dy 4), and both edge carriers: 242 or 243 data cells in
+  a symbol, 7026 in a frame.
 - Seed of the pilots and the outer preamble carriers: 0x4b414d32.
 - Preamble core: the 177 carriers and the core seed of the 16 kbit/s levels (KAALM-LEVELS.md), word 4. Words 1-3 are the levels; 0 and 5-15 stay reserved. A 1.9 receiver
   sees an unknown word and says that a newer version is needed.
 
 ## Which cells are backup cells
 
-In data symbol s (0..28) take the data carriers in ascending order, i = 0..242. Carrier i is a backup cell when
+In data symbol s (0..28) take the D(s) data carriers in ascending order, i = 0 .. D(s) - 1. B(s) is the number of data cells of the symbols before s. All divisions round down.
 
-    (i * 1704 + (20 * s mod 29) * 243) mod (29 * 243) < 1704
+    n = (B(s) + D(s)) * 1704 / 7026 - B(s) * 1704 / 7026
+    carrier i is a backup cell when (i * n + (20 * s mod 29) * D(s) / 29) mod D(s) < n
 
-That gives 58 or 59 in every symbol and 5 to 8 on every carrier that is not an edge.
+That gives 58 or 59 in every symbol and 4 to 10 on every carrier that is not an edge.
 
 ## Frame bits
 
 Cells go in code order (`OfdmLayout::cells()`, the interleaver of all signals): for r = 0..242, for s = 0..28, the cell in symbol s on its data carrier number
-(r * a_s) mod 243, with a_s the first number from 150 + s mod 7 up that has no common divisor with 243. A cell has 6 bits, a backup cell 4, one after the other without gaps:
-38874 frame bits. First half of a cell's bits: I axis, most significant first; second half: Q axis. Levels: `qamMap`, shaped for 64 points, the square grid for 16.
+(r * a_s) mod D(s) (none for r >= D(s)), with a_s the first number from 150 + s mod 7 up that has no common divisor with D(s). A cell has 6 bits, a backup cell 4, one after the other without gaps:
+38748 frame bits. First half of a cell's bits: I axis, most significant first; second half: Q axis. Levels: `qamMap`, shaped for 64 points, the square grid for 16.
 Both kinds have mean power 1.
 
 ## From bytes to frame bits
@@ -50,7 +51,7 @@ Both parts by `MultilevelMapper`, each over its own cells in code order:
 
        column[b][(u + b) mod 4] * Z + (c mod Z + 37 b + 11 u) mod Z
 
-   where column[b] are, ascending, the four k with C[k] = b, C = 0 1 3 4 4 0 5 3 2 3 4 1 5 4 0 3 0 1 1 5 2 2 5 2. The last 3 cells of the full part are filler (18 zero bits).
+   where column[b] are, ascending, the four k with C[k] = b, C = 0 1 3 4 4 0 5 3 2 3 4 1 5 4 0 3 0 1 1 5 2 2 5 2. The last 6 cells of the full part are filler (36 zero bits).
 3. Whitening, by position: bit number j of the part's cells is XORed with bit 29 of the j-th value (from 1) of xorshift64 (13, 7, 17), start
    0x9E3779B97F4A7C15 XOR 0xBF58476D1CE4E5B9. Both parts start it anew. The filler is whitened too.
 
@@ -61,8 +62,8 @@ This gives the frame bits B_p of piece p.
 Frame f sends at place x the bit B_(f - d(x))[x]. The place, the cell and the whitening of a bit do not change, only the frame.
 
 - Backup: d = S - 1.
-- Full: one xorshift64 stream, start 0x4B414D3253505244, for all columns, in the order codeword c = 0..2, code column k = 0..23. Shuffle o = 0..444: for i = 444 down to 1 advance the
-  stream and swap o[i] with o[(x >> 20) mod (i + 1)]. Code bit 445 k + o[i] of codeword c gets d = (i + k + c) mod S.
+- Full: one xorshift64 stream, start 0x4B414D3253505244, for all columns, in the order codeword c = 0..2, code column k = 0..23. Shuffle o = 0..442: for i = 442 down to 1 advance the
+  stream and swap o[i] with o[(x >> 20) mod (i + 1)]. Code bit 443 k + o[i] of codeword c gets d = (i + k + c) mod S.
 - Filler: d = 0.
 
 In every code column the numbers of bits per d differ by at most one, and in every codeword they are equal (S = 4 and 6). A column sits on one label bit position, so the
@@ -74,7 +75,7 @@ Pieces before the first one are all zeros (coded and whitened as any other). The
 Frame f ends piece f - S + 1: its backup is in this frame, its full part is put together from the soft bits of the last S frames. Started at any frame, the first whole full piece
 comes S frames later, the first backup after one. A missing frame counts with soft bits 0. With fewer than 3/4 of the S frames the full part is not tried: there are fewer bits than data.
 
-## Measured (perfect lock, noise C/N in 6.12 kHz, 60 pieces each)
+## Measured (perfect lock, noise C/N in 5.91 kHz, 60 pieces each)
 
 | | all lost | all decoded | between |
 |---|---|---|---|
@@ -102,7 +103,7 @@ At 24 dB, frame 8 lost (only the noise left), pieces whose full part was partly 
 - Sound: full packet, else backup, else the decoder that played last covers the gap. Both decoders run on the sample clock of the song, one piece late, so a change needs no jump: a fade
   of 40 ms, inside the piece that has the full sound and 40 ms away from its edge, where the full decoder is not right yet after a gap.
 
-Measured through the whole chain (14 pieces; the noise is white, C/N in 6.12 kHz):
+Measured through the whole chain (14 pieces; the noise is white, C/N in 5.91 kHz):
 
 | | |
 |---|---|
@@ -117,10 +118,10 @@ Where the full part does not decode (under about 15 dB) the end of a programme i
 ## In the app
 
 The automatic receiver needs no setting: the receiver of 16 kbit/s strong finds this signal as one more width of its rate (the width detector and the channel filter know
-6.12 kHz). The window says "Strong with backup: 6.1 kHz, 16 dB SNR", and as quality "Waiting for the sound" (locked, the first backup is still to come), "Backup sound", "Full
+5.91 kHz). The window says "Strong with backup: 5.9 kHz, 16 dB SNR", and as quality "Waiting for the sound" (locked, the first backup is still to come), "Backup sound", "Full
 quality", or, with less than the backup needs, "Needs about 7 dB, you have 6 dB".
 
-Measured with `test_kaalapp_m2_auto` (250 kHz of IQ, C/N in 6.12 kHz, one run each, seconds after the signal appears or the sender changes):
+Measured with `test_kaalapp_m2_auto` (250 kHz of IQ, C/N in 5.91 kHz, one run each, seconds after the signal appears or the sender changes):
 
 | | With backup | 16 kbit/s strong without |
 |---|---|---|

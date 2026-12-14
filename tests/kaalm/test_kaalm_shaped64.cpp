@@ -92,7 +92,7 @@ void bitOrder(const BroadcastProfile& p) {
     }
     uint64_t h = 0xcbf29ce484222325ull;
     for (uint8_t b : f.bits) { h ^= b; h *= 0x100000001b3ull; }
-    CHECK(h == 0x91dbdf48758b7b67ull, "the bits of a frame changed: 0x%016llx", (unsigned long long)h);
+    CHECK(h == 0x2ca56797a8c77abfull, "the bits of a frame changed: 0x%016llx", (unsigned long long)h);
 }
 
 void sensitivity(const BroadcastProfile& p) {

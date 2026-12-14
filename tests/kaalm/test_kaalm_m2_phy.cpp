@@ -96,12 +96,12 @@ void budget() {
     const OfdmLayout& L = f.layout();
     const LevelPlan &a = f.full().levels()[0], &b = f.backup().levels()[0];
     CHECK(M2Profile{}.spread == 6, "default spread");
-    CHECK(L.dataCellsPerFrame() == 7047 && f.full().cells() == 5343 && f.backup().cells() == 1704, "cells %zu = %zu + %zu", L.dataCellsPerFrame(), f.full().cells(), f.backup().cells());
-    CHECK(a.codewords == 3 && a.Z == 445 && a.kb == 18 && f.fullBytes() == 3003 && f.fullBytes() >= kM2FullUsedBytes, "full part: %d x Z %d, %zu bytes", a.codewords, a.Z, f.fullBytes());
+    CHECK(L.dataCellsPerFrame() == 7026 && f.full().cells() == 5322 && f.backup().cells() == 1704, "cells %zu = %zu + %zu", L.dataCellsPerFrame(), f.full().cells(), f.backup().cells());
+    CHECK(a.codewords == 3 && a.Z == 443 && a.kb == 18 && f.fullBytes() == 2990 && f.fullBytes() >= kM2FullUsedBytes, "full part: %d x Z %d, %zu bytes", a.codewords, a.Z, f.fullBytes());
     CHECK(b.codewords == 1 && b.Z == 284 && b.kb == 12 && b.fillerBits == 0 && f.backupBytes() == 426 && kM2BackupBytes == kControlBytes + 340, "backup: %d x Z %d, %zu bytes", b.codewords, b.Z, f.backupBytes());
-    CHECK(L.bitsPerFrame() == 5343 * 6 + 1704 * 4, "bits %zu", L.bitsPerFrame());
+    CHECK(L.bitsPerFrame() == 5322 * 6 + 1704 * 4, "bits %zu", L.bitsPerFrame());
     CHECK(L.frameSamples() == 65280 && L.cfg().fs == 48000 && L.firstBin() == 13, "frame %d samples, bin %d", L.frameSamples(), L.firstBin());
-    std::vector<int> sym(29, 0), car(261, 0), all(261, 0);
+    std::vector<int> sym(29, 0), car(252, 0), all(252, 0);
     size_t at = 0;
     for (size_t j = 0; j < L.dataCellsPerFrame(); j++) {
         CHECK(L.cellBit0(j) == at, "cell %zu begins at bit %zu", j, L.cellBit0(j));
@@ -112,9 +112,9 @@ void budget() {
     const auto [s0, s1] = std::minmax_element(sym.begin(), sym.end());
     CHECK(*s0 == 58 && *s1 == 59, "backup cells per symbol %d .. %d", *s0, *s1);
     int lo = 99, hi = 0;
-    for (int k = 0; k < 261; k++) if (all[k]) { lo = std::min(lo, car[k]); hi = std::max(hi, car[k]); }
+    for (int k = 0; k < 252; k++) if (all[k]) { lo = std::min(lo, car[k]); hi = std::max(hi, car[k]); }
     printf("G1: %zu + %zu cells, %zu + %zu bytes; backup cells per symbol %d..%d, per carrier %d..%d\n", f.backup().cells(), f.full().cells(), f.backupBytes(), f.fullBytes(), *s0, *s1, lo, hi);
-    CHECK(lo >= 5 && hi <= 8, "backup cells per carrier %d .. %d (7 is even)", lo, hi);
+    CHECK(lo >= 4 && hi <= 10, "backup cells per carrier %d .. %d (7 is even, 5 on a carrier that has pilots)", lo, hi);
 }
 
 void delays() {
@@ -145,7 +145,7 @@ void delays() {
         }
         for (int b = 0; b < 6; b++) {
             const auto [a, e] = std::minmax_element(label.begin() + b * S, label.begin() + (b + 1) * S);
-            CHECK(*e - *a <= 12, "S %d label bit %d: %d .. %d", S, b, *a, *e);   // of about 5343 / S
+            CHECK(*e - *a <= 12, "S %d label bit %d: %d .. %d", S, b, *a, *e);   // of about 5322 / S
         }
     }
     for (int S : {0, kM2MaxSpread + 1}) {
@@ -224,7 +224,7 @@ void perCell() {
     int moved = 0;
     for (size_t j = 0; j < fr.eqCells.size(); j++) if (L.isRobust(j)) moved += std::fabs(fr.eqCells[j].real()) > 1.04f;   // the outer level is 0.949
     // Receiver: a weak tone on carrier 100, 16 dB under it, is noticed only when the other cells are measured from the right points.
-    const double amp = f.ofdm().outRms * std::sqrt(2.0 / 261) * std::pow(10, -16 / 20.0), hz = 113 * 23.4375 + 7;
+    const double amp = f.ofdm().outRms * std::sqrt(2.0 / 252) * std::pow(10, -16 / 20.0), hz = 113 * 23.4375 + 7;
     for (size_t i = 0; i < s.x.size(); i++) s.x[i] += (float)(amp * std::cos(2 * 3.14159265358979 * hz * (double)i / 48000));
     z = analyticSignal(s.x.data(), s.x.size());
     fr = rx.demodulateFrame(z, kPad, 0);
@@ -244,7 +244,7 @@ void format() {
     M2Sender tx(s.p);
     uint64_t h = 0xcbf29ce484222325ull;
     for (int f = 0; f < 2; f++) for (uint8_t b : tx.next(s.full[(size_t)f], s.backup[(size_t)f])) { h ^= b; h *= 0x100000001b3ull; }
-    CHECK(h == 0xe1f270b40e6d4f7aull, "the bits of a frame changed: 0x%016llx", (unsigned long long)h);
+    CHECK(h == 0x2d42dd2b5afa1e9eull, "the bits of a frame changed: 0x%016llx", (unsigned long long)h);
 
     // found by its preamble with a carrier offset, and by nothing that knows the levels' words only
     const OfdmReceiver rx(tx.format().ofdm());

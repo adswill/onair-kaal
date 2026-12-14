@@ -408,7 +408,9 @@ std::vector<cf> Generator::toBaseband(const std::vector<float>& x) const {
     const long long m = std::llround(centerHz() * (double)N / oc.fs);
     std::vector<cf> osc((size_t)N);
     for (int i = 0; i < N; i++) osc[(size_t)i] = std::polar(1.0f, (float)(-2.0 * 3.14159265358979323846 * (double)((m * i) % N) / (double)N));
-    for (size_t n = 0; n < z.size(); n++) z[n] *= osc[n % (size_t)N];
+    // it goes on from render to render: a broadcast sent in segments has no phase step where they meet
+    const size_t start = (size_t)((sfBase_ * (uint64_t)llround(p_.superframeSeconds() * p_.sampleRate)) % (uint64_t)N);
+    for (size_t n = 0; n < z.size(); n++) z[n] *= osc[(start + n) % (size_t)N];
     return z;
 }
 
