@@ -665,7 +665,23 @@ static void fits() {
         const KaalmEarlyFit f = kaalmFitEarlyCopies(c);
         CHECK(has(f.station[0].refusal, why) && f.station[0].rates.empty() && !f.station[0].sent && !c.slot[0].earlyKbps && f.profile == was);
     };
-    refused(config(8, 16), "8 services at most");
+    {   // 72 and 128 kbit/s: the same, and every lower rate; beside a second service too
+        KaalmTxConfig c = config(1, 128);
+        c.slot[0].earlyKbps = kEarlySameKbps;
+        KaalmEarlyFit f = kaalmFitEarlyCopies(c);
+        CHECK(f.station[0].sent == 128 && (f.station[0].rates == std::vector<int>{128, 72, 32, 16, 8, 4}) && (f.all == std::vector<int>{128, 128}));
+        c = config(2, 72);
+        c.slot[1].kbps = 16;
+        c.slot[0].earlyKbps = 32;
+        f = kaalmFitEarlyCopies(c);
+        CHECK(f.station[0].sent == 32 && (f.station[0].rates == std::vector<int>{72, 32, 16, 8, 4}) && (f.all == std::vector<int>{72, 16, 32}) && kaalmSignal(f.profile, false, 2).slots == 3);
+        Settings s;
+        s.kaalmSlots[0].earlyKbps = 72;
+        CHECK(Settings::parse(s.text()).kaalmSlots[0].earlyKbps == 72);
+    }
+    refused(config(8, 16), "a signal has 8 services at most");
+    refused(config(5, 72), "a signal at 72 kbit/s has 5 services at most");   // a lower rate for the early copy would not help
+    refused(config(1, 192), "not 192");
     KaalmTxConfig c = config(1, 16);
     struct Live : IAudioSource { size_t read(float*, size_t n) override { return n; } int sampleRate() const override { return kFs; } int channels() const override { return 2; } bool isLive() const override { return true; } };
     c.slot[0].source = std::make_shared<Live>(); refused(c, "live input");
@@ -793,6 +809,7 @@ int main(int argc, char** argv) {
             trouble(mixed);
             appReceiver(mixed);
             skipping(send(listOf(songs), 8, 8, 80), "8 kbit/s, early copy at 8");
+            skipping(send(listOf(songs), 72, 72, 80), "72 kbit/s, early copy at 72");
             const Broadcast off = send(listOf(songs), 8, 0, 12);   // not asked for: one service, no Skip
             Listener l(off);
             l.hear(12);

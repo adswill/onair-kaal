@@ -45,7 +45,7 @@ int newSoundKbps(const dect2::kaalm::BroadcastProfile& p, int kbps) {
     return dect2::kaalm::kHasMusic4 && dect2::kaalm::music4PacketsPerSuperframe(p, kbps) ? kbps : 0;
 }
 // The songs of a list as the early copy's mark names them: where each is heard, counted from superframe 0. The sound of a song's first sample lies
-// music4DelayFrames - 2 packets further on in the packets than it was pulled (measured: to the sample at all four bitrates).
+// music4DelayFrames - 2 packets further on in the packets than it was pulled (measured: to the sample at all bitrates).
 class MarkedSongs {
 public:
     std::vector<dect2::kaalm::EarlySong> now(const PlaylistSource& src, int kbps, uint64_t firstGroup, const dect2::kaalm::GuideSchedule& tracks) {
@@ -606,7 +606,7 @@ std::string kaalmEarlyCopyRefusal(const KaalmTxConfig& c, int i) {
     if (!dect2::kaalm::kHasMusic4) return who + "this version has no new KAVA sound.";
     const auto& p = kaalmSignal(c.profile, c.oldSignal, c.protection);
     for (const int kbps : {s.kbps ? s.kbps : p.netKbps, s.earlyKbps})
-        if (!dect2::kaalm::music4PacketBytes(kbps)) return who + "only with 4, 8, 16 or 32 kbit/s, not " + std::to_string(kbps) + ".";
+        if (!dect2::kaalm::music4PacketBytes(kbps)) return who + "only with 4, 8, 16, 32, 72 or 128 kbit/s, not " + std::to_string(kbps) + ".";
     if (!newSoundKbps(p, p.netKbps) && !newSoundKbps(p, s.kbps)) return who + "this signal cannot carry the new KAVA sound. Choose the new signal.";
     return std::string();
 }
@@ -615,13 +615,15 @@ namespace {
 // kaalmPlaceEarlyCopies without the sources: the services, their rates and the profile. `total`: the services with the early copies.
 bool placeEarlyRates(KaalmTxConfig& c, int (&of)[8], int& total, std::string& err) {
     std::fill(std::begin(of), std::end(of), -1);
-    const int stations = std::min(8, kaalmSignal(c.profile, c.oldSignal, c.protection).slots);
+    const auto& own = kaalmSignal(c.profile, c.oldSignal, c.protection);
+    const int stations = std::min(8, own.slots);
+    const int most = dect2::kaalm::maxStationsForRate(dect2::kaalm::shareRateIndex(own.netKbps));   // 5 at 72 and 128 kbit/s
     total = stations;
     for (int i = 0; i < stations; i++) {
         if (c.slot[i].earlyKbps <= 0 || (i > 0 && !c.slotB)) continue;
         err = kaalmEarlyCopyRefusal(c, i);
         if (!err.empty()) return false;
-        if (total >= 8) { err = "Skip: a signal has 8 services at most, with the early copies."; return false; }
+        if (total >= most) { err = "Skip: a signal " + (most < 8 ? "at " + std::to_string(own.netKbps) + " kbit/s " : std::string()) + "has " + std::to_string(most) + " services at most, with the early copies."; return false; }
         of[total++] = i;
     }
     if (total == stations) return true;
@@ -688,7 +690,7 @@ KaalmEarlyFit kaalmFitEarlyCopies(KaalmTxConfig& c) {
         t.slot[i].earlyKbps = s.own;
         s.refusal = kaalmEarlyCopyRefusal(t, i);
         if (s.refusal.empty())
-            for (const int r : {s.own, 16, 8, 4}) {
+            for (const int r : {s.own, 72, 32, 16, 8, 4}) {
                 if (r > s.own || (!s.rates.empty() && r >= s.rates.back())) continue;
                 KaalmTxConfig one = t;
                 one.slot[i].earlyKbps = r;

@@ -134,7 +134,7 @@ static bool refused(const BroadcastProfile& p, CodeFamily family, size_t bytes) 
 }
 
 int main() {
-    for (int k : {4, 8, 16, 32}) {
+    for (int k : {4, 8, 16, 32, 72, 128}) {
         for (int n : {1, 3}) run(rowOf(n, k), ProtectionLevel::Standard, std::vector<int>((size_t)n, k), std::vector<bool>((size_t)n, true), 3);
         const BroadcastProfile one = rowOf(1, k);
         for (const LevelInfo& l : protectionLevels(one.id)) run(profileWithLevel(one.id, l.level), l.level, {k}, {true}, 1);
@@ -143,14 +143,18 @@ int main() {
     run(rowOf(2, 32), ProtectionLevel::Standard, {32, 16}, {true, true}, 2);              // different rates share the channel
     run(rowOf(3, 16), ProtectionLevel::Standard, {32, 8, 4}, {true, true, true}, 2);      // below 16 kbit/s in stereo too, one packet each
 
+    run(rowOf(2, 72), ProtectionLevel::Standard, {72, 16}, {true, true}, 2);
+    run(rowOf(2, 128), ProtectionLevel::Standard, {72, 128}, {true, true}, 2);
+    for (int k : {72, 128}) run(profileWithFamily(widthProfileId(1, shareRateIndex(k), SignalVariant::Weak), CodeFamily::Strong), ProtectionLevel::Standard, {k}, {true}, 2);
+
     // where it cannot go: the old signal, other rates, a wrong number of packets
-    for (int k : {4, 8, 16, 32}) {
+    for (int k : {4, 8, 16, 32, 72, 128}) {
         const BroadcastProfile p = rowOf(1, k);
         const size_t bytes = music4PacketsPerSuperframe(p, k) * music4PacketBytes(k);
         CHECK(music4PacketsPerSuperframe(profileById(p.id), k) == 0 && refused(p, CodeFamily::First, bytes), "%d kbit/s on the old signal", k);
         CHECK(refused(p, CodeFamily::Strong, bytes - 1), "%d kbit/s, a byte short", k);
     }
-    for (int k : {24, 72}) CHECK(music4PacketsPerSuperframe(rowOf(1, k), k) == 0 && refused(rowOf(1, k), CodeFamily::Strong, 2720), "%d kbit/s", k);
+    for (int k : {24, 192, 256}) CHECK(music4PacketsPerSuperframe(rowOf(1, k), k) == 0 && refused(rowOf(1, k), CodeFamily::Strong, 2720), "%d kbit/s", k);
 
     {   // the name and texts of the render before stay for the first superframes
         Generator g;
