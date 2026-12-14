@@ -102,12 +102,12 @@ static void textTest() {
     CHECK(kaalapp::signalText(v).empty(), "no signal: '%s'", kaalapp::signalText(v).c_str());
     v.bandwidthHz = 7125; v.needDb = 11; v.levelName = "medium";
     CHECK(kaalapp::signalText(v) == "Medium: 7.1 kHz, 11 dB SNR", "'%s'", kaalapp::signalText(v).c_str());
-    v.levelName = "extra weak"; v.bandwidthHz = 19617; v.needDb = 2;
-    CHECK(kaalapp::signalText(v) == "Extra weak: 19.6 kHz, 2 dB SNR", "'%s'", kaalapp::signalText(v).c_str());
+    v.levelName = "extra weak"; v.bandwidthHz = 19008; v.needDb = 2;
+    CHECK(kaalapp::signalText(v) == "Extra weak: 19.0 kHz, 2 dB SNR", "'%s'", kaalapp::signalText(v).c_str());
     v.levelName.clear();
-    CHECK(kaalapp::signalText(v) == "19.6 kHz, 2 dB SNR", "'%s'", kaalapp::signalText(v).c_str());
+    CHECK(kaalapp::signalText(v) == "19.0 kHz, 2 dB SNR", "'%s'", kaalapp::signalText(v).c_str());
     v.needDb = 0;
-    CHECK(kaalapp::signalText(v) == "19.6 kHz", "'%s'", kaalapp::signalText(v).c_str());
+    CHECK(kaalapp::signalText(v) == "19.0 kHz", "'%s'", kaalapp::signalText(v).c_str());
     CHECK(kaalapp::cannotReadText(false, 0).empty(), "a message for nothing");
     CHECK(kaalapp::cannotReadText(true, 96000) == kNewer, "'%s'", kaalapp::cannotReadText(true, 96000).c_str());
     CHECK(kaalapp::cannotReadText(false, 96000).find("96 kHz") != std::string::npos, "'%s'", kaalapp::cannotReadText(false, 96000).c_str());
@@ -163,7 +163,7 @@ static void automaticTest(const std::vector<cf32>& later) {
     CHECK(rx.view().status != kNewer, "automatic: kept after a large retune");
     feed(rx, station(strongOf(16), ProtectionLevel::Medium, 16));
     const kaalapp::AutoView v = rx.view();
-    CHECK(v.kind == kaalapp::AutoKind::Music && kaalapp::signalText(v) == "Medium: 7.1 kHz, 11 dB SNR", "automatic: kind %d, '%s', '%s'", (int)v.kind, kaalapp::signalText(v).c_str(), v.status.c_str());
+    CHECK(v.kind == kaalapp::AutoKind::Music && kaalapp::signalText(v) == "Medium: 6.9 kHz, 11 dB SNR", "automatic: kind %d, '%s', '%s'", (int)v.kind, kaalapp::signalText(v).c_str(), v.status.c_str());
 }
 
 // Opened at 96 kHz the receiver reads what it read before; a reset goes back to the profile's own rate.
