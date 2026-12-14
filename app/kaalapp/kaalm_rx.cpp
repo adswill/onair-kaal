@@ -281,7 +281,8 @@ struct KaalmRx::Impl {
         v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate;
         v.needDb = needBaseDb(p);
         v.levelName = levelOf(p).name;
-        if (p.level == dect2::kaalm::ProtectionLevel::StrongBackup) {
+        v.hasBackup = p.level == dect2::kaalm::ProtectionLevel::StrongBackup;
+        if (v.hasBackup) {
             v.levelName = "strong with backup";
             v.baseNeedDb = (int)std::ceil(dect2::kaalm::kM2BackupNeedDb);
             v.needDb = v.fullNeedDb = (int)std::ceil(dect2::kaalm::kM2FullNeedDb);

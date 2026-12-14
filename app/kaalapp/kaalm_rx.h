@@ -79,6 +79,7 @@ struct KaalmRxView {
     std::vector<bool> levelOk;
     bool speech = false;            // narrow speech profile
     std::string quality;            // "No audio" / "Mono base only" / "Stereo" / "Full"
+    bool hasBackup = false;         // the signal brings a backup sound
     dect2::kaalm::M2Sound playing = dect2::kaalm::M2Sound::None;   // a signal with a backup sound: what is heard (None: another signal)
     uint64_t piecesFull = 0, piecesBackup = 0, piecesLost = 0;       // ... and how many pieces of 1.36 s came as each
     int audioChannels = 0;

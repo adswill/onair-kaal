@@ -1,7 +1,9 @@
 # KAAL-M2
 
 Status: the signal layer is `core/include/dect2/kaalm/m2.h` (`M2Sender`, `M2Decoder`), tested in `tests/kaalm/test_kaalm_m2_phy.cpp`. `Generator` and `KaalmReceiver` send and receive it as
-`ProtectionLevel::StrongBackup` of 16 kbit/s, tested in `tests/kaalm/test_kaalm_m2_chain.cpp` with a stand-in for the backup codec. The codec itself and the app are still to come.
+`ProtectionLevel::StrongBackup` of 16 kbit/s, tested in `tests/kaalm/test_kaalm_m2_chain.cpp` with a stand-in for the backup codec. The codec is KAVA's 2 kbit/s
+backup sound (`core/include/dect2/kaalm/m2_kava.h`). The app sends it as the option "Backup sound" of 16 kbit/s strong, offered only when the KAVA library it is built with has the
+backup codec (`hasKavaBackup()`), and receives it: `tests/kaalapp/test_kaalapp_m2.cpp`, and by the automatic receiver `tests/kaalapp/test_kaalapp_m2_auto.cpp`.
 One station, 16 kbit/s, strong signal. The spread S is not final: 6 is the default, 4 works by changing `M2Profile::spread` only.
 
 The audio is sent twice. Piece p is what frame p brings in (1.36 s of audio, pictures, and the backup of the same time).
@@ -112,4 +114,22 @@ Measured through the whole chain (14 pieces; the noise is white, C/N in 6.12 kHz
 
 Where the full part does not decode (under about 15 dB) the end of a programme is not seen: up to 3 lost pieces follow the last one until the lock is gone.
 
-Not measured here: fading, lock and tracking. When a frame loses its preamble only, the rest of it is spoiled too, because the timing slope is taken from the preamble.
+## In the app
+
+The automatic receiver needs no setting: the receiver of 16 kbit/s strong finds this signal as one more width of its rate (the width detector and the channel filter know
+6.12 kHz). The window says "Strong with backup: 6.1 kHz, 16 dB SNR", and as quality "Waiting for the sound" (locked, the first backup is still to come), "Backup sound", "Full
+quality", or, with less than the backup needs, "Needs about 7 dB, you have 6 dB".
+
+Measured with `test_kaalapp_m2_auto` (250 kHz of IQ, C/N in 6.12 kHz, one run each, seconds after the signal appears or the sender changes):
+
+| | With backup | 16 kbit/s strong without |
+|---|---|---|
+| Tuned into, 37 Hz off, 25 dB | first sound 4.2 s (backup), full 9.6 s | first sound 4.2 s |
+| Tuned into, 2 kHz off, 25 dB | first sound 5.6 s, full 11.0 s | first sound 4.2 s; at 2.2 kHz 5.6 s |
+| Tuned into, 37 Hz off, 12 dB | first sound 4.2 s, all of it backup | not measured |
+| The sender changes to it, 25 dB | full 12.5 s | full 5.6 s |
+
+The frame lost about 2 kHz off is the automatic centring, which moves the signal just as it locks; it is the same for every signal. Next to a 16 kbit/s strong station with 1 kHz
+between their edges, at the same level, each plays its own programme when tuned to.
+
+Not measured here: fading and tracking. When a frame loses its preamble only, the rest of it is spoiled too, because the timing slope is taken from the preamble.
