@@ -87,7 +87,7 @@ const SkipStore::Song* SkipStore::next() const {
 
 bool SkipStore::possible(int64_t frames) const {
     const Song* s = next();
-    return s && s->start >= first_ * kPacket && s->start + std::max(frames, kFade) <= newest_ * kPacket - 64;   // a new decoder gives its last few frames a packet later
+    return s && s->start >= first_ * kPacket && s->start + frames <= newest_ * kPacket - 64;   // a new decoder gives its last few frames a packet later
 }
 
 std::string SkipStore::nextTitle() const { const Song* s = next(); return s ? s->text.metadata().nowPlaying : std::string(); }

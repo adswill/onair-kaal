@@ -12,6 +12,7 @@
 #include "dect2/kaal/kaal_decoder.h"
 #include "dect2/kaalm/guide.h"
 #include "dect2/kaalm/profile.h"
+#include "dect2/kaalm/receiver.h"
 #include <complex>
 #include <cstdio>
 #include <memory>
@@ -94,6 +95,7 @@ struct KaalmRxView {
     Lyrics lyrics[8];               // per service, the newest received (empty when none is sent)
     std::vector<Thumb> thumbs[8];   // per service, the small covers of the next songs
     KaalmFile file;                 // the newest document received (empty when none is sent)
+    dect2::kaalm::SkipState skip;   // offered, possible, the title it goes to, ahead: for the Skip and Back to live buttons. nowPlaying, guide, pictures and lyrics follow what is heard
     bool recording = false;
     std::string recordPath;
 };
@@ -136,6 +138,11 @@ public:
     double firstAudibleSec() const;
     double lastAudibleSec() const;
     double streamSec() const;
+    // The listener's Skip, on a service with an early copy (view().skip): the song after the one being heard starts within a moment, and again while ahead. Thread
+    // safe, done at the next feed(). False: not possible now. What was on its way to the speaker is replaced; a recording has what was heard, the audio tap gets
+    // the new sound after the old.
+    bool skip();
+    bool backToLive();                             // false when not ahead
     void setActive(bool a);                        // an inactive receiver decodes but its audio is not delivered
     // Recording of the selected slot's decoded audio to <dir>/kaalm-YYYYMMDD-HHMMSS.wav (16-bit, 48 kHz); the file is closed by stop or the destructor.
     void setRecordDir(const std::string& dir);
@@ -157,6 +164,7 @@ public:
     ~WavWriter() { close(); }
     bool open(const std::string& path, int channels, int rate);
     void write(const float* interleaved, size_t samples);
+    void takeBack(uint64_t frames);   // the newest ones, to write others in their place
     void close();
     bool isOpen() const { return f_ != nullptr; }
     uint64_t frames() const { return frames_; }

@@ -28,6 +28,7 @@ struct AutoStationTab {
 };
 
 struct AutoView {
+    dect2::kaalm::SkipState skip;   // KaalmRxView::skip of a KAAL-M station
     AutoKind kind = AutoKind::Searching;
     std::string profileText;            // for a tooltip only
     std::string broadcastName;   // the whole station; stationName is the selected service
@@ -98,6 +99,8 @@ public:
     // Async mode: every music receiver decodes its superframes on its own worker thread (see KaalmRx::setAsync); flush() waits for the queued ones.
     void setAsync(bool on);
     void flush();
+    bool skip();         // the listener's Skip, KaalmRx::skip; view().skip says what is possible
+    bool backToLive();
     AutoView view() const;   // a copy of the newest snapshot; never waits for the receivers
     std::shared_ptr<const AutoView> viewShared() const;   // the snapshot itself (no copy): replaced by the feeding thread at the end of every feed()
     // Stream time (seconds of IQ since the last reset) of the first audio / first audible audio the picked receiver delivered; -1 until then.

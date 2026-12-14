@@ -814,6 +814,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             v.stations.push_back(std::move(t));
         }
         v.guide = k.guide;
+        v.skip = k.skip;
         v.info = k.info;
         v.file = k.file;
         for (int i = 0; i < 8; i++) { v.lyrics[i] = k.lyrics[i]; v.thumbs[i] = k.thumbs[i]; }
@@ -877,6 +878,8 @@ bool AutoReceiver::status(dect2::KaalDecoderStatus& o) {
     if (m.fm.active || m.kn.active) { const auto v = viewShared(); o.state = 2; o.snrDb = v->snrDb; o.text = v->nowPlaying; o.summary = v->profileText; }
     return true;
 }
+bool AutoReceiver::skip() { std::lock_guard<std::mutex> lk(p_->mu); return p_->active > 0 && p_->music[(size_t)p_->active - 1].rx->skip(); }
+bool AutoReceiver::backToLive() { std::lock_guard<std::mutex> lk(p_->mu); return p_->active > 0 && p_->music[(size_t)p_->active - 1].rx->backToLive(); }
 std::vector<dect2::KaalSlotInfo> AutoReceiver::slots() const {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);

@@ -66,6 +66,13 @@ void WavWriter::write(const float* x, size_t n) {
     frames_ += n / (size_t)ch_;
 }
 
+void WavWriter::takeBack(uint64_t n) {
+    if (!f_) return;
+    n = std::min(n, frames_);
+    frames_ -= n;
+    std::fseek(f_, -(long)(n * (uint64_t)ch_ * 2), SEEK_CUR);   // as many are written again at once
+}
+
 void WavWriter::close() {
     if (!f_) return;
     unsigned char t[4];
@@ -98,6 +105,9 @@ struct Engine {
     size_t pictureCount() const { return rx->pictureCount(); }
     dect2::kaalm::GuideView guide(int slot) const { return rx->guide(slot); }
     const dect2::kaalm::BroadcastProfile& profile() const { return rx->profile(); }
+    dect2::kaalm::SkipState skipState() const { return rx->skipState(); }
+    bool skip(std::vector<float>* unplayed) { return rx->skip(unplayed); }
+    bool backToLive(std::vector<float>* unplayed) { return rx->backToLive(unplayed); }
 };
 
 // "2 x 24 kbit/s, 18.75 kHz wide, 48 kHz rate": the width and the rate come from the profile table
@@ -222,6 +232,10 @@ struct KaalmRx::Impl {
     WavWriter wav;
     double cpuSmooth = 0;
     size_t picCount = 0;
+    int picSong = -1;           // the song ahead that the pictures were put together for, -1 live
+    std::vector<float> recent;  // the newest stereo sound given to the speaker, while Skip is offered
+    int skipsWanted = 0;        // the buttons, under mu
+    bool liveWanted = false;
     uint64_t textKey = ~0ull;   // snapshot(): the superframe, lock and selection the texts were last copied at
     int appliedSlot = -1;
     std::vector<float> tmp, held;
@@ -267,6 +281,7 @@ struct KaalmRx::Impl {
         describe(p);
         v.slots = p.slots; v.speech = p.autoLayers;
         v.audioLayersTotal = p.audioLayers; v.slotInfo.assign((size_t)p.slots, KaalmSlotView()); slotGuideAt.assign((size_t)p.slots, std::chrono::steady_clock::now());
+        v.skip = {}; picSong = -1; recent.clear(); skipsWanted = 0; liveWanted = false;
         v.pictures.clear(); v.pictureSeq++; picCount = 0; textKey = ~0ull; appliedSlot = -1;
         v.file = KaalmFile();
         for (auto& l : v.lyrics) l = Lyrics();
@@ -365,6 +380,26 @@ struct KaalmRx::Impl {
         out->setMuted(muted.load());
         if (out->bufferedFrames() > 48000 * 6) out->flush();   // the audio arrives in 2.4 s superframes; flush only a real backlog
         out->write(tmp.data(), (int)frames);
+        if (v.skip.offered) {   // written by this thread only
+            recent.insert(recent.end(), tmp.begin(), tmp.end());
+            constexpr size_t cap = 2 * 48000 * 7;
+            if (recent.size() > cap) recent.erase(recent.begin(), recent.begin() + (long)(recent.size() - cap));
+        } else recent.clear();
+    }
+    // Skip, or back to live: the sound still waiting for the speaker is replaced too.
+    void jump(bool live) {
+        if (inactive.load()) return;
+        const size_t n = out && !silent.load() ? std::min((size_t)std::max(0, out->bufferedFrames()), recent.size() / 2) : 0;
+        std::vector<float> a(recent.end() - (long)(2 * n), recent.end());
+        if (!(live ? eng->backToLive(&a) : eng->skip(&a))) return;
+        textKey = ~0ull;
+        if (n) {
+            recent.resize(recent.size() - 2 * n);
+            wav.takeBack(n);
+            out->flush();
+            play(a, 2);
+        }
+        snapshot();
     }
 
     void snapshot() {
@@ -377,7 +412,9 @@ struct KaalmRx::Impl {
         const auto md = fresh ? eng->metadata() : decltype(eng->metadata())();
         // the pictures are put together from their chunks on every call: only when a new one has completed (this runs after every IQ block)
         const size_t picNow = eng->pictureCount();
-        const auto pics = picNow != picCount ? eng->pictures() : std::vector<dect2::kaalm::Picture>();
+        const auto skip = eng->skipState();
+        const int song = skip.ahead ? skip.number : -1;
+        const auto pics = picNow != picCount || song != picSong ? eng->pictures() : std::vector<dect2::kaalm::Picture>();
         std::lock_guard<std::mutex> lk(mu);
         const auto& p = eng->profile();
         if (p.id != shownId || p.family != shownFamily || p.level != shownLevel) describe(p);
@@ -389,6 +426,10 @@ struct KaalmRx::Impl {
         v.newerFormat = watch.newer(); v.needsRate = watch.neededRate();
         v.snrDb = st.snrDb; v.cfoHz = st.cfoHz; v.selected = st.selectedSlot;
         v.superframes = st.superframes; v.lostSuperframes = st.lostSuperframes;
+        v.skip = skip;
+        size_t shown = 0;   // an early copy is not a station; they come after the stations
+        while (shown < st.slots.size() && st.slots[shown].earlyOf < 0) shown++;
+        if (shown && shown != v.slotInfo.size()) { v.slotInfo.resize(shown); v.slots = (int)shown; }
         for (size_t i = 0; i < st.slots.size() && i < v.slotInfo.size(); i++) {
             KaalmSlotView& sv = v.slotInfo[i];
             sv.name = st.slots[i].name; sv.callsign = st.slots[i].callsign; sv.controlOk = st.slots[i].controlOk;
@@ -418,19 +459,39 @@ struct KaalmRx::Impl {
             else if (!v.guide.valid || g.superframe != v.guide.superframe || g.counter != v.guide.counter) { v.guide = g; guideAt = std::chrono::steady_clock::now(); }
         }
         if (fresh) { v.broadcastName = md.broadcastName; v.stationName = md.stationName; v.callsign = md.callsign; v.nowPlaying = md.nowPlaying; v.bio = md.bio; v.serviceBio = md.serviceBio; v.country = md.country; v.language = md.language; }
-        if (picNow != picCount) {
+        if (picNow != picCount || song != picSong) {
             picCount = picNow;
+            picSong = song;
+            Lyrics words;
+            KaalmPicture cover;   // of the song heard ahead
+            int coverSong = -1;
             v.pictures.clear();
             v.info = StationInfo();
             for (auto& l : v.lyrics) l = Lyrics();
             for (auto& t : v.thumbs) t.clear();
             v.file = KaalmFile();
             for (const auto& p : pics) {
+                if (p.owner >= 1 && p.owner <= st.slots.size() && st.slots[p.owner - 1u].earlyOf >= 0) {
+                    if (song < 0 || p.owner != skip.slot + 1) continue;
+                    if (p.contentType == kContentLyrics) { const Lyrics l = unpackLyrics(std::string(p.data.begin(), p.data.end())); if (l.song == song) words = l; }
+                    else if (std::atoi(p.linkText.c_str()) == song) { coverSong = song; cover.id = p.id; cover.title = p.title; cover.owner = sel + 1; cover.jpeg = p.contentType == kContentJpeg ? p.data : std::vector<uint8_t>(); }
+                    continue;
+                }
                 if (p.contentType == kContentFile) { const std::string n = safeFileName(p.title); if (documentFile(n)) v.file = {n, p.data}; continue; }
                 if (p.contentType == kContentLyrics) { if (p.owner >= 1 && p.owner <= 8) v.lyrics[p.owner - 1] = unpackLyrics(std::string(p.data.begin(), p.data.end())); continue; }
                 if (p.contentType == kContentThumbs) { if (p.owner >= 1 && p.owner <= 8) v.thumbs[p.owner - 1] = unpackThumbs(p.data); continue; }
                 if (p.contentType == kContentStationInfo) { v.info = StationInfo::parse(std::string(p.data.begin(), p.data.end())); continue; }
                 KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; addPicture(v.pictures, k, p.contentType);
+            }
+            if (song >= 0 && sel >= 0) {
+                if (sel < 8) v.lyrics[sel] = words;
+                if (coverSong < 0 && sel < 8) {   // not here yet: the small one from the list of the next songs
+                    const std::string title = eng->metadata().nowPlaying;
+                    for (const Thumb& t : v.thumbs[sel]) if (!t.title.empty() && title.size() >= t.title.size() && title.compare(title.size() - t.title.size(), std::string::npos, t.title) == 0) { cover.id = (uint16_t)(kCoverIdBit | (song & 0x3FFF)); cover.owner = sel + 1; cover.jpeg = t.jpeg; }
+                }
+                cover.id = cover.id ? cover.id : kCoverIdBit;
+                cover.owner = sel + 1;
+                addPicture(v.pictures, cover, cover.jpeg.empty() ? kContentNoCover : kContentJpeg);
             }
             v.pictureSeq++;
         }
@@ -463,6 +524,20 @@ void KaalmRx::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->w
 void KaalmRx::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
 void KaalmRx::setMuted(bool m) { p_->muted = m; }
 void KaalmRx::setSilent(bool s) { p_->silent = s; }
+bool KaalmRx::skip() {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    if (!p_->v.skip.possible) return false;
+    p_->skipsWanted++;
+    p_->liveWanted = false;
+    return true;
+}
+bool KaalmRx::backToLive() {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    if (!p_->v.skip.ahead && !p_->skipsWanted) return false;
+    p_->skipsWanted = 0;
+    p_->liveWanted = true;
+    return true;
+}
 void KaalmRx::setActive(bool a) { p_->inactive = !a; }
 double KaalmRx::firstAudioSec() const { return p_->firstAudio.load(); }
 double KaalmRx::firstAudibleSec() const { return p_->firstAudible.load(); }
@@ -515,12 +590,15 @@ bool KaalmRx::status(dect2::KaalDecoderStatus& o) {
 
 void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     Impl& m = *this;
-    int slot;
+    int slot, skips = 0;
+    bool live = false;
     {
         std::unique_lock<std::mutex> lk(m.mu);
         if (m.profileChanged || m.resetWanted) m.wantRate = 0;
         if (m.profileChanged || m.resetWanted || m.rateChanged) { m.profileChanged = false; m.resetWanted = false; m.build(); m.rebuildResampler(); }
         slot = m.wantSlot;
+        std::swap(skips, m.skipsWanted);
+        std::swap(live, m.liveWanted);
         if (m.retunePending) {
             m.retunePending = false;
             const double d = m.pendingRetune;
@@ -540,7 +618,11 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     if (!m.inactive.load() && !m.held.empty()) { std::vector<float> h; h.swap(m.held); m.fedSec = m.fedSec.load() + (double)n / m.inRate; m.play(h, m.heldCh); m.fedSec = m.fedSec.load() - (double)n / m.inRate; }
     m.fedSec = m.fedSec.load() + (double)n / m.inRate;
     const auto t0 = std::chrono::steady_clock::now();
+    const auto& known = m.eng->status().slots;
+    if (slot < (int)known.size() && known[(size_t)slot].earlyOf >= 0) slot = known[(size_t)slot].earlyOf;   // not a station
     if (slot != m.appliedSlot) { m.eng->select(slot); m.appliedSlot = slot; }
+    else if (live) m.jump(true);
+    else for (; skips > 0; skips--) m.jump(false);
     m.bProf.clear();
     { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); m.filter(m.bProf); }
     if (!m.bProf.empty()) m.eng->feedBaseband(m.bProf.data(), m.bProf.size());

@@ -97,7 +97,7 @@ struct KaalmReceiver::Impl {
     int sel = 0;
     SkipStore skip;          // of the selected slot, while it has an early copy
     int earlySlot = -1;      // the slot that carries it
-    uint64_t unheard = 0;    // samples since the last superframe, while there is one
+    uint64_t unheard = 0;    // samples since the last good superframe
     uint64_t lastStart = 0;
     bool haveLast = false;
     int blind = 0;           // superframes in a row that looked like signal but gave no control block: a lock on the wrong place
@@ -411,7 +411,6 @@ struct KaalmReceiver::Impl {
 
     void onFrame(const OfdmStreamFrame& f) {
         st.superframes++;
-        unheard = 0;
         picsBefore = pics.completeCount();
         // gap since the previous frame (relock after a long dropout): conceal the missing superframes
         if (haveLast && f.startSample > lastStart) {
@@ -436,6 +435,7 @@ struct KaalmReceiver::Impl {
             }
             return;
         }
+        unheard = 0;
         if (f.signal != signal) useSignal(f.signal);
         st.snrDb = st.snrDb == 0 ? f.frame.snrDb : 0.7f * st.snrDb + 0.3f * f.frame.snrDb;
         for (int s = 0; s < p.slots; s++) decodeSlot(s, f, s == sel || s == earlySlot || st.slots[s].data);
@@ -578,7 +578,7 @@ bool KaalmReceiver::skip(std::vector<float>* unplayed) {
     Impl& m = *p_;
     SlotRx& sr = *m.slots[(size_t)m.sel];
     std::vector<float>& old = unplayed ? *unplayed : sr.audio;
-    if (m.earlySlot < 0 || !m.skip.possible((int64_t)old.size() / 2)) return false;
+    if (m.earlySlot < 0 || !m.skip.possible(std::max(SkipStore::kNeed, (int64_t)old.size() / 2))) return false;
     std::vector<float> after;
     if (m.skip.ahead()) after = m.skip.following();
     else if (sr.music4) { sr.music4->finish(); sr.music4->read(after); }   // it is made anew for the live sound
