@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAVA music version 4 for KAAL-M: C++ classes over the C interface of the prebuilt KAVA library (kava/include/kava.h, LICENSE-KAVA).
-// Stereo at 48 kHz, 4, 8, 16 or 32 kbit/s; one packet of a fixed size for every 65280 frames (1.36 s). A superframe carries one or two.
+// Stereo at 48 kHz, 4, 8, 16, 32, 72 or 128 kbit/s; one packet of a fixed size for every 65280 frames (1.36 s). A superframe carries one or two.
 #pragma once
 #include "kava.h"
 
@@ -21,7 +21,7 @@ namespace dect2::kaalm {
 constexpr bool kHasMusic4 = KAVA_HAS_MUSIC4 != 0;
 constexpr size_t kMusic4Frames = KAVA_MUSIC4_PACKET_FRAMES;   // of one packet
 // Bytes of one packet; 0 for a bitrate without music version 4.
-constexpr size_t music4PacketBytes(int kbps) { return kbps == 4 || kbps == 8 || kbps == 16 || kbps == 32 ? (size_t)kbps * 170 : 0; }
+constexpr size_t music4PacketBytes(int kbps) { return kbps == 4 || kbps == 8 || kbps == 16 || kbps == 32 || kbps == 72 || kbps == 128 ? (size_t)kbps * 170 : 0; }
 
 #if KAVA_HAS_MUSIC4
 // Sender. Sound in, in pieces of any size, whole packets out. Making packets takes a while: a live sender uses a thread of its own.

@@ -100,25 +100,25 @@ size_t kava_music_decoder_available(const kava_music_decoder* d);
 size_t kava_music_decoder_read(kava_music_decoder* d, float* out, size_t cap);
 
 /* ---------------------------------------------------------------- music, version 4 ------------------------------------------- */
-/* Stereo music at 4, 8, 16 or 32 kbit/s. Sound is always 48 kHz stereo, interleaved float, full scale [-1,1]. Counts called "frames"
+/* Stereo music at 4, 8, 16 or 32 kbit/s, and at 72 or 128 kbit/s with the full band up to 20 kHz. Sound is always 48 kHz stereo, interleaved float, full scale [-1,1]. Counts called "frames"
  * are samples per channel (a frame is 2 floats). Every packet has the same size for its bitrate and stands for 65280 frames (1.36 s).
  * Packets must be given to the decoder in order; packets and bitrates are not interchangeable with the music codec above. */
 #define KAVA_MUSIC4_SAMPLE_RATE 48000
 #define KAVA_MUSIC4_CHANNELS 2
 #define KAVA_MUSIC4_PACKET_FRAMES 65280
-#define KAVA_MUSIC4_MAX_PACKET_BYTES 5440
-#define KAVA_MUSIC4_NUM_RATES 4
+#define KAVA_MUSIC4_MAX_PACKET_BYTES 21760
+#define KAVA_MUSIC4_NUM_RATES 6
 /* 2 kbit/s, packets of 340 bytes: only a backup sent beside a full packet inside a radio signal, not a bitrate for a station. Encoder,
  * decoder, kava_music4_packet_bytes and kava_music4_delay_frames take it; kava_music4_rate does not list it and it has no table number.
  * Its packet n stands for the same frames as packet n of every other bitrate, and the delay is the same. */
 #define KAVA_MUSIC4_BACKUP_KBIT 2
 
 int kava_music4_rate(int index);            /* the supported bitrates in kbit/s, index 0 .. KAVA_MUSIC4_NUM_RATES - 1; 0 past the end */
-size_t kava_music4_packet_bytes(int kbit);  /* 680, 1360, 2720 or 5440, 340 for the backup; 0 for anything else */
+size_t kava_music4_packet_bytes(int kbit);  /* 680, 1360, 2720, 5440, 12240 or 21760, 340 for the backup; 0 for anything else */
 /* One number that names the codec and the bitrate, for a container that carries both codecs. 1 .. KAVA_MUSIC_NUM_TABLES are the layer
- * tables of the music codec above, 20 .. 23 are version 4. */
-int kava_music4_table_id(int kbit);         /* 20 .. 23; 0 for a bitrate version 4 does not have */
-int kava_music4_rate_of_table(int table_id); /* 4, 8, 16 or 32; 0: not version 4 (use kava_music_apply_layer_table) */
+ * tables of the music codec above, 20 .. 25 are version 4. */
+int kava_music4_table_id(int kbit);         /* 20 .. 25; 0 for a bitrate version 4 does not have */
+int kava_music4_rate_of_table(int table_id); /* 4, 8, 16, 32, 72 or 128; 0: not version 4 (use kava_music_apply_layer_table) */
 /* Live use: a frame that goes into the encoder comes out of the decoder at most this many frames later, when sound is pushed in small
  * pieces and packets are decoded at once. The time a channel needs to send a packet comes on top. The decoded sound itself is not
  * shifted: its frame n is frame n of the original. 0 for a bitrate version 4 does not have. */

@@ -245,7 +245,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 }
 ```
 
-Each entry of `rates` is the number for `profile` and the text of the list. The text ends with the sound that is sent at that bit rate: `new KAVA` (4, 8, 16 and 32 kbit/s in the new signal, always stereo, heard about 2 seconds later than the old one) or `old KAVA`. A service set to mono always has the old sound.
+Each entry of `rates` is the number for `profile` and the text of the list. The text ends with the sound that is sent at that bit rate: `new KAVA` (4, 8, 16, 32, 72 and 128 kbit/s in the new signal, always stereo, heard about 2 seconds later than the old one) or `old KAVA`. A service set to mono always has the old sound.
 
 (The numbers in `rates` above are made up; read them from your own app.)
 
