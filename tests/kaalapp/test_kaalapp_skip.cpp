@@ -453,8 +453,18 @@ static void speaker(const Broadcast& b, const fs::path& dir) {
     std::vector<int16_t> rec(data / 2);
     f.read((char*)rec.data(), (std::streamsize)data);
     CHECK(f && bytes == 44 + (size_t)data && rec.size() >= heard.size() && rec.size() <= heard.size() + 2 * 48000 * 5);   // the rest is still waiting
+    // The output sets the loudness (volume, leveler, boost); the recording has the sound before that. The recording through such an output, in the same steps:
+    dect2::AudioOut again;
+    again.setStartThreshold(1);
+    again.setVolume(0.8f);   // what KaalmRx starts with
+    std::vector<float> want(heard.size()), x(2 * 4800);
+    for (size_t i = 0; i + x.size() <= std::min(rec.size(), want.size()); i += x.size()) {
+        for (size_t k = 0; k < x.size(); k++) x[k] = rec[i + k] / 32767.f;
+        CHECK(again.write(x.data(), 4800) == 4800 && again.playInto(want.data() + i, 4800) == 4800);
+    }
+    CHECK(heard.size() % x.size() == 0);
     size_t other = 0;
-    for (size_t i = 0; i < std::min(rec.size(), heard.size()); i++) other += std::fabs(rec[i] / 32767.f - heard[i]) > 0.001f;
+    for (size_t i = 0; i < heard.size(); i++) other += std::fabs(want[i] - heard[i]) > 0.001f;
     printf("recording: %zu of %zu values differ from what was heard\n", other, 2 * frames);
     CHECK(frames > 25 * kFs && other == 0);
 }
@@ -714,8 +724,8 @@ int main(int argc, char** argv) {
                 song(own.back(), n, n == 1 ? 245 : 40);
                 coverFile(own.back(), n);
             }
-            const Broadcast b = send(listOf(own), 16, 8, 75);
-            covers(b);
+            const Broadcast b = send(listOf(own), 16, 8, 100);
+            covers(b);   // until 94 s: song 2 is started again at 41 s and lasts 40 s
             speaker(b, dir);
         }
         if (part("shuffle")) {
@@ -724,7 +734,7 @@ int main(int argc, char** argv) {
             for (int n = 1; n <= 6; n++) { s.tracks.push_back((dir / "long" / (titleOf(n) + ".wav")).string()); song(s.tracks.back(), n, 62); }
             s.shuffle = true;
             s.seed = 5;
-            shuffled(send(s, 8, 8, 270));
+            shuffled(send(s, 8, 8, 300));   // song 5 is live from 249 to 311 s; the guide says so up to half a minute late
         }
     }
     fs::remove_all(dir);
