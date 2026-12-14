@@ -59,7 +59,7 @@ struct Stat {
 };
 // The lowest step in lo .. hi that is ok (hi when none is).
 template <class F> int lowest(int lo, int hi, F ok) {
-    while (lo < hi) { const int m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m + 1; }
+    while (lo < hi) { const int m = lo + (hi - lo) / 2; if (ok(m)) hi = m; else lo = m + 1; }
     return lo;
 }
 }  // namespace
