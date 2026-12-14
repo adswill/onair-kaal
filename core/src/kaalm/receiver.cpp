@@ -507,7 +507,7 @@ struct KaalmReceiver::Impl {
         decoding = ss.levelsOk > 0;
         blind = decoding ? 0 : blind + 1;
         if (decoding) stream->confirm();
-        keepPoints(f.frame.eqCells);
+        if (decoding || !points) keepPoints(f.frame.eqCells);   // a frame of which nothing was read (half of it after the end of the signal) shows no signal
     }
 
     void onFrame(const OfdmStreamFrame& f) {
@@ -548,7 +548,7 @@ struct KaalmReceiver::Impl {
         playSlot(sel);
         for (int s = 0; s < p.slots; s++)
             if (s != sel && st.slots[s].data) playSlot(s);
-        keepPoints(f.frame.eqCells);
+        if (decoding || !points) keepPoints(f.frame.eqCells);   // a frame of which nothing was read (half of it after the end of the signal) shows no signal
     }
 
     void keepPoints(const std::vector<std::complex<float>>& cells) {
