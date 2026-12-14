@@ -4,6 +4,7 @@
 #include <cmath>
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
+#include "dect2/kaalm/m2.h"
 #include "dect2/kaalm/profile.h"
 #include <algorithm>
 #include <cstdint>
@@ -435,8 +436,14 @@ std::vector<LevelInfo> protectionLevels(ProfileId id) {
     return out;
 }
 
+bool hasBackupLevel(ProfileId id) {
+    const RateLevels* rl = levelsOf(profileById(id));
+    return rl && rl->kbps == 16;
+}
+
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
     if (level == ProtectionLevel::Standard) return profileWithFamily(id, CodeFamily::Strong);
+    if (level == ProtectionLevel::StrongBackup && hasBackupLevel(id)) return m2BroadcastProfile();
     if (const RateLevels* rl = levelsOf(profileById(id)))
         for (const LevelRow& r : rl->rows) {
             if (r.level != level) continue;
@@ -478,6 +485,10 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
         if (p.netKbps != 16) {   // each bitrate has sequences of its own, so that a receiver of another one does not take its preamble for a newer format
             c.seed += (uint32_t)p.netKbps << 8;
             c.coreSeed += (uint32_t)p.netKbps << 8;
+        }
+        if (p.level == ProtectionLevel::StrongBackup) {
+            c.seed = kM2Seed;
+            c.robustCells = M2Profile{}.backupCells;
         }
     }
     const double df = c.fs / c.fftSize;
@@ -535,6 +546,30 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
     return c;
 }
 
+std::vector<LevelPlan> levelPlans(const BroadcastProfile& p, size_t cells) {
+    std::vector<LevelPlan> plans;
+    int off = 0;
+    for (int l = 0; l < p.numLevels; l++) {
+        LevelPlan lp;
+        lp.level = l;
+        lp.axisBitOffset = off;
+        lp.axisBits = p.levels[l].axisBits;
+        lp.kb = p.levels[l].kb;
+        off += lp.axisBits;
+        lp.bitsAvail = cells * 2 * (size_t)lp.axisBits;
+        const size_t most = (size_t)maxCodewordBits(p.family);
+        lp.codewords = (int)((lp.bitsAvail + most - 1) / most);
+        lp.Z = (int)(lp.bitsAvail / (24 * (size_t)lp.codewords));
+        lp.n = 24 * lp.Z;
+        lp.k = lp.kb * lp.Z;
+        lp.fillerBits = lp.bitsAvail - (size_t)lp.codewords * lp.n;
+        lp.infoBits = (size_t)lp.codewords * lp.k;
+        lp.infoBytes = lp.infoBits / 8;
+        plans.push_back(lp);
+    }
+    return plans;
+}
+
 ProfileBudget computeBudget(const BroadcastProfile& p) {
     const OfdmLayout lay(ofdmConfigFor(p));
     ProfileBudget b;
@@ -546,26 +581,8 @@ ProfileBudget computeBudget(const BroadcastProfile& p) {
         SlotBudget sb;
         sb.slot = s;
         for (uint8_t v : so) sb.cells += (v == s);
-        int off = 0;
-        for (int l = 0; l < p.numLevels; l++) {
-            LevelPlan lp;
-            lp.level = l;
-            lp.axisBitOffset = off;
-            lp.axisBits = p.levels[l].axisBits;
-            lp.kb = p.levels[l].kb;
-            off += lp.axisBits;
-            lp.bitsAvail = sb.cells * 2 * (size_t)lp.axisBits;
-            const size_t most = (size_t)maxCodewordBits(p.family);
-            lp.codewords = (int)((lp.bitsAvail + most - 1) / most);
-            lp.Z = (int)(lp.bitsAvail / (24 * (size_t)lp.codewords));
-            lp.n = 24 * lp.Z;
-            lp.k = lp.kb * lp.Z;
-            lp.fillerBits = lp.bitsAvail - (size_t)lp.codewords * lp.n;
-            lp.infoBits = (size_t)lp.codewords * lp.k;
-            lp.infoBytes = lp.infoBits / 8;
-            sb.infoBytes += lp.infoBytes;
-            sb.levels.push_back(lp);
-        }
+        sb.levels = levelPlans(p, sb.cells);
+        for (const LevelPlan& lp : sb.levels) sb.infoBytes += lp.infoBytes;
         sb.netKbps = sb.infoBytes * 8.0 / p.superframeSeconds() / 1000.0;
         b.slots.push_back(sb);
     }

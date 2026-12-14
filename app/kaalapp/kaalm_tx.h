@@ -65,6 +65,7 @@ struct KaalmTxConfig {
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
     bool oldSignal = true;                   // the first signal (KAAL 1.8 and older receive it); false: the new one, at `protection` (see kaalmSignal)
     int protection = 0;
+    bool backupSound = false;                // KAAL-M2: a second, small copy of the sound that gets through with less signal. Only where kaalmBackupOffered()
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -125,20 +126,24 @@ struct KaalmRow {
 // Every text ends with " - new KAVA" or " - old KAVA": the sound that goes out at this bit rate with this signal (a service set to mono always has the old one).
 std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz = 0);
 // The same for the signal and the level (1 .. 5) picked on the Transmit page: the widths and needs of what Start would send.
-std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz = 0);
+std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz = 0, bool backup = false);
 
 // ---- old or new signal, and how strong it must arrive --------------------------------------------------------------------------
 // `protection` is dect2::kaalm::ProtectionLevel as a number. Extra strong and strong are sent under the strong id of the bit rate, the others under the weak one.
 inline bool kaalmStrongSide(int protection) { return protection <= 2; }
 // What is sent for an id: the old signal, or the new one at the level. Bit rates without the five levels have the id's own strong or weak signal only; the few
 // without a new signal, and the old narrow ids, are always sent as the old one. The reference stays good (made once).
-const dect2::kaalm::BroadcastProfile& kaalmSignal(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
+// backup: with the backup sound, where it is offered; elsewhere it changes nothing.
+const dect2::kaalm::BroadcastProfile& kaalmSignal(dect2::kaalm::ProfileId id, bool oldSignal, int protection, bool backup = false);
+const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c);   // what start() sends: no backup for a data service or another audio rate
+// The backup sound works with one service of 16 kbit/s, the new signal at Strong, and a KAVA library that has it.
+bool kaalmBackupOffered(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
 struct KaalmLevelChoice {
     int protection = 0;
     std::string text;                   // "Medium: 7.1 kHz, 11 dB SNR"
 };
 // What the page offers for an id: five levels where the new signal has them, else strong and weak.
-std::vector<KaalmLevelChoice> kaalmLevelChoices(dect2::kaalm::ProfileId id, bool oldSignal);
+std::vector<KaalmLevelChoice> kaalmLevelChoices(dect2::kaalm::ProfileId id, bool oldSignal, bool backup = false);
 // The one of those choices that is sent for a saved level: a bit rate without it uses strong or weak, whichever side the id is on.
 int kaalmLevelSent(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
 // Picks a level: the id moves to its strong or weak side.

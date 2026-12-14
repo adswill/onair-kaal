@@ -68,6 +68,7 @@ public:
 private:
     std::map<uint16_t, std::pair<std::string, uint16_t>> titles_;   // what the songs pulled so far are called, and their length
 };
+constexpr int kM2TailFrames = dect2::kaalm::M2Profile().spread - 1;   // KAAL-M2: what a piece comes later
 // The tracks of one service, moved to where they are heard when the sound comes lagSec later. The track before stays in front until then.
 class HeardTracks {
 public:
@@ -156,13 +157,13 @@ std::string kaalmLinkMessage(const dect2::kaalm::BroadcastProfile& p, double lin
 
 std::vector<KaalmRow> kaalmRows(int stations, bool strong, double linkRateHz) { return kaalmRowsFor(stations, true, strong ? 2 : 4, linkRateHz); }
 
-std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz) {
+std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection, double linkRateHz, bool backup) {
     using namespace dect2::kaalm;
     const bool strong = kaalmStrongSide(protection);
     std::vector<KaalmRow> rows;
     for (ProfileId id : profileList(stations)) {
         if ((profileById(id).variant == SignalVariant::Strong) != strong) continue;
-        const BroadcastProfile& p = kaalmSignal(id, oldSignal, protection);
+        const BroadcastProfile& p = kaalmSignal(id, oldSignal, protection, backup);
         KaalmRow r;
         r.id = id; r.kbps = p.netKbps; r.stations = p.slots; r.strong = strong;
         r.ok = true;
@@ -183,8 +184,22 @@ std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection,
     return rows;
 }
 
-const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, int protection) {
+bool kaalmBackupOffered(ProfileId id, bool oldSignal, int protection) {
     using namespace dect2::kaalm;
+    return !oldSignal && protection == (int)ProtectionLevel::Strong && hasBackupLevel(id) && profileById(id).variant == SignalVariant::Strong && hasKavaBackup();
+}
+
+const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c) {
+    const KaalmSlotConfig& s = c.slot[0];
+    return kaalmSignal(c.profile, c.oldSignal, c.protection, c.backupSound && s.source && !s.data && (s.kbps == 0 || s.kbps == 16));
+}
+
+const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, int protection, bool backup) {
+    using namespace dect2::kaalm;
+    if (backup && kaalmBackupOffered(id, oldSignal, protection)) {
+        static const BroadcastProfile m2 = profileWithLevel(id, ProtectionLevel::StrongBackup);
+        return m2;
+    }
     const BroadcastProfile& own = profileById(id);
     if (oldSignal || !own.variantProfile || !familyAvailable(own, CodeFamily::Strong)) return own;
     static std::mutex mu;
@@ -198,12 +213,12 @@ const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, 
     return made.emplace(key, profileWithLevel(id, level)).first->second;   // Standard: the new signal's own strong or weak row
 }
 
-std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal) {
+std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal, bool backup) {
     std::vector<KaalmLevelChoice> out;
     static const char* const kName[6] = {"", "Extra strong", "Strong", "Medium", "Weak", "Extra weak"};
     const dect2::kaalm::BroadcastProfile& own = dect2::kaalm::profileById(id);
     const auto add = [&](int n) {   // the same numbers as the bit rate's row in the list below the menu
-        for (const KaalmRow& r : kaalmRowsFor(own.slots, oldSignal, n)) {
+        for (const KaalmRow& r : kaalmRowsFor(own.slots, oldSignal, n, 0, backup)) {
             if (r.kbps != own.netKbps) continue;
             char b[120];
             if (r.needDb > 0) snprintf(b, sizeof b, "%s: %.1f kHz, %d dB SNR", kName[n], r.widthHz / 1000, r.needDb);
@@ -253,6 +268,7 @@ dect2::kaalm::ProfileId kaalmWithStations(int id, int stations) {
 int kaalmMigrateProfile(int legacyProfile) { return (int)dect2::kaalm::migrateProfileId(legacyProfile); }
 
 double kaalmNeedDb(const dect2::kaalm::BroadcastProfile& p) {
+    if (p.level == dect2::kaalm::ProtectionLevel::StrongBackup) return dect2::kaalm::kM2FullNeedDb;
     if (p.level != dect2::kaalm::ProtectionLevel::Standard)
         for (const auto& l : dect2::kaalm::protectionLevels(p.id)) if (l.level == p.level) return l.neededCnDb;
     if (p.baseThresholdDb > 0) return p.baseThresholdDb;
@@ -638,7 +654,7 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     stop();
     KaalmTxConfig c = asked;
     if (!kaalmPlaceEarlyCopies(c, earlyOf_, err)) return false;
-    const auto& p = kaalmSignal(c.profile, c.oldSignal, c.protection);
+    const auto& p = kaalmSignal(c);
     const bool analog = c.kind != TxKind::KaalM;
     bool any = false;
     for (int i = 0; i < p.slots && i < 8; i++) any = any || ((c.slot[i].source || c.slot[i].data) && (i == 0 || c.slotB));
@@ -690,7 +706,9 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         // the resample to the link rate, the level and the clip are done here, never on the sender's thread: the sender only copies
         dect2::RationalResampler rs;
         const double linkRate = rate_.load();
-        const auto& prof = kaalmSignal(c.profile, c.oldSignal, c.protection);
+        const auto& prof = kaalmSignal(c);
+        const bool m2 = prof.level == dect2::kaalm::ProtectionLevel::StrongBackup;
+        dect2::kaalm::M2Sender::State m2State;   // its pieces that are only partly sent at the end of a segment
         if (!c.toWav && linkRate != (double)prof.sampleRate && !rs.configure((double)prof.sampleRate, linkRate)) {
             fail("this sample rate cannot be made");
             prodDone_ = true; prodAlive_ = false; cv_.notify_all();
@@ -763,13 +781,14 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 dect2::kaalm::SlotInput in;
                 const bool stereoRate = mixed ? rates[(size_t)i] >= 16 : ch == 2;
                 const bool hasSound = c.slot[i].source && (i == 0 || c.slotB) && !c.slot[i].data;
-                const int kava = hasSound && !c.slot[i].mono ? newSoundKbps(prof, mixed ? rates[(size_t)i] : prof.netKbps) : 0;
+                const int kava = hasSound && (m2 || !c.slot[i].mono) ? newSoundKbps(prof, mixed ? rates[(size_t)i] : prof.netKbps) : 0;
                 const int sch = kava ? 2 : c.slot[i].mono || !stereoRate ? 1 : 2;   // the new sound is stereo at every rate
                 in.kbps = mixed ? rates[(size_t)i] : 0;
                 in.channels = sch;
                 in.callsign = c.slot[i].callsign;
                 if (c.slot[i].source && (i == 0 || c.slotB) && !(leadIn && c.slot[i].source->isLive())) in.pcm = pull(*c.slot[i].source, frames, sch);
                 else in.pcm.assign(frames * sch, 0.f);
+                if (m2 && c.slot[i].mono) for (size_t k = 0; k + 1 < in.pcm.size(); k += 2) in.pcm[k] = in.pcm[k + 1] = 0.5f * (in.pcm[k] + in.pcm[k + 1]);   // it has the new sound only
                 if (sound_) sound[(size_t)i].process(in.pcm.data(), in.pcm.size() / (size_t)sch, sch);
                 if (voice.size() >= in.pcm.size() / (size_t)sch * 2) talk[(size_t)i].mix(in.pcm.data(), voice.data(), in.pcm.size() / (size_t)sch, sch, talking_);
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
@@ -777,7 +796,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (i == 0 || c.slotB) in.data = c.slot[i].data;
                 if (!kava) feed[i].reset();
                 else {
-                    if (!feed[i]) feed[i] = std::make_unique<Music4Feed>(kava, raiseThreadPriority, c.beforeMusicPacket);
+                    if (!feed[i]) feed[i] = std::make_unique<Music4Feed>(kava, raiseThreadPriority, c.beforeMusicPacket, m2);
                     feed[i]->push(in.pcm);   // all services first: their encoders work side by side
                     lag[i] = Music4Feed::lagSeconds(kava);
                 }
@@ -820,7 +839,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             for (size_t i = 0; i < inputs.size(); i++) {
                 int missed = 0;
                 for (size_t n = frames / dect2::kaalm::kMusic4Frames; feed[i] && n > 0 && !stopReq_; n--)
-                    if (feed[i]->take(inputs[i].music4, tooLate, [&] { return stopReq_.load(); }) == Music4Feed::Take::Silence) missed++;
+                    if (feed[i]->take(inputs[i].music4, inputs[i].backup, tooLate, [&] { return stopReq_.load(); }) == Music4Feed::Take::Silence) missed++;
                 if (missed) {
                     musicGivenUp_ += (uint64_t)missed;
                     logLine("broadcast: this computer was too slow for the sound of service " + std::to_string(i + 1) + ", " + std::to_string(missed) + " x 1.36 s of silence sent");
@@ -831,12 +850,19 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             // the carousels and the UTC clock continue over the segments: every segment is a new generator that starts at the run's superframe count
             g.setCarouselPosition(carouselSf_.load());
             g.setUtcStart(utc0);
-            const uint64_t segSf = (uint64_t)g.superframes();
+            if (m2) g.setM2State(m2State);
+            uint64_t segSf = (uint64_t)g.superframes();
             { std::lock_guard<std::mutex> l(mu_); g.setPictures(carousel()); }
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
             if (c.toWav) seg.real = g.render();
             else seg.iq = g.renderBaseband();
+            if (m2 && c.seconds > 0 && elapsed + segSec >= c.seconds) {   // the end of the programme: the frames that bring the last pieces whole
+                if (c.toWav) { const auto x = g.flush(); seg.real.insert(seg.real.end(), x.begin(), x.end()); }
+                else { const auto x = g.flushBaseband(); seg.iq.insert(seg.iq.end(), x.begin(), x.end()); }
+                segSf += (uint64_t)kM2TailFrames;
+            }
+            if (m2) m2State = g.m2State();
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const size_t n = c.toWav ? seg.real.size() : seg.iq.size();
             const double sec = (double)n / (double)prof.sampleRate;
@@ -1270,7 +1296,11 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         realtime = sink->realtime();
         if (!stopReq_) setStatus("sending at " + std::to_string((long)rate) + " Hz");
     }
-    const size_t limit = c.seconds > 0 ? (size_t)std::llround(c.seconds * rate) : (size_t)-1;
+    const auto& prof = kaalmSignal(c);
+    const bool tail = c.kind == TxKind::KaalM && prof.level == dect2::kaalm::ProtectionLevel::StrongBackup;   // whole segments and the frames after them
+    const double segSec = prof.superframeSeconds() * std::max(1, c.segmentSuperframes);
+    const double length = tail ? std::ceil(c.seconds / segSec - 1e-9) * segSec + kM2TailFrames * prof.superframeSeconds() : c.seconds;
+    const size_t limit = c.seconds > 0 ? (size_t)std::llround(length * rate) : (size_t)-1;
     size_t sent = 0;
     std::vector<dect2::cf32> block;
     const size_t B = 4096;

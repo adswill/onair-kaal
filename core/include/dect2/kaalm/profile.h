@@ -79,7 +79,8 @@ constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v)
 // Protection level of a strong family signal (docs/KAALM-LEVELS.md): how much signal it needs, from the narrowest (ExtraStrong) to the widest (ExtraWeak)
 // with the same payload. A field next to the id, never part of it (every id value is taken): the signal says it by its preamble.
 // Standard: what the id and the family say, as ever.
-enum class ProtectionLevel : uint8_t { Standard = 0, ExtraStrong = 1, Strong = 2, Medium = 3, Weak = 4, ExtraWeak = 5 };
+enum class ProtectionLevel : uint8_t { Standard = 0, ExtraStrong = 1, Strong = 2, Medium = 3, Weak = 4, ExtraWeak = 5,
+    StrongBackup = 6 };   // 16 kbit/s, one station: strong, with a backup of the sound that needs 9 dB less (m2.h). Not in protectionLevels()
 struct LevelSpec {
     int axisBits = 1;   // QAM label bit levels (per axis) carried by this level
     int kb = 12;        // information block columns of the 24-column LDPC (rate kb / 24)
@@ -165,8 +166,9 @@ std::vector<LevelInfo> protectionLevels(ProfileId id);
 // The strong family's profile at a protection level. Standard: profileWithFamily(id, Strong). Strong and Weak are the strong family's own strong and weak signal
 // rows (the same signal, whichever of the two ids was given); the other three are named by the strong signal id in the control block.
 // Their lower band edge is where every signal of one station has it (305 Hz), so a narrow one stays low in a transmitter's audio band.
-// Throws std::invalid_argument when the rate has no such level.
+// Throws std::invalid_argument when the rate has no such level (StrongBackup: hasBackupLevel).
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level);
+bool hasBackupLevel(ProfileId id);   // one station at 16 kbit/s
 // Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
 void requireAvailable(const BroadcastProfile& p);
 const std::vector<ProfileId>& allProfiles();
@@ -231,6 +233,8 @@ struct ProfileBudget {
     size_t frameSamples = 0;         // samples per superframe at 48 kHz
     std::vector<SlotBudget> slots;
 };
+// How the levels of p (codes, constellation, family) fill this many cells.
+std::vector<LevelPlan> levelPlans(const BroadcastProfile& p, size_t cells);
 ProfileBudget computeBudget(const BroadcastProfile& p);
 
 }  // namespace dect2::kaalm

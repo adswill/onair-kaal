@@ -5,7 +5,7 @@
 // service is on air, so the sound goes on over the segments. Sound goes in as numbered windows of kMusic4Frames frames, and window n gives
 // packet n. A packet that is needed before it is ready is given up: silence goes out in its place, and its window is skipped if it was not begun.
 #pragma once
-#include "dect2/kaalm/music4.h"
+#include "dect2/kaalm/m2_kava.h"
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -21,8 +21,9 @@ namespace kaalapp {
 class Music4Feed {
 public:
     // onThread runs once on the new thread (its priority), beforeWindow before each window (tests: a slow computer).
-    Music4Feed(int kbps, std::function<void()> onThread, std::function<void()> beforeWindow)
-        : kbps_(kbps), onThread_(std::move(onThread)), beforeWindow_(std::move(beforeWindow)), th_([this] { run(); }) {}
+    // backup: every window also gives a packet of the KAAL-M2 backup audio (m2_kava.h), given up together with the full one.
+    Music4Feed(int kbps, std::function<void()> onThread, std::function<void()> beforeWindow, bool backup = false)
+        : kbps_(kbps), withBackup_(backup), onThread_(std::move(onThread)), beforeWindow_(std::move(beforeWindow)), th_([this] { run(); }) {}
     ~Music4Feed() {   // waits for the window in hand, at most
         end();
         th_.join();
@@ -50,15 +51,16 @@ public:
     enum class Take { Packet, Silence, Stopped };
     // Appends the next packet in order. Waits for it until giveUp() says it is needed now (then silence) or stopped() is true (then nothing).
     // Throws when the encoder failed.
-    Take take(std::vector<uint8_t>& out, const std::function<bool()>& giveUp, const std::function<bool()>& stopped) {
+    Take take(std::vector<uint8_t>& out, std::vector<uint8_t>& backup, const std::function<bool()>& giveUp, const std::function<bool()>& stopped) {
         std::unique_lock<std::mutex> l(mu_);
         for (;;) {
             if (failed_) std::rethrow_exception(failed_);
             const auto it = done_.find(next_);
             const bool have = it != done_.end();
-            if (have || (!silence_.empty() && giveUp())) {
-                const std::vector<uint8_t>& p = have ? it->second : silence_;
-                out.insert(out.end(), p.begin(), p.end());
+            if (have || (!silence_.full.empty() && giveUp())) {
+                const Packets& p = have ? it->second : silence_;
+                out.insert(out.end(), p.full.begin(), p.full.end());
+                backup.insert(backup.end(), p.backup.begin(), p.backup.end());
                 next_++;
                 done_.erase(done_.begin(), done_.lower_bound(next_));
                 while (!in_.empty() && in_.front().number < next_) in_.pop_front();
@@ -70,6 +72,7 @@ public:
     }
 
 private:
+    struct Packets { std::vector<uint8_t> full, backup; };
     struct Window { uint64_t number; std::vector<float> pcm; };
 
     static void lead(dect2::kaalm::Music4Encoder& e, int kbps) {   // after this every window gives its packet at once
@@ -96,9 +99,13 @@ private:
     void run() {
         try {
             if (onThread_) onThread_();
-            const std::vector<uint8_t> quiet = silencePacket(kbps_);
+            Packets quiet;
+            quiet.full = silencePacket(kbps_);
+            if (withBackup_) quiet.backup = silencePacket(KAVA_MUSIC4_BACKUP_KBIT);
             dect2::kaalm::Music4Encoder e(kbps_);
             lead(e, kbps_);
+            std::unique_ptr<dect2::kaalm::Music4Encoder> b;
+            if (withBackup_) { b = std::make_unique<dect2::kaalm::Music4Encoder>(KAVA_MUSIC4_BACKUP_KBIT); lead(*b, KAVA_MUSIC4_BACKUP_KBIT); }
             std::unique_lock<std::mutex> l(mu_);
             silence_ = quiet;
             for (;;) {
@@ -109,8 +116,9 @@ private:
                 l.unlock();
                 if (beforeWindow_) beforeWindow_();
                 e.push(w.pcm.data(), dect2::kaalm::kMusic4Frames);
-                std::vector<uint8_t> p;
-                if (!e.pull(p)) throw std::runtime_error("KAVA: a packet is missing");
+                if (b) b->push(w.pcm.data(), dect2::kaalm::kMusic4Frames);
+                Packets p;
+                if (!e.pull(p.full) || (b && !b->pull(p.backup))) throw std::runtime_error("KAVA: a packet is missing");
                 l.lock();
                 if (w.number >= next_) done_[w.number] = std::move(p);   // else it was given up meanwhile
                 cv_.notify_all();
@@ -123,12 +131,13 @@ private:
     }
 
     const int kbps_;
+    const bool withBackup_;
     std::function<void()> onThread_, beforeWindow_;
     std::mutex mu_;
     std::condition_variable cv_;
     std::deque<Window> in_;                              // waiting for the encoder
-    std::map<uint64_t, std::vector<uint8_t>> done_;      // ready packets by window number
-    std::vector<uint8_t> silence_;
+    std::map<uint64_t, Packets> done_;      // ready packets by window number
+    Packets silence_;
     uint64_t pushed_ = 0, next_ = 0;                     // the next window's number; the next packet to take
     bool stop_ = false;
     std::exception_ptr failed_;

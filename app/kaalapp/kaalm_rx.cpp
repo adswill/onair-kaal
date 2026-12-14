@@ -33,6 +33,8 @@ static std::tm localTm(std::time_t t) {
     return lt;
 }
 
+#include "dect2/kaalm/m2_kava.h"
+
 namespace kaalapp {
 
 using dect2::kaalm::KaalmReceiver;
@@ -87,7 +89,7 @@ void WavWriter::close() {
 namespace {
 struct Engine {
     std::unique_ptr<KaalmReceiver> rx;
-    Engine(ProfileId id, int sampleRate) : rx(new KaalmReceiver(id, sampleRate)) {}
+    Engine(ProfileId id, int sampleRate) : rx(new KaalmReceiver(id, sampleRate)) { rx->setBackupCodec(dect2::kaalm::kavaBackupCodec()); }
     void select(int s) { rx->selectSlot(s); }
     void retuned(double d) { rx->retuned(d); }
     void reset() { rx->reset(); }
@@ -294,6 +296,12 @@ struct KaalmRx::Impl {
         v.profileName = p.name; v.profileText = profileText(p); v.baseNeedDb = needBaseDb(p); v.fullNeedDb = p.fullThresholdDb; v.bandwidthHz = p.widthHz(); v.sampleRateHz = p.sampleRate;
         v.needDb = needBaseDb(p);
         v.levelName = levelOf(p).name;
+        v.hasBackup = p.level == dect2::kaalm::ProtectionLevel::StrongBackup;
+        if (v.hasBackup) {
+            v.levelName = "strong with backup";
+            v.baseNeedDb = (int)std::ceil(dect2::kaalm::kM2BackupNeedDb);
+            v.needDb = v.fullNeedDb = (int)std::ceil(dect2::kaalm::kM2FullNeedDb);
+        }
     }
     // each profile receiver is fed at its own OFDM rate (48 / 96 / 192 kHz): the input is brought to that, not to 48 kHz. The width is the opened profile's, not that of
     // the signal found last: the next one may be wider.
@@ -449,12 +457,15 @@ struct KaalmRx::Impl {
             const auto& s = st.slots[(size_t)sel];
             v.audioLayersOk = st.locked ? s.audioLayersOk : 0;
             v.levelOk.assign(s.levelOk, s.levelOk + std::max(0, s.levels));
+            v.playing = st.locked && s.hasBackup ? s.playing : dect2::kaalm::M2Sound::None;
+            v.piecesFull = s.piecesFull; v.piecesBackup = s.piecesBackup; v.piecesLost = s.piecesLost;
             v.groupsConcealed = s.groupsConcealed; v.frameErrors = s.superframesFailed;
         }
         v.audioChannels = eng->channels();
         v.points = st.locked ? eng->points() : Constellations();
         const int tot = v.audioLayersTotal, ok = v.audioLayersOk;
         v.quality = st.locked && ok > 0 && v.speech ? "Speech" : !st.locked || ok <= 0 ? "No audio" : ok <= 1 ? "Mono base only" : ok >= tot ? "Full" : "Stereo";
+        if (v.playing == dect2::kaalm::M2Sound::Backup) v.quality = "Backup sound";
         if (fresh) {
             dect2::kaalm::GuideView g = sel >= 0 && st.locked ? eng->guide(sel) : dect2::kaalm::GuideView();
             if (!g.valid) v.guide = g;

@@ -54,6 +54,12 @@ void Generator::useProfile(const BroadcastProfile& np) {
     p_ = np;
     in_.resize(p_.slots);
     st_.clear();
+    m2_ = isM2() ? std::make_shared<M2Sender>() : nullptr;
+}
+
+void Generator::setM2State(const M2Sender::State& s) {
+    if (!m2_) throw std::invalid_argument("kaalm: this signal has no pieces");
+    m2_->setState(s);
 }
 
 void Generator::setSlot(int i, const SlotInput& in) {
@@ -144,7 +150,12 @@ void Generator::prepare() {
         auto st = std::make_shared<SlotState>();
         st->channels = in_[s].channels;
         st->budget = b.slots[s];
-        st->layout = slotPayloadLayout(p_, st->budget);
+        if (isM2()) {   // the backup, then the full part
+            st->layout.total = kM2BackupBytes + kM2FullUsedBytes;
+            st->layout.pictureBytes = kPictureRecordBytes;
+            st->layout.pictureRecOff = {st->layout.total - kPictureRecordBytes};
+            st->layout.fits = true;
+        } else st->layout = slotPayloadLayout(p_, st->budget);
         if (!st->layout.fits) throw std::runtime_error("kaalm: audio does not fit the slot payload of this profile");
         st->mapper = std::make_shared<MultilevelMapper>(p_, s);
         st->rate = shared ? shareRateIndex(kbps[(size_t)s]) + 1 : 0;
@@ -157,12 +168,14 @@ void Generator::prepare() {
             const size_t perSf = music4PacketsPerSuperframe(p_, kbps[(size_t)s]);
             if (!perSf) throw std::runtime_error("kaalm: this profile cannot carry music version 4");
             if (in_[(size_t)s].music4.size() != (size_t)SF * perSf * music4PacketBytes(kbps[(size_t)s])) throw std::runtime_error("kaalm: wrong number of music packets");
+            if (isM2() && !in_[(size_t)s].backup.empty() && in_[(size_t)s].backup.size() != (size_t)SF * kM2BackupAudioBytes) throw std::runtime_error("kaalm: wrong number of backup packets");
             st->music4 = &in_[(size_t)s].music4;
             st->channels = 2;   // always stereo, at every rate
         }
+        if (isM2() && !st->music4) throw std::runtime_error("kaalm: this signal sends ready music packets only");
         st_.push_back(st);
     }
-    if (p_.audioLayers > 0) {   // the slots' codec encodes are independent: one task per slot
+    if (p_.audioLayers > 0 && !isM2()) {   // the slots' codec encodes are independent: one task per slot
         std::vector<std::future<void>> jobs;
         for (int s = 0; s < p_.slots; s++) {
             jobs.push_back(std::async(std::launch::async, [this, s, G] {
@@ -224,7 +237,8 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0) | (st.music4 ? kMusic4Flag : 0) | (newer ? kNewCodecFlag : 0) | (newer && codec3Fits(cc, cp.netKbps) ? kCodec3Flag : 0));
     }
     cb.superframe = (uint32_t)gsf;
-    cb.utcSeconds = utc_ + (uint32_t)(gsf * p_.superframeSeconds());
+    const uint64_t sentIn = gsf + (isM2() ? (uint64_t)M2Profile{}.spread - 1 : 0);   // a backup goes out with the last part of its piece
+    cb.utcSeconds = utc_ + (uint32_t)(sentIn * p_.superframeSeconds());
     const auto bf = slotBefore_.find(slot);
     const bool before = bf != slotBefore_.end() && sf < bf->second.superframes;
     const std::string& name = before ? bf->second.name : in_[slot].name;
@@ -281,7 +295,13 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         const auto ctl = cb.pack();
         std::copy(ctl.begin(), ctl.end(), payload.begin());
     }
-    if (st.rate) {   // all services' audio in one space; this slot carries its stretch of it
+    if (isM2()) {
+        const SlotInput& in = in_[(size_t)slot];
+        const auto copy = [&](const std::vector<uint8_t>& from, size_t bytes, size_t to) { std::copy_n(from.begin() + (long)((size_t)sf * bytes), bytes, payload.begin() + (long)to); };
+        if (in.backup.empty()) std::fill_n(payload.begin() + (long)kControlBytes, kM2BackupAudioBytes, (uint8_t)0);
+        else copy(in.backup, kM2BackupAudioBytes, kControlBytes);
+        copy(in.music4, music4PacketBytes(16), kM2BackupBytes);
+    } else if (st.rate) {   // all services' audio in one space; this slot carries its stretch of it
         std::vector<uint8_t> pool;
         size_t before = 0, mine = 0;
         for (int s = 0; s < p_.slots; s++) {
@@ -313,6 +333,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         }
         stats_.pictureRecordsSent += nrec;
     }
+    if (isM2()) return {{payload.begin(), payload.begin() + (long)kM2BackupBytes}, {payload.begin() + (long)kM2BackupBytes, payload.end()}};
     return splitIntoLevels(payload, st.budget);
 }
 
@@ -332,7 +353,10 @@ std::vector<float> Generator::render() {
     out.reserve((size_t)SF * mod.layout().frameSamples());
     for (int sf = 0; sf < SF; sf++) {
         std::vector<uint8_t> bits(bpf, 0);
-        for (int s = 0; s < p_.slots; s++) {
+        if (isM2()) {
+            const auto piece = slotLevelBytes(0, sf);
+            bits = m2_->next(piece[1], piece[0]);
+        } else for (int s = 0; s < p_.slots; s++) {
             st_[s]->mapper->encode(slotLevelBytes(s, sf), bits);
         }
         std::function<float(int, int)> gain;
@@ -353,8 +377,25 @@ std::vector<float> Generator::render() {
 
 double Generator::centerHz() const { return ofdmConfigFor(p_).centerHz; }
 
-std::vector<cf> Generator::renderBaseband() {
-    const std::vector<float> x = render();
+std::vector<float> Generator::flush() {
+    std::vector<float> out;
+    if (!m2_ || m2_->state().empty()) return out;
+    const OfdmModulator mod(ofdmConfigFor(p_));
+    sfBase_ += lastSf_;
+    lastSf_ = (uint64_t)m2_->format().profile().spread - 1;
+    for (uint64_t i = 0; i < lastSf_; i++) {
+        const std::vector<float> fr = mod.modulateFrame(m2_->next({}, {}));
+        out.insert(out.end(), fr.begin(), fr.end());
+    }
+    m2_->setState({});
+    st_.clear();
+    return out;
+}
+
+std::vector<cf> Generator::renderBaseband() { return toBaseband(render()); }
+
+std::vector<cf> Generator::toBaseband(const std::vector<float>& x) const {
+    if (x.empty()) return {};
     std::vector<cf> z = analyticSignal(x.data(), x.size());
     // exact phase: centre = m * fs / N, so the oscillator repeats every N samples (N = fs / 23.4375 Hz)
     const OfdmConfig oc = ofdmConfigFor(p_);

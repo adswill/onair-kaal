@@ -27,7 +27,8 @@ constexpr size_t music4PacketBytes(int kbps) { return kbps == 4 || kbps == 8 || 
 // Sender. Sound in, in pieces of any size, whole packets out. Making packets takes a while: a live sender uses a thread of its own.
 class Music4Encoder {
 public:
-    explicit Music4Encoder(int kbps) : bytes_(music4PacketBytes(kbps)), e_(kava_music4_encoder_create(kbps)) {
+    explicit Music4Encoder(int kbps) : bytes_(kava_music4_packet_bytes(kbps))   // also the backup's 2 kbit/s (m2_kava.h)
+       , e_(kava_music4_encoder_create(kbps)) {
         if (!e_) throw std::invalid_argument("KAVA: no music version 4 at this bitrate");
     }
     void push(const float* stereo, size_t frames) { check(kava_music4_encoder_push(e_.get(), stereo, frames)); }

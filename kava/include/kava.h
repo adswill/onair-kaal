@@ -108,9 +108,13 @@ size_t kava_music_decoder_read(kava_music_decoder* d, float* out, size_t cap);
 #define KAVA_MUSIC4_PACKET_FRAMES 65280
 #define KAVA_MUSIC4_MAX_PACKET_BYTES 5440
 #define KAVA_MUSIC4_NUM_RATES 4
+/* 2 kbit/s, packets of 340 bytes: only a backup sent beside a full packet inside a radio signal, not a bitrate for a station. Encoder,
+ * decoder, kava_music4_packet_bytes and kava_music4_delay_frames take it; kava_music4_rate does not list it and it has no table number.
+ * Its packet n stands for the same frames as packet n of every other bitrate, and the delay is the same. */
+#define KAVA_MUSIC4_BACKUP_KBIT 2
 
 int kava_music4_rate(int index);            /* the supported bitrates in kbit/s, index 0 .. KAVA_MUSIC4_NUM_RATES - 1; 0 past the end */
-size_t kava_music4_packet_bytes(int kbit);  /* 680, 1360, 2720 or 5440; 0 for a bitrate version 4 does not have */
+size_t kava_music4_packet_bytes(int kbit);  /* 680, 1360, 2720 or 5440, 340 for the backup; 0 for anything else */
 /* One number that names the codec and the bitrate, for a container that carries both codecs. 1 .. KAVA_MUSIC_NUM_TABLES are the layer
  * tables of the music codec above, 20 .. 23 are version 4. */
 int kava_music4_table_id(int kbit);         /* 20 .. 23; 0 for a bitrate version 4 does not have */

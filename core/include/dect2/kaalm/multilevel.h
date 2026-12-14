@@ -31,6 +31,9 @@ class MultilevelMapper {
 public:
     // Throws std::invalid_argument for a slot outside the profile.
     MultilevelMapper(const BroadcastProfile& p, int slot);
+    // For a frame with two constellations (OfdmConfig::robustCells): codes the robust cells, or the others, with the levels, family and shaped64 of `part`
+    // (the rest of it is not read). Throws std::invalid_argument when the bits per cell of part are not those of these cells.
+    MultilevelMapper(const BroadcastProfile& part, const OfdmLayout& frame, bool robust);
     const BroadcastProfile& profile() const { return p_; }
     int slot() const { return slot_; }
     const std::vector<LevelPlan>& levels() const { return plan_; }
@@ -43,6 +46,9 @@ public:
     void encode(const std::vector<std::vector<uint8_t>>& info, std::vector<uint8_t>& frameBits) const;
     // The coded bit stream of one level (codewords + filler, bitsAvail bits): used by SIC at the receiver and by tests.
     std::vector<uint8_t> levelBits(int level, const std::vector<uint8_t>& infoBytes) const;
+
+    // Puts one value per coded bit of a level (bitsAvail of them) where encode() puts that bit: inFrame has a place for every bit of the frame.
+    void placeLevel(int level, const std::vector<uint8_t>& perCodedBit, std::vector<uint8_t>& inFrame) const;
 
     // ---- receive ----
     // Level soft bits (positive = bit 0, bitsAvail values) picked out of the whole-frame LLR vector of OfdmReceiver (no cancellation).
@@ -70,10 +76,12 @@ public:
                     std::vector<cf>& cells, std::vector<uint8_t>& known) const;
 
 private:
+    void setup();   // codes, bit orders and whitening of plan_
     BroadcastProfile p_;
     int slot_;
     std::vector<LevelPlan> plan_;
     std::vector<uint32_t> cellIdx_;
+    std::vector<uint32_t> bit0_;   // of every cell of cellIdx_: its first bit in the frame
     int bps_ = 2;
     std::vector<std::shared_ptr<const LdpcLong>> codes_;
     std::vector<std::vector<uint32_t>> order_;  // per level: the codeword bit (index into the hard bits) that each label bit position carries

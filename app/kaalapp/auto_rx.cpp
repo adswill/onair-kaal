@@ -30,10 +30,12 @@ namespace {
 // The thresholds come from the measured profile table (BroadcastProfile::baseThresholdDb / fullThresholdDb).
 std::string qualityText(const KaalmRxView& k) {
     const int base = k.baseNeedDb, full = k.fullNeedDb;
+    if (k.playing == dect2::kaalm::M2Sound::Backup) return "Backup sound";
     if (k.speech && k.audioLayersOk > 0) return "Speech";
     char b[96];
     if (k.audioLayersOk >= k.audioLayersTotal && k.audioLayersTotal > 0) return "Full quality";
     if (k.audioLayersOk <= 0) {
+        if (k.hasBackup && k.snrDb >= (float)base) return "Waiting for the sound";   // strong enough: its first backup comes a frame after the lock
         if (base) std::snprintf(b, sizeof b, "Needs about %d dB, you have %.0f dB", base, (double)k.snrDb); else return "Signal too weak for this quality";
         return b;
     }

@@ -235,6 +235,9 @@ float axisLevel(const uint8_t* bits, int m) {
 float qamNorm(int m) { const float M = (float)(1 << m); return 1.f / std::sqrt(2.f * (M * M - 1.f) / 3.f); }
 float shapedLevel(int i) { return i < 4 ? -kShapedLevels[3 - i] : kShapedLevels[i - 4]; }   // i = 0 .. 7, ascending
 
+// The outermost level of an axis.
+float outerLevel(int bitsPerCell, bool shaped) { const int m = bitsPerCell / 2; return shaped && m == 3 ? kShapedLevels[3] : (float)((1 << m) - 1) * qamNorm(m); }
+
 // The constellation level of one axis nearest to a received value.
 class NearestLevel {
 public:
@@ -251,6 +254,16 @@ private:
     bool shaped_;
     int side_;
     float step_, mid_;
+};
+
+// The constellation point of code cell j nearest to a received value.
+class NearestPoint {
+public:
+    explicit NearestPoint(const OfdmLayout& L) : L_(L), normal_(L.cfg().bitsPerCell, L.cfg().shaped64), robust_(kRobustBits, false) {}
+    cf operator()(size_t j, cf x) const { const NearestLevel& n = L_.isRobust(j) ? robust_ : normal_; return cf(n(x.real()), n(x.imag())); }
+private:
+    const OfdmLayout& L_;
+    NearestLevel normal_, robust_;
 };
 }  // namespace
 
@@ -335,6 +348,23 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     for (size_t r = 0; r < maxD; r++)   // time interleaver: round robin over symbols
         for (int s = 0; s < c_.nSymbols; s++)
             if (r < dataCarriers_[s].size()) cells_.push_back({(uint16_t)s, (uint16_t)dataCarriers_[s][perm[s][r]]});
+    if (c_.robustCells == 0) return;
+    // In every symbol one data carrier in (cells / robust cells) is one, counted from a start that steps through T even phases: symbols get the same
+    // number within one, and the step of 20 phases gives the carriers nearly the same number too.
+    std::vector<std::vector<uint8_t>> mask((size_t)c_.nSymbols, std::vector<uint8_t>((size_t)K, 0));
+    const long long R = c_.robustCells, T = c_.nSymbols;
+    long long count = 0;
+    for (int s = 0; s < c_.nSymbols; s++) {
+        const long long D = (long long)dataCarriers_[s].size(), phase = s * 20 % T * D;
+        for (long long i = 0; i < D; i++) count += mask[s][(size_t)dataCarriers_[s][(size_t)i]] = (i * R + phase) % (T * D) < R;
+    }
+    if (count != R) throw std::invalid_argument("robust cells");   // symbols of different size, or more than there are cells
+    uint32_t at = 0;
+    for (const Cell& cl : cells_) {
+        robust_.push_back(mask[cl.sym][cl.car]);
+        bit0_.push_back(at);
+        at += robust_.back() ? kRobustBits : c_.bitsPerCell;
+    }
 }
 
 size_t OfdmLayout::countDataCells(const OfdmConfig& c) {
@@ -394,7 +424,7 @@ float taperGain(float x) { const float s = std::sin(0.5f * 3.14159265f * x); ret
 
 std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bitsIn, const std::function<float(int, int)>& gain) const {
     const OfdmConfig& c = L_.cfg();
-    const int N = c.fftSize, K = c.numCarriers, P = L_.symbolLen(), bps = c.bitsPerCell;
+    const int N = c.fftSize, K = c.numCarriers, P = L_.symbolLen();
     std::vector<uint8_t> bits = bitsIn;
     bits.resize(L_.bitsPerFrame(), 0);
     // carrier values per frame symbol
@@ -404,7 +434,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
         for (int k = 0; k < K; k++)
             if (L_.isPilot(s, k)) X[s + 1][k] = L_.pilotValue(s, k);
     const auto& cells = L_.cells();
-    for (size_t j = 0; j < cells.size(); j++) X[cells[j].sym + 1][cells[j].car] = qamMap(&bits[j * bps], bps, c.shaped64);
+    for (size_t j = 0; j < cells.size(); j++) X[cells[j].sym + 1][cells[j].car] = qamMap(&bits[L_.cellBit0(j)], L_.cellBits(j), c.shaped64);
 
     const float scale = c.outRms / std::sqrt(0.5f * (float)K);
     const int fb = L_.firstBin(), W = c.wolaLen;
@@ -417,13 +447,15 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     std::vector<uint8_t> inBand((size_t)N, 0);
     for (int k = 0; k < K; k++) if (!L_.isEmpty(k)) inBand[br[(size_t)k]] = 1;
     // outer constellation points (an axis value on the outermost level), for the extension
-    const int mh = bps / 2;
-    const float amax = (c.shaped64 && mh == 3 ? kShapedLevels[3] : (float)((1 << mh) - 1) * qamNorm(mh)) - 1e-4f;
+    const float amaxOf[2] = {outerLevel(c.bitsPerCell, c.shaped64) - 1e-4f, outerLevel(kRobustBits, false) - 1e-4f};   // normal and robust cells
     std::vector<std::vector<uint8_t>> outer;
     if (c.aceIterations > 0) {
         outer.assign(c.nSymbols + 1, std::vector<uint8_t>(K, 0));
-        for (const auto& cl : cells)
+        for (size_t j = 0; j < cells.size(); j++) {
+            const auto& cl = cells[j];
+            const float amax = amaxOf[L_.isRobust(j)];
             outer[cl.sym + 1][cl.car] = (uint8_t)((std::fabs(X[cl.sym + 1][cl.car].real()) > amax ? 1 : 0) | (std::fabs(X[cl.sym + 1][cl.car].imag()) > amax ? 2 : 0));
+        }
     }
     if (gain)
         for (int t = 0; t <= c.nSymbols; t++)
@@ -897,11 +929,11 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
 void OfdmReceiver::smoothEstimate(const std::vector<std::vector<cf>>& Y, std::vector<std::vector<cf>>& H, const std::vector<uint8_t>& hot,
                                   double theta, double omega, double rho) const {
     const OfdmConfig& c = L_.cfg();
-    const int K = c.numCarriers, T = c.nSymbols, bps = c.bitsPerCell;
+    const int K = c.numCarriers, T = c.nSymbols;
     const double kc = 0.5 * (K - 1);
     const auto& cells = L_.cells();
     if (cells.empty() || T < 2 || K < 8) return;
-    const NearestLevel nearest(bps, c.shaped64);
+    const NearestPoint nearest(L_);
     auto score = [&](const std::vector<std::vector<cf>>& h) {
         double e = 0;
         for (size_t j = 0; j < cells.size(); j++) {
@@ -910,7 +942,7 @@ void OfdmReceiver::smoothEstimate(const std::vector<std::vector<cf>>& Y, std::ve
             const cf hh = h[t][k];
             if (std::norm(hh) < 1e-20f) { e += std::norm(Y[t][k]); continue; }
             const cf x = Y[t][k] / hh;
-            e += std::norm(Y[t][k] - hh * cf(nearest(x.real()), nearest(x.imag())));
+            e += std::norm(Y[t][k] - hh * nearest(j, x));
         }
         return e;
     };
@@ -964,7 +996,7 @@ OfdmFrame OfdmReceiver::demodulateFrameAided(const std::vector<cf>& z, int start
 
 OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz, const OfdmAid* aid) const {
     const OfdmConfig& c = L_.cfg();
-    const int K = c.numCarriers, T = c.nSymbols, P = L_.symbolLen(), bps = c.bitsPerCell;
+    const int K = c.numCarriers, T = c.nSymbols, P = L_.symbolLen();
     OfdmFrame fr;
     const double cfoIn = cfoHz;   // what the caller asked for: the report below includes the first pass's correction
     double resid = 0;
@@ -981,7 +1013,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
     std::vector<cf> cpe(T + 1, cf(1, 0));
     std::vector<std::vector<cf>> H;
     const auto& cells = L_.cells();
-    const NearestLevel nearest(bps, c.shaped64);
+    const NearestPoint nearest(L_);
     for (int round = 0; round < 2; round++) {
     for (int pass = 0; pass < 2; pass++) {
         Y.assign(T + 1, {});
@@ -1153,7 +1185,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
             const int t = cells[j].sym + 1, k = cells[j].car;
             if (hot[k] || std::norm(H[t][k]) < 1e-20f) continue;
             const cf x = Y[t][k] / H[t][k];
-            acc[t] += std::complex<double>(Y[t][k] * std::conj(H[t][k] * cf(nearest(x.real()), nearest(x.imag()))));
+            acc[t] += std::complex<double>(Y[t][k] * std::conj(H[t][k] * nearest(j, x)));
         }
         double worst = 0;
         std::vector<cf> rot(T + 1, cf(1, 0));
@@ -1171,20 +1203,19 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         break;
     }
     }
-    fr.llr.assign(cells.size() * bps, 0.f);
+    fr.llr.assign(L_.bitsPerFrame(), 0.f);
     fr.eqCells.resize(cells.size());
     fr.cellNoiseVar.resize(cells.size());
     // Interference: a carrier that something else sits on misses its constellation points by far more than the others do. Its cells get that
     // much more noise, so the error correction leans on the clean carriers instead of believing the damaged ones.
     std::vector<float> extra(K, 0.f), extraT(T + 1, 0.f);
     {
-        const NearestLevel nearest(bps, c.shaped64);
         std::vector<float> err(K, 0.f), errT(T + 1, 0.f);
         std::vector<int> num(K, 0), numT(T + 1, 0);
         for (size_t j = 0; j < cells.size(); j++) {
             const int t = cells[j].sym + 1, k = cells[j].car;
             const cf h = H[t][k], x = Y[t][k] / h;
-            const float e = std::norm(Y[t][k] - h * cf(nearest(x.real()), nearest(x.imag())));
+            const float e = std::norm(Y[t][k] - h * nearest(j, x));
             err[k] += e; num[k]++;
             if (!hot[k]) { errT[t] += e; numT[t]++; }
         }
@@ -1214,7 +1245,7 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
         fr.cellNoiseVar[j] = ((float)(sigma2 * 1.25) + extra[k] + extraT[t]) / h2;
-        qamDemap(x, fr.cellNoiseVar[j], bps, &fr.llr[j * bps], c.shaped64);
+        qamDemap(x, fr.cellNoiseVar[j], L_.cellBits(j), &fr.llr[L_.cellBit0(j)], c.shaped64);
         pw += h2;
     }
     fr.snrDb = (float)(10 * std::log10(std::max(pw / std::max<size_t>(cells.size(), 1), 1e-20) / sigma2));
