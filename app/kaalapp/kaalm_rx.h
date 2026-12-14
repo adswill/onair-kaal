@@ -30,6 +30,7 @@ struct KaalmSlotView {
     std::string format;             // "32 kbit/s stereo", empty until known
     // What this slot's own metadata says: every slot of the signal is decoded for it, not only the one that is playing.
     std::string stationName, nowPlaying, bio, serviceBio, country, language;   // bio: the station's; serviceBio: this service's own (empty when none)
+    dect2::kaalm::ServiceTheme theme = dect2::kaalm::ServiceTheme::None;   // the look this service asks for
     dect2::kaalm::GuideView guide;  // this slot's song guide (valid = false when none is sent); elapsed time runs on between updates
     std::string sentWith;           // "sent with KAAL 1.9" once the sender's version is known, else empty
     std::string needVersion;        // "This signal needs OnAir KAAL 1.9 or newer (you have 1.8)." when this build cannot play it, else empty
@@ -89,6 +90,7 @@ struct KaalmRxView {
     // selected slot metadata
     std::string broadcastName;   // the whole station; stationName is the selected service
     std::string stationName, callsign, nowPlaying, bio, serviceBio, country, language;   // bio: the station's; serviceBio: the selected service's own
+    dect2::kaalm::ServiceTheme theme = dect2::kaalm::ServiceTheme::None;   // ... and its look
     uint64_t superframes = 0, lostSuperframes = 0, groupsConcealed = 0, frameErrors = 0;
     uint64_t decodeDrops = 0;       // async mode: frames dropped because the decode thread lagged by more than the queue limit
     float cpu = 0;                  // share of real time spent decoding (1 = the whole core)

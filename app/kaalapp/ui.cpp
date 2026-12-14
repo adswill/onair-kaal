@@ -23,6 +23,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "christmas.h"
 #include "update_check.h"
 #include "updater.h"
 #include "remote_ui.h"
@@ -94,6 +95,13 @@ void linkTab(AppState& s) {
 void settingsTab(AppState& s) {
     ImGui::SetNextItemWidth(200);
     ImGui::SliderInt("Text size (%)", &s.settings.uiScalePercent, 75, 200);
+    {
+        static const char* kThemes[] = {"On", "Still", "Off"};
+        int pick = (int)christmas::motionOf(s.settings.serviceThemes);
+        ImGui::SetNextItemWidth(200);
+        if (ImGui::Combo("Service themes", &pick, kThemes, 3)) s.settings.serviceThemes = pick + 1;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A service can ask for a look of its own, such as Christmas, while you listen to it. Still shows it without movement.");
+    }
     ImGui::Checkbox("Tell me when a new version is out", &s.settings.checkUpdates);
     drawRemoteSettings(s);
     if (s.expandAll) ImGui::SetNextItemOpen(true);

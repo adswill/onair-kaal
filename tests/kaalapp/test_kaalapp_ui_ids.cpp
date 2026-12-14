@@ -5,6 +5,7 @@
 // This file is built with its own ImGui copy compiled with IMGUI_DEBUG_HIGHLIGHT_ALL_ID_CONFLICTS, which records every ID used twice in a frame
 // (the popup the user sees: "Programmer error: N visible items with conflicting ID").
 #include "ui.h"
+#include "christmas.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <cstdio>
@@ -62,6 +63,45 @@ int main() {
     CHECK(frames == 32, "drew %d frames", frames);
     CHECK(conflicts == 0, "%d ID conflicts", conflicts);
     CHECK(errorCount == 0, "%d ImGui errors", errorCount);
+    {   // the Christmas look: there after a second, gone a second after another service is picked, never in the way of a click
+        namespace xm = kaalapp::christmas;
+        int clicks = 0, verts = 0;
+        io.DeltaTime = 0.1f;
+        auto run = [&](bool asked, xm::Motion m, int n) {
+            for (int f = 0; f < n; f++) {
+                io.AddMousePosEvent(200, 200);
+                io.AddMouseButtonEvent(0, f % 2 == 1);
+                ImGui::NewFrame();
+                ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(io.DisplaySize);
+                ImGui::Begin("page", nullptr, ImGuiWindowFlags_NoDecoration);
+                xm::begin(asked, m);
+                const int before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+                xm::scene(ImVec2(0, 0), io.DisplaySize);
+                verts = ImGui::GetWindowDrawList()->VtxBuffer.Size - before;
+                ImGui::SetCursorScreenPos(ImVec2(150, 180));
+                if (ImGui::Button("under the snow", ImVec2(200, 60))) clicks++;
+                xm::end();
+                ImGui::End();
+                ImGui::Render();
+            }
+        };
+        run(false, xm::Motion::Moving, 3);
+        CHECK(xm::amount() == 0 && verts == 0 && xm::lightsHeight() == 0, "no theme: nothing is drawn");
+        run(true, xm::Motion::Moving, 5);
+        CHECK(xm::amount() > 0.3f && xm::amount() < 0.7f, "it fades in: %.2f after half a second", (double)xm::amount());
+        clicks = 0;
+        run(true, xm::Motion::Moving, 10);
+        const int moving = verts;
+        CHECK(xm::amount() == 1 && moving > 500 && xm::lightsHeight() > 0, "all there, %d points", moving);
+        CHECK(clicks >= 4, "the button under the snow was clicked %d times", clicks);
+        run(true, xm::Motion::Still, 2);
+        CHECK(xm::amount() == 1 && verts > 500 && verts < moving, "still: the lights without falling snow");
+        run(false, xm::Motion::Moving, 12);
+        CHECK(xm::amount() == 0 && verts == 0 && xm::bankHeight() == 0, "another service: it is gone");
+        run(true, xm::Motion::Off, 12);
+        CHECK(xm::amount() == 0 && verts == 0, "switched off");
+        CHECK(errorCount == 0, "%d ImGui errors", errorCount);
+    }
     ImGui::DestroyContext();
     return testSummary("kaalapp_ui_ids");
 }

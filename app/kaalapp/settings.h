@@ -57,6 +57,7 @@ struct Settings {
     SlotConfig slots[kSlotCount];   // A (today's KAAL) and B (KAAL-M); the song list of slot A feeds the file source
     SlotConfig kaalmSlots[kKaalmStationSlots];   // the stations of the KAAL-M music panel (up to 8): song list, service name, callsign
     int uiScalePercent = 100;   // 75 .. 200
+    int serviceThemes = 0;      // the look a service asks for (christmas.h): 0 not chosen (on, or still when the system asks for less motion), 1 on, 2 still, 3 off
     bool remoteOn = false;      // remote control web page (remote.h)
     int remotePort = 8073;
     std::string remoteKey, remoteFolder;   // its password; the folder songs and pictures are added from and uploaded to

@@ -18,6 +18,7 @@
 #include "settings.h"
 #include "../gfx/gfx.h"
 #include "../ui/theme.h"
+#include "christmas.h"
 #include "dect2/kaalm/generator.h"
 #include "imgui.h"
 #define STB_IMAGE_IMPLEMENTATION
@@ -113,7 +114,7 @@ void uploadStationPicture(const KaalmPicture& k) {
 
 // ---- the demo: a synthetic two-station broadcast with metadata, a song guide and a picture, fed in a loop by a thread (screenshots, no radio) ----
 struct DemoTrack { const char* title; int sec; };
-struct DemoStation { const char* name; const char* callsign; const char* country; const char* lang; const char* bio; double hz; int doneSec; std::vector<DemoTrack> tracks; };
+struct DemoStation { const char* name; const char* callsign; const char* country; const char* lang; const char* bio; double hz; int doneSec; std::vector<DemoTrack> tracks; dect2::kaalm::ServiceTheme theme = dect2::kaalm::ServiceTheme::None; };
 struct DemoSignal {
     std::unique_ptr<AutoReceiver> rx;
     std::thread th;
@@ -152,7 +153,7 @@ std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const 
             g.setSlot((int)i, in);
             StationMetadata md;
             md.stationName = st[i].name; md.callsign = st[i].callsign; md.nowPlaying = st[i].tracks.empty() ? "" : st[i].tracks[0].title;
-            md.country = st[i].country; md.language = st[i].lang; md.bio = st[i].bio;
+            md.country = st[i].country; md.language = st[i].lang; md.bio = st[i].bio; md.theme = st[i].theme;
             g.setSlotMetadata((int)i, md);
             GuideSchedule gs;
             gs.trackCount = (uint16_t)st[i].tracks.size();
@@ -172,7 +173,20 @@ std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const 
                 for (int x = 0; x < 128; x++) { rgb[(size_t)(y * 128 + x) * 3] = (unsigned char)(x * 2); rgb[(size_t)(y * 128 + x) * 3 + 1] = (unsigned char)(y * 2); rgb[(size_t)(y * 128 + x) * 3 + 2] = 160; }
             stbi_write_jpg_to_func(jpegBytes, &pic.data, 128, 128, 3, rgb.data(), 85);
         }
-        g.setPictures({pic});
+        std::vector<Picture> sent{pic};
+        if (st[0].theme != ServiceTheme::None) {   // the first service also has a cover and the words of its song
+            Picture cover = pic; cover.id = 2; cover.owner = 1; cover.title = st[0].tracks[0].title;
+            Lyrics l; l.song = 1;
+            for (int n = 0; n < 60; n++) {
+                static const char* kWords[] = {"The lamps are lit along the street", "and quiet snow is coming down", "we hear the bells, we hear our feet", "and sing the long way home through town"};
+                LyricLine line; line.at = n * 5.0; line.text = kWords[n % 4];
+                l.lines.push_back(line);
+            }
+            const std::string p = packLyrics(l);
+            Picture words; words.id = 3; words.owner = 1; words.contentType = (uint8_t)kContentLyrics; words.data.assign(p.begin(), p.end());
+            sent = {cover, words, pic};
+        }
+        g.setPictures(sent);
         const std::vector<dect2::cf32> iq = g.renderBaseband();
         size_t o = 0;
         while (dp->run) {
@@ -199,6 +213,15 @@ Demo* demo() {
         d->a = startDemoSignal(dect2::kaalm::widthProfileId(1, 1, dect2::kaalm::SignalVariant::Weak), {
             {"Adstation", "KRIS", "LT", "lt", "A synthetic station for checking the layout of the receive panel.", 440, 83,
              {{"AC/DC - Thunderstruck", 292}, {"Queen - Don't Stop Me Now", 209}, {"Pink Floyd - Time", 413}}}}, -1, dect2::kaalm::ProtectionLevel::Medium);
+        return d.get();
+    }
+    if (std::string(e) == "christmas") {   // service 1 with the Christmas theme, service 2 without
+        d->a = startDemoSignal(dect2::kaalm::ProfileId::Layered2x24, {
+            {"Winter Wave", "XMAS", "LT", "en", "A synthetic station for checking the look of a service with a theme.", 440, 83,
+             {{"Adstation Choir - Snow over the Harbour", 292}, {"The Lanterns - Long Way Home", 209}, {"Northern Brass - Midnight Bells", 301}, {"Adstation Choir - First Frost", 241}},
+             dect2::kaalm::ServiceTheme::Christmas},
+            {"Second Wave", "WAVE", "GB", "en", "The second service of the pair, without a theme.", 660, 31, {{"Night Owls - Blue Hour", 447}, {"Night Owls - Last Train", 316}}}},
+            sl ? std::atoi(sl) : -1);
         return d.get();
     }
     d->a = startDemoSignal(dect2::kaalm::ProfileId::Layered2x24, {
@@ -563,7 +586,9 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     ImGui::TextDisabled("%s", (v.broadcastName.empty() || v.broadcastName == name ? name : v.broadcastName + "  -  " + name).c_str());
     ImGui::PushFont(nullptr, 30.f);
     ImGui::PushTextWrapPos(0);
+    ImGui::PushStyleColor(ImGuiCol_Text, christmas::title(ImGui::GetStyleColorVec4(ImGuiCol_Text)));
     ImGui::TextUnformatted(now.empty() ? name.c_str() : now.c_str());
+    ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
     if (!v.format.empty() || !v.sentWith.empty())   // "32 kbit/s stereo  -  sent with KAAL 1.9"
@@ -582,7 +607,9 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         }
     }
     const std::vector<Thumb>* thumbs = v.selected >= 0 && v.selected < 8 ? &v.thumbs[v.selected] : &v.thumbs[0];
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, christmas::songBar(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram)));
     drawGuide(v.guide, [thumbs](const std::string& title) { return thumbTexture(*thumbs, title); });   // progress and the list of the next songs
+    ImGui::PopStyleColor();
     ImGui::EndGroup();
     ImGui::Spacing();
     ImGui::Spacing();
