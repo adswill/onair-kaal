@@ -1,47 +1,42 @@
-# OnAir KAAL 1.9
+# OnAir KAAL 2.0
 
-1.9 hears everything 1.8, 1.7, 1.6 and 1.5 send. To hear the new sound or the new signal, listeners need 1.9 too. If yours are still on 1.8, tick **Works with KAAL 1.8 and older** on the Signal tab: the station then goes out as before, with the old sound.
-
-**Updating from 1.8?** That box stays ticked for your station, so nothing changes for your listeners. Untick it to send the new sound and the new signal.
+**Everyone needs to update.** 2.0 sends a new, better signal. 1.9 and older cannot play it, and 2.0 cannot play the new signal of 1.9. To reach listeners who have not updated yet, tick **Works with KAAL 1.9 and older** on the Signal tab: the station then goes out with the old signal and the old sound, which every version from 1.5 plays.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **New KAVA sound at 4, 8, 16 and 32 kbit/s:** much better music, in full stereo at all four. It is heard about 2 seconds later than the old sound.
-- **24, 72 kbit/s and above keep the old KAVA**, and so does any service set to mono. The bit rate list says *new KAVA* or *old KAVA* on every line.
-- **New signal:** it gets through better, and you choose how well it must cope with weak reception:
+- **Christmas services:** set the theme of a service to Christmas, and listeners see lights, snow and warm colours while they listen to it. Each listener can keep it still or turn it off.
+- **Far fewer dropouts over long distances:** echoes up to the signal's limit of about 2.5 ms no longer break up the sound. In a test at 16 kbit/s strong with echoes of 2.4 ms and slow fading, lost sound went from 32 % to 0.2 % with a good signal.
+- **Fast fading:** the receiver follows a quickly changing signal much better.
+- **Narrower and sturdier:** every bit rate takes 3 to 10 % less width and needs a little less signal.
+- **Backup sound:** when the signal fades, listeners hear a simpler version of the music instead of silence. For one service at 16 kbit/s strong, medium and weak, and 32 kbit/s strong. The signal gets 15 to 35 % wider and is heard about 7 seconds later.
+- **Skip button:** tick **Let listeners skip songs**, and each listener can jump to the next song and back to live. The signal gets wider for it.
+- **New KAVA sound at 72 and 128 kbit/s:** clearly better than before. 4, 8, 16 and 32 kbit/s have it since 1.9. 1, 2, 24, 192 and 256 kbit/s, and any service set to mono, keep the old KAVA.
+
+One service: its width and the signal to noise it needs on a clean link (fading needs more):
 
 | Level | 32 kbit/s | 16 kbit/s | 8 kbit/s | 4 kbit/s |
 |---|---|---|---|---|
-| Extra strong | 8.4 kHz, 17.5 dB | 4.3 kHz, 17.5 dB | 2.1 kHz, 17.5 dB | 1.0 kHz, 17.6 dB |
-| Strong | 9.4 kHz, 15.7 dB | 4.8 kHz, 15.6 dB | 2.4 kHz, 15.6 dB | 1.1 kHz, 15.8 dB |
-| Medium | 14.0 kHz, 10.7 dB | 7.1 kHz, 10.7 dB | 3.5 kHz, 10.7 dB | 1.7 kHz, 10.7 dB |
-| Weak | 18.0 kHz, 8.0 dB | 10.7 kHz, 6.7 dB | 4.5 kHz, 7.9 dB | 2.2 kHz, 8.0 dB |
-| Extra weak | - | 19.6 kHz, 1.8 dB | 9.7 kHz, 1.8 dB | 4.6 kHz, 1.8 dB |
-
-  One service: the width, and the signal to noise it needs on a clean link. Fading needs more. The receiver finds the level by itself. Other bit rates have strong and weak.
-- **KAAL-HF:** messages and files over short wave, in one voice channel (2.7 kHz). Four speeds; the slowest gets through at -11 dB. Listeners can tune in at any moment.
-- **A text about each service**, beside the one about the station, up to 500 characters each.
-- **Now-playing text and file for each service.**
-- **Faster tune-in:** the sound starts sooner, and the station name shows almost at once.
-- **The sender's version** is shown while listening, and the app says so when a station needs a newer version.
+| Extra strong | 8.2 kHz, 17.4 dB | 4.2 kHz, 17.4 dB | 2.1 kHz, 17.4 dB | 1.0 kHz, 17.5 dB |
+| Strong | 9.1 kHz, 15.6 dB | 4.6 kHz, 15.5 dB | 2.3 kHz, 15.5 dB | 1.1 kHz, 15.7 dB |
+| Medium | 13.6 kHz, 10.6 dB | 6.9 kHz, 10.5 dB | 3.4 kHz, 10.6 dB | 1.6 kHz, 10.6 dB |
+| Weak | 17.4 kHz, 7.9 dB | 10.3 kHz, 6.5 dB | 4.4 kHz, 7.8 dB | 2.1 kHz, 7.9 dB |
+| Extra weak | - | 19.0 kHz, 1.7 dB | 9.4 kHz, 1.7 dB | 4.4 kHz, 1.7 dB |
 
 ## Fixed
 
-- Of two stations side by side, the receiver takes the one you tuned to.
-- **Next song** and **Previous song**: the chosen song shows at once, every click counts, and *On air* shows the song that is really being sent.
-- **Shuffle** no longer plays the same song twice in a row.
-- The receiver copes better with static crashes and unsteady radios.
-- The sender's peaks are lower, so an amplifier can send the same signal with more power.
+- Damaged sound is never played any more: each piece is checked as a whole.
+- The small random dropouts of the weak levels, just above the signal they need, are gone.
+- "Needs about 7 dB, you have 7 dB" no longer shows when the signal is too weak.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-1.9-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-1.9-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-1.9-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-2.0-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-2.0-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.0-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 

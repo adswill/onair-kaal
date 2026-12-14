@@ -1118,7 +1118,7 @@ void drawKaalmTx(AppState& s) {
             }
         }
         ImGui::EndChild();
-        ImGui::Checkbox("Works with KAAL 1.8 and older", &k.oldSignal);
+        ImGui::Checkbox("Works with KAAL 1.9 and older", &k.oldSignal);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("On: every version of this app can play the station.\nOff: listeners need a newer version than 1.8. The signal gets through better and has more choices.");
         ImGui::EndDisabled();
     }

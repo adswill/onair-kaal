@@ -44,7 +44,7 @@ function settings(a,s){const v=s.values,f=el('fieldset');f.appendChild(el('legen
  row(t,'Services',pick([1,2,3,4,5,6,7,8].map(n=>[n,n]),v.stations,x=>set('stations',x)));
  row(t,'Signal',pick(s.protections,v.protection,x=>set('protection',x)));
  row(t,'Bitrate',pick(s.rates,v.profile,x=>set('profile',x)));
- row(t,'',tick('Works with KAAL 1.8 and older',v.oldsignal==='1',x=>set('oldsignal',x)));
+ row(t,'',tick('Works with KAAL 1.9 and older',v.oldsignal==='1',x=>set('oldsignal',x)));
  row(t,'Level (0.05 to 1)',text('level',v.level));
  row(t,'Waterfall text',text('imprint',v.imprint));
  row(t,'',tick('Send the song guide',v.guide==='1',x=>set('guide',x)));

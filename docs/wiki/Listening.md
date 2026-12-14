@@ -20,9 +20,9 @@ The radio can also be on another computer; use that computer's address instead.
 
 You do not have to choose any signal settings: the receiver works out the width, bit rate and number of services by itself. You do not have to tune exactly either: it finds a station up to about 40 kHz off and moves onto it. While it searches you see the spectrum. When it finds the station, the services appear on the left.
 
-The status line says what the receiver is doing: **Searching...**, **Found signal, syncing...**, then **Locked, buffering...** until the sound starts. If the station was sent by a newer OnAir KAAL that uses something your version cannot play, the status says so instead, for example *This signal needs OnAir KAAL 2.0 or newer (you have 1.9).* Update the app to hear it.
+The status line says what the receiver is doing: **Searching...**, **Found signal, syncing...**, then **Locked, buffering...** until the sound starts. If the station was sent by a newer OnAir KAAL that uses something your version cannot play, the status says so instead, for example *This signal needs OnAir KAAL 2.1 or newer (you have 2.0).* Update the app to hear it.
 
-Under the song title, next to the bit rate, you see which version sent the station (*sent with KAAL 1.9*). Wide stations show it at once; narrow and many-station signals send it every 16 superframes (about 40 s). Stations from older versions do not send it, so nothing is shown.
+Under the song title, next to the bit rate, you see which version sent the station (*sent with KAAL 2.0*). Wide stations show it at once; narrow and many-station signals send it every 16 superframes (about 40 s). Stations from older versions do not send it, so nothing is shown.
 
 ## 4. Listen
 
@@ -37,6 +37,14 @@ Click a service to hear it. **Volume**, **Mute** and **Record** are at the botto
 ## Things arrive at different speeds
 
 Audio starts within seconds. The service names follow shortly after. Pictures take longer, and a file can take a minute or two.
+
+## Skipping a song
+
+If the station allows it, a **Skip** button shows under the song. It plays the next song from its start; **Back to live** returns to the station. The button needs some time after tuning in, until the next song has arrived.
+
+## Christmas
+
+A station can give a service a Christmas look: lights, snow and warm colours while you listen to it. Choose **On**, **Still** (no movement) or **Off** under **Service themes** in **Settings**.
 
 ## Saving a file from a station
 

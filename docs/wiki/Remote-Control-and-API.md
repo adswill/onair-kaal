@@ -11,7 +11,7 @@ Use it only on your own network: the connection is not encrypted.
 Control a whole KAAL broadcast from a script, another program, a home-automation system or a browser: start and stop it, change songs,
 names and station information, send what is playing, upload files, and send your own data over the air.
 
-This guide describes the API of OnAir KAAL 1.9. It has been the same since 1.4; everything that worked then still works. 1.9 adds `protection`, `oldsignal` and `servicebio`, and `nowplaying` and `nowplayingfile` for each service.
+This guide describes the API of OnAir KAAL 2.0. It has been the same since 1.4; everything that worked then still works. 1.9 adds `protection`, `oldsignal` and `servicebio`, and `nowplaying` and `nowplayingfile` for each service.
 
 - [Turning it on](#turning-it-on)
 - [How a request looks](#how-a-request-looks)
@@ -203,7 +203,7 @@ These **restart** a running broadcast.
 | `profile` | a number from `rates` in `/api/state` | Picks one row of that list exactly (rate and signal kind) |
 | `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. The same as `protection=strong` and `protection=weak`. |
 | `protection` | `extra strong`, `strong`, `medium`, `weak` or `extra weak`, or 1 to 5 in that order | How strong the signal is where people listen. A weaker one gets through better and is wider. The bitrate stays. `protections` in `/api/state` lists what the current bitrate has; where a level is missing, 1 and 2 send strong, 3 to 5 send weak. |
-| `oldsignal` | on / off | `on`: KAAL 1.8 and older can receive the station too, with only strong and weak to choose from. `off`: listeners need a newer version. |
+| `oldsignal` | on / off | `on`: KAAL 1.9 and older can receive the station too, with only strong and weak to choose from. `off`: listeners need a newer version. |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
 | `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop. Also takes `service=N`. |

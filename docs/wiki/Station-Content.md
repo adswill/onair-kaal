@@ -51,3 +51,11 @@ Under **Send a file**, choose a small document, for example the programme as a P
 - 48 KB at most.
 - Documents and pictures only: PDF, text, Markdown, CSV, calendar, JPG, PNG, GIF, EPUB.
 - It takes a minute or two to arrive.
+
+## A Christmas look
+
+On the **Music** tab, set **Theme** of a service to **Christmas**. Listeners with 2.0 see lights, snow and warm colours while they listen to that service. You can change it while on air.
+
+## Letting listeners skip songs
+
+Tick **Let listeners skip songs** below the songs of a service. The next songs are sent early as a second copy, so the signal gets wider.

@@ -12,7 +12,7 @@
 
 **"This signal needs OnAir KAAL x.y or newer"** or **"This station uses a newer KAAL signal".** The station was sent by a newer version with something yours cannot play. Update the app.
 
-**Listeners with 1.8 cannot hear my station.** Tick **Works with KAAL 1.8 and older** on the **Signal** tab, or ask them to update.
+**Listeners with 1.9 or older cannot hear my station.** Tick **Works with KAAL 1.9 and older** on the **Signal** tab, or ask them to update.
 
 **No cover, lyrics or file yet.** They arrive more slowly than audio. Wait a minute or two.
 

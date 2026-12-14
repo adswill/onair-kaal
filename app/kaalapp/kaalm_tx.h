@@ -68,7 +68,7 @@ struct KaalmTxConfig {
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
                                             // block), each a KAAL-M station of kKaalFmSideProfile; a slot without a source has its block off
     dect2::kaalm::ProfileId profile = dect2::kaalm::ProfileId::Layered2x24;
-    bool oldSignal = true;                   // the first signal (KAAL 1.8 and older receive it); false: the new one, at `protection` (see kaalmSignal)
+    bool oldSignal = true;                   // the first signal (KAAL 1.9 and older receive it); false: the new one, at `protection` (see kaalmSignal)
     int protection = 0;
     bool backupSound = false;                // KAAL-M2: a second, small copy of the sound that gets through with less signal. Only where kaalmBackupOffered()
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
