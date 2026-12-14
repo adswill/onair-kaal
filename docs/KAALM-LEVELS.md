@@ -3,6 +3,43 @@
 Status: 16, 8 and 4 kbit/s, one station, have all five levels in the sender (`Generator::setProfile(id, level)`, `profileWithLevel`, `protectionLevels`) and in
 `KaalmReceiver`. 32 kbit/s has four: all but ExtraWeak. 72 kbit/s: not yet.
 
+## Pilots
+
+Every signal of the strong family has a pilot on every 32nd carrier of a symbol, moved by 8 carriers from symbol to symbol (back after 4), amplitude 1.33, and on both
+edge carriers of every symbol. Before it was every 16th carrier, and at 24, 2 and 1 kbit/s every 8th. Each signal has the fewest carriers that carry its payload. One station:
+
+| kbit/s | Strong, carriers before, now | Width before, now | Weak, carriers before, now | Width before, now |
+|---|---|---|---|---|
+| 256 | 2903, 2796 | 68.04, 65.53 kHz | 5596, 5395 | 131.16, 126.45 kHz |
+| 192 | 2188, 2108 | 51.28, 49.41 kHz | 4211, 4068 | 98.70, 95.34 kHz |
+| 128 | 1471, 1421 | 34.48, 33.30 kHz | 2833, 2736 | 66.40, 64.12 kHz |
+| 72 | 843, 817 | 19.76, 19.15 kHz | 2525, 2447 | 59.18, 57.35 kHz |
+| 32 | 400, 386 | 9.38, 9.05 kHz | 769, 742 | 18.02, 17.39 kHz |
+| 24 | 315, 283 | 7.38, 6.63 kHz | 603, 544 | 14.13, 12.75 kHz |
+| 16 | 203, 197 | 4.76, 4.62 kHz | 455, 440 | 10.66, 10.31 kHz |
+| 8 | 101, 98 | 2.37, 2.30 kHz | 193, 187 | 4.52, 4.38 kHz |
+| 4 | 49, 47 | 1.15, 1.10 kHz | 92, 89 | 2.16, 2.09 kHz |
+| 2 | 29, 26 | 0.68, 0.61 kHz | 53, 48 | 1.24, 1.12 kHz |
+| 1 | 17, 16 | 0.40, 0.38 kHz | 31, 28 | 0.73, 0.66 kHz |
+
+Several stations: `kSparse` in profile.cpp; a little under the same multiple, as they share the two edge carriers.
+
+Gain against the older pilots at the same sender power, real lock (minus: less signal needed). Echo: a second path 2 ms later at 0.8 of the first. Fading: two equal paths 1 ms apart, 0.5 Hz.
+
+| Signal | Noise | Fading | Echo |
+|---|---|---|---|
+| 16 kbit/s ExtraStrong | -0.22 dB | -0.25 | -0.13 |
+| 16 kbit/s Strong, Medium, Weak | -0.23 dB | | |
+| 16 kbit/s ExtraWeak | -0.22 dB | -0.03 | -0.18 |
+| 72 kbit/s strong | -0.19 dB | | -0.36 |
+| 24 kbit/s strong | -0.72 dB | -1.08 | -0.64 |
+| 4 kbit/s Strong | -0.23 dB | -0.21 | -0.05 |
+| 2 kbit/s strong | -0.68 dB | -0.28 | -0.50 |
+| 1 kbit/s strong | -0.34 dB | +0.23 (+-0.26) | +0.02 |
+
+In the signal's own, narrower width the C/N needed is 0.1 dB lower. The noise figures in the tables below are measured for 16 kbit/s and moved by 0.1 dB for the others. The
+fading figures and lock times there are from before this change.
+
 ## 32 kbit/s
 
 Superframe 1.36 s. 60 superframes for the C/N (fading: two equal paths 1 ms apart, 0.5 Hz). Lock: 50 trials each, from the start of the first whole superframe to the
@@ -10,12 +47,12 @@ first decoded one (1.46 s is the least), in noise at the median + 1 dB (audio an
 
 | Level | Carriers | Width | Noise, median | Fading, 50 % / 90 % | Lock in noise, mean / worst | Lock in fading, mean / worst | Wrong picks, no decode |
 |---|---|---|---|---|---|---|---|
-| ExtraStrong | 359 | 8.41 kHz | 17.5 dB | 23.6 / 28.9 dB | 1.46 / 1.48 s | 1.54 / 2.82 s | 0, 0 |
-| Strong | 400 | 9.38 kHz | 15.7 dB | 20.2 / 24.5 dB | 1.46 / 1.47 s | 1.54 / 2.82 s | 0, 0 |
-| Medium | 597 | 13.99 kHz | 10.7 dB | 14.6 / 18.9 dB | 1.46 / 1.47 s | 1.54 / 2.82 s | 0, 0 |
-| Weak (14/24) | 769 | 18.02 kHz | 8.0 dB | 10.8 / 15.2 dB | 1.46 / 1.48 s | 1.57 / 2.82 s | 0, 0 |
+| ExtraStrong | 348 | 8.16 kHz | 17.4 dB | 23.6 / 28.9 dB | 1.46 / 1.48 s | 1.54 / 2.82 s | 0, 0 |
+| Strong | 386 | 9.05 kHz | 15.6 dB | 20.2 / 24.5 dB | 1.46 / 1.47 s | 1.54 / 2.82 s | 0, 0 |
+| Medium | 578 | 13.55 kHz | 10.6 dB | 14.6 / 18.9 dB | 1.46 / 1.47 s | 1.54 / 2.82 s | 0, 0 |
+| Weak (14/24) | 742 | 17.39 kHz | 7.9 dB | 10.8 / 15.2 dB | 1.46 / 1.48 s | 1.57 / 2.82 s | 0, 0 |
 
-- ExtraWeak is left out: QPSK 13/24 needs 1648 carriers, 38.62 kHz, and a channel may be 30 kHz at most (`kMaxChannelHz`). Its word 3 stays reserved: a receiver that hears
+- ExtraWeak is left out: QPSK 13/24 needs about 1600 carriers, 37.5 kHz, and a channel may be 30 kHz at most (`kMaxChannelHz`). Its word 3 stays reserved: a receiver that hears
   it says `newerFormat`.
 - ExtraStrong in fading, 300 superframes: 23.5 / 29.9 dB, and the worst did not decode at 42 dB, the highest tried. The same at 16 kbit/s (23.3 / 29.6 dB).
 - Noise only: no newer format and no lock in 10 minutes each of audio and baseband. Without the prefix gate, 10000 noise windows of 1.50 s: a reserved word was sure (4.5 or
@@ -26,16 +63,16 @@ first decoded one (1.46 s is the least), in noise at the median + 1 dB (audio an
 
 ## 16 kbit/s
 
-Same payload in every row (3070 bytes per 1.36 s superframe: control block, 1 picture record, audio), half pilots (dx 16).
+Same payload in every row (3070 bytes per 1.36 s superframe: control block, 1 picture record, audio).
 C/N is in the channel width. Fading is two equal paths 1 ms apart, 0.5 Hz Doppler, 60 superframes.
 
 | Level | Constellation, rate | Carriers | Width | Noise, median | Fading, 50 % / 90 % of superframes |
 |---|---|---|---|---|---|
-| ExtraStrong (new) | shaped 64, 20/24 | 183 | 4.29 kHz | 17.5 dB | 23.2 / 28.4 dB |
-| Strong (exists) | shaped 64, 18/24 | 203 | 4.76 kHz | 15.6 dB | 20.3 / 24.6 dB |
-| Medium (new) | 16, 18/24 | 304 | 7.12 kHz | 10.7 dB | 14.6 / 18.7 dB |
-| Weak (exists) | 16, 12/24 | 455 | 10.66 kHz | 6.7 dB | 9.3 / 13.7 dB |
-| ExtraWeak (new) | QPSK, 13/24 | 837 | 19.62 kHz | 1.8 dB | 4.5 / 8.7 dB |
+| ExtraStrong (new) | shaped 64, 20/24 | 177 | 4.15 kHz | 17.4 dB | 23.2 / 28.4 dB |
+| Strong (exists) | shaped 64, 18/24 | 197 | 4.62 kHz | 15.5 dB | 20.3 / 24.6 dB |
+| Medium (new) | 16, 18/24 | 294 | 6.89 kHz | 10.5 dB | 14.6 / 18.7 dB |
+| Weak (exists) | 16, 12/24 | 440 | 10.31 kHz | 6.6 dB | 9.3 / 13.7 dB |
+| ExtraWeak (new) | QPSK, 13/24 | 811 | 19.01 kHz | 1.7 dB | 4.5 / 8.7 dB |
 
 - The steps are 1.9, 4.9, 4.0 and 4.9 dB. The first is small: ExtraStrong saves 10 % of the width for 1.9 dB.
 - 64 points at 21/24 (4.10 kHz, 18.6 dB in noise) is out: at least 10 % of faded superframes did not decode at any level up to 42 dB.
@@ -50,11 +87,11 @@ The preamble core has 81 carriers (every chip of a word 5 times). Core and pilot
 
 | Level | Carriers | Width | Noise, median | Fading, 50 % / 90 % | Lock in noise, mean / worst | Lock in fading, mean / worst | Wrong picks, no decode |
 |---|---|---|---|---|---|---|---|
-| ExtraStrong | 91 | 2.13 kHz | 17.5 dB | 23.0 / 26.1 dB | 2.82 / 2.83 s | 3.31 / 5.55 s | 0, 0 |
-| Strong | 101 | 2.37 kHz | 15.6 dB | 19.9 / 22.6 dB | 2.82 / 2.83 s | 3.31 / 5.55 s | 0, 0 |
-| Medium | 151 | 3.54 kHz | 10.7 dB | 15.3 / 17.6 dB | 2.82 / 2.83 s | 3.37 / 5.55 s | 0, 0 |
-| Weak (14/24) | 193 | 4.52 kHz | 7.9 dB | 10.4 / 13.2 dB | 2.82 / 2.83 s | 3.42 / 5.55 s | 0, 0 |
-| ExtraWeak | 413 | 9.68 kHz | 1.8 dB | 4.4 / 7.9 dB | 2.82 / 2.83 s | 2.99 / 5.54 s | 0, 0 |
+| ExtraStrong | 88 | 2.06 kHz | 17.4 dB | 23.0 / 26.1 dB | 2.82 / 2.83 s | 3.31 / 5.55 s | 0, 0 |
+| Strong | 98 | 2.30 kHz | 15.5 dB | 19.9 / 22.6 dB | 2.82 / 2.83 s | 3.31 / 5.55 s | 0, 0 |
+| Medium | 146 | 3.42 kHz | 10.6 dB | 15.3 / 17.6 dB | 2.82 / 2.83 s | 3.37 / 5.55 s | 0, 0 |
+| Weak (14/24) | 187 | 4.38 kHz | 7.8 dB | 10.4 / 13.2 dB | 2.82 / 2.83 s | 3.42 / 5.55 s | 0, 0 |
+| ExtraWeak | 400 | 9.38 kHz | 1.7 dB | 4.4 / 7.9 dB | 2.82 / 2.83 s | 2.99 / 5.54 s | 0, 0 |
 
 ## 4 kbit/s
 
@@ -62,11 +99,11 @@ Superframe, trials and columns as at 8 kbit/s; the lock times in fading are for 
 
 | Level | Carriers | Width | Noise, median | Fading, 50 % / 90 % | Lock in noise, mean / worst | Lock in fading, mean / worst | Wrong picks, no decode |
 |---|---|---|---|---|---|---|---|
-| ExtraStrong | 44 | 1.03 kHz | 17.6 dB | 22.6 / 26.1 dB | 2.82 / 2.83 s | 3.10 / 5.55 s | 0, 0 |
-| Strong | 49 | 1.15 kHz | 15.8 dB | 19.5 / 22.4 dB | 2.82 / 2.83 s | 3.53 / 8.25 s | 0, 0 |
-| Medium | 72 | 1.69 kHz | 10.7 dB | 14.7 / 17.3 dB | 2.82 / 2.83 s | 3.42 / 5.55 s | 0, 0 |
-| Weak (14/24) | 92 | 2.16 kHz | 8.0 dB | 10.4 / 13.1 dB | 2.82 / 2.83 s | 3.37 / 5.55 s | 0, 0 |
-| ExtraWeak | 196 | 4.59 kHz | 1.8 dB | 4.0 / 6.7 dB | 2.82 / 2.83 s | 3.26 / 8.25 s | 0, 0 |
+| ExtraStrong | 43 | 1.01 kHz | 17.5 dB | 22.6 / 26.1 dB | 2.82 / 2.83 s | 3.10 / 5.55 s | 0, 0 |
+| Strong | 47 | 1.10 kHz | 15.7 dB | 19.5 / 22.4 dB | 2.82 / 2.83 s | 3.53 / 8.25 s | 0, 0 |
+| Medium | 70 | 1.64 kHz | 10.6 dB | 14.7 / 17.3 dB | 2.82 / 2.83 s | 3.42 / 5.55 s | 0, 0 |
+| Weak (14/24) | 89 | 2.09 kHz | 7.9 dB | 10.4 / 13.1 dB | 2.82 / 2.83 s | 3.37 / 5.55 s | 0, 0 |
+| ExtraWeak | 189 | 4.43 kHz | 1.7 dB | 4.0 / 6.7 dB | 2.82 / 2.83 s | 3.26 / 8.25 s | 0, 0 |
 
 The preamble core has 33 carriers, too few to find a faint signal by, so each level is searched over all its carriers; the core only tells reserved words.
 With the core used for the levels too, 25 of 40 searches find ExtraWeak 1 dB under its median, and all 40 do over the full width.
@@ -85,7 +122,7 @@ With the core used for the levels too, 25 of 40 searches find ExtraWeak 1 dB und
 
 | Rate | ExtraStrong | Medium | ExtraWeak |
 |---|---|---|---|
-| 72 | 760, 17.81 kHz | 1265, 29.65 kHz (96 kHz sampling) | 3498, 81.98 kHz |
+| 72 (with the older, denser pilots) | 760, 17.81 kHz | 1265, 29.65 kHz (96 kHz sampling) | 3498, 81.98 kHz |
 
 ## How the receiver knows the level
 
@@ -111,7 +148,7 @@ Receiver (built for 16 kbit/s):
 - One search looks for the old family, for the strong family's own seed at the width of Strong, and for the core with all 16 words.
 - Each signal is searched +-5 kHz around its own place: the common lower edge in real audio, the common centre in baseband. Baseband is moved up to
   bin 432, so 837 carriers fit above DC (`OfdmConfig::rxShiftBins`).
-- Strong and Weak have the same preamble signs from their lower edge up. Weak is taken only when its carriers 203 to 454 match by themselves.
+- Strong and Weak have the same preamble signs from their lower edge up. Weak is taken only when its carriers 197 to 439 match by themselves.
 - A known word is checked again outside the core. A reserved word, or a known one whose other carriers are sent but do not match, seen twice a whole
   number of frames apart, sets `KaalmStatus::newerFormat`.
 

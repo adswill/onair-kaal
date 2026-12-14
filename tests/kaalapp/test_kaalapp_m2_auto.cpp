@@ -250,7 +250,7 @@ int main(int argc, char** argv) {
         printf("G3 12 dB: first sound %.2f s, '%s' '%s', %s, %.1f dB, seconds not whole %d; at 5 dB '%s'\n", first, v.stationName.c_str(), v.quality.c_str(), signalText(v).c_str(), (double)v.snrDb, bad, need.c_str());
         CHECK(first >= 0 && first < 5.5 && others == 0 && v.quality == "Backup sound" && v.stationName == nameOf(true), "first %.2f, %d times something else", first, others);
         CHECK(bad == 0, "%d", bad);
-        CHECK(signalText(v) == "Strong with backup: 6.1 kHz, 16 dB SNR", "'%s'", signalText(v).c_str());
+        CHECK(signalText(v) == "Strong with backup: 5.9 kHz, 16 dB SNR", "'%s'", signalText(v).c_str());
         int needs = 0, have = 99;
         CHECK(std::sscanf(need.c_str(), "Needs about %d dB, you have %d dB", &needs, &have) == 2 && needs == 7 && have < needs, "'%s'", need.c_str());
     }

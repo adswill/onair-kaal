@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The strong code family's 4, 8 and 16 kbit/s signals have half the pilots and are narrower for the same payload (profile.h: profileWithFamily).
+// The strong code family's signals have a pilot on every 32nd carrier of a symbol, the first family's on every 8th (16th from 32 kbit/s up), and are narrower for
+// the same payload (profile.h: profileWithFamily).
 //  - their widths are part of the signal format; payload, centre and sample rate are the first family's
 //  - they decode end to end with a carrier offset, one station and three, real and complex input
 //  - the first family's cells, pilots and preamble are the ones of the code before the change, and its signal still decodes
@@ -19,7 +20,9 @@ static int g_fail = 0;
 
 namespace {
 struct Row { int rate, carriers[2], sparse[2]; };   // rate index; {strong, weak} signal
-const Row kRows[] = {{3, {219, 489}, {203, 455}}, {4, {109, 207}, {101, 193}}, {5, {53, 99}, {49, 92}}};
+const Row kRows[] = {{3, {219, 489}, {197, 440}}, {4, {109, 207}, {98, 187}}, {5, {53, 99}, {47, 89}}};
+// One station of every rate index, {strong, weak} signal, strong family.
+const int kOne[kNumWidthRates][2] = {{817, 2447}, {386, 742}, {283, 544}, {197, 440}, {98, 187}, {47, 89}, {26, 48}, {16, 28}, {1421, 2736}, {2108, 4068}, {2796, 5395}};
 
 // Every data cell, pilot and preamble value of the first family's 4, 8 and 16 kbit/s layouts, 1 to 8 stations (FNV-1a).
 constexpr uint64_t kFirstLayouts = 0x599bb6e4e064beefull;
@@ -41,6 +44,37 @@ uint64_t firstLayouts() {
     return h;
 }
 
+// Whether this many carriers hold the control block, the audio and the rate's pictures for every station.
+bool carries(BroadcastProfile p, int carriers) {
+    p.numCarriers = carriers;
+    const std::vector<uint8_t> so = slotOfCells(OfdmLayout::countDataCells(ofdmConfigFor(p)), p.slots);
+    for (int s = 0; s < p.slots; s++) {
+        SlotBudget b;
+        b.slot = s;
+        b.cells = (size_t)std::count(so.begin(), so.end(), (uint8_t)s);
+        b.levels = levelPlans(p, b.cells);
+        for (const LevelPlan& l : b.levels) b.infoBytes += l.infoBytes;
+        const SlotPayloadLayout l = slotPayloadLayout(p, b);
+        if (!l.strict || l.pictureBytes < (size_t)p.pictureRecordsPerSlot() * kPictureRecordBytes) return false;
+    }
+    return true;
+}
+
+// Every rate, signal and number of stations: the same code, centre and sample rate as the first family, and the fewest carriers that hold the payload.
+void fewest() {
+    for (int ri = 0; ri < kNumWidthRates; ri++)
+        for (int v = 0; v < 2; v++)
+            for (int n = 1; n <= maxStationsForRate(ri); n++) {
+                const ProfileId id = widthProfileId(n, ri, (SignalVariant)v);
+                const BroadcastProfile a = profileById(id), b = profileWithFamily(id, CodeFamily::Strong);
+                CHECK(b.pilotDx == 32 && b.pilotDy == 4 && (n > 1 || b.numCarriers == kOne[ri][v]), "%s: %d carriers, pilots every %d", b.name, b.numCarriers, b.pilotDx);
+                CHECK(b.sampleRate == a.sampleRate && b.levels[0].kb == a.levels[0].kb && b.levels[0].axisBits == a.levels[0].axisBits, "%s: rate or code", b.name);
+                CHECK(std::fabs(ofdmConfigFor(a).centerHz - ofdmConfigFor(b).centerHz) < 12, "%s: centre", b.name);
+                CHECK(carries(b, b.numCarriers), "%s: the payload does not fit %d carriers", b.name, b.numCarriers);
+                CHECK(b.numCarriers == 16 || !carries(b, b.numCarriers - 1), "%s: the payload fits fewer than %d carriers", b.name, b.numCarriers);   // 16: the least there may be
+            }
+}
+
 void format() {
     for (const Row& r : kRows)
         for (int v = 0; v < 2; v++)
@@ -48,7 +82,7 @@ void format() {
                 const ProfileId id = widthProfileId(n, r.rate, (SignalVariant)v);
                 const BroadcastProfile a = profileById(id), b = profileWithFamily(id, CodeFamily::Strong);
                 CHECK(a.numCarriers == r.carriers[v] * n && a.pilotDx == 8 && a.firstCarrier == 13, "%s: first family %d carriers, pilots every %d", a.name, a.numCarriers, a.pilotDx);
-                CHECK(b.numCarriers == r.sparse[v] * n && b.pilotDx == 16 && b.pilotDy == a.pilotDy, "%s: strong family %d carriers, pilots every %d", b.name, b.numCarriers, b.pilotDx);
+                CHECK((n > 1 || b.numCarriers == r.sparse[v]) && b.pilotDx == 32 && b.pilotDy == a.pilotDy, "%s: strong family %d carriers, pilots every %d", b.name, b.numCarriers, b.pilotDx);
                 CHECK(b.sampleRate == a.sampleRate && b.levels[0].kb == a.levels[0].kb && b.levels[0].axisBits == a.levels[0].axisBits, "%s: rate or code", b.name);
                 const OfdmConfig ca = ofdmConfigFor(a), cb = ofdmConfigFor(b);
                 CHECK(std::fabs(ca.centerHz - cb.centerHz) < 12, "%s: centre %.1f and %.1f Hz", a.name, ca.centerHz, cb.centerHz);
@@ -107,6 +141,7 @@ void endToEnd(ProfileId id, CodeFamily family, double snrDb, double cfoHz, bool 
 }  // namespace
 
 int main() {
+    fewest();
     format();
     const uint64_t h = firstLayouts();
     CHECK(h == kFirstLayouts, "the first family's layouts changed: 0x%016llx", (unsigned long long)h);

@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
         s.backupSound = true;
         CHECK(KaalmTxSettings::parse(s.text()).backupSound);
         const double plain = kaalmSignal(kId, false, 2).widthHz(), with = kaalmSignal(kId, false, 2, true).widthHz();
-        CHECK(std::fabs(with - 261 * 23.4375) < 30 && with > 1.15 * plain && with < 1.35 * plain);
+        CHECK(std::fabs(with - 252 * 23.4375) < 30 && with > 1.15 * plain && with < 1.35 * plain);
         const ProfileId k32 = widthProfileId(1, shareRateIndex(32), SignalVariant::Strong), two = widthProfileId(2, shareRateIndex(16), SignalVariant::Strong);
         struct { ProfileId id; bool old; int level; } no[] = {{kId, true, 2}, {kId, false, 1}, {kId, false, 3}, {k32, false, 2}, {two, false, 2}};
         for (const auto& n : no) {
