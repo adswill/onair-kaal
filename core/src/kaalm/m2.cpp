@@ -150,6 +150,7 @@ M2Piece M2Decoder::backupOf(const std::vector<float>& frameLlr) const {
     auto d = decode(f_.backup(), true, llr);
     r.backupOk = d.allOk();
     r.backup = std::move(d.infoBytes);
+    r.backup.resize(kM2BackupBytes);   // the code may hold a byte more
     return r;
 }
 

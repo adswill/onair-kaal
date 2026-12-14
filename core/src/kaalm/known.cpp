@@ -108,7 +108,8 @@ KnownBits::Guess KnownBits::guess(const MultilevelMapper& m, const std::vector<f
 
 bool KnownBits::open(const Places& w, std::vector<uint8_t>& b) {
     if (!w.sealAt || (w.zeros && std::all_of(b.begin(), b.end(), [](uint8_t v) { return v == 0; }))) return true;
-    if (!openPiece(b.data(), b.size(), w.sealAt)) return false;
+    const size_t n = w.bytes ? std::min(w.bytes, b.size()) : b.size();
+    if (std::any_of(b.begin() + (long)n, b.end(), [](uint8_t v) { return v != 0; }) || !openPiece(b.data(), n, w.sealAt)) return false;
     if (!w.control) b[w.sealAt] = b[w.sealAt + 1] = 0;   // spare bytes
     return true;
 }

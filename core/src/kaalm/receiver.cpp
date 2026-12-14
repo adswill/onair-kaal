@@ -205,7 +205,7 @@ struct KaalmReceiver::Impl {
                 m2->dec.setAgain([this](const MultilevelMapper& m, bool backup, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
                     KnownBits::Places w;
                     w.zeros = true;
-                    if (backup) { w.control = true; w.sealAt = kControlBytes - 2; }
+                    if (backup) { w.control = true; w.sealAt = kControlBytes - 2; w.bytes = w.zerosFrom = kM2BackupBytes; w.zerosTo = m.levels()[0].infoBytes; }
                     else {
                         const M2Profile& f = m2Profile();
                         for (int i = 0; i < f.pictureRecords(); i++) w.pictures.push_back(f.pictureAt(i));

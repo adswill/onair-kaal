@@ -20,6 +20,7 @@ public:
     // What lies where in the bytes of a level.
     struct Places {
         bool control = false;             // a full control block at the start
+        size_t bytes = 0;                 // of the piece, 0: the whole level. The code may hold a byte more, which is sent as zero
         size_t sealAt = 0;                // where the checksum of the whole piece lies (sealPiece), 0: it has none. Nobody can tell it beforehand
         bool zeros = false;               // a piece of nothing but zeros has no checksum and is right (M2)
         std::vector<size_t> pictures;     // picture records

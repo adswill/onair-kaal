@@ -65,7 +65,7 @@ public:
     const MultilevelMapper& full() const { return full_; }
     const MultilevelMapper& backup() const { return backup_; }
     size_t fullBytes() const { return full_.levels()[0].infoBytes; }
-    size_t backupBytes() const { return backup_.levels()[0].infoBytes; }
+    static constexpr size_t backupBytes() { return kM2BackupBytes; }   // the code of a signal may hold a byte more, sent as zero
     // d of every frame bit: the bit at this place of piece p goes out in frame p + d, at the same place.
     const std::vector<uint8_t>& delays() const { return delay_; }
 private:
