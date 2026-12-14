@@ -3,7 +3,7 @@
 
 // KAAL-M code families. First family: codewords, slot bits and decoder decisions are pinned to hashes made with the code before the strong family
 // existed (07cc175). Strong family: codewords pinned (they are part of the signal format), zero syndrome against a matrix check of this file's own,
-// no 4-cycles at any size a profile uses, round trips through noise, and decodeFast against decode.
+// no 4-cycles at any size a profile uses, no words of few bits in the rates of the weak signals, round trips through noise, and decodeFast against decode.
 // KAALM_STRONG_MEASURE=1 measures both families in noise (QPSK): SNR at 5 % codeword failure and decode time per information bit; =2 the SNR of
 // every rate, with fewer trials.
 #include "dect2/kaalm/ldpc_long.h"
@@ -11,6 +11,7 @@
 #include "dect2/kaalm/profile.h"
 #include "hf_channel.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -50,7 +51,7 @@ std::vector<float> awgnLlr(const std::vector<uint8_t>& bits, double esn0Db, kaal
 
 #ifndef STRONGCODE_HASH_TOOL
 constexpr uint64_t kFirstCodewords = 0x19c89b4da04e8e74ull, kFirstSlots = 0xb0e80e077b09dec9ull, kFirstDecisions = 0x2c2a457402aa64abull;
-constexpr uint64_t kStrongCodewords = 0x8ecb2faeb43f0891ull;
+constexpr uint64_t kStrongCodewords = 0x8bd55d2e00977e67ull;
 #endif
 
 uint64_t firstCodewords() {
@@ -206,6 +207,60 @@ void testStrongStructure() {
 // Es/N0 of QPSK 2.6 dB above the unconstrained Shannon limit of the rate: over the threshold of every strong code
 double safeEsn0(int kb) { return 10 * std::log10(std::pow(2.0, 2.0 * kb / 24) - 1) + 2.6; }
 
+// Words of few bits that a base matrix has whatever its shifts: r block rows and r + 1 block columns with no edge outside those rows give a word of as many bits as
+// the permanents of the r x r parts add up to (two equal columns of three neighbouring rows and the two parity columns between them: 14). A decoder near its limit
+// ends in such a word now and then: it is wrong, and no signal strength brings it back. Returns the fewest bits, over at most maxRows rows.
+int lightestWord(const Matrix& m, int maxRows) {
+    const int mb = (int)m.size();
+    std::vector<int> cols(24, 0);
+    for (int r = 0; r < mb; r++) for (int j = 0; j < 24; j++) if (m[(size_t)r][(size_t)j] >= 0) cols[(size_t)j] |= 1 << r;
+    int best = 1 << 30;
+    for (int R = 1; R < 1 << mb; R++) {
+        std::vector<int> rows, in;
+        for (int i = 0; i < mb; i++) if ((R >> i) & 1) rows.push_back(i);
+        const int r = (int)rows.size();
+        if (r > maxRows) continue;
+        for (int c : cols) if (!(c & ~R)) in.push_back(c);
+        // ways[rows taken][left out one column] for the columns chosen so far: every column takes a row of its own
+        std::vector<std::array<int, 2>> none((size_t)1 << r, std::array<int, 2>{0, 0});
+        none[0][0] = 1;
+        const auto choose = [&](const auto& self, size_t from, int left, const std::vector<std::array<int, 2>>& ways) -> void {
+            if (!left) { if (ways.back()[1] > 0) best = std::min(best, ways.back()[1]); return; }
+            for (size_t j = from; j + (size_t)left <= in.size(); j++) {
+                std::vector<std::array<int, 2>> w(ways.size(), std::array<int, 2>{0, 0});
+                for (size_t q = 0; q < w.size(); q++) {
+                    w[q][1] = ways[q][0];
+                    for (int i = 0; i < r; i++)
+                        if (((q >> i) & 1) && ((in[j] >> rows[(size_t)i]) & 1)) for (int o = 0; o < 2; o++) w[q][(size_t)o] += ways[q ^ ((size_t)1 << i)][(size_t)o];
+                }
+                self(self, j + 1, left - 1, w);
+            }
+        };
+        choose(choose, 0, r + 1, none);
+    }
+    return best;
+}
+
+void testNoLightWords() {
+    for (int kb : {12, 13, 14}) {
+        const int w = lightestWord(matrixOf(*LdpcLong::strong(kb, 410)), 6);
+        printf("strong %d/24: no word of fewer than %d bits in 6 block rows\n", kb, w);
+        CHECK(w >= 24, "strong %d/24 has words of %d bits", kb, w);
+    }
+    // the backup of M2, near its limit: lost now and then, never wrong
+    const auto c = LdpcLong::strong(12, 284);
+    kaalmtest::Rng r(284);
+    const std::vector<uint8_t> zero((size_t)c->n(), 0);
+    std::vector<uint8_t> hd((size_t)c->n());
+    int lost = 0, wrong = 0;
+    for (int t = 0; t < 4000; t++) {
+        const auto res = c->decodeFast(awgnLlr(zero, safeEsn0(12) - 1.5, r).data(), nullptr, hd.data());
+        if (!res.converged) lost++; else if (hd != zero) wrong++;
+    }
+    printf("strong 12/24 Z 284 near its limit: %d of 4000 lost, %d wrong\n", lost, wrong);
+    CHECK(lost > 0 && lost < 2000 && wrong == 0, "strong 12/24 Z 284: %d lost, %d wrong of 4000", lost, wrong);
+}
+
 void testStrongNoise() {
     for (int kb = kStrongMinKb; kb <= kStrongMaxKb; kb++)
         for (int Z : {128, 512}) {
@@ -329,6 +384,7 @@ void measure() {
 int main() {
     testFirstUnchanged();
     testStrongStructure();
+    testNoLightWords();
     testStrongNoise();
     testFastAgrees();
     testStrongMapper();
