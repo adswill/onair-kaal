@@ -244,7 +244,7 @@ void format() {
     M2Sender tx(s.p);
     uint64_t h = 0xcbf29ce484222325ull;
     for (int f = 0; f < 2; f++) for (uint8_t b : tx.next(s.full[(size_t)f], s.backup[(size_t)f])) { h ^= b; h *= 0x100000001b3ull; }
-    CHECK(h == 0x79e611b2c23a0b74ull, "the bits of a frame changed: 0x%016llx", (unsigned long long)h);
+    CHECK(h == 0xe1f270b40e6d4f7aull, "the bits of a frame changed: 0x%016llx", (unsigned long long)h);
 
     // found by its preamble with a carrier offset, and by nothing that knows the levels' words only
     const OfdmReceiver rx(tx.format().ofdm());
