@@ -17,6 +17,8 @@ constexpr int kKaalmStationSlots = 8;         // the stations of the KAAL-M Tran
 constexpr bool kSlotBAvailable = false;       // B is shown disabled until the KAAL-M engine exposes two slots
 constexpr size_t kServiceNameMax = 16, kSlotCallsignMax = 12, kNowPlayingMax = 64, kMaxTracks = 1000;
 
+constexpr int kEarlySameKbps = -1;             // SlotConfig::earlyKbps: the early copy at the service's own rate, whatever that is
+
 enum class RepeatMode { List = 0, One = 1, Once = 2 };   // Repeat list (default), Repeat one, Play once
 
 struct SlotConfig {
@@ -24,7 +26,7 @@ struct SlotConfig {
     bool useFileName = false;     // the service name follows the current track (title tag, else the file name)
     bool mono = false;            // send this station in mono: all of its bitrate goes to one channel
     int kbps = 0;                 // this service's own audio rate; 0: the one chosen for the whole signal
-    int earlyKbps = 0;            // the song list also goes out some songs ahead, at this rate (4, 8, 16 or 32), so that listeners can skip; 0: not
+    int earlyKbps = 0;            // the song list also goes out some songs ahead, at this rate (4, 8, 16, 32 or kEarlySameKbps), so that listeners can skip; 0: not
     std::string callsign;         // station callsign of the slot, up to 12 characters
     bool web = false;             // a web stream (url) instead of songs
     std::string url;
