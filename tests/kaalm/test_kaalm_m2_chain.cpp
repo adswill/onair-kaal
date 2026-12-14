@@ -328,7 +328,7 @@ void segments(const Programme& p) {
 Sound noisy(const Sound& x, double cnDb, uint64_t seed) {
     kaalmtest::Watterson w;
     kaalmtest::Rng r(seed);
-    return kaalmtest::applyChannel(x, w, cnDb, 261 * 23.4375, r, 0.04);
+    return kaalmtest::applyChannel(x, w, cnDb, 252 * 23.4375, r, 0.04);
 }
 
 void noise(const Programme& p) {

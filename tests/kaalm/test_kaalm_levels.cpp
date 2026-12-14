@@ -23,7 +23,7 @@ static int g_fail = 0;
 namespace {
 // A bitrate with levels: its index in kWidthRates, the carriers of its levels (0: no such level).
 struct Rate { int kbps, index, carriers[5]; ProfileId strong() const { return widthProfileId(1, index, SignalVariant::Strong); } ProfileId weak() const { return widthProfileId(1, index, SignalVariant::Weak); } };
-const Rate kRates[] = {{32, 1, {359, 400, 597, 769, 0}}, {16, 3, {183, 203, 304, 455, 837}}, {8, 4, {91, 101, 151, 193, 413}}, {4, 5, {44, 49, 72, 92, 196}}};
+const Rate kRates[] = {{32, 1, {348, 386, 578, 742, 0}}, {16, 3, {177, 197, 294, 440, 811}}, {8, 4, {88, 98, 146, 187, 400}}, {4, 5, {43, 47, 70, 89, 189}}};
 const ProfileId kStrong16 = widthProfileId(1, 3, SignalVariant::Strong), kWeak16 = widthProfileId(1, 3, SignalVariant::Weak);
 
 void fill(Generator& g, int sf) {

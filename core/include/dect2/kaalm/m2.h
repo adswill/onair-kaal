@@ -26,7 +26,7 @@ constexpr uint32_t kM2Seed = 0x4b414d32u;   // "KAM2": pilots and outer preamble
 struct M2Profile {
     const char* name = "16 kbit/s, strong signal, with backup";
     int spread = 6;             // S: the frames a full piece is spread over (1 = not spread)
-    int numCarriers = 261;
+    int numCarriers = 252;
     int firstCarrier = 13;
     int preambleWord = 4;       // of the 16 kbit/s preamble core (docs/KAALM-LEVELS.md)
     int backupCells = 1704;
