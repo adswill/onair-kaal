@@ -11,6 +11,7 @@
 
 namespace dect2::kaalm {
 
+constexpr int kEchoLags = 64;   // products at most: a path is then two of the 128 places wide that echoPaths looks at
 struct EchoPath { double at, power; };   // samples of delay
 // The paths in the products of reference tones 0, 1, .. steps apart (OfdmFrame::echoes); turn: of one step per sample of delay. Delays within half a turn of 0.
 std::vector<EchoPath> echoPaths(const std::vector<std::complex<double>>& products, double turn);
