@@ -278,8 +278,22 @@ void OfdmStream::process() {
         of.frame = active().demodulateFrame(*zp, of.zStart, cfo_);
         const OfdmFrame& fr = of.frame;
         st_.frames++;
-        st_.snrDb = fr.snrDb;
         of.good = std::isfinite(fr.snrDb) && fr.snrDb > minSnrDb;
+        // The first search that holds the preamble can put the start hundreds of samples off; the pilots of the first frame tell. The tracker below would take
+        // a superframe for every 24 samples and nothing would decode meanwhile, so the frame is taken once more from the right place.
+        if (of.good && tentative_ && std::abs(fr.timingSamples) > L.cfg().cpLen / 4 && std::abs(fr.timingSamples) < P) {
+            const int moved = of.zStart + (int)std::lround(fr.timingSamples);
+            if (moved >= 0 && moved + F <= (int)zp->size()) {
+                OfdmFrame again = active().demodulateFrame(*zp, moved, cfo_);
+                if (std::isfinite(again.snrDb) && again.snrDb > fr.snrDb) {
+                    nextStart_ += moved - of.zStart;
+                    of.startSample = (uint64_t)((long long)of.startSample + moved - of.zStart);
+                    of.zStart = moved;
+                    of.frame = std::move(again);
+                }
+            }
+        }
+        st_.snrDb = fr.snrDb;
         if (of.good) {
             // AFC and timing: the pilots saw a residual offset and a start error; the drift estimate integrates the timing error
             cfo_ += 0.7 * fr.residualCfoHz;
