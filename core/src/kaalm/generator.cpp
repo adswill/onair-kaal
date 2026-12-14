@@ -54,7 +54,7 @@ void Generator::useProfile(const BroadcastProfile& np) {
     p_ = np;
     in_.resize(p_.slots);
     st_.clear();
-    m2_ = isM2() ? std::make_shared<M2Sender>() : nullptr;
+    m2_ = isM2() ? std::make_shared<M2Sender>(m2ProfileOf(p_)) : nullptr;
 }
 
 void Generator::setM2State(const M2Sender::State& s) {
@@ -151,9 +151,10 @@ void Generator::prepare() {
         st->channels = in_[s].channels;
         st->budget = b.slots[s];
         if (isM2()) {   // the backup, then the full part
-            st->layout.total = kM2BackupBytes + kM2FullUsedBytes;
-            st->layout.pictureBytes = kPictureRecordBytes;
-            st->layout.pictureRecOff = {st->layout.total - kPictureRecordBytes};
+            const M2Profile& m = m2_->format().profile();
+            st->layout.total = kM2BackupBytes + m.fullUsedBytes();
+            st->layout.pictureBytes = (size_t)m.pictureRecords() * kPictureRecordBytes;
+            for (int i = 0; i < m.pictureRecords(); i++) st->layout.pictureRecOff.push_back(kM2BackupBytes + m.pictureAt(i));
             st->layout.fits = true;
         } else st->layout = slotPayloadLayout(p_, st->budget);
         if (!st->layout.fits) throw std::runtime_error("kaalm: audio does not fit the slot payload of this profile");
@@ -237,7 +238,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0) | (st.music4 ? kMusic4Flag : 0) | (newer ? kNewCodecFlag : 0) | (newer && codec3Fits(cc, cp.netKbps) ? kCodec3Flag : 0));
     }
     cb.superframe = (uint32_t)gsf;
-    const uint64_t sentIn = gsf + (isM2() ? (uint64_t)M2Profile{}.spread - 1 : 0);   // a backup goes out with the last part of its piece
+    const uint64_t sentIn = gsf + (isM2() ? (uint64_t)m2_->format().profile().spread - 1 : 0);   // a backup goes out with the last part of its piece
     cb.utcSeconds = utc_ + (uint32_t)(sentIn * p_.superframeSeconds());
     const auto bf = slotBefore_.find(slot);
     const bool before = bf != slotBefore_.end() && sf < bf->second.superframes;
@@ -300,7 +301,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         const auto copy = [&](const std::vector<uint8_t>& from, size_t bytes, size_t to) { std::copy_n(from.begin() + (long)((size_t)sf * bytes), bytes, payload.begin() + (long)to); };
         if (in.backup.empty()) std::fill_n(payload.begin() + (long)kControlBytes, kM2BackupAudioBytes, (uint8_t)0);
         else copy(in.backup, kM2BackupAudioBytes, kControlBytes);
-        copy(in.music4, music4PacketBytes(16), kM2BackupBytes);
+        copy(in.music4, m2_->format().profile().audioBytes(), kM2BackupBytes);
     } else if (st.rate) {   // all services' audio in one space; this slot carries its stretch of it
         std::vector<uint8_t> pool;
         size_t before = 0, mine = 0;
@@ -357,7 +358,7 @@ std::vector<float> Generator::render() {
             auto piece = slotLevelBytes(0, sf);
             sealM2Backup(piece[0].data());
             piece[1].resize(m2_->format().fullBytes(), 0);
-            sealPiece(piece[1].data(), piece[1].size(), kM2FullUsedBytes);
+            sealPiece(piece[1].data(), piece[1].size(), m2_->format().profile().fullUsedBytes());
             bits = m2_->next(piece[1], piece[0]);
         } else for (int s = 0; s < p_.slots; s++) {
             auto piece = slotLevelBytes(s, sf);

@@ -127,7 +127,7 @@ private:
     struct SlotState;
     std::vector<std::shared_ptr<SlotState>> st_;
     std::shared_ptr<M2Sender> m2_;   // KAAL-M2 only
-    bool isM2() const { return p_.level == ProtectionLevel::StrongBackup; }
+    bool isM2() const { return isBackupLevel(p_.level); }
     std::vector<cf> toBaseband(const std::vector<float>& x) const;
     void prepare();
     void useProfile(const BroadcastProfile& p);

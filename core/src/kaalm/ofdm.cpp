@@ -260,7 +260,7 @@ private:
 // The constellation point of code cell j nearest to a received value.
 class NearestPoint {
 public:
-    explicit NearestPoint(const OfdmLayout& L) : L_(L), normal_(L.cfg().bitsPerCell, L.cfg().shaped64), robust_(kRobustBits, false) {}
+    explicit NearestPoint(const OfdmLayout& L) : L_(L), normal_(L.cfg().bitsPerCell, L.cfg().shaped64), robust_(L.cfg().robustBits, false) {}
     cf operator()(size_t j, cf x) const { const NearestLevel& n = L_.isRobust(j) ? robust_ : normal_; return cf(n(x.real()), n(x.imag())); }
 private:
     const OfdmLayout& L_;
@@ -350,6 +350,7 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
         for (int s = 0; s < c_.nSymbols; s++)
             if (r < dataCarriers_[s].size()) cells_.push_back({(uint16_t)s, (uint16_t)dataCarriers_[s][perm[s][r]]});
     if (c_.robustCells == 0) return;
+    if ((c_.robustBits != 2 && c_.robustBits != 4) || c_.robustBits > c_.bitsPerCell) throw std::invalid_argument("robust cells");
     // Every symbol gets its share n of the robust cells by its data carriers, spread evenly over them from a start that steps through T even phases: the
     // step of 20 phases gives the carriers nearly the same number too.
     std::vector<std::vector<uint8_t>> mask((size_t)c_.nSymbols, std::vector<uint8_t>((size_t)K, 0));
@@ -366,7 +367,7 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     for (const Cell& cl : cells_) {
         robust_.push_back(mask[cl.sym][cl.car]);
         bit0_.push_back(at);
-        at += robust_.back() ? kRobustBits : c_.bitsPerCell;
+        at += robust_.back() ? c_.robustBits : c_.bitsPerCell;
     }
 }
 
@@ -450,7 +451,7 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
     std::vector<uint8_t> inBand((size_t)N, 0);
     for (int k = 0; k < K; k++) if (!L_.isEmpty(k)) inBand[br[(size_t)k]] = 1;
     // outer constellation points (an axis value on the outermost level), for the extension
-    const float amaxOf[2] = {outerLevel(c.bitsPerCell, c.shaped64) - 1e-4f, outerLevel(kRobustBits, false) - 1e-4f};   // normal and robust cells
+    const float amaxOf[2] = {outerLevel(c.bitsPerCell, c.shaped64) - 1e-4f, outerLevel(c.robustBits, false) - 1e-4f};   // normal and robust cells
     std::vector<std::vector<uint8_t>> outer;
     if (c.aceIterations > 0) {
         outer.assign(c.nSymbols + 1, std::vector<uint8_t>(K, 0));

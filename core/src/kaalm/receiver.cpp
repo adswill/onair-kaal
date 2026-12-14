@@ -117,6 +117,7 @@ struct KaalmReceiver::Impl {
     double frameAt = 0;               // of the frame in hand, in superframes
     // KAAL-M2: which piece a frame brings. The numbers are those of the control blocks, the distance of the frames in the stream fills in between.
     struct M2Rx {
+        explicit M2Rx(const M2Profile& f) : dec(f) {}
         M2Decoder dec;
         bool placed = false;      // the frame before this one is known: `at` is right
         double at = 0;            // where the next frame should start
@@ -125,7 +126,8 @@ struct KaalmReceiver::Impl {
     };
     std::unique_ptr<M2Rx> m2;     // made with the first frame of the kind
     M2BackupCodec backupCodec;
-    bool isM2() const { return p.level == ProtectionLevel::StrongBackup; }
+    bool isM2() const { return isBackupLevel(p.level); }
+    const M2Profile& m2Profile() const { return m2->dec.format().profile(); }   // while m2 is there
     std::shared_ptr<const std::vector<std::vector<std::complex<float>>>> points;
     std::vector<uint8_t> pointSlot;   // which station each cell of a frame belongs to
 
@@ -138,15 +140,13 @@ struct KaalmReceiver::Impl {
     }
     Impl(ProfileId id, int sampleRate) : p(firstSignal(id, sampleRate)), oc(ofdmConfigFor(p)), opened(id), rate(sampleRate) {
         signals.push_back(p);
-        for (const LevelInfo& l : protectionLevels(id)) {
+        std::vector<LevelInfo> levels = protectionLevels(id);
+        for (const LevelInfo& l : backupLevels(id)) levels.push_back(l);
+        for (const LevelInfo& l : levels) {
             BroadcastProfile q = profileWithLevel(id, l.level);
             if (q.sampleRate > p.sampleRate) { if (q.preambleWord >= 0) tooWide[(size_t)q.preambleWord] = q.sampleRate; continue; }
             q.sampleRate = p.sampleRate;   // the same carriers, sampled faster
             signals.push_back(q);
-        }
-        if (hasBackupLevel(id)) {
-            signals.push_back(profileWithLevel(id, ProtectionLevel::StrongBackup));
-            signals.back().sampleRate = p.sampleRate;
         }
         if (signals.size() == 1 && familyAvailable(p, CodeFamily::Strong)) signals.push_back(profileWithFamily(id, CodeFamily::Strong));
         codes.resize(signals.size());
@@ -196,17 +196,21 @@ struct KaalmReceiver::Impl {
     void useSignal(int n) {
         signal = n;
         p = signals[(size_t)n];
-        known = KnownBits(p.superframeSeconds(), isM2() ? M2Profile{}.spread - 1 : 0);
+        known = KnownBits(p.superframeSeconds(), isM2() ? m2ProfileOf(p).spread - 1 : 0);
         st.slots.resize((size_t)p.slots);
         for (auto& s : st.slots) { s.levels = isM2() ? 2 : p.numLevels; s.hasBackup = isM2(); }
         if (isM2()) {   // its frames have a decoder of their own
-            if (!m2) {
-                m2 = std::make_unique<M2Rx>();
+            if (!m2 || m2Profile().level != p.level) {
+                m2 = std::make_unique<M2Rx>(m2ProfileOf(p));
                 m2->dec.setAgain([this](const MultilevelMapper& m, bool backup, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
                     KnownBits::Places w;
                     w.zeros = true;
                     if (backup) { w.control = true; w.sealAt = kControlBytes - 2; }
-                    else { w.pictures = {kM2FullUsedBytes - kPictureRecordBytes}; w.sealAt = kM2FullUsedBytes; w.zerosFrom = kM2FullUsedBytes + 2; w.zerosTo = m.levels()[0].infoBytes; }
+                    else {
+                        const M2Profile& f = m2Profile();
+                        for (int i = 0; i < f.pictureRecords(); i++) w.pictures.push_back(f.pictureAt(i));
+                        w.sealAt = f.fullUsedBytes(); w.zerosFrom = w.sealAt + 2; w.zerosTo = m.levels()[0].infoBytes;
+                    }
                     finishPiece(m, w, 0, llr, d);
                 });
             }
@@ -496,7 +500,7 @@ struct KaalmReceiver::Impl {
         sr.channels = 2;
         sr.rate = 0;
         sr.newer = SlotRx::kM2Codec;
-        sr.m2 = std::make_unique<M2Player>(backupCodec);
+        sr.m2 = std::make_unique<M2Player>(backupCodec, p.netKbps);
     }
     // The piece that ended in this frame.
     void m2Piece(const M2Piece& d) {
@@ -514,7 +518,7 @@ struct KaalmReceiver::Impl {
             m2->numbered = false;   // the next programme counts anew, and the superframes heard since belong to its first pieces
             return;
         }
-        if (d.fullOk) { pics.addRecord(&d.full[music4PacketBytes(16)]); known.picture(&d.full[music4PacketBytes(16)]); }
+        if (d.fullOk) for (int i = 0; i < m2Profile().pictureRecords(); i++) { const uint8_t* r = &d.full[m2Profile().pictureAt(i)]; pics.addRecord(r); known.picture(r); }
         const uint8_t* full = d.fullOk && kHasMusic4 ? d.full.data() : nullptr;
         const uint8_t* backup = d.backupOk && backupCodec.decoder && anything(d.backup, kControlBytes) ? d.backup.data() + kControlBytes : nullptr;
         const uint64_t f0 = sr.m2->fullPieces, b0 = sr.m2->backupPieces, l0 = sr.m2->lostPieces;
@@ -573,8 +577,7 @@ struct KaalmReceiver::Impl {
             if (told) { m.next = cb.superframe; m.numbered = true; readControl(0, b.backup); }
             const M2Piece d = m.dec.push(f.frame.llr, &b);
             ss.levelOk[1] = d.fullOk;
-            ss.codewordsOk += d.fullOk ? 3 : 0;
-            ss.codewordsBad += d.fullOk ? 0 : 3;
+            (d.fullOk ? ss.codewordsOk : ss.codewordsBad) += (uint64_t)m.dec.format().full().levels()[0].codewords;
             if (d.fullOk) { ss.levelOkCount[1]++; if (b.backupOk) ss.superframesFull++; }
             m2Piece(d);
         }   // else its time has been counted as missing already (a wrong lock between the two): the next one is in step again
@@ -712,7 +715,7 @@ void KaalmReceiver::retuned(double deltaHz) {
     m.m2Lost();
     if (m.m2) m.m2->numbered = false;
     for (auto& s : m.slots) { s->dropMusic4(); s->audio.clear(); s->before = Before(); }
-    m.known = KnownBits(m.p.superframeSeconds(), m.isM2() ? M2Profile{}.spread - 1 : 0);
+    m.known = KnownBits(m.p.superframeSeconds(), m.isM2() ? m2ProfileOf(m.p).spread - 1 : 0);
     m.haveLast = false;
     m.blind = 0;
     m.pump();

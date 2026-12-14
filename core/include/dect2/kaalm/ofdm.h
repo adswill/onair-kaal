@@ -45,9 +45,9 @@ struct OfdmConfig {
     double centerHz = 2550;     // centre of the occupied band
     int bitsPerCell = 2;        // 2, 4, 6
     bool shaped64 = false;      // 64-QAM with the uneven levels (qamMap)
-    // This many of a frame's data cells carry 16 points (kRobustBits) whatever bitsPerCell says: they get through with less signal. They are spread evenly
+    // This many of a frame's data cells carry robustBits (2: four points, 4: 16) whatever bitsPerCell says: they get through with less signal. They are spread evenly
     // over the symbols and the carriers (OfdmLayout::isRobust). 0: every cell has bitsPerCell. Part of the signal format (docs/KAALM-M2.md).
-    int robustCells = 0;
+    int robustCells = 0, robustBits = 4;
     int nSymbols = 20;          // data symbols per frame (not counting the preamble)
     int pilotDx = 6;            // scattered pilot spacing in carriers
     int pilotDy = 2;            // scattered pilot period in symbols (Dx must be a multiple of Dy)
@@ -88,7 +88,6 @@ struct OfdmConfig {
 };
 
 constexpr int kCoreWords = 16;
-constexpr int kRobustBits = 4;   // bits of a robust cell
 int coreSign(uint32_t coreSeed, int pair);   // the fixed sequence, +1 or -1, pair 0..coreCarriers - 2; a word w multiplies it by (-1)^popcount(w & pair % 16)
 
 // Presets for the occupied bandwidths of the KAAL-M profiles: 4.5, 9.5 and 18 kHz (spacing 93.75 Hz, N = 512, 2.0 ms cyclic prefix).
@@ -116,10 +115,10 @@ public:
     bool isEmpty(int k) const { return c_.stripes && c_.numCarriers >= 400 && ((k >= 24 && k < 48) || (k >= 64 && k < 74)); }
     int dataCellsInSymbol(int s) const { return (int)dataCarriers_[s].size(); }
     size_t dataCellsPerFrame() const { return cells_.size(); }
-    size_t bitsPerFrame() const { return cells_.size() * c_.bitsPerCell - (size_t)c_.robustCells * (c_.bitsPerCell - kRobustBits); }
+    size_t bitsPerFrame() const { return cells_.size() * c_.bitsPerCell - (size_t)c_.robustCells * (c_.bitsPerCell - c_.robustBits); }
     // code cell j: one of OfdmConfig::robustCells, its number of bits, and its first bit in the frame's code bits (cells in code order, without gaps)
     bool isRobust(size_t j) const { return !robust_.empty() && robust_[j]; }
-    int cellBits(size_t j) const { return isRobust(j) ? kRobustBits : c_.bitsPerCell; }
+    int cellBits(size_t j) const { return isRobust(j) ? c_.robustBits : c_.bitsPerCell; }
     size_t cellBit0(size_t j) const { return robust_.empty() ? j * c_.bitsPerCell : bit0_[j]; }
     // code cell j -> (symbol, carrier); the interleaver
     struct Cell { uint16_t sym, car; };

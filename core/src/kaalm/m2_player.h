@@ -15,7 +15,7 @@ namespace dect2::kaalm {
 
 class M2Player {
 public:
-    explicit M2Player(const M2BackupCodec& codec) : codec_(codec) {}
+    explicit M2Player(const M2BackupCodec& codec, int kbps = 16) : codec_(codec), kbps_(kbps) {}   // kbps: of the full sound
     // Piece number n: its packets, nullptr for one that did not come (backup: nor one that nothing here can decode). Appends the sound that is ready, interleaved
     // stereo. Up to kMaxGap pieces in between count as lost; after another jump it starts anew. Nothing is played before the first piece with sound.
     void piece(int64_t n, const uint8_t* full, const uint8_t* backup, std::vector<float>& out);
@@ -40,6 +40,7 @@ private:
     };
     struct Part { int64_t n = 0; bool full = false; M2Sound sound = M2Sound::None; };
     M2BackupCodec codec_;
+    int kbps_;
     std::unique_ptr<Music4Decoder> fullDec_;
     M2BackupCodec::Decode backDec_;
     Track full_, back_;

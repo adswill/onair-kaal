@@ -13,7 +13,7 @@ namespace dect2::kaalm {
 namespace {
 // The strong family's 16 kbit/s row with the carriers of M2 and the code of one part.
 BroadcastProfile part(const M2Profile& m, const LevelSpec& code) {
-    BroadcastProfile p = profileWithFamily(widthProfileId(1, 3, SignalVariant::Strong), CodeFamily::Strong);
+    BroadcastProfile p = profileWithFamily(widthProfileId(1, shareRateIndex(m.kbps), SignalVariant::Strong), CodeFamily::Strong);
     p.name = m.name;
     p.levels[0] = code;
     p.shaped64 = code.axisBits == 3;
@@ -38,22 +38,45 @@ std::vector<float> usable(const std::vector<float>& llr, size_t bits) {
 }
 }  // namespace
 
+const std::vector<M2Profile>& m2Profiles() {
+    static const std::vector<M2Profile> all = [] {
+        std::vector<M2Profile> v(4);
+        auto set = [&](size_t i, const char* name, int kbps, ProtectionLevel level, int word, int carriers, LevelSpec full, LevelSpec backup, int backupCells, double fullDb, double backupDb) {
+            M2Profile& p = v[i];
+            p.name = name; p.kbps = kbps; p.level = level; p.preambleWord = word; p.numCarriers = carriers;
+            p.full = full; p.backup = backup; p.backupCells = backupCells; p.fullNeedDb = fullDb; p.backupNeedDb = backupDb;
+        };
+        // part of the signal format, but for the last two
+        set(1, "16 kbit/s, medium signal, with backup", 16, ProtectionLevel::MediumBackup, 5, 390, {2, 18}, {1, 14}, 2928, 10.5, 2.5);
+        set(2, "16 kbit/s, weak signal, with backup", 16, ProtectionLevel::WeakBackup, 6, 549, {2, 12}, {1, 12}, 3408, 6.6, 1.5);
+        set(3, "32 kbit/s, strong signal, with backup", 32, ProtectionLevel::StrongBackup, 4, 441, {3, 18}, {2, 12}, 1704, 15.5, 7.0);
+        return v;
+    }();
+    return all;
+}
+
+const M2Profile& m2ProfileOf(const BroadcastProfile& p) {
+    for (const M2Profile& m : m2Profiles()) if (m.kbps == p.netKbps && m.level == p.level) return m;
+    throw std::invalid_argument("kaalm: not a signal with a backup");
+}
+
 BroadcastProfile m2BroadcastProfile(const M2Profile& m) {
     BroadcastProfile p = part(m, m.full);
-    p.level = ProtectionLevel::StrongBackup;
+    p.level = m.level;
     p.baseThresholdDb = p.fullThresholdDb = p.fadingDb = 0;   // those of another row
     return p;
 }
 
 OfdmConfig m2OfdmConfig(const M2Profile& m) {
     OfdmConfig c = ofdmConfigFor(part(m, m.full));
-    c.seed = kM2Seed;
+    c.seed = m.seed();
     c.robustCells = m.backupCells;
+    c.robustBits = 2 * m.backup.axisBits;
     return c;
 }
 
 M2Format::M2Format(const M2Profile& p)
-    : p_(p), layout_(m2OfdmConfig(p)), full_(part(p, p.full), layout_, false, {{kM2FullUsedBytes - kPictureRecordBytes, SIZE_MAX}}),   // the record and the zeros after it
+    : p_(p), layout_(m2OfdmConfig(p)), full_(part(p, p.full), layout_, false, {{p.pictureAt(0), SIZE_MAX}}),   // the records and the zeros after them
       backup_(part(p, p.backup), layout_, true, {{0, kControlBytes}}) {
     if (p.spread < 1 || p.spread > kM2MaxSpread) throw std::invalid_argument("kaalm: spread");
     delay_.assign(layout_.bitsPerFrame(), (uint8_t)(p.spread - 1));   // the backup

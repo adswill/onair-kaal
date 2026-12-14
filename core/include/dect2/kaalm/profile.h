@@ -80,7 +80,9 @@ constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v)
 // with the same payload. A field next to the id, never part of it (every id value is taken): the signal says it by its preamble.
 // Standard: what the id and the family say, as ever.
 enum class ProtectionLevel : uint8_t { Standard = 0, ExtraStrong = 1, Strong = 2, Medium = 3, Weak = 4, ExtraWeak = 5,
-    StrongBackup = 6 };   // 16 kbit/s, one station: strong, with a backup of the sound that needs 9 dB less (m2.h). Not in protectionLevels()
+    // KAAL-M2 (m2.h), one station: the same with a backup of the sound that needs 5 to 9 dB less. In backupLevels(), not in protectionLevels()
+    StrongBackup = 6, MediumBackup = 7, WeakBackup = 8 };
+constexpr bool isBackupLevel(ProtectionLevel l) { return l >= ProtectionLevel::StrongBackup; }
 struct LevelSpec {
     int axisBits = 1;   // QAM label bit levels (per axis) carried by this level
     int kb = 12;        // information block columns of the 24-column LDPC (rate kb / 24)
@@ -168,9 +170,11 @@ std::vector<LevelInfo> protectionLevels(ProfileId id);
 // The strong family's profile at a protection level. Standard: profileWithFamily(id, Strong). Strong and Weak are the strong family's own strong and weak signal
 // rows (the same signal, whichever of the two ids was given); the other three are named by the strong signal id in the control block.
 // Their lower band edge is where every signal of one station has it (305 Hz), so a narrow one stays low in a transmitter's audio band.
-// Throws std::invalid_argument when the rate has no such level (StrongBackup: hasBackupLevel).
+// Throws std::invalid_argument when the rate has no such level (those with a backup: backupLevels).
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level);
-bool hasBackupLevel(ProfileId id);   // one station at 16 kbit/s
+// The levels with a backup of the sound, as protectionLevels(); neededCnDb is that of the full sound. 16 kbit/s: strong, medium, weak; 32 kbit/s: strong.
+std::vector<LevelInfo> backupLevels(ProfileId id);
+bool hasBackupLevel(ProfileId id);   // one station at 16 kbit/s: StrongBackup, the only one the program offers
 // Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
 void requireAvailable(const BroadcastProfile& p);
 const std::vector<ProfileId>& allProfiles();

@@ -448,6 +448,17 @@ std::vector<LevelInfo> protectionLevels(ProfileId id) {
     return out;
 }
 
+std::vector<LevelInfo> backupLevels(ProfileId id) {
+    std::vector<LevelInfo> out;
+    if (const RateLevels* rl = levelsOf(profileById(id)))
+        for (const M2Profile& m : m2Profiles()) {
+            if (m.kbps != rl->kbps) continue;
+            const BroadcastProfile p = m2BroadcastProfile(m);
+            out.push_back({m.level, m.level == ProtectionLevel::StrongBackup ? "strong" : m.level == ProtectionLevel::MediumBackup ? "medium" : "weak", p.widthHz(), m.fullNeedDb, p.sampleRate, p.sampleRate == 48000});
+        }
+    return out;
+}
+
 bool hasBackupLevel(ProfileId id) {
     const RateLevels* rl = levelsOf(profileById(id));
     return rl && rl->kbps == 16;
@@ -455,8 +466,10 @@ bool hasBackupLevel(ProfileId id) {
 
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
     if (level == ProtectionLevel::Standard) return profileWithFamily(id, CodeFamily::Strong);
-    if (level == ProtectionLevel::StrongBackup && hasBackupLevel(id)) return m2BroadcastProfile();
-    if (const RateLevels* rl = levelsOf(profileById(id)))
+    const RateLevels* rl = levelsOf(profileById(id));
+    if (rl && isBackupLevel(level))
+        for (const M2Profile& m : m2Profiles()) if (m.kbps == rl->kbps && m.level == level) return m2BroadcastProfile(m);
+    if (rl)
         for (const LevelRow& r : rl->rows) {
             if (r.level != level) continue;
             BroadcastProfile p = profileWithFamily(rowId(rl->kbps, level == ProtectionLevel::Weak ? SignalVariant::Weak : SignalVariant::Strong), CodeFamily::Strong);
@@ -498,9 +511,11 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
             c.seed += (uint32_t)p.netKbps << 8;
             c.coreSeed += (uint32_t)p.netKbps << 8;
         }
-        if (p.level == ProtectionLevel::StrongBackup) {
-            c.seed = kM2Seed;
-            c.robustCells = M2Profile{}.backupCells;
+        if (isBackupLevel(p.level)) {
+            const M2Profile& m = m2ProfileOf(p);
+            c.seed = m.seed();
+            c.robustCells = m.backupCells;
+            c.robustBits = 2 * m.backup.axisBits;
         }
     }
     const double df = c.fs / c.fftSize;

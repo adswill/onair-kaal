@@ -33,12 +33,12 @@ void M2Player::add(int64_t n, const uint8_t* full, const uint8_t* backup, std::v
     if (!on_ && !full && !backup) return;
     // the full sound
     if (full && !fullDec_) {
-        fullDec_ = std::make_unique<Music4Decoder>(16);
+        fullDec_ = std::make_unique<Music4Decoder>(kbps_);
         full_ = {{}, n * kPiece};
     }
     if (fullDec_) {
         if (!full) fullDec_->lost();
-        else if (!fullDec_->packet(full, music4PacketBytes(16))) full = nullptr;
+        else if (!fullDec_->packet(full, music4PacketBytes(kbps_))) full = nullptr;
         fullDec_->read(full_.pcm);
     }
     // the backup

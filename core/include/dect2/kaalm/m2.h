@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// KAAL-M2 signal layer (format: docs/KAALM-M2.md; Generator and KaalmReceiver know it as ProtectionLevel::StrongBackup): one 16 kbit/s station whose audio is sent twice, in two parts of every frame.
+// KAAL-M2 signal layer (format: docs/KAALM-M2.md; Generator and KaalmReceiver know it as ProtectionLevel::StrongBackup): one station whose audio is sent twice, in two parts of every frame.
+// The figures here are those of 16 kbit/s, strong signal; m2Profiles() has the others: 16 kbit/s medium and weak, 32 kbit/s strong.
 //  - full part: shaped 64 points, code 18/24. The coded bits of piece p are spread over the frames p .. p + spread - 1, so a lost frame costs every piece
 //    a few bits instead of one piece all of them.
 //  - backup part: 16 points, code 12/24, decodes about 9 dB lower. The backup of piece p goes out whole in frame p + spread - 1, the last frame of its
 //    full part: both are there at the same moment, and a receiver that has just tuned in has the backup at once.
 // A piece is what one frame brings in: 1.36 s of audio.
 #pragma once
+#include "dect2/kaalm/framing.h"
 #include "dect2/kaalm/multilevel.h"
 #include "dect2/kaalm/ofdm.h"
 #include "dect2/kaalm/profile.h"
@@ -18,27 +20,39 @@
 
 namespace dect2::kaalm {
 
-constexpr size_t kM2FullUsedBytes = 2984;   // of M2Format::fullBytes(): audio and pictures; the rest is zero
-constexpr size_t kM2BackupAudioBytes = 340; // one packet of the backup audio: 2 kbit/s
+constexpr size_t kM2BackupAudioBytes = 340; // one packet of the backup audio: 2 kbit/s, at every bitrate of the full one (KAVA has no other)
 constexpr size_t kM2BackupBytes = kControlBytes + kM2BackupAudioBytes;   // 426
-constexpr uint32_t kM2Seed = 0x4b414d32u;   // "KAM2": pilots and outer preamble carriers. Part of the signal format
 
 struct M2Profile {
     const char* name = "16 kbit/s, strong signal, with backup";
     int spread = 6;             // S: the frames a full piece is spread over (1 = not spread)
-    int numCarriers = 252;
+    int numCarriers = 252;      // the fewest that carry everything (test_kaalm_m2_levels plans them again)
     int firstCarrier = 13;
-    int preambleWord = 4;       // of the 16 kbit/s preamble core (docs/KAALM-LEVELS.md)
+    int preambleWord = 4;       // of the preamble core of its bitrate (docs/KAALM-LEVELS.md)
     int backupCells = 1704;
     LevelSpec full{3, 18}, backup{2, 12};
+    int kbps = 16;              // of the full sound
+    ProtectionLevel level = ProtectionLevel::StrongBackup;
+    double fullNeedDb = 15.5, backupNeedDb = 7.0;   // C/N in the signal's own width from which each sound plays (docs/KAALM-M2.md)
+
+    constexpr size_t audioBytes() const { return (size_t)kbps * 170; }   // one packet of the full sound (music4PacketBytes), at the start of the full part
+    constexpr int pictureRecords() const { return kbps >= 32 ? 2 : 1; }   // after it
+    constexpr size_t pictureAt(int i) const { return audioBytes() + (size_t)i * kPictureRecordBytes; }
+    constexpr size_t fullUsedBytes() const { return pictureAt(pictureRecords()); }   // of M2Format::fullBytes(): audio and pictures. Then the checksum; the rest is zero
+    // Pilots and outer preamble carriers: "KAM2" for 16 kbit/s strong, then one for each signal. Part of the signal format.
+    constexpr uint32_t seed() const { return 0x4b414d32u + (uint32_t)(preambleWord - 4) + (kbps == 16 ? 0u : (uint32_t)kbps << 8); }
 };
 constexpr int kM2MaxSpread = 16;
+// Every signal of the kind, 16 kbit/s strong first.
+const std::vector<M2Profile>& m2Profiles();
+const M2Profile& m2ProfileOf(const BroadcastProfile& p);   // the one profileWithLevel gave. std::invalid_argument when p is none
 
-// C/N in the signal's own width from which each sound plays (docs/KAALM-M2.md)
-constexpr double kM2FullNeedDb = 15.5, kM2BackupNeedDb = 7.0;
+// Of 16 kbit/s, strong signal.
+constexpr size_t kM2FullUsedBytes = M2Profile().fullUsedBytes();   // 2984
+constexpr double kM2FullNeedDb = M2Profile().fullNeedDb, kM2BackupNeedDb = M2Profile().backupNeedDb;
 
 OfdmConfig m2OfdmConfig(const M2Profile& p);
-// The signal as a row of the profile table: what profileWithLevel(16 kbit/s, ProtectionLevel::StrongBackup) gives.
+// The signal as a row of the profile table: what profileWithLevel(its bitrate, its level) gives.
 BroadcastProfile m2BroadcastProfile(const M2Profile& p = {});
 
 // What both ends share. Frame bits: the code bits of one frame as OfdmModulator::modulateFrame takes and OfdmFrame::llr gives them.
@@ -67,7 +81,7 @@ private:
 void sealM2Backup(uint8_t* backup);
 bool openM2Backup(uint8_t* backup);
 // The same for any piece of n bytes whose checksum lies at byte `at`: a whole superframe of a service (behind its control block), or the full part of M2, where it
-// takes the first two of the spare bytes (kM2FullUsedBytes). open puts back the checksum of the bytes before it, which is what a control block has.
+// takes the first two of the spare bytes (M2Profile::fullUsedBytes). open puts back the checksum of the bytes before it, which is what a control block has.
 void sealPiece(uint8_t* d, size_t n, size_t at);
 bool openPiece(uint8_t* d, size_t n, size_t at);
 
