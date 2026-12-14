@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -97,6 +98,7 @@ public:
     void alignTo(PlaylistSource* early, int packetFrames);
     struct SongStart { int64_t number; std::string path; double frame; };   // frame: counted from the first pull
     std::vector<SongStart> starts() const;   // the newest kMaxStarts songs pulled, in the order they were played
+    std::optional<SongStart> ended() const;   // Play once: where the list came to its end (no path, the number after the last song's)
     uint16_t songNumber() const { return number_.load(); }   // the guide's play counter of the newest song pulled
 private:
     struct List {   // one version of the song list; an edit makes a new one
@@ -152,6 +154,7 @@ private:
     bool steady_ = false;               // songs are numbered by their turn, not by every change
     size_t silence_ = 0;                // frames still to come before the song just opened
     std::deque<SongStart> starts_;      // guarded by mu_
+    std::optional<SongStart> ended_;    // guarded by mu_
     static constexpr size_t kMaxStarts = 512;
     std::atomic<uint16_t> number_{0};
     bool freshOpen_ = false;   // dec_ was just opened and has not given a frame yet

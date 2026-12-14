@@ -34,7 +34,9 @@ void SkipStore::early(const ControlBlock& cb, int kbps, const std::vector<uint8_
         const int64_t start = place(m.startSf, m.startGroup);
         if (songs_.empty() || songs_.back().number != m.number || songs_.back().start != start) { songs_.emplace_back(); songs_.back().number = m.number; songs_.back().start = start; }
         songs_.back().seconds = m.seconds;
-        if (cb.meta.len > 0) songs_.back().text.add(cb.meta);
+        songs_.back().ended = m.ended;
+        toCome_.current(m.number, cb.superframe);
+        if (cb.meta.len > 0) { songs_.back().text.add(cb.meta); toCome_.add(cb.meta, cb.superframe); }   // each takes its own items
         if (songs_.size() > kMaxSongs) songs_.pop_front();
     }
     if (m.liveNumber) {
@@ -60,8 +62,15 @@ void SkipStore::live(uint32_t sf, int kbps, const std::vector<uint8_t>& aud, con
 
 const SkipStore::Song* SkipStore::heard() const {
     const Song* s = nullptr;
-    for (const Song& x : songs_) if (x.start <= heardAt_) s = &x;
+    for (const Song& x : songs_) if (x.start <= heardAt_ && !x.ended) s = &x;
     return s;
+}
+
+int64_t SkipStore::pastEnd() const {
+    const Song* s = heard();
+    if (!ahead_ || !s) return 0;
+    const size_t after = (size_t)(std::find_if(songs_.begin(), songs_.end(), [&](const Song& x) { return &x == s; }) - songs_.begin()) + 1;
+    return after < songs_.size() && songs_[after].ended ? std::max<int64_t>(0, pos_ - songs_[after].start) : 0;
 }
 
 int SkipStore::heardNumber() const {
@@ -80,7 +89,7 @@ const SkipStore::Song* SkipStore::next() const {
         if (!newer(songs_[i].number, h)) continue;
         if (songs_[i].number != (uint16_t)(h + 1) && (i == 0 || newer(songs_[i - 1].number, h))) return nullptr;
         while (i + 1 < songs_.size() && songs_[i + 1].number == songs_[i].number) i++;   // the list was edited: another song took its place
-        return &songs_[i];
+        return songs_[i].ended ? nullptr : &songs_[i];
     }
     return nullptr;
 }
@@ -105,10 +114,12 @@ GuideView SkipStore::guide(const GuideView& live) const {
     v.durationSec = s->seconds;
     v.advance((double)(heardAt_ - s->start) / 48000);
     for (const GuideEntry& e : live.upcoming) if (newer(e.counter, s->number)) v.upcoming.push_back(e);
-    for (const Song& x : songs_) {   // the ones the live guide does not reach
-        if (!newer(x.number, s->number) || std::any_of(v.upcoming.begin(), v.upcoming.end(), [&](const GuideEntry& e) { return e.counter == x.number; })) continue;
-        v.upcoming.push_back({x.number, x.text.metadata().nowPlaying, x.seconds});
-    }
+    const auto add = [&](const GuideEntry& n) {
+        if (newer(n.counter, s->number) && std::none_of(v.upcoming.begin(), v.upcoming.end(), [&](const GuideEntry& e) { return e.counter == n.counter; })) v.upcoming.push_back(n);
+    };
+    // what the live guide does not reach, or has not said yet
+    for (const Song& x : songs_) if (!x.ended) add({x.number, x.text.metadata().nowPlaying, x.seconds});
+    for (const GuideEntry& e : toCome_.view(sf_).upcoming) add(e);
     std::sort(v.upcoming.begin(), v.upcoming.end(), [](const GuideEntry& a, const GuideEntry& b) { return newer(b.counter, a.counter); });
     if (v.upcoming.size() > (size_t)kGuideRing) v.upcoming.resize((size_t)kGuideRing);
     return v;

@@ -4,10 +4,13 @@
 // onair-kaal early copy: a second source plays the same list ahead of the main one, so that a listener can skip. Here: the play order, the lead,
 // the song numbers and the place of the songs in the packets. Then the whole way: the real sender's signal, the receiver and Skip. Generated tones,
 // no sound device, no network. With a KAVA library without the new sound only the play order and the refusals are checked.
+#include "cover_art.h"
 #include "kaalm_rx.h"
 #include "kaalm_tx.h"
+#include "picture_prep.h"
 #include "playlist_source.h"
 #include "settings.h"
+#include "dect2/audio/audioout.h"
 #include "dect2/kaalm/music4.h"
 #include "dect2/kaalm/receiver.h"
 #include <atomic>
@@ -102,14 +105,12 @@ private:
 
 struct Broadcast { Iq iq; km::ProfileId id{}; int rate = 0; double sf = 0; std::shared_ptr<PlaylistSource> main; };
 // Service A: the songs, at `kbps`; its early copy at `early`.
-static Broadcast send(const std::vector<std::string>& songs, int kbps, int early, double seconds) {
+static Broadcast send(const SlotConfig& s, int kbps, int early, double seconds) {
     Broadcast b;
     KaalmTxConfig c;
     for (km::ProfileId id : km::profileList(1)) if (km::profileById(id).netKbps == kbps && km::profileById(id).variant == km::SignalVariant::Strong) c.profile = id;
     c.oldSignal = false;
     c.protection = 2;
-    SlotConfig s;
-    s.tracks = songs;
     b.main = std::make_shared<PlaylistSource>(s);
     b.main->pull(nullptr, 0);   // as the page does
     const auto pl = b.main;
@@ -129,6 +130,8 @@ static Broadcast send(const std::vector<std::string>& songs, int kbps, int early
     c.slot[0].source = pm;
     c.slot[0].guideFn = [pm] { return pm->guideSchedule(8); };
     c.slot[0].nowPlayingFn = [pm] { return nowPlayingFor(pm->status().cur.path, pm->status().cur.title, pm->status().cur.artist); };
+    c.slot[0].songFn = [pm] { return pm->status().cur.path; };
+    c.slot[0].songNumberFn = [pm] { return (int)pm->songNumber(); };
     const km::BroadcastProfile& p = kaalmSignal(placed.profile, false, 2);
     b.id = placed.profile;
     b.rate = p.sampleRate;
@@ -144,6 +147,8 @@ static Broadcast send(const std::vector<std::string>& songs, int kbps, int early
     ctl.stop();
     return b;
 }
+
+static SlotConfig listOf(const std::vector<std::string>& songs) { SlotConfig s; s.tracks = songs; return s; }
 
 // Which song a piece of sound is: the strongest of the tones; 0: quiet
 static int songIn(const std::vector<float>& a, size_t from, size_t frames, int songs = 8) {
@@ -208,6 +213,8 @@ static void skipping(const Broadcast& b, const char* what) {
         constexpr size_t wait = 100000;
         std::vector<float> un(l.heard.end() - 2 * (long)wait, l.heard.end()), old = un;
         CHECK(l.rx.skip(&un) && un.size() == 2 * wait);
+        const km::GuideView now = l.rx.guide();   // the next songs are known at once
+        CHECK(now.valid && now.counter == 2 && !now.upcoming.empty() && now.upcoming[0].counter == 3 && now.upcoming[0].title == titleOf(3));
         CHECK(std::fabs(un[0] - old[0]) < 0.01f && std::fabs(un[200] - old[200]) < 0.08f);
         l.heard.resize(l.heard.size() - 2 * wait);
         const size_t from = l.frames();
@@ -224,6 +231,14 @@ static void skipping(const Broadcast& b, const char* what) {
         CHECK(g.valid && g.counter == 2 && std::fabs(g.elapsedSec - in) <= b.sf + 0.05 && g.durationSec == 20);
     }
     CHECK(!l.rx.skip());   // song 3 has not been sent yet
+    {   // as early as it can be, just tuned in
+        Listener f(b);
+        while (f.at < b.iq.size() && !f.rx.skipState().possible) f.hear(0.2);
+        CHECK(f.rx.skip());
+        const km::GuideView now = f.rx.guide();
+        printf("  skip %.1f s after tuning in: %zu to come\n", (double)f.at / b.rate, now.upcoming.size());
+        CHECK(now.counter == 2 && !now.upcoming.empty() && now.upcoming[0].counter == 3 && now.upcoming[0].title == titleOf(3));
+    }
     const size_t before = l.frames(), fed = l.at;
     while (l.at < b.iq.size() && !l.rx.skipState().possible) l.hear(b.sf);
     CHECK(l.rx.skipState().title == titleOf(3) && l.rx.skipState().number == 2);
@@ -332,6 +347,209 @@ static void appReceiver(const Broadcast& b) {
     CHECK(!v.skip.ahead && v.nowPlaying == titleOf(1) && v.guide.counter == 1);
 }
 
+// Play once: the early copy's list ends long before the list itself. A listener who is ahead is live again there.
+static void playOnce(const Broadcast& b) {   // song 1 of 245 s, song 2 of 20 s
+    Listener l(b);
+    while (l.at < b.iq.size() && !l.rx.skipState().possible) l.hear(0.2);
+    CHECK(l.rx.skip() && l.rx.guide().upcoming.empty());
+    const size_t from = l.frames();
+    while (l.at < b.iq.size() && l.rx.skipState().ahead) l.hear(0.2);
+    CHECK(!l.rx.skipState().ahead && l.rx.skipState().offered);
+    CHECK(l.rx.skipState().number == 1 && l.rx.metadata().nowPlaying == titleOf(1) && l.rx.guide().counter == 1);
+    l.hear(6);
+    size_t two = 0, quiet = 0, one = 0;   // tenths of a second
+    bool order = true;
+    for (size_t i = from; i + 4800 <= l.frames(); i += 4800) {
+        const int s = songIn(l.heard, i, 4800);
+        if (s == 2) { two++; order = order && !one; }
+        else if (s == 1) one++;
+        else quiet++;
+    }
+    printf("Play once: %.1f s of song 2, then %.1f s live, %.1f s quiet\n", 0.1 * (double)two, 0.1 * (double)one, 0.1 * (double)quiet);
+    CHECK(order && two >= 193 && two <= 197 && quiet >= 4 && quiet <= 7 && one > 40);   // quiet: the hole in song 2
+    CHECK(l.rx.skipState().possible && l.rx.skipState().title == titleOf(2));   // song 2 can be heard again
+}
+
+// The order and the lead through the sender: 6 shuffled songs of 62 s.
+static void shuffled(const Broadcast& b) {
+    Listener l(b);
+    std::map<int, std::string> early, live;   // the titles by song number
+    std::map<int, double> earlyAt, liveAt;    // seconds
+    const double groups = km::profileById(b.id).groupsPerSuperframe();
+    const auto mark = [&] {
+        km::ControlBlock cb;
+        if (!l.rx.lastControl(cb, 1) || !(cb.audioChannels & km::kEarlyCopyFlag)) return;
+        earlyAt[cb.early.number] = (cb.early.startSf + cb.early.startGroup / groups) * b.sf;
+        liveAt[cb.early.liveNumber] = (cb.early.liveStartSf + cb.early.liveStartGroup / groups) * b.sf;
+    };
+    while (l.at < b.iq.size()) {
+        l.hear(b.sf);
+        mark();
+        const km::SkipState s = l.rx.skipState();
+        if (s.possible && !s.title.empty()) early[s.number + 1] = s.title;
+        const km::GuideView g = l.rx.guide();
+        if (g.valid && s.number == g.counter) live[g.counter] = l.rx.metadata().nowPlaying;
+        if (g.valid) for (const auto& e : g.upcoming) early.try_emplace(e.counter, e.title);
+    }
+    CHECK(earlyAt.begin()->first == 5 && liveAt.rbegin()->first == 5);   // four songs ahead
+    const double lead = liveAt[5] - earlyAt[5];
+    bool inOrder = true;
+    for (int n = 1; n <= 5; n++) inOrder = inOrder && live[n] == titleOf(n);
+    printf("shuffled: song 5 is sent %.2f s early; live %s %s %s %s %s\n", lead, live[1].c_str(), live[2].c_str(), live[3].c_str(), live[4].c_str(), live[5].c_str());
+    CHECK(lead >= PlaylistSource::kEarlyLeadSec && lead < PlaylistSource::kEarlyLeadSec + 62);
+    CHECK(!inOrder);
+    CHECK(live.size() >= 5 && early[5] == live[5] && !early[5].empty());
+    CHECK(songIn(l.heard, l.frames() - 9600, 9600) == std::atoi(live[5].c_str() + 4));
+}
+
+// What a person at the speaker hears, with the output's own queue, and what is recorded.
+static void speaker(const Broadcast& b, const fs::path& dir) {
+    const auto out = std::make_shared<dect2::AudioOut>();
+    out->setStartThreshold(96000);
+    std::vector<float> heard;   // without the silence before it starts
+    std::string wavPath;
+    size_t press[2] = {}, frames = 0;
+    {
+        KaalmRx rx(b.id);
+        rx.setSpeaker(out);
+        rx.setRecordDir(dir.string());
+        rx.setRecording(true);
+        rx.configure(b.rate);
+        size_t at = 0;
+        const size_t step = (size_t)(b.rate / 10);
+        const auto run = [&](double seconds) {
+            for (const size_t end = std::min(b.iq.size(), at + (size_t)(seconds * b.rate)); at + step <= end; at += step) {
+                rx.feed(b.iq.data() + at, step);
+                std::vector<float> x(2 * 4800);
+                const int n = out->playInto(x.data(), 4800);
+                heard.insert(heard.end(), x.begin(), x.begin() + 2 * n);
+            }
+        };
+        run(18);
+        CHECK(out->bufferedFrames() > 48000);   // more than a second is waiting
+        press[0] = heard.size() / 2;
+        CHECK(rx.skip());
+        run(7);
+        CHECK(rx.view().skip.ahead);
+        press[1] = heard.size() / 2;
+        CHECK(rx.backToLive());
+        run(7);
+        CHECK(!rx.view().skip.ahead && out->underruns() == 0);
+        wavPath = rx.view().recordPath;
+        frames = heard.size() / 2;
+    }
+    // within a third of a second the other song is there, and no second of it is missing
+    const double h = holeAt(heard, press[0] + 12000);
+    printf("speaker: the mark of song 2 is heard %.3f s after the click\n", h + 0.25);
+    CHECK(std::fabs(h - kMark) <= 0.041);
+    CHECK(songIn(heard, press[0] + 2400, 4800) == 1 && songIn(heard, press[0] + 16800, 9600) == 2);
+    CHECK(songIn(heard, press[1] + 2400, 4800) == 2 && songIn(heard, press[1] + 16800, 9600) == 1);
+    std::ifstream f(wavPath, std::ios::binary);
+    f.seekg(0, std::ios::end);
+    const size_t bytes = (size_t)f.tellg();
+    f.seekg(40);
+    uint32_t data = 0;
+    f.read((char*)&data, 4);
+    std::vector<int16_t> rec(data / 2);
+    f.read((char*)rec.data(), (std::streamsize)data);
+    CHECK(f && bytes == 44 + (size_t)data && rec.size() >= heard.size() && rec.size() <= heard.size() + 2 * 48000 * 5);   // the rest is still waiting
+    size_t other = 0;
+    for (size_t i = 0; i < std::min(rec.size(), heard.size()); i++) other += std::fabs(rec[i] / 32767.f - heard[i]) > 0.001f;
+    printf("recording: %zu of %zu values differ from what was heard\n", other, 2 * frames);
+    CHECK(frames > 25 * kFs && other == 0);
+}
+
+// Covers and words: each song has its own colour and its own line.
+static void coverFile(const std::string& song, int n) {
+    Bitmap b;
+    b.w = b.h = 96;
+    b.px.resize((size_t)b.w * b.h * 4);
+    for (size_t i = 0; i < b.px.size(); i += 4) { b.px[i] = n == 1 ? 200 : 20; b.px[i + 1] = n == 2 ? 200 : 20; b.px[i + 2] = n == 3 ? 200 : 20; b.px[i + 3] = 255; }
+    const auto jpeg = preparePicture(b, FitMode::Letterbox, 4000).jpeg;
+    const std::string base = song.substr(0, song.size() - 4);
+    std::ofstream(base + ".jpg", std::ios::binary).write((const char*)jpeg.data(), (std::streamsize)jpeg.size());
+    std::ofstream(base + ".lrc") << "[00:01.00]words of " << titleOf(n) << "\n";
+}
+static int coverOf(const KaalmRxView& v) {   // the song whose cover is shown, 0 none, -1 more than one
+    int n = 0;
+    for (const KaalmPicture& p : v.pictures) {
+        if ((p.id & kLyricsIdBits) != kCoverIdBit || p.owner != 1) continue;
+        Bitmap b;
+        std::string err;
+        if (n || !decodeImage(p.jpeg.data(), p.jpeg.size(), b, err)) return -1;
+        const uint8_t* c = &b.px[((size_t)(b.h / 2) * (size_t)b.w + (size_t)(b.w / 2)) * 4];
+        n = c[0] > 120 ? 1 : c[1] > 120 ? 2 : c[2] > 120 ? 3 : -1;
+    }
+    return n;
+}
+static void covers(const Broadcast& b) {
+    KaalmRx rx(b.id);
+    rx.setSilent(true);
+    rx.configure(b.rate);
+    size_t at = 0;
+    const auto feed = [&](double seconds) { for (const size_t end = std::min(b.iq.size(), at + (size_t)(seconds * b.rate)); at < end;) { const size_t n = std::min<size_t>(4800, end - at); rx.feed(b.iq.data() + at, n); at += n; } };
+    const auto shows = [&](int n) {
+        const KaalmRxView v = rx.view();
+        const bool words = v.lyrics[0].song == n && v.lyrics[0].lines.size() == 1 && v.lyrics[0].lines[0].text == "words of " + titleOf(n);
+        if (coverOf(v) != n || !words || v.nowPlaying != titleOf(n)) fprintf(stderr, "at %.1f s: song %d wanted, cover %d, words of %d, title %s\n", (double)at / b.rate, n, coverOf(v), v.lyrics[0].song, v.nowPlaying.c_str());
+        return coverOf(v) == n && words && v.nowPlaying == titleOf(n);
+    };
+    feed(35);
+    CHECK(shows(1));
+    CHECK(rx.skip());
+    feed(0.2);
+    CHECK(shows(2));
+    feed(6);
+    CHECK(shows(2));   // what comes for the live song changes nothing
+    CHECK(rx.backToLive());
+    feed(0.2);
+    CHECK(shows(1));
+    CHECK(rx.skip());
+    while (at < b.iq.size() && rx.view().skip.number != 3) feed(0.5);   // song 3 follows by itself
+    feed(6);
+    CHECK(rx.view().skip.ahead && shows(3));
+    CHECK(rx.backToLive());
+    feed(6);
+    CHECK(shows(1));
+}
+
+// The option off: the signal of a sender that does not know it, value for value.
+static void sameWhenOff(const std::vector<std::string>& songs) {
+    const auto broadcast = [&](KaalmTxController& ctl, Iq& iq, bool named) {
+        KaalmTxConfig c;
+        for (km::ProfileId id : km::profileList(2)) if (km::profileById(id).netKbps == 8 && km::profileById(id).variant == km::SignalVariant::Strong) c.profile = id;
+        c.oldSignal = false;
+        c.protection = 2;
+        c.slotB = true;
+        for (int i = 0; i < 2; i++) {
+            const auto pl = std::make_shared<PlaylistSource>(listOf(songs));
+            pl->pull(nullptr, 0);
+            c.slot[i].source = pl;
+            c.slot[i].name = i ? "Two" : "One";
+            c.slot[i].guideFn = [pl] { return pl->guideSchedule(0); };   // without what the reader thread finds at its own time
+            if (named) c.slot[i].earlyKbps = 0;
+        }
+        c.seconds = 8;
+        c.sampleRateHz = kaalmSignal(c.profile, false, 2).sampleRate;
+        c.segmentSuperframes = 1;
+        c.sinkFactory = [&iq] { return std::make_unique<KeepSink>(&iq); };
+        std::string err;
+        return ctl.start(c, err) && err.empty();
+    };
+    bool same = false;
+    for (int tries = 0; tries < 5 && !same; tries++) {   // the signal says the time: both must begin in the same second
+        while (std::chrono::system_clock::now().time_since_epoch() % std::chrono::seconds(1) > std::chrono::milliseconds(50)) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        Iq absent, off;
+        KaalmTxController a, o;
+        CHECK(broadcast(a, absent, false) && broadcast(o, off, true));
+        for (int i = 0; i < 12000 && (a.running() || o.running()); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        CHECK(!absent.empty() && absent.size() == off.size());
+        same = !absent.empty() && absent == off;
+    }
+    printf("off: %s\n", same ? "the same signal" : "ANOTHER SIGNAL");
+    CHECK(same);
+}
+
 static void refusals(const std::vector<std::string>& songs) {
     SlotConfig s;
     s.tracks = songs;
@@ -360,7 +578,8 @@ static void refusals(const std::vector<std::string>& songs) {
     CHECK(back.kaalmSlots[0].earlyKbps == 0 && back.kaalmSlots[1].earlyKbps == 8 && back.kaalmSlots[2].earlyKbps == 0);
 }
 
-int main() {
+int main(int argc, char** argv) {
+    const std::string only = argc > 1 ? argv[1] : "";   // one part by its name; nothing: all
     const fs::path dir = fs::temp_directory_path() / ("kaalapp_skip_test_" + std::to_string((long)getpid()));
     fs::create_directories(dir);
     SlotConfig c;
@@ -469,16 +688,43 @@ int main() {
             song(songs.back(), n, n == 1 ? 245 : 20);
         }
         refusals(songs);
-        if (km::kHasMusic4) {
-            const Broadcast mixed = send(songs, 16, 8, 80);
+        const auto part = [&](const char* name) { return km::kHasMusic4 && (only.empty() || only == name); };
+        if (part("skip")) {
+            const Broadcast mixed = send(listOf(songs), 16, 8, 80);
             skipping(mixed, "16 kbit/s, early copy at 8");
             trouble(mixed);
             appReceiver(mixed);
-            skipping(send(songs, 8, 8, 80), "8 kbit/s, early copy at 8");
-            const Broadcast off = send(songs, 8, 0, 12);   // not asked for: one service, no Skip
+            skipping(send(listOf(songs), 8, 8, 80), "8 kbit/s, early copy at 8");
+            const Broadcast off = send(listOf(songs), 8, 0, 12);   // not asked for: one service, no Skip
             Listener l(off);
             l.hear(12);
             CHECK(l.rx.status().slots.size() == 1 && !l.rx.skipState().offered && !l.rx.skip() && songIn(l.heard, l.frames() - 9600, 9600) == 1);
+        }
+        if (part("off")) sameWhenOff(songs);
+        if (part("once")) {
+            SlotConfig s = listOf({songs[0], songs[1]});
+            s.repeat = RepeatMode::Once;
+            playOnce(send(s, 8, 8, 45));
+        }
+        if (part("heard")) {
+            fs::create_directories(dir / "covers");
+            std::vector<std::string> own;
+            for (int n = 1; n <= 3; n++) {
+                own.push_back((dir / "covers" / (titleOf(n) + ".wav")).string());
+                song(own.back(), n, n == 1 ? 245 : 40);
+                coverFile(own.back(), n);
+            }
+            const Broadcast b = send(listOf(own), 16, 8, 75);
+            covers(b);
+            speaker(b, dir);
+        }
+        if (part("shuffle")) {
+            fs::create_directories(dir / "long");
+            SlotConfig s;
+            for (int n = 1; n <= 6; n++) { s.tracks.push_back((dir / "long" / (titleOf(n) + ".wav")).string()); song(s.tracks.back(), n, 62); }
+            s.shuffle = true;
+            s.seed = 5;
+            shuffled(send(s, 8, 8, 270));
         }
     }
     fs::remove_all(dir);

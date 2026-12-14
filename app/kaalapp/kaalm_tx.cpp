@@ -61,6 +61,7 @@ public:
             const auto t = titles_.find(n);
             out.push_back({n, firstGroup + (uint64_t)((starts[i].frame + lag) / 1920), t == titles_.end() ? (uint16_t)0 : t->second.second, t == titles_.end() ? std::string() : t->second.first});
         }
+        if (const auto e = src.ended()) out.push_back({(uint16_t)e->number, firstGroup + (uint64_t)std::ceil((e->frame + lag) / 1920), 0, std::string(), true});   // after the last sample
         while (titles_.size() > 256) titles_.erase(titles_.begin());
         return out;
     }
@@ -811,7 +812,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                     PlaylistSource& src = static_cast<PlaylistSource&>(*c.slot[s].source);
                     return marked[s].now(src, inputs[(size_t)s].kbps ? inputs[(size_t)s].kbps : prof.netKbps, firstGroup, src.guideSchedule(0));
                 };
-                g.setSlotEarly(i, early[i], songs(i), songs(early[i]));
+                g.setSlotEarly(i, early[i], songs(i), songs(early[i]), static_cast<PlaylistSource&>(*c.slot[i].source).guideSchedule(8));
             }
             // The packets of the new sound. A file waits for them. On air, a packet still missing when the rest of the signal is nearly sent is
             // given up (the time to make the signal itself is kept free).

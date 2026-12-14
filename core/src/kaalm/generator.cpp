@@ -262,10 +262,18 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
             cb.meta = MetaChunk();
             if (const EarlySong* s = newest(e->second.early)) {
                 cb.early.number = s->number; cb.early.startSf = (uint32_t)(s->startGroup / groups); cb.early.startGroup = (uint8_t)(s->startGroup % groups); cb.early.seconds = s->seconds;
+                cb.early.ended = s->ended;
                 StationMetadata title;
                 title.nowPlaying = s->title;
                 const std::vector<MetaChunk> c = metadataChunks(title);
-                if (!c.empty()) cb.meta = c[(size_t)(gsf % c.size())];
+                GuideSchedule ahead;
+                ahead.tracks.emplace_back();   // in the place of this song: only the entries are sent
+                for (const GuideTrack& t : e->second.ahead.tracks) if (!s->ended && (int16_t)(uint16_t)(t.counter - s->number) > 0) { ahead.tracks.push_back(t); ahead.tracks.back().startSec = 1e9; }
+                std::vector<MetaChunk> next = guideChunks(ahead, 0, guideSettingsFor(p_), kMetaChunkPayload);
+                std::erase_if(next, [](const MetaChunk& m) { return (uint8_t)m.item == kGuideNowItem; });
+                const size_t round = c.size() + (next.empty() ? 0 : 1), at = round ? (size_t)(gsf % round) : 0;
+                if (at < c.size()) cb.meta = c[at];
+                else if (!next.empty()) cb.meta = next[(size_t)(gsf / round) % next.size()];
             }
             if (const EarlySong* s = newest(e->second.live)) { cb.early.liveNumber = s->number; cb.early.liveStartSf = (uint32_t)(s->startGroup / groups); cb.early.liveStartGroup = (uint8_t)(s->startGroup % groups); }
         }

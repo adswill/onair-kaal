@@ -65,7 +65,7 @@ private:
 
 // ---- early copy ------------------------------------------------------------------------------------------------------
 // The control block of an early copy (kEarlyCopyFlag) says this in the place of the service name and the callsign, and its metadata chunks are the title
-// of song `number` (MetaItem::NowPlaying). A start is where the song's first sample comes out of the decoder: the superframe whose packets hold it and the 40 ms
+// of song `number` (MetaItem::NowPlaying) and, after every round of it, one chunk of the songs that follow that one (the entries of guide.h). A start is where the song's first sample comes out of the decoder: the superframe whose packets hold it and the 40 ms
 // group in it. The newest song that has begun by the end of the superframe's packets is named.
 struct EarlyMark {
     uint8_t of = 0;                // the service it is the early copy of
@@ -73,12 +73,13 @@ struct EarlyMark {
     uint32_t startSf = 0;
     uint8_t startGroup = 0;
     uint16_t seconds = 0;          // its length, 0 unknown
+    bool ended = false;            // no song: the list ended at this place, `number` is the turn after the last song
     uint16_t liveNumber = 0;       // the same for the service itself
     uint32_t liveStartSf = 0;
     uint8_t liveStartGroup = 0;
 };
 // A song of an early copy, or of the service it belongs to: a sender's list of them
-struct EarlySong { uint16_t number = 0; uint64_t startGroup = 0; /* 40 ms groups since superframe 0 */ uint16_t seconds = 0; std::string title; };
+struct EarlySong { uint16_t number = 0; uint64_t startGroup = 0; /* 40 ms groups since superframe 0 */ uint16_t seconds = 0; std::string title; bool ended = false; /* EarlyMark::ended */ };
 
 // ---- control block -----------------------------------------------------------------------------------------------
 struct ControlBlock {

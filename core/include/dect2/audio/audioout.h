@@ -44,6 +44,11 @@ public:
     bool bitstream() const { return bitstream_; }
     int writeIec(const int16_t* words, int frames);   // IEC 60958 frames (2 words each); returns frames accepted
     void flush();                       // discard queued audio
+    // Takes up to `frames` of the newest queued audio back, for other sound to be written in its place without a gap; the device keeps what it is about to
+    // play (0.1 s). Returns how many. Called by the thread that writes. Not with a bitstream.
+    int takeBack(int frames);
+    // Plays the next frames of an output that was not started into `out` (channels() per frame): the device's side, by hand. Returns how many were not silence.
+    int playInto(float* out, int frames);
     int bufferedFrames() const;
     uint64_t writtenFrames() const;
     uint64_t playedFrames() const;      // real frames consumed by the device (silence is not counted)

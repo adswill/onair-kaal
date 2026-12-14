@@ -315,6 +315,21 @@ int AudioOut::write(const float* s, int frames) {
 }
 
 void AudioOut::flush() { p_->flushReq = true; p_->iecFlush = true; }
+int AudioOut::takeBack(int frames) {
+    if (bitstream_ || p_->flushReq.load()) return 0;
+    const uint64_t w = p_->w.load(std::memory_order_relaxed);
+    const int64_t spare = (int64_t)(w - p_->r.load(std::memory_order_acquire)) - std::max(4096, rate_ / 10);   // a render() under way has seen the old end
+    const int n = (int)std::max<int64_t>(0, std::min<int64_t>(frames, spare));
+    p_->w.store(w - (uint64_t)n, std::memory_order_release);
+    p_->written.fetch_sub((uint64_t)n);
+    return n;
+}
+int AudioOut::playInto(float* out, int frames) {
+    if (running_) return 0;
+    const uint64_t before = p_->played.load();
+    p_->render(out, (uint32_t)frames);
+    return (int)(p_->played.load() - before);
+}
 int AudioOut::bufferedFrames() const { return p_->flushReq.load() ? 0 : (int)(p_->w.load() - p_->r.load()); }   // audio about to be thrown away does not count
 uint64_t AudioOut::writtenFrames() const { return p_->written.load(); }
 uint64_t AudioOut::playedFrames() const { return p_->played.load(); }

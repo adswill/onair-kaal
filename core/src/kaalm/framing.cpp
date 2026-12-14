@@ -122,7 +122,7 @@ StationMetadata MetadataAssembler::metadata() const {   // by value: the shared 
 // Control block bytes: 0-1 sync "KM", 2 profile, 3 slot, 4 slots, 5 audio layers, 6 channels, 7-10 superframe, 11-14 UTC,
 // 15-16 picture bytes, 17-32 slot name, 33-44 callsign, 45-80 metadata chunk (item, total, offset, len, 32 data), 81 rate, 82-83 sender version (major, minor; zero before 1.9),
 // 84-85 CRC-16 of bytes 0-83. An early copy (kEarlyCopyFlag) has its mark in bytes 17-33 instead: 17 the service, 18-19 song, 20-23 start superframe,
-// 24 start group, 25-26 length, 27-28 live song, 29-32 its start superframe, 33 start group.
+// 24 start group, 25-26 length, 27-28 live song, 29-32 its start superframe, 33 start group, 34 bit 0 the list has ended.
 std::array<uint8_t, kControlBytes> ControlBlock::pack() const {
     std::array<uint8_t, kControlBytes> d{};
     d[0] = 'K'; d[1] = 'M';
@@ -134,7 +134,7 @@ std::array<uint8_t, kControlBytes> ControlBlock::pack() const {
     d[82] = senderMajor; d[83] = senderMinor;
     if (audioChannels & kEarlyCopyFlag) {
         d[17] = early.of; put16(&d[18], early.number); put32(&d[20], early.startSf); d[24] = early.startGroup; put16(&d[25], early.seconds);
-        put16(&d[27], early.liveNumber); put32(&d[29], early.liveStartSf); d[33] = early.liveStartGroup;
+        put16(&d[27], early.liveNumber); put32(&d[29], early.liveStartSf); d[33] = early.liveStartGroup; d[34] = early.ended;
     } else {
         putStr(&d[17], slotName, 16);
         putStr(&d[33], callsign, 12);
@@ -159,7 +159,7 @@ bool ControlBlock::unpack(const uint8_t* d, ControlBlock& o) {
     if (o.audioChannels & kEarlyCopyFlag) {
         EarlyMark& e = o.early;
         e.of = d[17]; e.number = get16(&d[18]); e.startSf = get32(&d[20]); e.startGroup = d[24]; e.seconds = get16(&d[25]);
-        e.liveNumber = get16(&d[27]); e.liveStartSf = get32(&d[29]); e.liveStartGroup = d[33];
+        e.liveNumber = get16(&d[27]); e.liveStartSf = get32(&d[29]); e.liveStartGroup = d[33]; e.ended = d[34] & 1;
     } else {
         o.slotName = getStr(&d[17], 16);
         o.callsign = getStr(&d[33], 12);

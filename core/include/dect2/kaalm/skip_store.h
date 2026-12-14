@@ -48,9 +48,10 @@ public:
     void play(int packets, std::vector<float>& out);   // while ahead: the time of so many packets has passed
     std::vector<float> following();                    // while ahead: the next kFade frames
     bool starved() const { return missing_ > kMaxMissing; }
+    int64_t pastEnd() const;                           // while ahead: frames given out since the early copy's list ended, 0 when it has not
     void blend(std::vector<float>& a, size_t at);      // the overlap still to do, on sound that begins at value `at`
 private:
-    struct Song { uint16_t number = 0; int64_t start = 0; uint16_t seconds = 0; MetadataAssembler text; };
+    struct Song { uint16_t number = 0; int64_t start = 0; uint16_t seconds = 0; bool ended = false; MetadataAssembler text; };
     struct Start { uint16_t number = 0; int64_t start = 0; };
     static bool newer(int a, int b) { return (int16_t)(uint16_t)(a - b) > 0; }
     const Song* heard() const;
@@ -67,6 +68,7 @@ private:
     int64_t first_ = -1, newest_ = -1; // the packets that were sent since the store began, received or not
     std::deque<Song> songs_;           // in the order they were sent
     std::deque<Start> liveSongs_;
+    GuideAssembler toCome_;            // the songs after the early copy's
     std::map<int64_t, std::vector<uint8_t>> live_;      // the newest few of the service itself
     int64_t liveAt_ = 0;               // where the live sound that came last begins
 

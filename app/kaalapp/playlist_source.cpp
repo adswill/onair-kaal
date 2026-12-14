@@ -400,7 +400,9 @@ void PlaylistSource::play(Spot s, int dir, uint64_t click, std::shared_ptr<List>
     st_.cur = line_.back().track;
     st_.finished = idx < 0;
     number_ = (uint16_t)(steady_ ? number : (int64_t)st_.changes);
-    if (idx >= 0) {
+    if (idx < 0) { if (!ended_) ended_ = SongStart{steady_ ? number : (int64_t)st_.changes, std::string(), line_.back().startFrame}; }
+    else {
+        ended_.reset();
         starts_.push_back({steady_ ? number : (int64_t)st_.changes, line_.back().track.path, line_.back().startFrame});
         if (starts_.size() > kMaxStarts) starts_.pop_front();
     }
@@ -425,6 +427,11 @@ void PlaylistSource::alignTo(PlaylistSource* early, int packetFrames) {
 std::vector<PlaylistSource::SongStart> PlaylistSource::starts() const {
     std::lock_guard<std::mutex> l(mu_);
     return {starts_.begin(), starts_.end()};
+}
+
+std::optional<PlaylistSource::SongStart> PlaylistSource::ended() const {
+    std::lock_guard<std::mutex> l(mu_);
+    return ended_;
 }
 
 bool PlaylistSource::plan(Plan& p) {

@@ -228,7 +228,7 @@ struct KaalmRx::Impl {
     std::function<void(const int16_t*, size_t)> tap;
     KaalmRx::DataSink dataSink;
     // feed-thread state
-    std::unique_ptr<dect2::AudioOut> out;
+    std::shared_ptr<dect2::AudioOut> out;
     WavWriter wav;
     double cpuSmooth = 0;
     size_t picCount = 0;
@@ -369,7 +369,7 @@ struct KaalmRx::Impl {
         if (firstAudible.load() < 0 && peak > 0.02f) { firstAudible = fedSec.load(); lockLog(v.profileName.c_str(), fedSec.load(), "first audible audio delivered"); }
         if (peak > 0.02f) lastAudible = fedSec.load();
         if (silent.load()) return;
-        if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(4800); }
+        if (!out) { out = std::make_shared<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(4800); }
         const size_t frames = a.size() / (size_t)ch;
         tmp.resize(frames * 2);
         for (size_t i = 0; i < frames; i++) {
@@ -389,14 +389,16 @@ struct KaalmRx::Impl {
     // Skip, or back to live: the sound still waiting for the speaker is replaced too.
     void jump(bool live) {
         if (inactive.load()) return;
-        const size_t n = out && !silent.load() ? std::min((size_t)std::max(0, out->bufferedFrames()), recent.size() / 2) : 0;
+        // A quarter of a second of the old sound stays: it plays while the new one is decoded, so there is no gap and it is known what was heard.
+        constexpr int keep = 12000;
+        size_t n = out && !silent.load() ? std::min((size_t)std::max(0, out->bufferedFrames() - keep), recent.size() / 2) : 0;
         std::vector<float> a(recent.end() - (long)(2 * n), recent.end());
         if (!(live ? eng->backToLive(&a) : eng->skip(&a))) return;
         textKey = ~0ull;
         if (n) {
+            n = (size_t)out->takeBack((int)n);   // less when the decoding took longer than that
             recent.resize(recent.size() - 2 * n);
-            wav.takeBack(n);
-            out->flush();
+            if (recWanted.load()) wav.takeBack(n);   // else play() closes it
             play(a, 2);
         }
         snapshot();
@@ -538,6 +540,7 @@ bool KaalmRx::backToLive() {
     p_->liveWanted = true;
     return true;
 }
+void KaalmRx::setSpeaker(std::shared_ptr<dect2::AudioOut> o) { p_->out = std::move(o); }
 void KaalmRx::setActive(bool a) { p_->inactive = !a; }
 double KaalmRx::firstAudioSec() const { return p_->firstAudio.load(); }
 double KaalmRx::firstAudibleSec() const { return p_->firstAudible.load(); }

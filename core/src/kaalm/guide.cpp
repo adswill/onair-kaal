@@ -72,22 +72,25 @@ std::vector<MetaChunk> guideChunks(const GuideSchedule& s, double tSec, const Gu
 
 void GuideAssembler::clear() { *this = GuideAssembler(); }
 
+void GuideAssembler::current(uint16_t counter, uint32_t superframe) {
+    if (clock_ && (uint16_t)(counter - counter_) > 0x8000) {   // the counter went back: another broadcast, forget the old list
+        for (auto& s : slot_) s = Slot();
+        for (auto& p : part_) p = Part();
+    }
+    clock_ = true;
+    counter_ = counter;
+    clockSf_ = superframe;
+}
+
 void GuideAssembler::add(const MetaChunk& c, uint32_t superframe) {
     const int it = (int)c.item;
     if (c.len == 0 || (size_t)c.offset + c.len > c.total) return;
     if (it == kGuideNowItem) {
         if (c.total != 8 || c.offset != 0 || c.len != 8) return;
-        const uint16_t counter = (uint16_t)rd16(c.data);
-        if (clock_ && (uint16_t)(counter - counter_) > 0x8000) {   // the counter went back: another broadcast, forget the old list
-            for (auto& s : slot_) s = Slot();
-            for (auto& p : part_) p = Part();
-        }
-        clock_ = true;
-        counter_ = counter;
+        current((uint16_t)rd16(c.data), superframe);
         count_ = (uint16_t)rd16(c.data + 2);
         dur_ = (uint16_t)rd16(c.data + 4);
         elapsed_ = (uint16_t)rd16(c.data + 6);
-        clockSf_ = superframe;
         return;
     }
     if (it < kGuideEntryItem0 || it >= kGuideEntryItem0 + kGuideRing || c.total < 6) return;

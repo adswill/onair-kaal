@@ -192,14 +192,22 @@ struct KaalmReceiver::Impl {
         skip.clear();
         earlySlot = -1;
     }
-    void playAhead(int packets) {
-        skip.play(packets, slots[(size_t)sel]->audio);
-        if (skip.starved()) leaveSkip();
+    // live: the service's own packets of the same time are there. Where the early copy's list has ended, the live sound goes on.
+    void playAhead(int packets, bool live) {
+        SlotRx& sr = *slots[(size_t)sel];
+        const size_t had = sr.audio.size();
+        skip.play(packets, sr.audio);
+        if (skip.starved()) { leaveSkip(); return; }
+        const size_t past = std::min((size_t)skip.pastEnd() * 2, sr.audio.size() - had);
+        if (!live || !past) return;
+        std::vector<float> rest(sr.audio.end() - (long)past, sr.audio.end());
+        sr.music4 = skip.goLive(rest, {});
+        std::copy(rest.begin(), rest.end(), sr.audio.end() - (long)past);
     }
 
     void concealGroups(int idx, int groups) {
         SlotRx& sr = *slots[idx];
-        if (idx == sel && skip.ahead()) { playAhead(groups / kMusic4Groups); return; }
+        if (idx == sel && skip.ahead()) { playAhead(groups / kMusic4Groups, false); return; }
         if (sr.music4) {
             for (int g = 0; g < groups; g += kMusic4Groups) sr.music4->lost();
             sr.music4->read(sr.audio);
@@ -369,7 +377,7 @@ struct KaalmReceiver::Impl {
             const int packets = G / kMusic4Groups;
             if (idx == earlySlot) { if (ss.controlOk) skip.early(sr.ctl, kbps, aud, good, packets); return; }
             if (idx == sel && earlySlot >= 0 && ss.controlOk) skip.live(sr.ctl.superframe, kbps, aud, good, packets);
-            if (idx == sel && skip.ahead()) { playAhead(packets); ss.audioLayersOk = p.audioLayers; return; }
+            if (idx == sel && skip.ahead()) { playAhead(packets, ss.controlOk); ss.audioLayersOk = p.audioLayers; return; }
             const size_t had = sr.audio.size();
             int ok = 0;
             rxprof::RxStage stage(rxprof::Codec);

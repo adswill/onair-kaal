@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+namespace dect2 { class AudioOut; }
+
 namespace kaalapp {
 
 struct KaalmSlotView {
@@ -143,6 +145,7 @@ public:
     // the new sound after the old.
     bool skip();
     bool backToLive();                             // false when not ahead
+    void setSpeaker(std::shared_ptr<dect2::AudioOut> o);   // the sound goes to this output, as the caller set it up, not to one of its own. Before the first feed()
     void setActive(bool a);                        // an inactive receiver decodes but its audio is not delivered
     // Recording of the selected slot's decoded audio to <dir>/kaalm-YYYYMMDD-HHMMSS.wav (16-bit, 48 kHz); the file is closed by stop or the destructor.
     void setRecordDir(const std::string& dir);
