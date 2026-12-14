@@ -20,6 +20,7 @@ public:
     // What lies where in the bytes of a level.
     struct Places {
         bool control = false;             // a full control block at the start
+        bool sealed = false;              // it is an M2 backup, whose checksum covers the sound too (sealM2Backup): nobody can tell it beforehand
         std::vector<size_t> pictures;     // picture records
         size_t zerosFrom = 0, zerosTo = 0;
     };

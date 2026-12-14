@@ -74,6 +74,18 @@ M2Format::M2Format(const M2Profile& p)
     full_.placeLevel(0, coded, delay_);
 }
 
+static uint16_t backupCrc(const uint8_t* d) { return crc16(d + kControlBytes, kM2BackupAudioBytes, crc16(d, kControlBytes - 2)); }
+static void putCrc(uint8_t* d, uint16_t v) { d[kControlBytes - 2] = (uint8_t)(v >> 8); d[kControlBytes - 1] = (uint8_t)v; }
+
+void sealM2Backup(uint8_t* d) { putCrc(d, backupCrc(d)); }
+
+bool openM2Backup(uint8_t* d) {
+    if (std::all_of(d, d + kM2BackupBytes, [](uint8_t b) { return b == 0; })) return true;
+    if (backupCrc(d) != (uint16_t)(d[kControlBytes - 2] << 8 | d[kControlBytes - 1])) return false;
+    putCrc(d, crc16(d, kControlBytes - 2));
+    return true;
+}
+
 std::vector<uint8_t> M2Sender::next(const std::vector<uint8_t>& full, const std::vector<uint8_t>& backup) {
     const size_t S = (size_t)f_.profile().spread, bits = f_.layout().bitsPerFrame();
     auto code = [&](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {

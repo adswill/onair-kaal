@@ -198,7 +198,7 @@ struct KaalmReceiver::Impl {
                 m2 = std::make_unique<M2Rx>();
                 m2->dec.setAgain([this](const MultilevelMapper& m, bool backup, const std::vector<float>& llr, MultilevelMapper::LevelDecode& d) {
                     KnownBits::Places w;
-                    if (backup) w.control = true;
+                    if (backup) w.control = w.sealed = true;
                     else { w.pictures = {kM2FullUsedBytes - kPictureRecordBytes}; w.zerosFrom = kM2FullUsedBytes; w.zerosTo = m.levels()[0].infoBytes; }
                     tryKnown(m, w, 0, llr, d);
                 });
@@ -541,7 +541,8 @@ struct KaalmReceiver::Impl {
             else m.placed = false;
             return;
         }
-        const M2Piece b = m.dec.backupOf(f.frame.llr);
+        M2Piece b = m.dec.backupOf(f.frame.llr);
+        b.backupOk = b.backupOk && openM2Backup(b.backup.data());
         ss.levelOk[0] = b.backupOk;
         ss.codewordsOk += b.backupOk;
         ss.codewordsBad += !b.backupOk;

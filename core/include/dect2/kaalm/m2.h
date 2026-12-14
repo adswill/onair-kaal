@@ -61,6 +61,12 @@ private:
     std::vector<uint8_t> delay_;
 };
 
+// The checksum of a backup on the air covers all of it, where a plain control block's covers the block alone: the code by itself lets neighbours of what was sent
+// through near its limit, and nothing else protects the sound. seal: put it into a backup that starts with a packed control block. open: check it and put the
+// control block's own one back; false: the piece is wrong. The zeros before a sender's first piece have none and are taken as they are. kM2BackupBytes each.
+void sealM2Backup(uint8_t* backup);
+bool openM2Backup(uint8_t* backup);
+
 // Sender: the frame bits of frame 0, 1, 2 ...
 class M2Sender {
 public:
@@ -82,7 +88,7 @@ struct M2Piece {
     int64_t index = 0;       // the first frame given to the decoder would be the first of piece 0: the first ones out are negative
     int framesHeard = 0;     // of the `spread` frames its full part is spread over
     bool fullOk = false, backupOk = false;
-    std::vector<uint8_t> full, backup;   // bytes; only right when ok
+    std::vector<uint8_t> full, backup;   // bytes; only right when ok, the backup as far as the code can tell: openM2Backup() says the rest
 };
 
 // Receiver: one call for every frame, in order. Each gives the piece that ends in this frame.

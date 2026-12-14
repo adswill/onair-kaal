@@ -354,7 +354,8 @@ std::vector<float> Generator::render() {
     for (int sf = 0; sf < SF; sf++) {
         std::vector<uint8_t> bits(bpf, 0);
         if (isM2()) {
-            const auto piece = slotLevelBytes(0, sf);
+            auto piece = slotLevelBytes(0, sf);
+            sealM2Backup(piece[0].data());
             bits = m2_->next(piece[1], piece[0]);
         } else for (int s = 0; s < p_.slots; s++) {
             st_[s]->mapper->encode(slotLevelBytes(s, sf), bits);

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/kaalm/known.h"
+#include "dect2/kaalm/m2.h"
 #include <algorithm>
 #include <cmath>
 #include <tuple>
@@ -90,7 +91,7 @@ KnownBits::Guess KnownBits::guess(const MultilevelMapper& m, const std::vector<f
             float most = kManyCandidates;
             for (const Chunk& k : s.chunks) if (const float v = soft.score(k.data()); v >= most) { most = v; best = &k; }
             if (best) { std::copy(best->begin(), best->end(), c.begin() + kMeta); set(kMeta, best->data(), kChunk); } else all = false;
-            if (all) {
+            if (all && !w.sealed) {
                 const uint16_t crc = crc16(c.data(), kCheck);
                 const uint8_t v[2] = {(uint8_t)(crc >> 8), (uint8_t)crc};
                 set(kCheck, v, 2);
@@ -124,7 +125,9 @@ bool KnownBits::decode(const MultilevelMapper& m, const std::vector<float>& llr,
     }
     if (!r.allOk()) return false;
     ControlBlock cb;
-    if (w.control && !ControlBlock::unpack(r.infoBytes.data(), cb)) return false;
+    std::vector<uint8_t> head = r.infoBytes;
+    if (w.sealed && !openM2Backup(head.data())) return false;
+    if (w.control && !ControlBlock::unpack(head.data(), cb)) return false;
     PictureRecord pr;
     for (const size_t o : w.pictures) if (!emptyRecord(&r.infoBytes[o]) && !parsePictureRecord(&r.infoBytes[o], pr)) return false;
     for (size_t i = w.zerosFrom; i < w.zerosTo; i++) if (r.infoBytes[i]) return false;
