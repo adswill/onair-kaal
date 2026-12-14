@@ -167,6 +167,7 @@ struct OfdmFrame {
     std::vector<cf> eqCells;    // equalised data cells in code order (for constellation views)
     std::vector<float> cellNoiseVar;   // complex noise variance of every equalised cell (the one used for llr): a faded cell is noisier
     double timingSamples = 0;   // measured frame start error: the frame began this many samples after `start` (move the start by it); 0 when the channel's mean delay sits at the window's nominal place
+    std::vector<cf> echoes;     // where the echoes lie: the mean product of the channel at two reference tones 0, 1, .. steps of their grid apart, for a delay of 0 at `start` (EchoPlace)
 };
 // Known transmitted cells for a data aided second pass: cells[j] is the unit-power constellation point of code cell j, known[j] says
 // whether the decoder is sure of it (its codeword converged). Cells with known = 0 are ignored by the estimate.
