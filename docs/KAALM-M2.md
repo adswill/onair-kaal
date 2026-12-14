@@ -94,7 +94,7 @@ At 24 dB, frame 8 lost (only the noise left), pieces whose full part was partly 
 - A broadcast begins with S - 1 frames whose backup is all zeros (the pieces before the first) and ends with S - 1 frames that bring in zeros (`Generator::flush()`). A receiver takes
   a piece of nothing but zeros as the start or end of a programme: the sound before it is played to its end, and the next control block may start at any number.
 - A sender that makes its signal in segments hands the last S pieces on (`m2State()`, `setM2State()`, beside `setCarouselPosition()`). The real signal is then bit for bit that of one
-  render. The baseband has no phase step, as the centre is bin 144 and a frame 31.875 FFT lengths, but the filter that makes it complex starts anew: up to 1.2 % of the mean level next to
+  render. The baseband has no phase step, as the centre is bin 144 and a frame 31.875 FFT lengths, but the filter that makes it complex starts anew: up to 4 % of the RMS level next to
   a join, -61 dB over the frame.
 - Receiver: the piece number comes from the control block, between two of them from the distance of the frames. Up to 10 missing frames are filled in, after more it starts anew.
 - Sound: full packet, else backup, else the decoder that played last covers the gap. Both decoders run on the sample clock of the song, one piece late, so a change needs no jump: a fade
