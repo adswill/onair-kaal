@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 //
-// A 16 kbit/s station from the real generator with a picture carousel or without, for the known bits test and bench.
+// A station of one bitrate, 16 kbit/s if not said, from the real generator with a picture carousel or without, for the known bits test and bench.
 #pragma once
 #include "dect2/kaalm/generator.h"
 #include "dect2/kaalm/m2.h"
@@ -24,17 +24,19 @@ inline std::vector<Picture> twoPictures(kaalmtest::Rng& r) {
     return v;
 }
 
+inline bool withBackup(ProtectionLevel l) { return l == ProtectionLevel::StrongBackup || l == ProtectionLevel::MediumBackup || l == ProtectionLevel::WeakBackup; }
+
 // Sound of random bytes: the receiver gets its packets, what they sound like does not matter here.
-inline void station(Generator& g, ProtectionLevel level, int superframes, bool pictures, uint64_t seed) {
+inline void station(Generator& g, ProtectionLevel level, int superframes, bool pictures, uint64_t seed, int kbps = 16) {
     kaalmtest::Rng r(seed);
-    g.setProfile(widthProfileId(1, 3, SignalVariant::Strong), level);
-    const bool m2 = level == ProtectionLevel::StrongBackup;
+    g.setProfile(widthProfileId(1, shareRateIndex(kbps), SignalVariant::Strong), level);
+    const bool m2 = withBackup(level);
     SlotInput in;
     in.name = "Known One";
     in.callsign = "KN1";
     in.channels = 2;
     in.pcm.assign((size_t)superframes * 65280 * 2, 0.f);
-    in.music4 = randomBytes(r, (size_t)superframes * 2720);
+    in.music4 = randomBytes(r, (size_t)superframes * (size_t)kbps * 170);
     if (m2) in.backup = randomBytes(r, (size_t)superframes * kM2BackupAudioBytes);
     g.setSlot(0, in);
     StationMetadata md;

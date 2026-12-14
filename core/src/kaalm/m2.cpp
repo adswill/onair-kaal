@@ -47,9 +47,9 @@ const std::vector<M2Profile>& m2Profiles() {
             p.full = full; p.backup = backup; p.backupCells = backupCells; p.fullNeedDb = fullDb; p.backupNeedDb = backupDb;
         };
         // part of the signal format, but for the last two
-        set(1, "16 kbit/s, medium signal, with backup", 16, ProtectionLevel::MediumBackup, 5, 390, {2, 18}, {1, 14}, 2928, 10.5, 2.5);
-        set(2, "16 kbit/s, weak signal, with backup", 16, ProtectionLevel::WeakBackup, 6, 549, {2, 12}, {1, 12}, 3408, 6.6, 1.5);
-        set(3, "32 kbit/s, strong signal, with backup", 32, ProtectionLevel::StrongBackup, 4, 441, {3, 18}, {2, 12}, 1704, 15.5, 7.0);
+        set(1, "16 kbit/s, medium signal, with backup", 16, ProtectionLevel::MediumBackup, 5, 390, {2, 18}, {1, 14}, 2928, 11.0, 2.5);
+        set(2, "16 kbit/s, weak signal, with backup", 16, ProtectionLevel::WeakBackup, 6, 549, {2, 12}, {1, 12}, 3408, 7.0, 1.5);
+        set(3, "32 kbit/s, strong signal, with backup", 32, ProtectionLevel::StrongBackup, 4, 441, {3, 18}, {2, 12}, 1704, 16.0, 7.0);
         return v;
     }();
     return all;
