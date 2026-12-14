@@ -278,7 +278,6 @@ void drawSignalLine(const AutoView& v, bool on) {
     if (const std::string t = signalText(v); !t.empty()) { ImGui::TextUnformatted(t.c_str()); ImGui::SameLine(0, 12); }
     if (v.needDb > 0) ImGui::TextDisabled("You have %.0f dB", (double)v.snrDb);
     else ImGui::TextDisabled("Signal %.0f dB", (double)v.snrDb);
-    if (v.skip.offered && v.skip.ahead) { ImGui::SameLine(0, 12); ImGui::TextUnformatted("Ahead of live"); }
     if (!v.status.empty()) { ImGui::SameLine(0, 12); ImGui::TextDisabled("%s", v.status.c_str()); }
 }
 
@@ -578,6 +577,8 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
             ImGui::SameLine();
             if (ImGui::Button("Back to live")) out.backToLive = true;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Returns to what is on air now.");
+            ImGui::SameLine(0, 12);
+            ImGui::TextDisabled("Ahead of live");
         }
     }
     const std::vector<Thumb>* thumbs = v.selected >= 0 && v.selected < 8 ? &v.thumbs[v.selected] : &v.thumbs[0];
