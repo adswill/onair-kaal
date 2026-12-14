@@ -1,6 +1,7 @@
-# KAAL-M2: the signal layer (lab only)
+# KAAL-M2
 
-Status: built in `core/include/dect2/kaalm/m2.h` (`M2Sender`, `M2Decoder`) and tested in `tests/kaalm/test_kaalm_m2_phy.cpp`. `Generator` and `KaalmReceiver` do not know it.
+Status: the signal layer is `core/include/dect2/kaalm/m2.h` (`M2Sender`, `M2Decoder`), tested in `tests/kaalm/test_kaalm_m2_phy.cpp`. `Generator` and `KaalmReceiver` send and receive it as
+`ProtectionLevel::StrongBackup` of 16 kbit/s, tested in `tests/kaalm/test_kaalm_m2_chain.cpp` with a stand-in for the backup codec. The codec itself and the app are still to come.
 One station, 16 kbit/s, strong signal. The spread S is not final: 6 is the default, 4 works by changing `M2Profile::spread` only.
 
 The audio is sent twice. Piece p is what frame p brings in (1.36 s of audio, pictures, and the backup of the same time).
@@ -85,5 +86,30 @@ At 24 dB, frame 8 lost (only the noise left), pieces whose full part was partly 
 | S = 6, whole frame | 0 of 24, and the one backup of every run |
 | S = 4, whole frame | 40 of 40 |
 | S = 4, its last 20 of 30 symbols | 0 of 40 |
+
+## Sending and receiving a programme
+
+- Full part, 2984 bytes: one packet of KAVA music version 4 (2720), one picture record (264). Backup: the control block (86), one packet of the backup codec (340; all zeros: none).
+- The control block is the piece's own: its superframe number is the number of the piece p, its names and guide belong to that sound. Its UTC time is that of frame p + S - 1, which brings it.
+- A broadcast begins with S - 1 frames whose backup is all zeros (the pieces before the first) and ends with S - 1 frames that bring in zeros (`Generator::flush()`). A receiver takes
+  a piece of nothing but zeros as the start or end of a programme: the sound before it is played to its end, and the next control block may start at any number.
+- A sender that makes its signal in segments hands the last S pieces on (`m2State()`, `setM2State()`, beside `setCarouselPosition()`). The real signal is then bit for bit that of one
+  render. The baseband has no phase step, as the centre is bin 144 and a frame 31.875 FFT lengths, but the filter that makes it complex starts anew: up to 1.2 % of the mean level next to
+  a join, -61 dB over the frame.
+- Receiver: the piece number comes from the control block, between two of them from the distance of the frames. Up to 10 missing frames are filled in, after more it starts anew.
+- Sound: full packet, else backup, else the decoder that played last covers the gap. Both decoders run on the sample clock of the song, one piece late, so a change needs no jump: a fade
+  of 40 ms, inside the piece that has the full sound and 40 ms away from its edge, where the full decoder is not right yet after a gap.
+
+Measured through the whole chain (14 pieces; the noise is white, C/N in 6.12 kHz):
+
+| | |
+|---|---|
+| Tuned in within a frame | backup sound 2.1 frames after the first whole frame began, full sound from the piece that began in the frame tuned into |
+| 12 dB, 3 runs | 42 of 42 pieces as backup, none lost |
+| 20 dB, 3 runs | 42 of 42 pieces full |
+| 3 frames gone | 2 pieces lost, 4 as backup, then full; the length is right. With the frame timing moved as well: 5 lost, 4 as backup |
+| Receiver, one Apple core, without the backup codec | 2.2 % of real time at 25 dB, 0.7 % at 12 dB (16 kbit/s strong without backup: 2.7 %, 0.8 %) |
+
+Where the full part does not decode (under about 15 dB) the end of a programme is not seen: up to 3 lost pieces follow the last one until the lock is gone.
 
 Not measured here: fading, lock and tracking. When a frame loses its preamble only, the rest of it is spoiled too, because the timing slope is taken from the preamble.

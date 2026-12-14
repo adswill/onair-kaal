@@ -7,8 +7,10 @@
 //  G2 tuned in somewhere: the backup is heard first, then the full sound, the same sample of the song at the change
 //  G3 a broadcast made in segments by new Generators is the one made at once
 //  G4 in noise: 12 dB is enough for the backup, 20 dB for the full sound
+//     and where the full part comes only now and then, the sound goes back and forth without a jump
 //  G5 three superframes gone, with their time or without: the counts, the length and the way back
 //  restart: another programme right after the end of one is full from its first piece on; a change to a signal without a backup and back
+//  G7 (only by name) processor time of the receiver against real time, beside the signal without a backup
 //  (a name of a gate as argument runs that one only)
 #include "dect2/kaalm/generator.h"
 #include "dect2/kaalm/m2.h"
@@ -19,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -351,6 +354,73 @@ void noise(const Programme& p) {
         }
 }
 
+// Pieces go from full to backup and back, some of them alone among the others.
+void nowAndThen(const Programme& p) {
+    Sound x(30000, 0.f);
+    append(x, onAir(p));
+    append(x, Sound(30000, 0.f));
+    int changes = 0;
+    for (uint64_t seed : {1, 2, 3, 4}) {
+        Listener l(p);
+        l.feed(noisy(x, 15.2, seed));
+        l.print("G4 15.2 dB");
+        CHECK(l.slot().piecesLost == 0 && l.slot().piecesFull + l.slot().piecesBackup == (uint64_t)p.N && l.sound.size() >= (size_t)(p.N - 1) * kPk - 2 * 1920, "pieces");
+        std::vector<bool> isFull;
+        uint64_t f = 0, b = 0;
+        for (const auto& s : l.steps) { if (s.full > f) isFull.push_back(true); else if (s.backup > b) isFull.push_back(false); f = s.full; b = s.backup; }
+        if (isFull.size() != (size_t)p.N) { CHECK(false, "%zu pieces seen", isFull.size()); continue; }
+        Sound full;
+        Music4Decoder d(16);
+        int first = -1;
+        for (int n = 0; n < p.N; n++) {
+            if (n) changes += isFull[(size_t)n] != isFull[(size_t)n - 1];
+            if (isFull[(size_t)n]) { if (first < 0) first = n; d.packet(p.full[(size_t)n].data(), p.full[(size_t)n].size()); } else if (first >= 0) d.lost();
+        }
+        d.finish();
+        d.read(full);
+        if (first > 0) full.insert(full.begin(), (size_t)first * kPk, 0.f);
+        full.resize((size_t)p.N * kPk, 0.f);
+        for (long i = 0; i < (long)l.sound.size() / 2; i++) {
+            const long n = i / kPiece, t = i % kPiece;
+            const bool now = isFull[(size_t)n], in = n && isFull[(size_t)n - 1], out = n + 1 < p.N && isFull[(size_t)n + 1];
+            const bool mix = now && ((!in && t < 3840) || (!out && t >= kPiece - 3840));
+            const float v = l.sound[(size_t)(2 * i)], a = p.pcm[(size_t)(2 * i)], c = full[(size_t)(2 * i)];
+            const bool ok = mix ? v > std::min(a, c) - 1e-5f && v < std::max(a, c) + 1e-5f : v == (now ? c : a);
+            CHECK(ok, "the sound at piece %.4f (%s)", (double)i / kPiece, now ? "full" : "backup");
+            if (!ok) break;
+        }
+    }
+    CHECK(changes >= 4, "only %d changes: not the place to look", changes);
+}
+
+void cpu(const Programme& p) {
+    for (int m2 = 0; m2 < 2; m2++) {
+        Sound x;
+        if (m2) x = onAir(p);
+        else {
+            SlotInput in = input(p, 0, p.N);
+            in.backup.clear();
+            Generator g;
+            g.setProfile(id16(), ProtectionLevel::Strong);
+            g.setSlot(0, in);
+            x = g.render();
+        }
+        x.insert(x.begin(), 30000, 0.f);
+        append(x, Sound(30000, 0.f));
+        for (double cn : {25.0, 12.0}) {
+            const Sound y = noisy(x, cn, 5);
+            double best = 1e9;
+            for (int t = 0; t < 3; t++) {
+                Listener l(p);
+                const std::clock_t c0 = std::clock();
+                l.feed(y);
+                best = std::min(best, (double)(std::clock() - c0) / CLOCKS_PER_SEC);
+            }
+            printf("G7 %s, %.0f dB: %.2f %% of a core\n", m2 ? "with backup" : "16 kbit/s strong", cn, 100 * best / ((double)y.size() / 48000));
+        }
+    }
+}
+
 void gap(const Programme& p) {
     const int c = 8;   // superframes 8, 9 and 10 are gone
     for (int how = 0; how < 4; how++) {
@@ -443,7 +513,8 @@ int main(int argc, char** argv) {
     if (run("G1")) clean(p);
     if (run("G2")) tuneIn(p);
     if (run("G3")) segments(p);
-    if (run("G4")) noise(p);
+    if (run("G4")) { noise(p); nowAndThen(p); }
+    if (only == "G7") cpu(p);
     if (run("G5")) gap(p);
     if (run("restart")) { restart(p); levels(p); }
     if (g_fail) { printf("FAILED (%d)\n", g_fail); return 1; }
