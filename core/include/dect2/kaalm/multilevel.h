@@ -31,6 +31,9 @@ class MultilevelMapper {
 public:
     // Throws std::invalid_argument for a slot outside the profile.
     MultilevelMapper(const BroadcastProfile& p, int slot);
+    // For a frame with two constellations (OfdmConfig::robustCells): codes the robust cells, or the others, with the levels, family and shaped64 of `part`
+    // (the rest of it is not read). Throws std::invalid_argument when the bits per cell of part are not those of these cells.
+    MultilevelMapper(const BroadcastProfile& part, const OfdmLayout& frame, bool robust);
     const BroadcastProfile& profile() const { return p_; }
     int slot() const { return slot_; }
     const std::vector<LevelPlan>& levels() const { return plan_; }
@@ -70,10 +73,12 @@ public:
                     std::vector<cf>& cells, std::vector<uint8_t>& known) const;
 
 private:
+    void setup();   // codes, bit orders and whitening of plan_
     BroadcastProfile p_;
     int slot_;
     std::vector<LevelPlan> plan_;
     std::vector<uint32_t> cellIdx_;
+    std::vector<uint32_t> bit0_;   // of every cell of cellIdx_: its first bit in the frame
     int bps_ = 2;
     std::vector<std::shared_ptr<const LdpcLong>> codes_;
     std::vector<std::vector<uint32_t>> order_;  // per level: the codeword bit (index into the hard bits) that each label bit position carries

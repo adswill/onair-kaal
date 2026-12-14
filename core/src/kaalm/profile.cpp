@@ -535,6 +535,30 @@ kaalm::Config codecConfigFor(const BroadcastProfile& p, int channels) {
     return c;
 }
 
+std::vector<LevelPlan> levelPlans(const BroadcastProfile& p, size_t cells) {
+    std::vector<LevelPlan> plans;
+    int off = 0;
+    for (int l = 0; l < p.numLevels; l++) {
+        LevelPlan lp;
+        lp.level = l;
+        lp.axisBitOffset = off;
+        lp.axisBits = p.levels[l].axisBits;
+        lp.kb = p.levels[l].kb;
+        off += lp.axisBits;
+        lp.bitsAvail = cells * 2 * (size_t)lp.axisBits;
+        const size_t most = (size_t)maxCodewordBits(p.family);
+        lp.codewords = (int)((lp.bitsAvail + most - 1) / most);
+        lp.Z = (int)(lp.bitsAvail / (24 * (size_t)lp.codewords));
+        lp.n = 24 * lp.Z;
+        lp.k = lp.kb * lp.Z;
+        lp.fillerBits = lp.bitsAvail - (size_t)lp.codewords * lp.n;
+        lp.infoBits = (size_t)lp.codewords * lp.k;
+        lp.infoBytes = lp.infoBits / 8;
+        plans.push_back(lp);
+    }
+    return plans;
+}
+
 ProfileBudget computeBudget(const BroadcastProfile& p) {
     const OfdmLayout lay(ofdmConfigFor(p));
     ProfileBudget b;
@@ -546,26 +570,8 @@ ProfileBudget computeBudget(const BroadcastProfile& p) {
         SlotBudget sb;
         sb.slot = s;
         for (uint8_t v : so) sb.cells += (v == s);
-        int off = 0;
-        for (int l = 0; l < p.numLevels; l++) {
-            LevelPlan lp;
-            lp.level = l;
-            lp.axisBitOffset = off;
-            lp.axisBits = p.levels[l].axisBits;
-            lp.kb = p.levels[l].kb;
-            off += lp.axisBits;
-            lp.bitsAvail = sb.cells * 2 * (size_t)lp.axisBits;
-            const size_t most = (size_t)maxCodewordBits(p.family);
-            lp.codewords = (int)((lp.bitsAvail + most - 1) / most);
-            lp.Z = (int)(lp.bitsAvail / (24 * (size_t)lp.codewords));
-            lp.n = 24 * lp.Z;
-            lp.k = lp.kb * lp.Z;
-            lp.fillerBits = lp.bitsAvail - (size_t)lp.codewords * lp.n;
-            lp.infoBits = (size_t)lp.codewords * lp.k;
-            lp.infoBytes = lp.infoBits / 8;
-            sb.infoBytes += lp.infoBytes;
-            sb.levels.push_back(lp);
-        }
+        sb.levels = levelPlans(p, sb.cells);
+        for (const LevelPlan& lp : sb.levels) sb.infoBytes += lp.infoBytes;
         sb.netKbps = sb.infoBytes * 8.0 / p.superframeSeconds() / 1000.0;
         b.slots.push_back(sb);
     }

@@ -231,6 +231,8 @@ struct ProfileBudget {
     size_t frameSamples = 0;         // samples per superframe at 48 kHz
     std::vector<SlotBudget> slots;
 };
+// How the levels of p (codes, constellation, family) fill this many cells.
+std::vector<LevelPlan> levelPlans(const BroadcastProfile& p, size_t cells);
 ProfileBudget computeBudget(const BroadcastProfile& p);
 
 }  // namespace dect2::kaalm

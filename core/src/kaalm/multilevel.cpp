@@ -89,13 +89,28 @@ MultilevelMapper::MultilevelMapper(const BroadcastProfile& p, int slot) : p_(p),
     plan_ = b.slots[slot].levels;
     bps_ = p.bitsPerCell();
     const std::vector<uint8_t> so = slotOfCells(b.dataCells, p.slots);
-    for (size_t j = 0; j < so.size(); j++) if (so[j] == slot) cellIdx_.push_back((uint32_t)j);
+    for (size_t j = 0; j < so.size(); j++) if (so[j] == slot) { cellIdx_.push_back((uint32_t)j); bit0_.push_back((uint32_t)(j * bps_)); }
+    setup();
+}
+
+MultilevelMapper::MultilevelMapper(const BroadcastProfile& part, const OfdmLayout& frame, bool robust) : p_(part), slot_(0), bps_(part.bitsPerCell()) {
+    for (size_t j = 0; j < frame.dataCellsPerFrame(); j++) {
+        if (frame.isRobust(j) != robust) continue;
+        if (frame.cellBits(j) != bps_) throw std::invalid_argument("kaalm: bits per cell of this part");
+        cellIdx_.push_back((uint32_t)j);
+        bit0_.push_back((uint32_t)frame.cellBit0(j));
+    }
+    plan_ = levelPlans(p_, cellIdx_.size());
+    setup();
+}
+
+void MultilevelMapper::setup() {
     for (const auto& lp : plan_) {
-        if (p.family == CodeFamily::Strong) codes_.push_back(LdpcLong::strong(lp.kb, lp.Z));
+        if (p_.family == CodeFamily::Strong) codes_.push_back(LdpcLong::strong(lp.kb, lp.Z));
         else codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
         std::vector<uint32_t> order(lp.bitsAvail);
         std::iota(order.begin(), order.end(), 0u);
-        if (p.shaped64) {
+        if (p_.shaped64) {
             const std::vector<uint32_t> one = shapedOrder(lp.n);
             for (size_t i = 0; i < (size_t)lp.codewords * lp.n; i++) order[i] = (uint32_t)(i / lp.n * lp.n) + one[i % lp.n];
         }
@@ -132,7 +147,7 @@ void MultilevelMapper::encode(const std::vector<std::vector<uint8_t>>& info, std
         const std::vector<uint8_t> bits = levelBits((int)l, l < info.size() ? info[l] : std::vector<uint8_t>());
         size_t pos = 0;
         for (size_t i = 0; i < cellIdx_.size(); i++) {
-            const size_t base = (size_t)cellIdx_[i] * bps_;
+            const size_t base = bit0_[i];
             for (int axis = 0; axis < 2; axis++)
                 for (int b = 0; b < lp.axisBits; b++) { frameBits[base + axis * h + lp.axisBitOffset + b] = bits[order_[l][pos]] ^ white_[l][pos]; pos++; }
         }
@@ -145,7 +160,7 @@ std::vector<float> MultilevelMapper::levelLlrFromFrame(int level, const std::vec
     std::vector<float> out(lp.bitsAvail);
     size_t pos = 0;
     for (size_t i = 0; i < cellIdx_.size(); i++) {
-        const size_t base = (size_t)cellIdx_[i] * bps_;
+        const size_t base = bit0_[i];
         for (int axis = 0; axis < 2; axis++)
             for (int b = 0; b < lp.axisBits; b++) { const float v = frameLlr[base + axis * h + lp.axisBitOffset + b]; out[order_[level][pos]] = white_[level][pos] ? -v : v; pos++; }
     }
