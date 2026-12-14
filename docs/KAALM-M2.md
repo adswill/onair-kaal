@@ -4,7 +4,9 @@ Status: the signal layer is `core/include/dect2/kaalm/m2.h` (`M2Sender`, `M2Deco
 `ProtectionLevel::StrongBackup` of 16 kbit/s, tested in `tests/kaalm/test_kaalm_m2_chain.cpp` with a stand-in for the backup codec. The codec is KAVA's 2 kbit/s
 backup sound (`core/include/dect2/kaalm/m2_kava.h`). The app sends it as the option "Backup sound" of 16 kbit/s strong, offered only when the KAVA library it is built with has the
 backup codec (`hasKavaBackup()`), and receives it: `tests/kaalapp/test_kaalapp_m2.cpp`, and by the automatic receiver `tests/kaalapp/test_kaalapp_m2_auto.cpp`.
-One station, 16 kbit/s, strong signal. The spread S is not final: 6 is the default, 4 works by changing `M2Profile::spread` only.
+One station. This page describes the signal of 16 kbit/s, strong; three more are built the same way with other numbers ("The other signals", at the end): 16 kbit/s medium and
+weak, and 32 kbit/s strong. The engine sends and receives them, the app offers none of them yet. The spread S is not final: 6 is the default, 4 works by changing
+`M2Profile::spread` only.
 
 The audio is sent twice. Piece p is what frame p brings in (1.36 s of audio, pictures, and the backup of the same time).
 
@@ -23,7 +25,7 @@ As the strong family's 16 kbit/s signals; `ofdmConfigFor` gives everything not s
 - 252 carriers, carrier 0 on bin 13 (304.7 Hz): 5.91 kHz. Pilots every 32 carriers, moved by 8 from symbol to symbol (dy 4), and both edge carriers: 242 or 243 data cells in
   a symbol, 7026 in a frame.
 - Seed of the pilots and the outer preamble carriers: 0x4b414d32.
-- Preamble core: the 177 carriers and the core seed of the 16 kbit/s levels (KAALM-LEVELS.md), word 4. Words 1-3 are the levels; 0 and 5-15 stay reserved. A 1.9 receiver
+- Preamble core: the 177 carriers and the core seed of the 16 kbit/s levels (KAALM-LEVELS.md), word 4. Words 1-3 are the levels, 5 and 6 the medium and weak signals with a backup; 0 and 7-15 stay reserved. A 1.9 receiver
   sees an unknown word and says that a newer version is needed.
 
 ## Which cells are backup cells
@@ -134,3 +136,51 @@ The frame lost about 2 kHz off is the automatic centring, which moves the signal
 between their edges, at the same level, each plays its own programme when tuned to.
 
 Not measured here: fading and tracking. When a frame loses its preamble only, the rest of it is spoiled too, because the timing slope is taken from the preamble.
+
+## The other signals
+
+`m2Profiles()`, tested in `tests/kaalm/test_kaalm_m2_levels.cpp` from the `Generator` to the sound of a `KaalmReceiver` that is told the bitrate only. Frame, spreading, backup bytes
+(86 + 340) and the way a receiver works are those above. Carrier 0 is on bin 13, pilots every 32 carriers, 48 kHz.
+
+| | 16 strong | 16 medium | 16 weak | 32 strong |
+|---|---|---|---|---|
+| Carriers, width | 252, 5.91 kHz | 390, 9.14 kHz | 549, 12.87 kHz | 441, 10.34 kHz |
+| Width of the plain level | 4.62 kHz | 6.89 kHz (+33 %) | 10.31 kHz (+25 %) | 9.05 kHz (+14 %) |
+| Word, seed of the preamble core | 4, 0x4b414143 | 5, 0x4b414143 | 6, 0x4b414143 | 4, 0x4b416143 |
+| Seed of pilots and outer preamble | 0x4b414d32 | 0x4b414d33 | 0x4b414d34 | 0x4b416d32 |
+| Data cells in a frame, in a symbol | 7026, 242-243 | 10904, 376 | 15370, 530 | 12340, 425-426 |
+| Full: points, code, codewords x Z | shaped 64, 18/24, 3 x 443 | 16, 18/24, 3 x 443 | 16, 12/24, 4 x 498 | shaped 64, 18/24, 6 x 443 |
+| Full: bytes used of | 2984 of 2990 | 2984 of 2990 | 2984 of 2988 | 5968 of 5980 |
+| Backup: cells, points, code, Z | 1704, 16, 12/24, 284 | 2928, QPSK, 14/24, 244 | 3408, QPSK, 12/24, 284 | 1704, 16, 12/24, 284 |
+| Bits of a frame | 38748 | 37760 | 54664 | 70632 |
+| `fullNeedDb`, `backupNeedDb` | 15.5, 7.0 | 11.0, 2.5 | 7.0, 1.5 | 16.0, 7.0 |
+
+The full part of 32 kbit/s carries 5440 bytes of sound and two picture records. The code of the medium backup holds 427 bytes: the last is zero on the air and not under the checksum.
+The needs are C/N in the signal's own width at which no piece of 113 was lost by a receiver that knows no bits beforehand (16 strong: as measured above; the medium backup lost 1).
+
+### Against the plain levels, at equal sender power
+
+`tests/kaalm/kaalm_known_rx_bench.cpp`, whole receiver with known bits. C/N is in 10 kHz for every signal, so at one figure both senders have the same power and meet the same
+noise; in brackets in the signal's own width. Noise: the C/N for 10 % lost, 2 x 113 to 119 pieces a step, steps of 0.2 to 0.4 dB.
+
+| | Plain | With backup, full | Cost | Backup | Below the plain level |
+|---|---|---|---|---|---|
+| 16 medium | 8.6 dB (10.2) | 10.0 dB (10.4) | 1.4 dB | 1.3 dB (1.6) | 7.4 dB |
+| 16 weak | 6.4 dB (6.3) | 7.4 dB (6.3) | 1.0 dB | 1.8 dB (0.7) | 4.6 dB |
+| 32 strong | 14.6 dB (15.1) | 15.2 dB (15.1) | 0.6 dB | 5.8 dB (5.7) | 8.8 dB |
+
+Fading: two equal paths 1 ms apart, 0.5 Hz, 8 seeds of 160 s each. Part of the time in %:
+
+| | C/N in 10 kHz | Plain: silent, full | With backup: silent, backup, full | Receiver, plain and with backup |
+|---|---|---|---|---|
+| 16 medium | 17 dB | 3.6, 96.4 | 0.0, 0.6, 99.5 | 2.3 %, 2.9 % |
+| | 11 dB | 60.4, 39.6 | 0.3, 96.6, 3.1 | 2.7 %, 3.0 % |
+| 16 weak | 14.5 dB | 1.2, 98.8 | 0.0, 0.0, 100.0 | 3.3 %, 4.2 % |
+| | 8.5 dB | 51.6, 48.4 | 3.7, 78.3, 18.1 | 3.2 %, 3.6 % |
+| 32 strong | 23 dB | 4.2, 95.8 | 0.0, 0.1, 99.9 | 3.3 %, 3.6 % |
+| | 17 dB | 62.7, 37.3 | 0.0, 91.9, 8.1 | 3.9 %, 4.2 % |
+
+The last column is the receiver's time, % of one Apple core on a busy machine, without the backup codec. In noise it is 1.6 to 2.4 %.
+
+At a poor C/N the plain level gives more full sound, in pieces between the silences: the spread makes of a mean that is too low a piece that fails, where the plain one lives on the
+good moments. With the backup there is next to no silence instead.

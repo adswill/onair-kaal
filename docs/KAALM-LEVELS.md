@@ -141,7 +141,8 @@ at ExtraWeak, 100 superframes each, rank 4.5 or more counts as a sure match:
 
 As sent: the new levels share one preamble core of 177 carriers around the channel centre. The signs of its 176 adjacent-carrier
 products are a fixed sequence times one of 16 Walsh words; every chip of a word comes 11 times, spread over the core. One correlation, kept as
-16 partial sums, then gives all 16 words for a few additions more. Words: 1 ExtraStrong, 2 Medium, 3 ExtraWeak, the others reserved for later
+16 partial sums, then gives all 16 words for a few additions more. Words: 1 ExtraStrong, 2 Medium, 3 ExtraWeak; with a backup of the sound
+(KAALM-M2.md) 4 strong, 5 medium, 6 weak at 16 kbit/s and 4 strong at 32 kbit/s; the others reserved for later
 levels and format versions; a reserved word found surely is to mean "please update". Strong and Weak keep the seed they have.
 
 Receiver (built for 16 kbit/s):
