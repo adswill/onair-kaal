@@ -302,6 +302,7 @@ struct KaalmReceiver::Impl {
         ss.unsupported = false;
         if (rate > kNumWidthRates) { cannotPlay(); return; }   // a rate this build does not know
         if (sr.haveCtl && chans != 1 && chans != 2) { cannotPlay(); return; }   // a flag this build does not know reads as a strange channel count
+        if ((flags & kEarlyCopyFlag) && newer != 4) { cannotPlay(); return; }   // only music version 4 has early copies
         const int kbps = rate ? kWidthRates[rate - 1] : p.netKbps;
         const size_t packet = music4PacketBytes(kbps);
         if (newer == 4 && (!kHasMusic4 || !packet || chans != 2 || (flags & ~kEarlyCopyFlag) != kMusic4Flag || G % kMusic4Groups)) { cannotPlay(); return; }
