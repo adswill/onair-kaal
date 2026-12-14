@@ -472,7 +472,7 @@ struct AutoReceiver::Impl {
             }
             const KaalmRxView& kv = k[i];
             if (!kv.stationName.empty()) t.name = kv.stationName;
-            t.callsign = kv.callsign; t.nowPlaying = kv.nowPlaying; t.bio = kv.bio; t.serviceBio = kv.serviceBio; t.guide = kv.guide;
+            t.callsign = kv.callsign; t.nowPlaying = kv.nowPlaying; t.bio = kv.bio; t.serviceBio = kv.serviceBio; t.theme = kv.theme; t.guide = kv.guide;
             t.format = t.live ? (!kv.slotInfo.empty() && !kv.slotInfo[0].format.empty() ? kv.slotInfo[0].format : std::string("32 kbit/s stereo"))
                               : fmSeen[i] ? "Signal lost" : "Searching...";
             v.stations.push_back(std::move(t));
@@ -482,7 +482,7 @@ struct AutoReceiver::Impl {
         }
         v.selected = fmService;
         const AutoStationTab& sel = v.stations[(size_t)fmService];
-        v.stationName = sel.name; v.callsign = sel.callsign; v.nowPlaying = sel.nowPlaying; v.bio = sel.bio; v.serviceBio = sel.serviceBio; v.format = sel.format; v.guide = sel.guide;
+        v.stationName = sel.name; v.callsign = sel.callsign; v.nowPlaying = sel.nowPlaying; v.bio = sel.bio; v.serviceBio = sel.serviceBio; v.theme = sel.theme; v.format = sel.format; v.guide = sel.guide;
         if (fmService == 0) {
             v.quality = st ? "Stereo" : "Mono";
             v.bandwidthHz = 2 * kKaalFmEdgeHz;
@@ -754,7 +754,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.kind = AutoKind::Music;
         v.stationName = !k.stationName.empty() ? k.stationName : !k.broadcastName.empty() ? k.broadcastName : std::string("KAAL-AM");
         v.broadcastName = !k.broadcastName.empty() ? k.broadcastName : v.stationName;
-        v.callsign = k.callsign; v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.serviceBio = k.serviceBio; v.country = k.country; v.language = k.language;
+        v.callsign = k.callsign; v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.serviceBio = k.serviceBio; v.theme = k.theme; v.country = k.country; v.language = k.language;
         v.guide = k.guide; v.info = k.info; v.file = k.file;
         for (int i = 0; i < 8; i++) { v.lyrics[i] = k.lyrics[i]; v.thumbs[i] = k.thumbs[i]; }
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + 999000000ull;
@@ -794,7 +794,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         const KaalmRxView k = m.music[(size_t)m.active - 1].rx->view();
         locked = lockedStatus(k);
         v.kind = AutoKind::Music; v.broadcastName = k.broadcastName; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
-        v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.serviceBio = k.serviceBio; v.country = k.country; v.language = k.language;
+        v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.serviceBio = k.serviceBio; v.theme = k.theme; v.country = k.country; v.language = k.language;
         v.quality = qualityText(k);
         v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.levelName = k.levelName; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
@@ -811,7 +811,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             const KaalmSlotView& sv = k.slotInfo[(size_t)i];
             AutoStationTab t;
             t.name = sv.name; t.live = sv.controlOk;
-            t.callsign = sv.callsign; t.nowPlaying = sv.nowPlaying; t.bio = sv.bio; t.serviceBio = sv.serviceBio; t.guide = sv.guide; t.format = sv.format;
+            t.callsign = sv.callsign; t.nowPlaying = sv.nowPlaying; t.bio = sv.bio; t.serviceBio = sv.serviceBio; t.theme = sv.theme; t.guide = sv.guide; t.format = sv.format;
             if (!sv.stationName.empty()) t.name = sv.stationName;
             v.stations.push_back(std::move(t));
         }
@@ -1014,7 +1014,7 @@ std::vector<AutoStationTab> channelTabs(const AutoView& v) {
     AutoStationTab t;
     t.name = !v.stationName.empty() ? v.stationName : v.callsign;
     t.live = v.kind != AutoKind::Searching;
-    t.callsign = v.callsign; t.nowPlaying = v.nowPlaying; t.bio = v.bio; t.serviceBio = v.serviceBio; t.guide = v.guide; t.format = v.format;
+    t.callsign = v.callsign; t.nowPlaying = v.nowPlaying; t.bio = v.bio; t.serviceBio = v.serviceBio; t.theme = v.theme; t.guide = v.guide; t.format = v.format;
     return {t};
 }
 

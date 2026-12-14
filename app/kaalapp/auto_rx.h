@@ -23,6 +23,7 @@ struct AutoStationTab {
     std::string name;                   // the tab title: the station's name (service table entry until the metadata arrives)
     bool live = false;                  // the slot's control block is decoded (it has audio)
     std::string callsign, nowPlaying, bio, serviceBio;   // bio: the station's; serviceBio: this service's own
+    dect2::kaalm::ServiceTheme theme = dect2::kaalm::ServiceTheme::None;   // the look this service asks for
     std::string format;                 // "32 kbit/s stereo"
     dect2::kaalm::GuideView guide;      // this slot's own song guide (valid = false: none is sent)
 };
@@ -34,6 +35,7 @@ struct AutoView {
     std::string broadcastName;   // the whole station; stationName is the selected service
     std::string stationName, callsign, nowPlaying, bio, country, language;
     std::string serviceBio;             // the selected service's own bio (bio is the station's); empty when the service sends none
+    dect2::kaalm::ServiceTheme theme = dect2::kaalm::ServiceTheme::None;   // the selected service's look
     std::string format;                 // of the station being heard: "32 kbit/s stereo"
     std::string status;                 // while nothing is picked: "Searching..." / "Found signal, syncing..."; picked but silent yet: "Locked, buffering..."
     std::string sentWith;               // of the station being heard: "sent with KAAL 1.9" (empty: an older sender, or not known yet)

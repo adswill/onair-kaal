@@ -10,6 +10,7 @@
 #include "auto_rx.h"
 #include "settings.h"
 #include "kaalm_rx_ui.h"
+#include "christmas.h"
 #include "rx_view.h"
 #include "perf_timers.h"
 #include "station_view.h"
@@ -191,6 +192,8 @@ void drawRxPanel(kaalapp::AppState& a) {
         else if (!on && (stationId < 0 || stationId == 1) && slot != r.view.selected) { if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(slot); }
     };
     const float pageW = ImGui::GetContentRegionAvail().x;
+    kaalapp::christmas::begin(r.view.kind != kaalapp::AutoKind::Searching && r.view.theme == dect2::kaalm::ServiceTheme::Christmas, kaalapp::christmas::motionOf(a.settings.serviceThemes));
+    if (kaalapp::christmas::amount() > 0) a.live = true;
     // connection row: host, port, connect, status dot
     ImGui::BeginDisabled(on || busy);
     ImGui::SetNextItemWidth(150);
@@ -318,7 +321,15 @@ void drawRxPanel(kaalapp::AppState& a) {
     }
     const bool searching = r.view.kind == kaalapp::AutoKind::Searching;
     const float footH = ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() + 28.f;
-    const float bodyH = std::max(260.f, ImGui::GetContentRegionAvail().y - footH);
+    const float lightsH = kaalapp::christmas::lightsHeight(), bankH = kaalapp::christmas::bankHeight();
+    const float bodyH = std::max(260.f, ImGui::GetContentRegionAvail().y - footH - lightsH - bankH);
+    if (lightsH > 0) {   // a service with a theme: its scene stands behind the whole page body, the three columns have the page's own colour
+        KAAL_PERF("rx theme");
+        const ImVec2 o = ImGui::GetCursorScreenPos();
+        kaalapp::christmas::scene(o, ImVec2(o.x + pageW, o.y + lightsH + bodyH + bankH));
+        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + lightsH));
+    }
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, lightsH > 0 ? ImVec4(0, 0, 0, 0) : ImGui::GetStyleColorVec4(ImGuiCol_ChildBg));
     const bool side = pageW >= 760.f && !rows.empty() && !searching;
     if (side) {
         ImGui::BeginChild("##services", ImVec2(std::min(260.f, pageW * 0.26f), bodyH), ImGuiChildFlags_Borders);
@@ -429,6 +440,8 @@ void drawRxPanel(kaalapp::AppState& a) {
     }
     if (wide) ImGui::PopTextWrapPos();
     ImGui::EndChild();
+    ImGui::PopStyleColor();
+    if (bankH > 0) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + bankH);
 
     ImGui::Separator();
     kaalapp::drawSignalLine(r.view, on);
@@ -440,5 +453,6 @@ void drawRxPanel(kaalapp::AppState& a) {
     if (ImGui::Checkbox("Record", &r.record) && on && r.autoRx) r.autoRx->setRecording(r.record);
     if (r.view.recording) { ImGui::SameLine(); ImGui::TextDisabled("%s", r.view.recordPath.c_str()); }
     if (on) for (const std::string& line : r.data->lines()) ImGui::TextUnformatted(line.c_str());
+    kaalapp::christmas::end();
     ImGui::EndChild();
 }

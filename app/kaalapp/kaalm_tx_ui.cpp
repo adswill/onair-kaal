@@ -18,6 +18,7 @@
 #include "remote.h"
 #include "remote_ui.h"
 #include "dect2/common/u8file.h"
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include "perf_timers.h"
@@ -72,6 +73,7 @@ struct Panel {
     bool restart = false;   // a remote change that needs the broadcast started again
     int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
     std::shared_ptr<TypedText> typedBio[kKaalmStationSlots];   // each service's own bio, live
+    std::shared_ptr<std::atomic<int>> theme[kKaalmStationSlots];   // ... and its theme
     std::shared_ptr<TypedNow> typed[kKaalmStationSlots];   // the typed now-playing text and file of each service, live
     std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
     std::shared_ptr<WebStreamSource> web[kKaalmStationSlots];   // the web streams of the run in progress
@@ -378,6 +380,9 @@ void startMusic(AppState& s, Panel& P) {
         if (!P.typedBio[i]) P.typedBio[i] = std::make_shared<TypedText>();
         P.typedBio[i]->set(k.serviceBioSent(i));
         c.slot[i].serviceBioFn = [tb = P.typedBio[i]] { return tb->text(); };
+        if (!P.theme[i]) P.theme[i] = std::make_shared<std::atomic<int>>(0);
+        *P.theme[i] = k.serviceTheme[i];
+        c.slot[i].themeFn = [th = P.theme[i]] { return dect2::kaalm::serviceThemeOf(*th); };
         c.slot[i].name = sc.serviceName;
         c.slot[i].callsign = sc.callsign;
         c.slot[i].mono = sc.mono;
@@ -508,6 +513,7 @@ void applyLive(AppState& s, Panel& P) {
     P.ctl.setAmLoudness(k.amLoudness);
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.typed[i]) P.typed[i]->set(k.npText(i), k.npFile(i));
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.typedBio[i]) P.typedBio[i]->set(k.serviceBioSent(i));   // a service's own bio: on air at once
+    for (int i = 0; i < kKaalmStationSlots; i++) if (P.theme[i]) *P.theme[i] = k.serviceTheme[i];
     KaalmLiveText t;
     for (int i = 0; i < kKaalmStationSlots; i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
@@ -854,6 +860,10 @@ void drawKaalmTx(AppState& s) {
                 ImGui::PopItemFlag();
                 if (k.serviceBio[i].size() > kKaalmBioCarried)
                     ImGui::TextColored(kWarn, "Only the first %zu of %zu characters are sent.", kKaalmBioCarried, k.serviceBio[i].size());
+                static const char* kThemes[] = {"None", "Christmas"};
+                ImGui::SetNextItemWidth(190);
+                ImGui::Combo("Theme", &k.serviceTheme[i], kThemes, 2);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Christmas: whoever listens to this service sees falling snow and a string of lights. It can be changed while on air.");
             }
             {
                 const auto& pr = signalNow(k);

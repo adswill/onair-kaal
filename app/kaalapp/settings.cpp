@@ -59,6 +59,7 @@ void Settings::sanitize() {
     link.port = clampv(link.port, 1, 65535);
     link.sampleRateHz = clampv(std::isfinite(link.sampleRateHz) ? link.sampleRateHz : 48000.0, 48000.0, 20e6);
     uiScalePercent = clampv(uiScalePercent, 75, 200);
+    if (serviceThemes < 0 || serviceThemes > 3) serviceThemes = 0;
     remotePort = clampv(remotePort, 1024, 65535);
     for (SlotConfig& sc : slots) sc.sanitize();
     for (SlotConfig& sc : kaalmSlots) sc.sanitize();
@@ -83,7 +84,7 @@ std::string Settings::text() const {
       << "\npower=" << t.powerDbm << "\nbeacon=" << (int)t.beacon << "\nframe=" << t.frame << "\nbitrate=" << t.bitrate << "\nv4profile=" << t.v4Profile
       << "\nv4voice=" << t.v4Voice << "\nv4robust=" << (int)t.v4Robust << "\nsweepmode=" << t.sweepMode << "\naudiosrc=" << t.audioSrc << "\naudiodevice=" << flat(t.audioDevice)
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
-      << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nmatchrate=" << (int)link.matchSignal <<"\nuiscale=" << uiScalePercent << "\nupdates=" << (int)checkUpdates << "\nremote=" << (int)remoteOn << "\nremoteport=" << remotePort << "\nremotekey=" << flat(remoteKey) << "\nremotefolder=" << flat(remoteFolder)
+      << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nmatchrate=" << (int)link.matchSignal <<"\nuiscale=" << uiScalePercent << "\nservicethemes=" << serviceThemes << "\nupdates=" << (int)checkUpdates << "\nremote=" << (int)remoteOn << "\nremoteport=" << remotePort << "\nremotekey=" << flat(remoteKey) << "\nremotefolder=" << flat(remoteFolder)
       << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\nrxrate=" << (long long)rx.sampleRateHz << "\nrxhost=" << flat(rx.host) << "\nrxport=" << rx.port << "\n";
     for (int g = 0; g < 2; g++) for (int i = 0; i < (g ? kKaalmStationSlots : kSlotCount); i++) {
         const SlotConfig& sc = (g ? kaalmSlots : slots)[i];
@@ -125,7 +126,7 @@ Settings Settings::parse(const std::string& src) {
     num("tone", t.toneHz);
     double d = t.micGain; num("micgain", d); t.micGain = (float)d;
     d = t.level; num("level", d); t.level = (float)d;
-    str("host", s.link.host); whole("port", s.link.port); num("rate", s.link.sampleRateHz); whole("uiscale", s.uiScalePercent);
+    str("host", s.link.host); whole("port", s.link.port); num("rate", s.link.sampleRateHz); whole("uiscale", s.uiScalePercent); whole("servicethemes", s.serviceThemes);
     flag("updates", s.checkUpdates);
     flag("remote", s.remoteOn); whole("remoteport", s.remotePort); str("remotekey", s.remoteKey); str("remotefolder", s.remoteFolder);
     s.link.matchSignal = kv.find("rate") == kv.end();   // a file that names a rate keeps it (SimTX is set to that number) until 'Match to signal' is ticked

@@ -120,6 +120,10 @@ int main() {
             const KaalmTxSettings back = KaalmTxSettings::parse(k.text());
             CHECK(back.bio == "Station bio" && back.serviceBio[1] == "Two bio" && back.serviceBio[0].empty() && back.serviceBioSent(2).size() == 300);
             CHECK(KaalmTxSettings::parse("bio=Old\n").serviceBio[1].empty());
+            k.serviceTheme[0] = 1; k.serviceTheme[7] = 1; k.serviceTheme[3] = 9;   // each service's theme; a number this version does not know is none
+            const KaalmTxSettings th = KaalmTxSettings::parse(k.text());
+            CHECK(th.serviceTheme[0] == 1 && th.serviceTheme[7] == 1 && th.serviceTheme[1] == 0 && th.serviceTheme[3] == 0);
+            CHECK(KaalmTxSettings::parse("bio=Old\n").serviceTheme[0] == 0);
         }
         CHECK(has(get("/api/service?service=2&name=Rock&mono=yes&repeat=once"), "200 OK"));
         c = srv.takeCommands();

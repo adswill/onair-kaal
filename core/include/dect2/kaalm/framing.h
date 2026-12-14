@@ -27,6 +27,9 @@ constexpr size_t kPictureRecordBytes = 2 + 2 + 2 + kPictureChunkBytes + 2;   // 
 constexpr uint16_t kPictureInfoIndex = 0xFFFF;   // record index carrying the picture info instead of JPEG data
 
 // ---- metadata ----------------------------------------------------------------------------------------------------
+// The look a service asks the listener's screen for. Sent only when set; a number this version does not know counts as None.
+enum class ServiceTheme : uint8_t { None = 0, Christmas = 1 };
+constexpr ServiceTheme serviceThemeOf(int raw) { return raw == (int)ServiceTheme::Christmas ? ServiceTheme::Christmas : ServiceTheme::None; }
 struct StationMetadata {
     std::string broadcastName; // the whole station, up to 32 characters (the same on every service)
     std::string stationName;   // the service name, up to 16 characters
@@ -37,12 +40,14 @@ struct StationMetadata {
     std::string country;       // 2 letters
     std::string language;      // 2 letters
     std::vector<uint32_t> alternateFrequenciesHz;   // up to 8, sent as kHz in 24 bits
+    ServiceTheme theme = ServiceTheme::None;        // this service's own
 };
 enum class MetaItem : uint8_t { BroadcastName = 0, StationName = 1, Callsign = 2, NowPlaying = 3, Bio = 4, CountryLanguage = 5, AltFreq = 6,
                            /* 7..15: the song guide (guide.h) */ ServiceBio = 16,   // 16 and up do not fit the narrow control block's 4 item bits
                            // A bio longer than one item (255 bytes) goes on in these, 255 bytes each, in order; the first item carries the
                            // first 255 bytes, so a receiver that does not know the continuations shows those and skips the rest.
-                           BioMore1 = 17, BioMore2 = 18, BioMore3 = 19, ServiceBioMore1 = 20, ServiceBioMore2 = 21, ServiceBioMore3 = 22 };
+                           BioMore1 = 17, BioMore2 = 18, BioMore3 = 19, ServiceBioMore1 = 20, ServiceBioMore2 = 21, ServiceBioMore3 = 22,
+                           Theme = 23 /* one byte, a ServiceTheme: themeSuperframe() */ };
 constexpr size_t kBioItemBytes = 255;   // what one item holds (the chunk header's total and offset are 8 bits)
 constexpr size_t kBioMaxBytes = 500;    // the longest bio that is sent: item 4 (or 16) plus one continuation (owner: a longer one took minutes to arrive; ids for two more stay reserved)
 struct MetaChunk {
@@ -53,14 +58,19 @@ struct MetaChunk {
 // Chunks of every item; name and callsign first.
 // chunkBytes <= 32 (the narrow ladder sends 8).
 std::vector<MetaChunk> metadataChunks(const StationMetadata& m, size_t chunkBytes = kMetaChunkPayload);
+struct ControlBlock;
 // Receiver-side accumulator: feed chunks, read back the assembled metadata.
 class MetadataAssembler {
 public:
     void add(const MetaChunk& c);
+    // The chunk of a received control block, and the theme: its place in the schedule (themeSuperframe) says it every time, so one that is
+    // taken off on air goes away with the next block there.
+    void addBlock(const ControlBlock& cb, bool compact);
     StationMetadata metadata() const;
 private:
     std::array<std::string, 14> buf_;      // 0..6 the items of the same number, 7 = ServiceBio (16), 8..10 BioMore (17..19), 11..13 ServiceBioMore (20..22)
     std::array<std::vector<bool>, 14> got_;   // which bytes of each buffer have arrived (a continuation counts only when whole)
+    ServiceTheme theme_ = ServiceTheme::None;
 };
 
 // ---- early copy ------------------------------------------------------------------------------------------------------
@@ -110,13 +120,19 @@ struct ControlBlock {
 void appVersion(uint8_t& major, uint8_t& minor);
 // Compact control block (narrow ladder, many-station profiles; no spare byte): the sender's version rides as a metadata chunk of length
 // 0 on superframe 1 of every 16. Receivers 1.5 .. 1.8 drop every chunk of length 0 before looking at it, so they never see it.
-// Layout: item 15, len 0, total 0x56 ('V'), offset 1 (layout version), data[0] major, data[1] minor, data[2-7] zero.
+// Layout: item 15, len 0, total 0x56 ('V'), offset 1 (layout version), data[0] major, data[1] minor, data[2] theme (0 none), data[3-7] zero.
 // The metadata schedule runs on its own counter that skips these superframes (metaSuperframe), so every other chunk is only delayed
 // (by 1/16), never dropped.
 constexpr uint32_t kVersionEvery = 16;
-inline bool versionSuperframe(uint32_t sf) { return sf % kVersionEvery == 1; }
-inline uint32_t metaSuperframe(uint32_t sf) { return sf - (sf + kVersionEvery - 2) / kVersionEvery; }
-MetaChunk versionChunk(uint8_t major, uint8_t minor);
+inline bool versionSuperframe(uint32_t sf, uint32_t every = kVersionEvery) { return sf % every == 1; }
+inline uint32_t metaSuperframe(uint32_t sf, uint32_t every = kVersionEvery) { return sf - (sf + every - 2) / every; }
+MetaChunk versionChunk(uint8_t major, uint8_t minor, ServiceTheme theme = ServiceTheme::None);
+// A service with a theme says it on superframe 1 of every 4 (within 10 s at 2.4 s each): MetaItem::Theme in the full control block, the version
+// chunk in the compact one, which has no item bits left. The other chunks run on metaSuperframe(sf, kThemeEvery) then: delayed, never dropped.
+// Without a theme nothing of this is sent and the signal is the same as before, bit for bit.
+constexpr uint32_t kThemeEvery = 4;
+inline bool themeSuperframe(uint32_t sf) { return versionSuperframe(sf, kThemeEvery); }
+MetaChunk themeChunk(ServiceTheme theme);
 bool readVersionChunk(const MetaChunk& c, uint8_t& major, uint8_t& minor);   // false: not a version chunk
 
 // Metadata schedule: the chunk of superframe s. Even superframes cycle the now-playing chunks (each at least every 9.6 s), odd ones

@@ -57,6 +57,8 @@ int main() {
         s.rx.directSampling = 1; s.rx.upconverterMhz = 125;
         const Settings b = Settings::parse(s.text());
         CHECK(b.rx.directSampling == 1 && b.rx.upconverterMhz == 125);
+        for (int t = 0; t < 4; t++) { Settings q; q.serviceThemes = t; CHECK(Settings::parse(q.text()).serviceThemes == t); }   // the listener's "Service themes"
+        CHECK(Settings::parse("servicethemes=9\n").serviceThemes == 0 && Settings::parse("uiscale=100\n").serviceThemes == 0);
         Settings w; w.rx.directSampling = 7; w.rx.upconverterMhz = -3; w.sanitize();
         CHECK(w.rx.directSampling == 2 && w.rx.upconverterMhz == 0);
     }

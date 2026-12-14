@@ -298,9 +298,11 @@ struct KaalmReceiver::Impl {
             uint8_t vma = 0, vmi = 0;
             if (compact && readVersionChunk(cb.meta, vma, vmi)) { ss.senderMajor = vma; ss.senderMinor = vmi; }   // every 16 superframes: kept in between
             ss.kbps = canShareRates(p) && cb.rate >= 1 && cb.rate <= kNumWidthRates ? kWidthRates[cb.rate - 1] : 0;
-            if (cb.meta.len > 0) { sr.meta.add(cb.meta); sr.guide.add(cb.meta, cb.superframe); }
+            sr.meta.addBlock(cb, compact);
+            if (cb.meta.len > 0) sr.guide.add(cb.meta, cb.superframe);
+            const StationMetadata m = sr.meta.metadata();
+            ss.theme = m.theme;
             if (compact) {
-                const StationMetadata m = sr.meta.metadata();
                 ss.name = m.stationName;
                 ss.callsign = m.callsign;
             } else {
