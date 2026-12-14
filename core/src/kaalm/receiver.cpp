@@ -434,6 +434,8 @@ struct KaalmReceiver::Impl {
         // Zeros are no piece: the sender fills the superframes before the first one and after the last one with them.
         if ((d.backupOk && !anything(d.backup, 0)) || (d.fullOk && !anything(d.full, 0))) {
             sr.m2->finish(sr.audio);
+            ss.playing = M2Sound::None;
+            m2->numbered = false;   // the next programme counts anew, and the superframes heard since belong to its first pieces
             return;
         }
         if (d.fullOk) pics.addRecord(&d.full[music4PacketBytes(16)]);
