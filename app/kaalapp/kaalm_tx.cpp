@@ -891,6 +891,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 if (!c.slot[i].callsign.empty()) m.callsign = c.slot[i].callsign;
                 if (c.slot[i].nowPlayingFn) m.nowPlaying = c.slot[i].nowPlayingFn();
                 m.serviceBio = c.slot[i].serviceBioFn ? c.slot[i].serviceBioFn() : std::string();
+                m.theme = c.slot[i].themeFn ? c.slot[i].themeFn() : dect2::kaalm::ServiceTheme::None;
                 g.setSlotMetadata(i, m);
                 if (lag[i] > 0 && before[i].set) g.setSlotBefore(i, (int)std::lround(lag[i] / prof.superframeSeconds()), before[i].name, before[i].meta);
                 before[i] = {true, inputs[(size_t)i].name, m};
@@ -1301,6 +1302,7 @@ void KaalmTxController::produceFm(KaalmTxConfig c) {
                 m.callsign = c.slot[i].callsign;
                 m.nowPlaying = c.slot[i].nowPlayingFn ? c.slot[i].nowPlayingFn() : std::string();
                 m.serviceBio = c.slot[i].serviceBioFn ? c.slot[i].serviceBioFn() : std::string();
+                m.theme = c.slot[i].themeFn ? c.slot[i].themeFn() : dect2::kaalm::ServiceTheme::None;
                 g.setMetadata(m);
                 g.setSlotMetadata(0, m);
                 if (c.sendGuide && c.slot[i].guideFn) {

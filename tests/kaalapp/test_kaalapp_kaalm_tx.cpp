@@ -423,6 +423,7 @@ int main(int argc, char** argv) {
         KaalmTxConfig c;
         c.slot[0].source = std::make_shared<SineSource>(440, 48000, 2);
         c.slot[0].name = "Round Trip"; c.slot[0].callsign = "RT1";
+        c.slot[0].themeFn = [] { return dect2::kaalm::ServiceTheme::Christmas; };
         c.meta.stationName = "Round Trip";
         c.toWav = true; c.wavPath = dir + "/kaalm_tx_rt.wav"; c.seconds = 14.4; c.segmentSuperframes = 6;
         KaalmTxController ctl;
@@ -435,6 +436,7 @@ int main(int argc, char** argv) {
         rx.selectSlot(0);
         for (size_t at = 0; at < x.size(); at += 8192) rx.feed(x.data() + at, std::min<size_t>(8192, x.size() - at));   // in blocks, as live reception does
         { std::vector<float> tail(48000 * 5, 0.f); rx.feed(tail.data(), tail.size()); }
+        CHECK(rx.metadata(0).theme == dect2::kaalm::ServiceTheme::Christmas);   // the service's theme goes out and arrives
         const auto& st = rx.status();
         const bool ok = st.locked && st.slots.size() > 0 && st.slots[0].superframesDecoded >= 2 && st.slots[0].name == "Round Trip";
         if (!ok) printf("note: receiver round trip not decoded (locked %d, frames %llu, lost %llu, name '%s', decoded %llu): skipped\n", (int)st.locked, (unsigned long long)st.superframes, (unsigned long long)st.lostSuperframes, st.slots.empty() ? "" : st.slots[0].name.c_str(), st.slots.empty() ? 0ull : (unsigned long long)st.slots[0].superframesDecoded);
