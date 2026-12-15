@@ -3,7 +3,8 @@
 
 // The new KAVA sound is the same on every computer: the same packets give the same sound, bit for bit, on macOS, Linux and Windows. From 16 kbit/s the
 // same music also gives the same packets. At 4 and 8 kbit/s the packets depend a little on the computer that makes them (each is a valid choice), so
-// there every computer must play the stored ones of samesound_packets.h. The numbers below were made on macOS arm64 with the KAVA of KAAL 2.0.
+// there every computer must play the stored ones of samesound_packets.h, made with KAAL 2.0. From 16 kbit/s the numbers are those of KAAL 2.1, whose
+// encoder picks another, equally good packet here and there; 2.0 and 2.1 play each other's packets alike.
 #include "kava.h"
 #include "samesound_packets.h"
 #include <cstdint>
@@ -32,10 +33,10 @@ int main() {
     const Want want[] = {
         {4, 0x9c47e8ffc87452e0ull, 0xea7377c623bbcef0ull, kPackets4, sizeof kPackets4},
         {8, 0x173e3b32c1212837ull, 0x347fe81b4b64f027ull, kPackets8, sizeof kPackets8},
-        {16, 0x95a28c6b9ac09d64ull, 0x9dfb96c848df37f9ull, nullptr, 0},
-        {32, 0xfb69ada16f9614b4ull, 0xb6e576175aa88319ull, nullptr, 0},
-        {72, 0xb7f011aae37b0d76ull, 0x1617ef0015ef91a8ull, nullptr, 0},
-        {128, 0x543e127e849d6d87ull, 0x2d08de0e29479616ull, nullptr, 0},
+        {16, 0xc6fb07e816ed9fadull, 0x23d0abc490eced22ull, nullptr, 0},
+        {32, 0xe9a613ddc83607cfull, 0x54ace5dd2ff071cfull, nullptr, 0},
+        {72, 0x244c53f46437cf00ull, 0x512e1fbc11a1b792ull, nullptr, 0},
+        {128, 0xbda15da8af2c58edull, 0xa6021bb03770f898ull, nullptr, 0},
     };
     int bad = 0;
     for (const Want& w : want) {

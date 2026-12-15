@@ -1,42 +1,26 @@
-# OnAir KAAL 2.0
+# OnAir KAAL 2.1
 
-**Everyone needs to update.** 2.0 sends a new, better signal. 1.9 and older cannot play it, and 2.0 cannot play the new signal of 1.9. To reach listeners who have not updated yet, tick **Works with KAAL 1.9 and older** on the Signal tab: the station then goes out with the old signal and the old sound, which every version from 1.5 plays.
+2.1 and 2.0 work together. Only the new "Strong, rings" signal needs 2.1 to listen: 2.0 cannot play it and is designed to ask for an update.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **Christmas services:** set the theme of a service to Christmas, and listeners see lights, snow and warm colours while they listen to it. Each listener can keep it still or turn it off.
-- **Far fewer dropouts over long distances:** echoes up to the signal's limit of about 2.5 ms no longer break up the sound. In a test at 16 kbit/s strong with echoes of 2.4 ms and slow fading, lost sound went from 32 % to 0.2 % with a good signal.
-- **Fast fading:** the receiver follows a quickly changing signal much better.
-- **Narrower and sturdier:** every bit rate takes 3 to 10 % less width and needs a little less signal.
-- **Backup sound:** when the signal fades, listeners hear a simpler version of the music instead of silence. For one service at 16 kbit/s strong, medium and weak, and 32 kbit/s strong. The signal gets 15 to 35 % wider and is heard about 7 seconds later.
-- **Skip button:** tick **Let listeners skip songs**, and each listener can jump to the next song and back to live. The signal gets wider for it.
-- **New KAVA sound at 72 and 128 kbit/s:** clearly better than before. 4, 8, 16 and 32 kbit/s have it since 1.9. 1, 2, 24, 192 and 256 kbit/s, and any service set to mono, keep the old KAVA.
-
-One service: its width and the signal to noise it needs on a clean link (fading needs more):
-
-| Level | 32 kbit/s | 16 kbit/s | 8 kbit/s | 4 kbit/s |
-|---|---|---|---|---|
-| Extra strong | 8.2 kHz, 17.4 dB | 4.2 kHz, 17.4 dB | 2.1 kHz, 17.4 dB | 1.0 kHz, 17.5 dB |
-| Strong | 9.1 kHz, 15.6 dB | 4.6 kHz, 15.5 dB | 2.3 kHz, 15.5 dB | 1.1 kHz, 15.7 dB |
-| Medium | 13.6 kHz, 10.6 dB | 6.9 kHz, 10.5 dB | 3.4 kHz, 10.6 dB | 1.6 kHz, 10.6 dB |
-| Weak | 17.4 kHz, 7.9 dB | 10.3 kHz, 6.5 dB | 4.4 kHz, 7.8 dB | 2.1 kHz, 7.9 dB |
-| Extra weak | - | 19.0 kHz, 1.7 dB | 9.4 kHz, 1.7 dB | 4.4 kHz, 1.7 dB |
+- **Strong, rings:** a new choice in the Signal menu for one service at 4, 8, 16 or 32 kbit/s. Same width and bit rate as Strong, and it needs about 0.15 dB less signal in plain noise. In slow fading it needs about 0.1 dB more, so Strong stays the default.
+- **Less work for the computer:** the new KAVA sound takes about half the processor time to encode and about a third less to decode, with the same sound. Measured on an Apple M2 Pro at 16 kbit/s: 4.7 % of one core to encode (was 10.1 %) and 0.9 % to decode (was 1.5 %). The older KAVA rates are lighter too.
 
 ## Fixed
 
-- Damaged sound is never played any more: each piece is checked as a whole.
-- The small random dropouts of the weak levels, just above the signal they need, are gone.
-- "Needs about 7 dB, you have 7 dB" no longer shows when the signal is too weak.
+- The KAVA encoder at 72 and 128 kbit/s wrote past the end of its memory, which could crash a station. 2.0 has this fault, so stations that send at 72 or 128 kbit/s should update.
+- A smaller memory fault in the decoder of the older KAVA sound.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-2.0-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-2.0-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-2.0-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-2.1-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-2.1-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.1-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 
