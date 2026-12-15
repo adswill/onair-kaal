@@ -137,7 +137,8 @@ std::vector<KaalmRow> kaalmRowsFor(int stations, bool oldSignal, int protection,
 
 // ---- old or new signal, and how strong it must arrive --------------------------------------------------------------------------
 // `protection` is dect2::kaalm::ProtectionLevel as a number. Extra strong and strong are sent under the strong id of the bit rate, the others under the weak one.
-inline bool kaalmStrongSide(int protection) { return protection <= 2; }
+inline bool kaalmStrongSide(int protection) { return protection <= 2 || protection == (int)dect2::kaalm::ProtectionLevel::StrongRings; }
+inline bool kaalmIsProtection(int n) { return (n >= 1 && n <= 5) || n == (int)dect2::kaalm::ProtectionLevel::StrongRings; }   // a number of the Signal menu
 // What is sent for an id: the old signal, or the new one at the level. Bit rates without the five levels have the id's own strong or weak signal only; the few
 // without a new signal, and the old narrow ids, are always sent as the old one. The reference stays good (made once).
 // backup: with the backup sound, where it is offered; elsewhere it changes nothing.

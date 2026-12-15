@@ -68,12 +68,17 @@ namespace {
 // four columns each. Found by a search for the code of rate 18/24. Part of the signal format.
 constexpr uint8_t kShapedColumns[24] = {0, 1, 3, 4, 4, 0, 5, 3, 2, 3, 4, 1, 5, 4, 0, 3, 0, 1, 1, 5, 2, 2, 5, 2};
 
+// The same for the points on rings (ofdm.h: ringMap; 0 .. 3: the place on the ring, 4 and 5: the ring), found by the same kind of search.
+constexpr uint8_t kRingColumns[24] = {0, 0, 4, 5, 1, 0, 1, 4, 1, 2, 2, 4, 2, 1, 0, 3, 2, 4, 5, 3, 3, 5, 5, 3};
+// The two label bits that the channel carries worst: the last one of each axis; on rings, whether a point is the outer or inner one of its pair, and the last ring bit.
+bool lowBit(const BroadcastProfile& p, int column) { return p.rings64 ? kRingColumns[column] == 3 || kRingColumns[column] == 5 : kShapedColumns[column] % 3 == 2; }
+
 // Position in the codeword of the bit at each label bit position: cells in order, six bits a cell. The bits of a cell come from different
 // columns and from different rows inside them.
-std::vector<uint32_t> shapedOrder(int n) {
+std::vector<uint32_t> shapedOrder(int n, const uint8_t (&columns)[24]) {
     const int Z = n / 24;
     int column[6][4], used[6] = {};
-    for (int k = 0; k < 24; k++) { const int b = kShapedColumns[k]; column[b][used[b]++] = k; }
+    for (int k = 0; k < 24; k++) { const int b = columns[k]; column[b][used[b]++] = k; }
     std::vector<uint32_t> r((size_t)n);
     for (int cell = 0; cell < 4 * Z; cell++)
         for (int b = 0; b < 6; b++) {
@@ -118,7 +123,7 @@ void MultilevelMapper::spread(const std::vector<ByteRange>& predictable) {
         for (size_t i = r.from; i < std::min(r.to, first.size()); i++) if (!first[i]) { first[i] = 1; bits += 8; }
     if (!bits) return;
     std::vector<uint32_t> low;
-    for (int i = 0; i < lp.k; i++) if ((p_.shaped64 ? kShapedColumns[i / lp.Z] % 3 : i % lp.axisBits) == lp.axisBits - 1) low.push_back((uint32_t)i);
+    for (int i = 0; i < lp.k; i++) if (p_.shaped64 || p_.rings64 ? lowBit(p_, i / lp.Z) : i % lp.axisBits == lp.axisBits - 1) low.push_back((uint32_t)i);
     const size_t each = std::min((bits + C - 1) / C, low.size());
     std::vector<uint32_t> at(C * k, 0);
     std::vector<uint8_t> used(C * k, 0), placed(C * k, 0);
@@ -142,8 +147,8 @@ void MultilevelMapper::setup() {
         else codes_.push_back(std::make_shared<LdpcLong>(lp.kb, lp.Z, levelSeed(lp.level)));
         std::vector<uint32_t> order(lp.bitsAvail);
         std::iota(order.begin(), order.end(), 0u);
-        if (p_.shaped64) {
-            const std::vector<uint32_t> one = shapedOrder(lp.n);
+        if (p_.shaped64 || p_.rings64) {
+            const std::vector<uint32_t> one = shapedOrder(lp.n, p_.rings64 ? kRingColumns : kShapedColumns);
             for (size_t i = 0; i < (size_t)lp.codewords * lp.n; i++) order[i] = (uint32_t)(i / lp.n * lp.n) + one[i % lp.n];
         }
         order_.push_back(std::move(order));
@@ -223,10 +228,18 @@ std::vector<float> MultilevelMapper::demapLevelSic(int level, const std::vector<
                                                    const std::vector<float>* cellNoiseVar) const {
     const LevelPlan& lp = plan_.at(level);
     const int m = bps_ / 2;
-    const std::vector<float> tab = axisTable(m, p_.shaped64);
-    std::vector<size_t> pos(level, 0);
     std::vector<float> out(lp.bitsAvail);
     size_t o = 0;
+    if (p_.rings64) {   // one level: nothing lower to take off
+        for (const uint32_t j : cellIdx_) {
+            float llr[6];
+            ringDemap(eqCells[j], cellNoiseVar && cellNoiseVar->size() == eqCells.size() ? (*cellNoiseVar)[j] : noiseVar, llr);
+            for (const float v : llr) { out[order_[level][o]] = white_[level][o] ? -v : v; o++; }
+        }
+        return out;
+    }
+    const std::vector<float> tab = axisTable(m, p_.shaped64);
+    std::vector<size_t> pos(level, 0);
     for (size_t i = 0; i < cellIdx_.size(); i++) {
         const cf y = eqCells[cellIdx_[i]];
         const float inv = 1.f / std::max(cellNoiseVar && cellNoiseVar->size() == eqCells.size() ? (*cellNoiseVar)[cellIdx_[i]] : noiseVar, 1e-9f);
@@ -281,6 +294,22 @@ void MultilevelMapper::decodeFailed(int level, const std::vector<float>& llr, Le
 
 void MultilevelMapper::knownCells(int levelsDone, const std::vector<cf>& eqCells, const std::vector<std::vector<uint8_t>>& lowerBits,
                                   float confidence, std::vector<cf>& cells, std::vector<uint8_t>& known) const {
+    if (p_.rings64) {
+        cells.assign(eqCells.size(), cf(0, 0));
+        known.assign(eqCells.size(), 0);
+        size_t o = 0;
+        for (const uint32_t j : cellIdx_) {
+            cf x = ringNearest(eqCells[j]);
+            if (levelsDone > 0) {
+                uint8_t b[6];
+                for (uint8_t& v : b) { v = (lowerBits[0][order_[0][o]] ^ white_[0][o]) & 1; o++; }
+                x = ringMap(b);
+            }
+            const cf e = eqCells[j] - x;
+            if (std::max(std::fabs(e.real()), std::fabs(e.imag())) <= confidence * kRingSpacing) { cells[j] = x; known[j] = 1; }
+        }
+        return;
+    }
     const int m = bps_ / 2;
     const std::vector<float> tab = axisTable(m, p_.shaped64);
     std::vector<float> sorted(tab);

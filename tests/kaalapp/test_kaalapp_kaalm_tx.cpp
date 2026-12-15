@@ -555,7 +555,7 @@ int main(int argc, char** argv) {
             int id = 0;
             for (const auto& r : kaalmRows(1, false)) if (r.kbps == kbps) id = (int)r.id;
             const auto levels = protectionLevels((ProfileId)id);
-            CHECK(levels.size() == 5 && kaalmLevelChoices((ProfileId)id, false).size() == 5 && kaalmLevelChoices((ProfileId)id, true).size() == 2);
+            CHECK(levels.size() == 6 && kaalmLevelChoices((ProfileId)id, false).size() == 6 && kaalmLevelChoices((ProfileId)id, true).size() == 2);
             for (const auto& l : levels) {
                 KaalmTxSettings s;
                 s.profile = id; s.sanitize();
@@ -565,7 +565,7 @@ int main(int argc, char** argv) {
                 CHECK(kaalmLevelSent((ProfileId)s.profile, false, s.protection) == (int)l.level);
                 // an older version reads only the id: Medium and weaker become its weak signal of the same bit rate, the others its strong one
                 const auto& old = profileById((ProfileId)s.profile);
-                CHECK(old.netKbps == kbps && old.slots == 1 && (old.variant == SignalVariant::Strong) == ((int)l.level <= 2));
+                CHECK(old.netKbps == kbps && old.slots == 1 && (old.variant == SignalVariant::Strong) == ((int)l.level <= 2 || l.level == ProtectionLevel::StrongRings));
                 KaalmTxConfig c;
                 c.profile = (ProfileId)s.profile; c.oldSignal = s.oldSignal; c.protection = s.protection;
                 c.slotB = false;

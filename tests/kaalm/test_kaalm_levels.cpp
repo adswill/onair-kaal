@@ -23,8 +23,8 @@ static int g_fail = 0;
 
 namespace {
 // A bitrate with levels: its index in kWidthRates, the carriers of its levels (0: no such level).
-struct Rate { int kbps, index, carriers[5]; ProfileId strong() const { return widthProfileId(1, index, SignalVariant::Strong); } ProfileId weak() const { return widthProfileId(1, index, SignalVariant::Weak); } };
-const Rate kRates[] = {{32, 1, {348, 386, 578, 742, 0}}, {16, 3, {177, 197, 294, 440, 811}}, {8, 4, {88, 98, 146, 187, 400}}, {4, 5, {43, 47, 70, 89, 189}}};
+struct Rate { int kbps, index, carriers[6]; ProfileId strong() const { return widthProfileId(1, index, SignalVariant::Strong); } ProfileId weak() const { return widthProfileId(1, index, SignalVariant::Weak); } };
+const Rate kRates[] = {{32, 1, {348, 386, 386, 578, 742, 0}}, {16, 3, {177, 197, 197, 294, 440, 811}}, {8, 4, {88, 98, 98, 146, 187, 400}}, {4, 5, {43, 47, 47, 70, 89, 189}}};
 const ProfileId kStrong16 = widthProfileId(1, 3, SignalVariant::Strong), kWeak16 = widthProfileId(1, 3, SignalVariant::Weak);
 
 void fill(Generator& g, int sf) {
@@ -50,7 +50,7 @@ void format(const Rate& rate) {
         const BroadcastProfile p = profileWithLevel(kStrong, all[i].level), q = profileWithLevel(kWeak, all[i].level);
         CHECK(p.level == all[i].level && q.id == p.id && q.numCarriers == p.numCarriers, "%s: not the same from both ids", all[i].name);
         CHECK(p.numCarriers == carriers[i] && p.sampleRate == variantSampleRate(carriers[i]) && all[i].sampleRate == p.sampleRate && all[i].realAudio == (p.sampleRate == 48000) && std::fabs(all[i].widthHz - carriers[i] * 23.4375) < 1e-6, "%s: %d carriers", all[i].name, p.numCarriers);
-        CHECK(i == 0 || (all[i].widthHz > all[i - 1].widthHz && all[i].neededCnDb < all[i - 1].neededCnDb), "%s: order", all[i].name);
+        CHECK(i == 0 || ((all[i].widthHz > all[i - 1].widthHz || (all[i].level == ProtectionLevel::StrongRings && all[i].widthHz == all[i - 1].widthHz)) && all[i].neededCnDb < all[i - 1].neededCnDb), "%s: order", all[i].name);
         const ProfileBudget b = computeBudget(p);
         const SlotPayloadLayout l = slotPayloadLayout(p, b.slots[0]);
         CHECK(l.fits && l.audioBytes == rl.audioBytes && l.pictureBytes == rl.pictureBytes, "%s: audio %zu (%zu), pictures %zu (%zu) bytes", all[i].name, l.audioBytes, rl.audioBytes, l.pictureBytes, rl.pictureBytes);
@@ -342,6 +342,9 @@ int main(int argc, char** argv) {
     if (!only || only == 4) faintShortCore();
     if (only && only != 16) return g_fail ? 1 : 0;
     change(kStrong16, ProtectionLevel::Strong, ProtectionLevel::ExtraWeak, ProtectionLevel::Weak);
+    change(kStrong16, ProtectionLevel::Strong, ProtectionLevel::StrongRings, ProtectionLevel::Strong);   // the same width: only the preamble tells them apart
+    beside(ProtectionLevel::StrongRings, ProtectionLevel::Strong);
+    beside(ProtectionLevel::Strong, ProtectionLevel::StrongRings);
     beside(ProtectionLevel::ExtraStrong, ProtectionLevel::Strong);
     beside(ProtectionLevel::ExtraStrong, ProtectionLevel::Weak);
     beside(ProtectionLevel::Strong, ProtectionLevel::Weak);

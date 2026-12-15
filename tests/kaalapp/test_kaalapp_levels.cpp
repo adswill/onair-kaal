@@ -227,7 +227,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
-    CHECK(levels == 19, "%d levels, 19 expected", levels);
+    CHECK(levels == 23, "%d levels, 23 expected", levels);
     if (g_fail) { printf("%d FAILED\n", g_fail); return 1; }
     printf("OK\n");
     return 0;

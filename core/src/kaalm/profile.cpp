@@ -404,28 +404,32 @@ namespace {
 constexpr uint32_t kLevelSeed = 0x4b414130u;   // "KAA0" + the level: pilots and outer preamble carriers of the new levels. Part of the signal format.
 // Widths, codes, preamble words and the length of the core are part of the signal format. word -1: the strong family's own row. Empty rows: no such level.
 struct LevelRow { ProtectionLevel level; const char* name; const char* text; LevelSpec code; int carriers, word; double cnDb; };
-struct RateLevels { int kbps, core; LevelRow rows[5]; };
+struct RateLevels { int kbps, core; LevelRow rows[6]; };
 constexpr RateLevels kLevels[] = {
     {32, 177, {
         {ProtectionLevel::ExtraStrong, "extra strong", "32 kbit/s, extra strong signal", {3, 20}, 348, 1, 17.4},
         {ProtectionLevel::Strong, "strong", "", {3, 18}, 386, -1, 15.6},
+        {ProtectionLevel::StrongRings, "strong, rings", "32 kbit/s, strong signal, rings", {3, 18}, 386, 7, 15.4},
         {ProtectionLevel::Medium, "medium", "32 kbit/s, medium signal", {2, 18}, 578, 2, 10.6},
         {ProtectionLevel::Weak, "weak", "", {2, 14}, 742, -1, 7.9}}},   // extra weak would be about 1600 carriers, 37.5 kHz: over kMaxChannelHz. Its word 3 stays reserved
     {16, 177, {
         {ProtectionLevel::ExtraStrong, "extra strong", "16 kbit/s, extra strong signal", {3, 20}, 177, 1, 17.4},
         {ProtectionLevel::Strong, "strong", "", {3, 18}, 197, -1, 15.5},
+        {ProtectionLevel::StrongRings, "strong, rings", "16 kbit/s, strong signal, rings", {3, 18}, 197, 7, 15.4},
         {ProtectionLevel::Medium, "medium", "16 kbit/s, medium signal", {2, 18}, 294, 2, 10.5},
         {ProtectionLevel::Weak, "weak", "", {2, 12}, 440, -1, 6.6},
         {ProtectionLevel::ExtraWeak, "extra weak", "16 kbit/s, extra weak signal", {1, 13}, 811, 3, 1.7}}},
     {8, 81, {
         {ProtectionLevel::ExtraStrong, "extra strong", "8 kbit/s, extra strong signal", {3, 20}, 88, 1, 17.4},
         {ProtectionLevel::Strong, "strong", "", {3, 18}, 98, -1, 15.5},
+        {ProtectionLevel::StrongRings, "strong, rings", "8 kbit/s, strong signal, rings", {3, 18}, 98, 7, 15.4},
         {ProtectionLevel::Medium, "medium", "8 kbit/s, medium signal", {2, 18}, 146, 2, 10.6},
         {ProtectionLevel::Weak, "weak", "", {2, 14}, 187, -1, 7.8},
         {ProtectionLevel::ExtraWeak, "extra weak", "8 kbit/s, extra weak signal", {1, 13}, 400, 3, 1.7}}},
     {4, 33, {
         {ProtectionLevel::ExtraStrong, "extra strong", "4 kbit/s, extra strong signal", {3, 20}, 43, 1, 17.5},
         {ProtectionLevel::Strong, "strong", "", {3, 18}, 47, -1, 15.7},
+        {ProtectionLevel::StrongRings, "strong, rings", "4 kbit/s, strong signal, rings", {3, 18}, 47, 7, 15.5},
         {ProtectionLevel::Medium, "medium", "4 kbit/s, medium signal", {2, 18}, 70, 2, 10.6},
         {ProtectionLevel::Weak, "weak", "", {2, 14}, 89, -1, 7.9},
         {ProtectionLevel::ExtraWeak, "extra weak", "4 kbit/s, extra weak signal", {1, 13}, 189, 3, 1.7}}},
@@ -476,7 +480,8 @@ BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
             p.firstCarrier = 13;
             p.sampleRate = variantSampleRate(r.carriers);
             p.pilotDx = kStrongDx;
-            p.shaped64 = r.code.axisBits == 3 && r.code.kb >= 17;
+            p.rings64 = r.level == ProtectionLevel::StrongRings;
+            p.shaped64 = r.code.axisBits == 3 && r.code.kb >= 17 && !p.rings64;
             p.preambleWord = r.word;
             p.coreCarriers = rl->core;
             p.baseThresholdDb = p.fullThresholdDb = p.fadingDb = 0;   // those of another row
@@ -517,6 +522,7 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
     c.centerHz = (p.firstCarrier + 0.5 * p.numCarriers) * df;
     c.bitsPerCell = p.bitsPerCell();
     c.shaped64 = p.shaped64;
+    c.rings64 = p.rings64;
     c.nSymbols = p.dataSymbols;
     c.pilotDx = p.pilotDx;
     c.pilotDy = p.pilotDy;

@@ -202,7 +202,7 @@ These **restart** a running broadcast.
 | `bitrate` | kbit/s, for example `32` | Sound quality of each service. Only rates the current number of services allows are taken: `rates` in `/api/state` lists them. |
 | `profile` | a number from `rates` in `/api/state` | Picks one row of that list exactly (rate and signal kind) |
 | `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. The same as `protection=strong` and `protection=weak`. |
-| `protection` | `extra strong`, `strong`, `medium`, `weak` or `extra weak`, or 1 to 5 in that order | How strong the signal is where people listen. A weaker one gets through better and is wider. The bitrate stays. `protections` in `/api/state` lists what the current bitrate has; where a level is missing, 1 and 2 send strong, 3 to 5 send weak. |
+| `protection` | `extra strong`, `strong`, `medium`, `weak` or `extra weak`, or 1 to 5 in that order; `strong rings` or 9 | How strong the signal is where people listen. A weaker one gets through better and is wider. The bitrate stays. `protections` in `/api/state` lists what the current bitrate has; where a level is missing, 1 and 2 send strong, 3 to 5 send weak. |
 | `oldsignal` | on / off | `on`: KAAL 1.9 and older can receive the station too, with only strong and weak to choose from. `off`: listeners need a newer version. |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |

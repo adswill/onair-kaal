@@ -177,12 +177,13 @@ std::string yesNo(std::string v) {
     return "";
 }
 
-// "medium", "extra weak", "Extra-Strong" or 1 .. 5 -> "1" .. "5"; "" when it is none of those
+// "medium", "extra weak", "Extra-Strong" or 1 .. 5 -> "1" .. "5", "strong rings" or 9 -> "9"; "" when it is none of those
 std::string protectionNumber(std::string v) {
     static const char* const kNames[5] = {"extrastrong", "strong", "medium", "weak", "extraweak"};
     std::string n;
-    for (char c : v) if (c != ' ' && c != '-' && c != '_') n += (char)std::tolower((unsigned char)c);
+    for (char c : v) if (c != ' ' && c != '-' && c != '_' && c != ',') n += (char)std::tolower((unsigned char)c);
     for (int i = 0; i < 5; i++) if (n == kNames[i] || n == std::to_string(i + 1)) return std::to_string(i + 1);
+    if (n == "strongrings" || n == "9") return "9";
     return "";
 }
 
@@ -264,7 +265,7 @@ bool parseApiRequest(const std::string& command, const std::string& params, std:
             }
             if (k == "protection") {
                 value = protectionNumber(v);
-                if (value.empty()) { error = "protection must be extra strong, strong, medium, weak or extra weak (or 1 to 5)"; return false; }
+                if (value.empty()) { error = "protection must be extra strong, strong, strong rings, medium, weak or extra weak (or 1 to 5, or 9 for strong rings)"; return false; }
             }
             int n = 0;
             if (k == "stations" && !wholeNumber(v, 1, 8, n)) { error = "stations must be a number from 1 to 8"; return false; }

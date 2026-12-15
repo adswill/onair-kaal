@@ -81,8 +81,10 @@ constexpr ProfileId widthProfileId(int stations, int rateIndex, SignalVariant v)
 // Standard: what the id and the family say, as ever.
 enum class ProtectionLevel : uint8_t { Standard = 0, ExtraStrong = 1, Strong = 2, Medium = 3, Weak = 4, ExtraWeak = 5,
     // KAAL-M2 (m2.h), one station: the same with a backup of the sound that needs 5 to 9 dB less. In backupLevels(), not in protectionLevels()
-    StrongBackup = 6, MediumBackup = 7, WeakBackup = 8 };
-constexpr bool isBackupLevel(ProtectionLevel l) { return l >= ProtectionLevel::StrongBackup; }
+    StrongBackup = 6, MediumBackup = 7, WeakBackup = 8,
+    // Strong with its 64 points on four rings (docs/KAALM-RINGS.md): the same width, a little less signal in plain noise
+    StrongRings = 9 };
+constexpr bool isBackupLevel(ProtectionLevel l) { return l >= ProtectionLevel::StrongBackup && l <= ProtectionLevel::WeakBackup; }
 struct LevelSpec {
     int axisBits = 1;   // QAM label bit levels (per axis) carried by this level
     int kb = 12;        // information block columns of the 24-column LDPC (rate kb / 24)
@@ -103,6 +105,7 @@ struct BroadcastProfile {
     int preambleWord = -1;                   // the level's code word in the preamble (OfdmConfig::preambleWord), -1 = a preamble of its own seed
     int coreCarriers = 177;                  // OfdmConfig::coreCarriers of a signal with such a word
     bool shaped64 = false;                   // 64-QAM with uneven levels and its own bit order: the strong family's 64-QAM with one code of rate 17/24 up (profileWithFamily)
+    bool rings64 = false;                    // the 64 points on four rings (ofdm.h: ringMap) with their own bit order; shaped64 is false then
     const char* name = "";
     int numCarriers = 800;      // K at 23.4375 Hz spacing: 800 -> 18.75 kHz, 400, 200, 96
     int slots = 2;
@@ -157,10 +160,10 @@ bool familyAvailable(const BroadcastProfile& p, CodeFamily family);
 // around the same centre and at the same sample rate; always take a strong profile from here. Throws std::invalid_argument when the family is not available for it.
 BroadcastProfile profileWithFamily(ProfileId id, CodeFamily family);
 // The protection levels a signal of this id's rate and number of stations can be sent with, strongest signal first (empty: none but the id's own).
-// For one station: 4, 8 and 16 kbit/s have all five, 32 kbit/s all but extra weak (38.6 kHz, wider than a channel may be).
+// For one station: 4, 8 and 16 kbit/s have all five, 32 kbit/s all but extra weak (38.6 kHz, wider than a channel may be); after Strong comes StrongRings.
 struct LevelInfo {
     ProtectionLevel level = ProtectionLevel::Standard;
-    const char* name = "";      // plain words: "extra strong", "strong", "medium", "weak", "extra weak"
+    const char* name = "";      // plain words: "extra strong", "strong", "strong, rings", "medium", "weak", "extra weak"
     double widthHz = 0;
     double neededCnDb = 0;      // C/N in the signal's own width at which half the superframes decode, in noise
     int sampleRate = 48000;     // of the sender's output, and the least a receiver needs

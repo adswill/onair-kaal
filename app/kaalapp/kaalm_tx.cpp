@@ -236,7 +236,7 @@ const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, 
 
 std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal, bool backup, const KaalmTxConfig* early) {
     std::vector<KaalmLevelChoice> out;
-    static const char* const kName[6] = {"", "Extra strong", "Strong", "Medium", "Weak", "Extra weak"};
+    static const char* const kName[10] = {"", "Extra strong", "Strong", "Medium", "Weak", "Extra weak", "", "", "", "Strong, rings"};
     const dect2::kaalm::BroadcastProfile& own = dect2::kaalm::profileById(id);
     const auto add = [&](int n) {   // the same numbers as the bit rate's row in the list below the menu
         for (const KaalmRow& r : kaalmRowsFor(own.slots, oldSignal, n, 0, backup, early)) {
@@ -249,7 +249,7 @@ std::vector<KaalmLevelChoice> kaalmLevelChoices(ProfileId id, bool oldSignal, bo
         }
         out.push_back({n, kName[n]});
     };
-    if (!oldSignal) for (const auto& i : dect2::kaalm::protectionLevels(id)) if ((int)i.level >= 1 && (int)i.level <= 5) add((int)i.level);
+    if (!oldSignal) for (const auto& i : dect2::kaalm::protectionLevels(id)) if (kaalmIsProtection((int)i.level)) add((int)i.level);
     if (out.empty()) { add(2); add(4); }
     return out;
 }
@@ -270,7 +270,7 @@ std::string kaalmOutputMessage(const dect2::kaalm::BroadcastProfile& p, bool toW
 
 void kaalmPickLevel(int& profile, int& protection, int stations, int wanted) {
     using namespace dect2::kaalm;
-    protection = std::max(1, std::min(5, wanted));
+    protection = kaalmIsProtection(wanted) ? wanted : std::max(1, std::min(5, wanted));
     if (!kaalmIsVariant(profile)) profile = (int)widthProfileId(stations, 2, SignalVariant::Strong);   // an old narrow id has no levels: the page goes to 24 kbit/s, as before
     const BroadcastProfile& cur = profileById((ProfileId)profile);
     const SignalVariant v = kaalmStrongSide(protection) ? SignalVariant::Strong : SignalVariant::Weak;

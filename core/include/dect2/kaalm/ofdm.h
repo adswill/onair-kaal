@@ -35,6 +35,15 @@ constexpr float kShapedLevels[4] = {0.14145f, 0.40031f, 0.71492f, 1.14396f};
 cf qamMap(const uint8_t* bits, int bitsPerCell, bool shaped = false);
 // Max-log LLRs (positive = bit 0) for an equalised cell y with complex noise variance noiseVar (after equalisation).
 void qamDemap(cf y, float noiseVar, int bitsPerCell, float* llr, bool shaped = false);
+// 64 points on four rings of 16. Label bits 0 .. 3: the place on the ring, Gray coded all the way round (bits 0 and 1 are the quadrant); bits 4 and 5: the
+// ring, Gray coded from the innermost. Every quadrant is a quarter turn of the first, where a ring has points at kRingAngles a, b and at 90 - b, 90 - a degrees.
+// Unit average power. Made for the code rate 18/24. Part of the signal format (docs/KAALM-RINGS.md).
+constexpr float kRingRadii[4] = {0.3960f, 0.7395f, 1.0700f, 1.4667f};
+constexpr float kRingAngles[4][2] = {{15.17f, 31.03f}, {11.55f, 33.30f}, {12.09f, 33.99f}, {11.15f, 33.65f}};
+constexpr float kRingSpacing = 0.107f;   // between the closest two
+cf ringMap(const uint8_t* bits);
+void ringDemap(cf y, float noiseVar, float* llr);   // as qamDemap
+cf ringNearest(cf y);
 
 // ---- configuration ------------------------------------------------------------------------------------------------
 struct OfdmConfig {
@@ -45,6 +54,7 @@ struct OfdmConfig {
     double centerHz = 2550;     // centre of the occupied band
     int bitsPerCell = 2;        // 2, 4, 6
     bool shaped64 = false;      // 64-QAM with the uneven levels (qamMap)
+    bool rings64 = false;       // the 64 points on rings instead (ringMap); shaped64 is false then
     // This many of a frame's data cells carry robustBits (2: four points, 4: 16) whatever bitsPerCell says: they get through with less signal. They are spread evenly
     // over the symbols and the carriers (OfdmLayout::isRobust). 0: every cell has bitsPerCell. Part of the signal format (docs/KAALM-M2.md).
     int robustCells = 0, robustBits = 4;

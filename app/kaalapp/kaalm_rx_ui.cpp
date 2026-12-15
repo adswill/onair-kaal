@@ -209,10 +209,11 @@ Demo* demo() {
     if (d) return d.get();
     d = std::make_unique<Demo>();
     const char* sl = std::getenv("ONAIR_KAALM_DEMO_SLOT");   // developer: open on slot N
-    if (std::string(e) == "level") {   // one station of the new signal, 32 kbit/s, medium
-        d->a = startDemoSignal(dect2::kaalm::widthProfileId(1, 1, dect2::kaalm::SignalVariant::Weak), {
+    if (std::string(e) == "level" || std::string(e) == "rings") {   // one station of the new signal, 32 kbit/s, medium or strong with rings
+        const bool rings = std::string(e) == "rings";
+        d->a = startDemoSignal(dect2::kaalm::widthProfileId(1, 1, rings ? dect2::kaalm::SignalVariant::Strong : dect2::kaalm::SignalVariant::Weak), {
             {"Adstation", "KRIS", "LT", "lt", "A synthetic station for checking the layout of the receive panel.", 440, 83,
-             {{"AC/DC - Thunderstruck", 292}, {"Queen - Don't Stop Me Now", 209}, {"Pink Floyd - Time", 413}}}}, -1, dect2::kaalm::ProtectionLevel::Medium);
+             {{"AC/DC - Thunderstruck", 292}, {"Queen - Don't Stop Me Now", 209}, {"Pink Floyd - Time", 413}}}}, -1, rings ? dect2::kaalm::ProtectionLevel::StrongRings : dect2::kaalm::ProtectionLevel::Medium);
         return d.get();
     }
     if (std::string(e) == "christmas") {   // service 1 with the Christmas theme, service 2 without

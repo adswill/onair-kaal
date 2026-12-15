@@ -42,7 +42,7 @@ void KaalmTxSettings::sanitize() {
     stations = std::max(1, std::min(kKaalmMaxUiStations, stations));
     if (kaalmIsVariant(profile)) stations = kaalmStationsOf(profile);   // the variant id is the truth; the stepper moves it with kaalmWithStations
     const bool strong = !kaalmIsVariant(profile) || dect2::kaalm::profileById((dect2::kaalm::ProfileId)profile).variant == dect2::kaalm::SignalVariant::Strong;
-    if (protection < 1 || protection > 5 || kaalmStrongSide(protection) != strong) protection = strong ? 2 : 4;   // the id says strong or weak, as ever
+    if (!kaalmIsProtection(protection) || kaalmStrongSide(protection) != strong) protection = strong ? 2 : 4;   // the id says strong or weak, as ever
     for (auto& s : slot) { s.name = cut(oneLine(s.name), 16); s.callsign = cut(oneLine(s.callsign), 12); s.file = oneLine(s.file); }
     stationName = cut(oneLine(stationName), 32);
     website = cut(oneLine(website), 100); email = cut(oneLine(email), 100); social = cut(oneLine(social), 100);

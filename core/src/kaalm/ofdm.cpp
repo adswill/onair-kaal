@@ -262,12 +262,71 @@ private:
 class NearestPoint {
 public:
     explicit NearestPoint(const OfdmLayout& L) : L_(L), normal_(L.cfg().bitsPerCell, L.cfg().shaped64), robust_(L.cfg().robustBits, false) {}
-    cf operator()(size_t j, cf x) const { const NearestLevel& n = L_.isRobust(j) ? robust_ : normal_; return cf(n(x.real()), n(x.imag())); }
+    cf operator()(size_t j, cf x) const {
+        const bool robust = L_.isRobust(j);
+        if (L_.cfg().rings64 && !robust) return ringNearest(x);
+        const NearestLevel& n = robust ? robust_ : normal_;
+        return cf(n(x.real()), n(x.imag()));
+    }
 private:
     const OfdmLayout& L_;
     NearestLevel normal_, robust_;
 };
 }  // namespace
+
+namespace {
+// The ring points by label, and those of the first quadrant.
+struct RingTable {
+    alignas(32) float re[64], im[64];
+    alignas(32) float qre[16], qim[16];
+    RingTable() {
+        for (int ring = 0; ring < 4; ring++)
+            for (int i = 0; i < 16; i++) {
+                const float a = kRingAngles[ring][0], b = kRingAngles[ring][1];
+                const float first[4] = {a, b, 90.f - b, 90.f - a};
+                const double th = (first[i % 4] + 90.0 * (i / 4)) * 3.14159265358979323846 / 180.0;
+                const int lab = (i ^ (i >> 1)) << 2 | (ring ^ (ring >> 1));
+                re[lab] = (float)(kRingRadii[ring] * std::cos(th));
+                im[lab] = (float)(kRingRadii[ring] * std::sin(th));
+                if (i < 4) { qre[ring * 4 + i] = re[lab]; qim[ring * 4 + i] = im[lab]; }
+            }
+    }
+};
+const RingTable& ringTable() { static const RingTable t; return t; }
+}  // namespace
+
+cf ringMap(const uint8_t* bits) {
+    unsigned lab = 0;
+    for (int b = 0; b < 6; b++) lab = lab << 1 | (bits[b] & 1);
+    return cf(ringTable().re[lab], ringTable().im[lab]);
+}
+
+void ringDemap(cf y, float noiseVar, float* llr) {
+    const RingTable& t = ringTable();
+    const float yr = y.real(), yi = y.imag(), inv = 1.f / std::max(noiseVar, 1e-9f);
+    alignas(32) float d[64];
+    for (int i = 0; i < 64; i++) d[i] = (yr - t.re[i]) * (yr - t.re[i]) + (yi - t.im[i]) * (yi - t.im[i]);
+    // bit b of the label is the same for all that is left after folding the other bits away: halve the table bit by bit, most significant first
+    for (int b = 0; b < 6; b++) {
+        const int step = 32 >> b;
+        float m[2] = {1e30f, 1e30f};
+        for (int i = 0; i < 64; i += 2 * step)
+            for (int k = 0; k < step; k++) { m[0] = std::min(m[0], d[i + k]); m[1] = std::min(m[1], d[i + step + k]); }
+        llr[b] = std::clamp((m[1] - m[0]) * inv, -50.f, 50.f);
+    }
+}
+
+cf ringNearest(cf y) {
+    const RingTable& t = ringTable();
+    const float a = std::fabs(y.real()), b = std::fabs(y.imag());   // every quadrant is the first one mirrored
+    int best = 0;
+    float least = 1e30f;
+    for (int i = 0; i < 16; i++) {
+        const float d = (a - t.qre[i]) * (a - t.qre[i]) + (b - t.qim[i]) * (b - t.qim[i]);
+        if (d < least) { least = d; best = i; }
+    }
+    return cf(std::copysign(t.qre[best], y.real()), std::copysign(t.qim[best], y.imag()));
+}
 
 cf qamMap(const uint8_t* bits, int bitsPerCell, bool shaped) {
     const int m = bitsPerCell / 2;
@@ -319,6 +378,7 @@ int coreSign(uint32_t coreSeed, int pair) { return hash32(coreSeed, (uint32_t)pa
 
 OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     if (c_.bitsPerCell != 2 && c_.bitsPerCell != 4 && c_.bitsPerCell != 6) throw std::invalid_argument("bitsPerCell");
+    if (c_.rings64 && (c_.bitsPerCell != 6 || c_.shaped64)) throw std::invalid_argument("rings");
     if (c_.pilotDy < 1 || c_.pilotDx % c_.pilotDy) throw std::invalid_argument("pilot grid");
     const double df = spacingHz();
     firstBin_ = (int)std::lround((c_.centerHz - 0.5 * c_.numCarriers * df) / df);
@@ -439,7 +499,10 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
         for (int k = 0; k < K; k++)
             if (L_.isPilot(s, k)) X[s + 1][k] = L_.pilotValue(s, k);
     const auto& cells = L_.cells();
-    for (size_t j = 0; j < cells.size(); j++) X[cells[j].sym + 1][cells[j].car] = qamMap(&bits[L_.cellBit0(j)], L_.cellBits(j), c.shaped64);
+    for (size_t j = 0; j < cells.size(); j++) {
+        const uint8_t* b = &bits[L_.cellBit0(j)];
+        X[cells[j].sym + 1][cells[j].car] = c.rings64 && !L_.isRobust(j) ? ringMap(b) : qamMap(b, L_.cellBits(j), c.shaped64);
+    }
 
     const float scale = c.outRms / std::sqrt(0.5f * (float)K);
     const int fb = L_.firstBin(), W = c.wolaLen;
@@ -458,6 +521,10 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
         outer.assign(c.nSymbols + 1, std::vector<uint8_t>(K, 0));
         for (size_t j = 0; j < cells.size(); j++) {
             const auto& cl = cells[j];
+            if (c.rings64 && !L_.isRobust(j)) {   // the outer ring, along its radius
+                outer[cl.sym + 1][cl.car] = std::norm(X[cl.sym + 1][cl.car]) > kRingRadii[3] * kRingRadii[3] * 0.99f ? 4 : 0;
+                continue;
+            }
             const float amax = amaxOf[L_.isRobust(j)];
             outer[cl.sym + 1][cl.car] = (uint8_t)((std::fabs(X[cl.sym + 1][cl.car].real()) > amax ? 1 : 0) | (std::fabs(X[cl.sym + 1][cl.car].imag()) > amax ? 2 : 0));
         }
@@ -492,7 +559,8 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
                     d[k] = cf(0, 0);
                     if (!outer[t][k]) continue;
                     const cf v = C[br[k]] / (float)N, x0 = X[t][k];
-                    d[k] = cf((outer[t][k] & 1) && v.real() * x0.real() > 0 ? v.real() : 0.f, (outer[t][k] & 2) && v.imag() * x0.imag() > 0 ? v.imag() : 0.f);
+                    if (outer[t][k] == 4) d[k] = x0 * (std::max(0.f, v.real() * x0.real() + v.imag() * x0.imag()) / std::norm(x0));
+                    else d[k] = cf((outer[t][k] & 1) && v.real() * x0.real() > 0 ? v.real() : 0.f, (outer[t][k] & 2) && v.imag() * x0.imag() > 0 ? v.imag() : 0.f);
                     dx[br[k]] = d[k];
                     any = any || d[k] != cf(0, 0);
                 }
@@ -512,8 +580,12 @@ std::vector<float> OfdmModulator::modulateFrame(const std::vector<uint8_t>& bits
                     const cf want = Xc[k] + best * d[k];
                     cf nx = want;
                     const cf x0 = X[t][k];
+                    if (outer[t][k] == 4) {
+                        if (std::norm(nx) > c.aceCap * c.aceCap * std::norm(x0)) nx = x0 * c.aceCap;
+                    } else {
                     if (std::fabs(nx.real()) > c.aceCap * std::fabs(x0.real())) nx.real(std::copysign(c.aceCap * std::fabs(x0.real()), x0.real()));
                     if (std::fabs(nx.imag()) > c.aceCap * std::fabs(x0.imag())) nx.imag(std::copysign(c.aceCap * std::fabs(x0.imag()), x0.imag()));
+                    }
                     Xc[k] = nx;
                     if (nx != want) { C[br[k]] = nx - want; capped = true; }
                 }
@@ -1366,7 +1438,8 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         const cf x = Y[t][k] / h;
         fr.eqCells[j] = x;
         fr.cellNoiseVar[j] = ((fitted ? (float)(sigma2 * 1.25 + fit.error) : (float)(sigma2 * 1.25)) + extra[k] + extraT[t]) / h2;
-        qamDemap(x, fr.cellNoiseVar[j], L_.cellBits(j), &fr.llr[L_.cellBit0(j)], c.shaped64);
+        if (c.rings64 && !L_.isRobust(j)) ringDemap(x, fr.cellNoiseVar[j], &fr.llr[L_.cellBit0(j)]);
+        else qamDemap(x, fr.cellNoiseVar[j], L_.cellBits(j), &fr.llr[L_.cellBit0(j)], c.shaped64);
         pw += h2;
     }
     fr.snrDb = (float)(10 * std::log10(std::max(pw / std::max<size_t>(cells.size(), 1), 1e-20) / sigma2));
