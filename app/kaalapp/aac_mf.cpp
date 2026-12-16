@@ -36,6 +36,7 @@ struct SysAacDecoder::Impl {
 };
 
 SysAacDecoder::SysAacDecoder() : p_(new Impl) {}
+std::string SysAacDecoder::missing() { return ""; }
 SysAacDecoder::~SysAacDecoder() = default;
 int SysAacDecoder::rate() const { return p_->rate; }
 int SysAacDecoder::channels() const { return p_->ch; }

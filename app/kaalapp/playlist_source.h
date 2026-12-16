@@ -55,6 +55,7 @@ private:
 };
 
 // What the screen says about the song after this one: "Next: M83 - Midnight City, in 12 s"
+std::string playlistLink(const std::string& text);   // the first web address in a .pls or plain .m3u text, "" none
 std::string nextSongText(const PlaylistStatus& onAir);
 
 std::string readTitleTag(const std::string& path);   // the title tag, "" when none or unreadable

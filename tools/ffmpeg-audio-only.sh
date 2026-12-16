@@ -4,10 +4,11 @@
 #
 # Build the FFmpeg libraries the release packages ship: LGPL only, audio only, shared libraries (so users can relink them), built from the
 # official release tarball with a pinned SHA-256. No GPL parts, no non-free parts, no video, and none of the patent-encumbered codecs
-# (FFmpeg's own AAC decoder and H.264/HEVC are never built). The network is on for web streams (http; https on macOS and Windows), HLS
-# (.m3u8) included. Input OnAir KAAL can read: WAV/AIFF (PCM, A-law, mu-law), MP3, FLAC, Ogg (Vorbis, Opus), Matroska audio, and the
+# (FFmpeg's own AAC decoder and H.264/HEVC are never built). The network is on for web streams (http and https), HLS
+# (.m3u8) included; on macOS and Linux also through the system's own libcurl, found when a stream needs it (tools/curl-shim.c): that is https on
+# Linux, and TLS 1.3 on macOS. Input OnAir KAAL can read: WAV/AIFF (PCM, A-law, mu-law), MP3, FLAC, Ogg (Vorbis, Opus), Matroska audio, and the
 # containers of AAC (MP4/M4A, MPEG-TS, ADTS). AAC itself is decoded by the system: Apple's AudioToolbox here on macOS (aac_at), Media
-# Foundation in the app on Windows; Linux packages have no AAC decoder.
+# Foundation in the app on Windows, a library the user has installed on Linux (app/kaalapp/aac_linux.cpp).
 #   tools/ffmpeg-audio-only.sh [PREFIX]      default PREFIX: <repo>/build-ffmpeg/install   (or $KAAL_FFMPEG_PREFIX)
 # Works on macOS, Linux and Windows (MSYS2 UCRT64 shell: pacman -S make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf).
 # Afterwards: KAAL_FFMPEG_PREFIX=PREFIX ./build-kaal.sh   (it puts PREFIX on PKG_CONFIG_PATH and the library path).
@@ -31,6 +32,8 @@ DEMUX="wav,aiff,mp3,flac,ogg,matroska,hls,mpegts,mov,aac,webvtt"   # webvtt: HLS
 DEC="pcm_s16le,pcm_s24le,pcm_s32le,pcm_u8,pcm_s8,pcm_f32le,pcm_f64le,pcm_s16be,pcm_s24be,pcm_s32be,pcm_alaw,pcm_mulaw,mp3float,mp3,flac,vorbis,opus"
 PARSE="mpegaudio,flac,vorbis,opus,aac,aac_latm"
 EXTRA=()
+CURL_VERSION="8.14.1"   # only its header files are used
+CURL_SHA256="f4619a1e2474c4bbfedc88a7c2191209c8334b48fa1f4e53fd584cc12e9120dd"
 PROTO="file,http,tcp,crypto"   # crypto: HLS segments sent with AES-128
 # https uses the system's own TLS where this FFmpeg has it (Linux would need a library under a licence this build does not take)
 case "$(uname -s)" in
@@ -43,6 +46,29 @@ esac
 case "$(uname -s)" in
   Darwin) EXTRA+=(--extra-cflags="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-11.0}" --extra-ldflags="-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-11.0}") ;;
 esac
+CHANGES="unmodified"
+case "$(uname -s)" in
+  Darwin|Linux)
+    CTAR="$WORK/curl-${CURL_VERSION}.tar.xz"
+    if [ ! -f "$CTAR" ]; then curl -fL --retry 3 -o "$CTAR.part" "https://curl.se/download/curl-${CURL_VERSION}.tar.xz" && mv "$CTAR.part" "$CTAR"; fi
+    if command -v sha256sum >/dev/null 2>&1; then GOT=$(sha256sum "$CTAR" | awk '{print $1}'); else GOT=$(shasum -a 256 "$CTAR" | awk '{print $1}'); fi
+    [ "$GOT" = "$CURL_SHA256" ] || { echo "curl tarball checksum mismatch: got $GOT, expected $CURL_SHA256"; rm -f "$CTAR"; exit 1; }
+    SHIM="$WORK/curl-shim"; rm -rf "$SHIM"; mkdir -p "$SHIM"
+    tar -xf "$CTAR" -C "$SHIM" --strip-components=1 "curl-${CURL_VERSION}/include"
+    MIN=(); [ "$(uname -s)" = Darwin ] && MIN=(-mmacosx-version-min="${MACOSX_DEPLOYMENT_TARGET:-11.0}")
+    cc -O2 -fPIC ${MIN[@]+"${MIN[@]}"} -I"$SHIM/include" -c "$HERE/tools/curl-shim.c" -o "$SHIM/curl-shim.o"
+    ar rcs "$SHIM/libcurl.a" "$SHIM/curl-shim.o"
+    DL="-lpthread"; [ "$(uname -s)" = Linux ] && DL="-ldl -lpthread"
+    printf 'Name: libcurl\nDescription: the system libcurl, loaded when needed\nVersion: %s\nLibs: "%s/libcurl.a" %s\nCflags: "-I%s/include"\n' "$CURL_VERSION" "$SHIM" "$DL" "$SHIM" > "$SHIM/libcurl.pc"
+    export PKG_CONFIG_PATH="$SHIM${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+    EXTRA+=(--enable-libcurl); PROTO="$PROTO,libcurl" ;;
+esac
+if [ "$(uname -s)" = Linux ]; then   # https with no TLS library in FFmpeg itself: the app asks for libcurl for these addresses, but HLS wants the name to exist
+  grep -q '^https_protocol_select="tls_protocol"$' "$SRC/configure" || { echo "FFmpeg's configure has changed: look at https_protocol_select"; exit 1; }
+  sed -i 's/^https_protocol_select="tls_protocol"$/https_protocol_select="http_protocol"/' "$SRC/configure"
+  PROTO="$PROTO,https"
+  CHANGES='one line of configure changed: https_protocol_select="http_protocol" (https goes through libcurl)'
+fi
 CONFIGURE=(./configure --prefix="$PREFIX" --enable-shared --disable-static --enable-pic
   --disable-gpl --disable-version3 --disable-nonfree --disable-autodetect
   --disable-everything --disable-programs --disable-doc --disable-debug
@@ -62,7 +88,7 @@ done
 D="$PREFIX/share/onair-kaal-ffmpeg"; mkdir -p "$D"
 cp "$SRC/COPYING.LGPLv2.1" "$SRC/LICENSE.md" "$D/"
 {
-  echo "FFmpeg $FFMPEG_VERSION, LGPL-2.1-or-later, unmodified, audio only."
+  echo "FFmpeg $FFMPEG_VERSION, LGPL-2.1-or-later, $CHANGES, audio only."
   echo "Source: $FFMPEG_URL"
   echo "SHA-256: $FFMPEG_SHA256"
   echo "Configure: ${CONFIGURE[*]}"

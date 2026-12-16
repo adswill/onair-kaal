@@ -14,6 +14,7 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +23,29 @@ extern "C" {
 #include <vector>
 
 namespace kaalapp {
+
+namespace {
+constexpr double kWebOpen = 45, kWebQuiet = 30;   // seconds: to open a web address (some stations take 25), and without a packet from it
+
+bool curlHere() { return avio_find_protocol_name("libcurl:x") != nullptr; }   // this FFmpeg can go through the system's libcurl (tools/curl-shim.c)
+
+// Why a web address cannot be opened, for the page and the log
+std::string webReason(int e, bool late, bool https) {
+    if (late || e == AVERROR(ETIMEDOUT)) return "the server does not answer";
+    if (e == AVERROR_HTTP_NOT_FOUND) return "the server says there is nothing there (404)";
+    if (e == AVERROR_HTTP_UNAUTHORIZED || e == AVERROR_HTTP_FORBIDDEN) return "the server does not let this app in (401 or 403)";
+    if (e == AVERROR_HTTP_BAD_REQUEST || e == AVERROR_HTTP_OTHER_4XX || e == AVERROR_HTTP_TOO_MANY_REQUESTS) return "the server refuses the request";
+    if (e == AVERROR_HTTP_SERVER_ERROR) return "the server has a fault (5xx)";
+    if (e == AVERROR(ECONNREFUSED)) return "the server refuses the connection";
+    if (e == AVERROR_INVALIDDATA) return "there is no sound stream at this address";
+    if (https && (e == AVERROR(ENOSYS) || e == AVERROR_PROTOCOL_NOT_FOUND)) return "https needs the libcurl library (7.88 or newer) on this system";
+    if (e == AVERROR(EIO) || e == AVERROR_EOF) return https ? "no connection, or no secure one" : "no connection";
+    char t[AV_ERROR_MAX_STRING_SIZE] = "";
+    av_strerror(e, t, sizeof t);
+    return t;
+}
+bool serverSaidNo(int e) { return e == AVERROR_HTTP_NOT_FOUND || e == AVERROR_HTTP_UNAUTHORIZED || e == AVERROR_HTTP_FORBIDDEN || e == AVERROR_HTTP_BAD_REQUEST || e == AVERROR_HTTP_OTHER_4XX || e == AVERROR_HTTP_SERVER_ERROR; }
+}  // namespace
 
 struct TrackDecoder::Impl {
     AVFormatContext* fmt = nullptr;
@@ -37,14 +61,22 @@ struct TrackDecoder::Impl {
     std::vector<float> buf;   // decoded, not yet handed out
     size_t pos = 0;
     bool drained = false;
-#ifdef _WIN32
-    // AAC on Windows: FFmpeg reads the container, the system decodes (the packages ship no AAC decoder). Opened at the first packet, which
+#ifdef KAAL_SYS_AAC
+    // AAC on Windows and Linux: FFmpeg reads the container, the system decodes (the packages ship no AAC decoder). Opened at the first packet, which
     // shows whether the packets carry ADTS headers (MPEG-TS, HLS) or not (MP4).
     bool sysAac = false;
     std::unique_ptr<SysAacDecoder> sys;
     std::vector<float> sysOut;
     std::vector<std::pair<size_t, size_t>> adtsFrames;
+    int swrRate = 0, swrChannels = 0, badRun = 0;
+    static constexpr int kMostBad = 250;   // packets in a row (5 s) that cannot be decoded: then it is no use
+    // One packet. A damaged one is left out, as FFmpeg's own decoders do: it once ended the stream.
     bool sysPacket(const AVPacket* p) {
+        if (sysDecode(p)) { badRun = 0; return true; }
+        if (!sys || ++badRun > kMostBad) return false;
+        return true;
+    }
+    bool sysDecode(const AVPacket* p) {
         const AVCodecParameters* cp = fmt->streams[si]->codecpar;
         // MPEG-TS / HLS: ADTS frames. Their headers are taken off and give the rate, channels and AudioSpecificConfig, which the container
         // does not (FFmpeg has no AAC decoder to probe with); the decoder then gets plain frames as from an .m4a.
@@ -55,18 +87,23 @@ struct TrackDecoder::Impl {
             sys = std::make_unique<SysAacDecoder>();
             const bool ok = adts ? ai.rate > 0 && ai.channels > 0 && sys->open(ai.asc, 2, ai.rate, ai.channels, false)
                                  : sys->open(cp->extradata, (size_t)std::max(0, cp->extradata_size), cp->sample_rate, std::max(1, cp->ch_layout.nb_channels), false);
-            if (!ok) return false;
-            AVChannelLayout inL{};
-            av_channel_layout_default(&inL, sys->channels());
-            swr_alloc_set_opts2(&swr, &outL, AV_SAMPLE_FMT_FLT, rate, &inL, AV_SAMPLE_FMT_FLT, sys->rate(), 0, nullptr);
-            av_channel_layout_uninit(&inL);
-            if (!swr || swr_init(swr) < 0) return false;
+            if (!ok) { sys.reset(); return false; }
         }
         sysOut.clear();
-        if (adts) { for (const auto& [o, n] : adtsFrames) if (!sys->decode(p->data + o, n, sysOut)) return false; }
-        else if (!sys->decode(p->data, (size_t)p->size, sysOut)) return false;
-        const int frames = (int)(sysOut.size() / (size_t)sys->channels());
-        if (frames <= 0) return true;
+        bool good = true;
+        if (adts) { for (const auto& [o, n] : adtsFrames) good = sys->decode(p->data + o, n, sysOut) && good; }
+        else good = sys->decode(p->data, (size_t)p->size, sysOut);
+        const int frames = (int)(sysOut.size() / (size_t)std::max(1, sys->channels()));
+        if (frames <= 0) return good;
+        if (!swr || swrRate != sys->rate() || swrChannels != sys->channels()) {   // known for sure once something came out (HE-AAC plays at twice the rate its header names)
+            swrRate = sys->rate(); swrChannels = sys->channels();
+            AVChannelLayout inL{};
+            av_channel_layout_default(&inL, swrChannels);
+            swr_free(&swr);
+            swr_alloc_set_opts2(&swr, &outL, AV_SAMPLE_FMT_FLT, rate, &inL, AV_SAMPLE_FMT_FLT, swrRate, 0, nullptr);
+            av_channel_layout_uninit(&inL);
+            if (!swr || swr_init(swr) < 0) { swr_free(&swr); return false; }
+        }
         const int maxOut = (int)((int64_t)frames * rate / sys->rate() + 256);
         const size_t at = buf.size();
         buf.resize(at + (size_t)maxOut * 2);
@@ -74,9 +111,18 @@ struct TrackDecoder::Impl {
         const uint8_t* in[1] = {(const uint8_t*)sysOut.data()};
         const int got = swr_convert(swr, out, maxOut, in, frames);
         buf.resize(at + (size_t)std::max(0, got) * 2);
-        return true;
+        return true;   // what came out is played even when a part of the packet was damaged
     }
 #endif
+    // A server that stops answering must not hold the reader for ever, whichever way it is reached.
+    std::chrono::steady_clock::time_point until{};
+    void allow(double seconds) { until = std::chrono::steady_clock::now() + std::chrono::milliseconds((long long)(1000 * seconds)); }
+    bool late() const { return std::chrono::steady_clock::now() > until; }
+    static int interrupted(void* me) { const Impl& d = *static_cast<const Impl*>(me); return (d.stop && d.stop->load()) || d.late(); }
+    bool web = false;
+    bool followed = false;   // a playlist link has led here
+    int openWeb(const std::string& path, bool curl, bool hls = false);
+    std::string textAt(const std::string& path, bool curl);
 
     ~Impl() {
         if (fr) av_frame_free(&fr);
@@ -97,9 +143,10 @@ struct TrackDecoder::Impl {
     // more decoded sound into buf; false when the file is over
     bool fill() {
         if (drained) return false;
+        if (web) allow(kWebQuiet);
         while (av_read_frame(fmt, pk) >= 0) {
             if (pk->stream_index != si) { av_packet_unref(pk); continue; }
-#ifdef _WIN32
+#ifdef KAAL_SYS_AAC
             if (sysAac) { const bool ok = sysPacket(pk); av_packet_unref(pk); if (!ok) { drained = true; return false; } return true; }
 #endif
             if (avcodec_send_packet(ctx, pk) == 0)
@@ -141,42 +188,114 @@ std::string TrackDecoder::streamTitle() const {
     return e == std::string::npos ? "" : s.substr(a + 13, e - a - 13);
 }
 
+// The best audio there is a decoder for (an HLS stream may offer AC-3 beside AAC). None decodable: the first audio stream, by hand. av_find_best_stream
+// passes over audio whose rate and channels are unknown, which is what MPEG-TS AAC looks like when FFmpeg has no AAC decoder to probe with.
+// On Windows and Linux the system decodes it; elsewhere the error names it.
+static int audioStream(AVFormatContext* f) {
+    const AVCodec* usable = nullptr;
+    const int s = av_find_best_stream(f, AVMEDIA_TYPE_AUDIO, -1, -1, &usable, 0);
+    if (s >= 0) return s;
+    for (unsigned i = 0; i < f->nb_streams; i++) if (f->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) return (int)i;
+    return -1;
+}
+
+// Opens a web address and finds its audio; a negative FFmpeg error when it cannot.
+int TrackDecoder::Impl::openWeb(const std::string& path, bool curl, bool hls) {
+    AVDictionary* opts = nullptr;
+    fmt = avformat_alloc_context();
+    if (!fmt) return AVERROR(ENOMEM);
+    fmt->interrupt_callback = {&Impl::interrupted, this};
+    allow(kWebOpen);
+    av_dict_set(&opts, "rw_timeout", "10000000", 0);   // 10 s of silence from the server ends the attempt
+    av_dict_set(&opts, "protocol_whitelist", "http,https,tcp,tls,crypto,libcurl", 0);   // a web address never reads files (crypto: HLS AES-128 segments)
+    av_dict_set(&opts, "user_agent", "OnAir-KAAL", 0);   // some servers turn FFmpeg's own name away
+    av_dict_set(&opts, "extension_picky", "0", 0);       // HLS: segments may have any name (.php, none at all); what is in them decides
+    av_dict_set(&opts, "seg_max_retry", "3", 0);         // and one that fails is asked for again
+    if (curl) { av_dict_set(&opts, "prefer_libcurl", "1", 0); av_dict_set(&opts, "connect_timeout", "10", 0); av_dict_set(&opts, "max_retries", "2", 0); }
+    int e = avformat_open_input(&fmt, path.c_str(), hls ? av_find_input_format("hls") : nullptr, &opts);
+    av_dict_free(&opts);
+    if (e < 0) { fmt = nullptr; return e; }
+    if ((e = avformat_find_stream_info(fmt, nullptr)) < 0) return e;
+    si = audioStream(fmt);
+    return si < 0 ? AVERROR_INVALIDDATA : 0;
+}
+
+// The beginning of what is at a web address.
+std::string TrackDecoder::Impl::textAt(const std::string& path, bool curl) {
+    AVDictionary* opts = nullptr;
+    av_dict_set(&opts, "rw_timeout", "10000000", 0);
+    av_dict_set(&opts, "user_agent", "OnAir-KAAL", 0);
+    if (curl) av_dict_set(&opts, "prefer_libcurl", "1", 0);
+    const AVIOInterruptCB stopper{&Impl::interrupted, this};
+    AVIOContext* io = nullptr;
+    const int e = avio_open2(&io, path.c_str(), AVIO_FLAG_READ, &stopper, &opts);
+    av_dict_free(&opts);
+    if (e < 0) return "";
+    std::string text(16384, '\0');
+    size_t n = 0;
+    for (int k; n < text.size() && (k = avio_read(io, (unsigned char*)&text[n], (int)(text.size() - n))) > 0;) n += (size_t)k;
+    avio_closep(&io);
+    text.resize(n);
+    return text;
+}
+
 bool TrackDecoder::open(const std::string& path, int rate, std::string& err) {
     Impl& d = *p_;
     d.rate = rate;
     static std::once_flag quiet;
     std::call_once(quiet, [] { av_log_set_level(AV_LOG_ERROR); });   // FFmpeg's notes (HLS names every segment it opens) stay out of the console
-    AVDictionary* opts = nullptr;
-    if (path.find("://") != std::string::npos) {
+    d.web = path.find("://") != std::string::npos;
+    if (!d.web) {
+        if (avformat_open_input(&d.fmt, path.c_str(), nullptr, nullptr) < 0) { d.fmt = nullptr; err = "cannot open " + path; return false; }
+        if (avformat_find_stream_info(d.fmt, nullptr) < 0) { err = "cannot read " + path; return false; }
+        d.si = audioStream(d.fmt);
+        if (d.si < 0) { err = "no audio in " + path; return false; }
+    } else {
+        // FFmpeg's own network first; what that cannot do goes through the system's libcurl: https on Linux, servers that want TLS 1.3 on macOS, and an
+        // http playlist whose segments are https.
         avformat_network_init();
-        d.fmt = avformat_alloc_context();
-        if (d.fmt && d.stop) d.fmt->interrupt_callback = {[](void* s) -> int { return static_cast<const std::atomic<bool>*>(s)->load() ? 1 : 0; }, (void*)d.stop};
-        av_dict_set(&opts, "rw_timeout", "10000000", 0);   // 10 s of silence from the server ends the attempt
-        av_dict_set(&opts, "protocol_whitelist", "http,https,tcp,tls,crypto", 0);   // a web address never reads files (crypto: HLS AES-128 segments)
+        const bool https = path.rfind("https://", 0) == 0;
+#ifdef __linux__
+        bool curl = https && curlHere();
+#else
+        bool curl = false;
+#endif
+        for (;; curl = true) {
+            const int e = d.openWeb(path, curl);
+            if (e >= 0) break;
+            if (e == AVERROR_INVALIDDATA) {
+                const std::string text = d.textAt(path, curl);
+                if (text.find("#EXTM3U") < 4 && text.find("#EXT-X-") != std::string::npos) {   // HLS whose address and type do not say so: FFmpeg turns it away unless told
+                    if (d.fmt) avformat_close_input(&d.fmt);
+                    if (d.openWeb(path, curl, true) >= 0) break;
+                }
+                const std::string to = playlistLink(text);   // a .pls or .m3u link, as radio pages have them: a text with the stream's address
+                if (!to.empty() && to != path && !d.followed) {
+                    if (d.fmt) avformat_close_input(&d.fmt);
+                    d.followed = true;
+                    return open(to, rate, err);
+                }
+            }
+            err = webReason(e, d.late(), https);
+            if (d.fmt) avformat_close_input(&d.fmt);
+            if (curl || !curlHere() || serverSaidNo(e) || d.late() || (d.stop && d.stop->load())) return false;
+        }
     }
-    const int opened = avformat_open_input(&d.fmt, path.c_str(), nullptr, &opts);
-    av_dict_free(&opts);
-    if (opened < 0) { d.fmt = nullptr; err = "cannot open " + path; return false; }
-    if (avformat_find_stream_info(d.fmt, nullptr) < 0) { err = "cannot read " + path; return false; }
-    const AVCodec* usable = nullptr;   // the best audio there is a decoder for (an HLS stream may offer AC-3 beside AAC)
-    d.si = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &usable, 0);
-    // None decodable: the first audio stream, by hand. av_find_best_stream passes over audio whose rate and channels are unknown, which is what
-    // MPEG-TS AAC looks like when FFmpeg has no AAC decoder to probe with. On Windows the system decodes it; elsewhere the error below names it.
-    for (unsigned i = 0; d.si < 0 && i < d.fmt->nb_streams; i++)
-        if (d.fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) d.si = (int)i;
-    if (d.si < 0) { err = "no audio in " + path; return false; }
     for (unsigned i = 0; i < d.fmt->nb_streams; i++) if ((int)i != d.si) d.fmt->streams[i]->discard = AVDISCARD_ALL;   // HLS then fetches only the audio rendition
     AVStream* st = d.fmt->streams[d.si];
     const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);   // AAC: Apple's decoder (aac_at) in the macOS packages
     av_channel_layout_default(&d.outL, 2);
-#ifdef _WIN32
-    if (!codec && st->codecpar->codec_id == AV_CODEC_ID_AAC) d.sysAac = true;   // the system's decoder, set up at the first packet
-    else
+#ifdef KAAL_SYS_AAC
+    if (!codec && st->codecpar->codec_id == AV_CODEC_ID_AAC) {
+        err = SysAacDecoder::missing();
+        if (!err.empty()) return false;
+        d.sysAac = true;   // set up at the first packet
+    } else
 #endif
     {
         d.ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
         if (!d.ctx || avcodec_parameters_to_context(d.ctx, st->codecpar) < 0 || avcodec_open2(d.ctx, codec, nullptr) < 0) {
-            err = st->codecpar->codec_id == AV_CODEC_ID_AAC ? "AAC cannot be decoded on this system: " + path : "cannot decode " + path;
+            err = st->codecpar->codec_id == AV_CODEC_ID_AAC ? "AAC cannot be decoded on this system" : "cannot decode " + path;
             return false;
         }
         swr_alloc_set_opts2(&d.swr, &d.outL, AV_SAMPLE_FMT_FLT, rate, &d.ctx->ch_layout, d.ctx->sample_fmt, d.ctx->sample_rate, 0, nullptr);
@@ -212,6 +331,22 @@ int TrackDecoder::read(float* stereo, int frames) {
         i += (int)k;
     }
     return i;
+}
+
+std::string playlistLink(const std::string& text) {
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find_first_of("\r\n", at);
+        if (end == std::string::npos) end = text.size();
+        std::string l = text.substr(at, end - at);
+        at = end + 1;
+        while (!l.empty() && (l.back() == ' ' || l.back() == '\t')) l.pop_back();
+        if (l.rfind("\xEF\xBB\xBF", 0) == 0) l.erase(0, 3);
+        if (l.find('\0') != std::string::npos) return "";   // not a text
+        if (l.size() > 5 && (l.rfind("File", 0) == 0 || l.rfind("file", 0) == 0)) { const size_t q = l.find('='); if (q != std::string::npos && q < 8) l.erase(0, q + 1); }
+        if (l.rfind("http://", 0) == 0 || l.rfind("https://", 0) == 0) return l;
+        if (!l.empty() && l[0] == '<') return "";   // a web page
+    }
+    return "";
 }
 
 std::string nextSongText(const PlaylistStatus& s) {
