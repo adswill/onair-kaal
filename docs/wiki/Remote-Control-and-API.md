@@ -11,7 +11,9 @@ Use it only on your own network: the connection is not encrypted.
 Control the whole of OnAir KAAL from a script, another program, a home-automation system or a browser: the broadcast, its services, songs,
 pictures and data, the receiver, and the program itself. Every command answers when it is done and says what happened, or why it did not.
 
-This guide describes the API of OnAir KAAL 2.2. Everything that worked since 1.4 still works. New in 2.2:
+This guide describes the API of OnAir KAAL 2.3. Everything that worked since 1.4 still works.
+
+New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
 
 - answers that confirm: `/api/start` answers once the signal goes out, or with the reason why not; every change is answered with the new values;
 - the whole receiver (`/api/listen`), live inputs, the microphone, pictures, Spotify, the SimTX test, updates and the program's own settings;
@@ -314,7 +316,7 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `message` | KAAL-HF: the message to send | 1000 |
 | `broadcastsound` | on / off: even out the volume | |
 | `loudness` | KAAL-AM and USB: 0 natural to 100 loud | |
-| `usbclean` | on / off: USB with the cleanest sound, for listeners who set AGC Attack and AGC Decay in SDR++ to 1 | |
+| `usbclean` | on / off: USB with the cleanest sound, for listeners who set AGC Attack and AGC Decay in SDR++ to 1 (from 2.3) | |
 | `picturesize` | 3 to 15: target size of the station's pictures in kB | |
 | `picturefit` | `crop` pictures to fill, or show them `whole` with bars | |
 | `spotifyclientid` | Client ID of your own Spotify app | 64 |
@@ -394,7 +396,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 
 `/api/listen` answers with, among others: `state` (`off`, `connecting`, `searching`, `receiving`, `disconnecting`), `message`, `station`, `bio`,
 `info` (website, weather, schedule, ...), `nowPlaying`, `guide` (the song, how far it is, what comes next), `lyric` and `lyrics`, `services`,
-`snrDb` and `needDb` (the signal-to-noise there is and that it needs), `skip` (`possible` says whether `/api/listen/skip` works now), `pictures`, `file`,
+`snrDb` and `needDb` (the signal-to-noise there is and that it needs), `soundGaps` (how often the sound broke since it locked, from 2.3), `skip` (`possible` says whether `/api/listen/skip` works now), `pictures`, `file`,
 `hf` (messages received over KAAL-HF), `data`, `recording`, `recordFile` and `settings`.
 
 ### The program: /api/app

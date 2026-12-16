@@ -36,7 +36,7 @@ Use the **Services** counter on the **Music** tab to have up to 8 (up to 5 at 72
 
 ## A web stream instead of songs
 
-Tick **Web stream instead of songs** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg, FLAC or AAC, also HLS `.m3u8` streams). On Linux only `http://` addresses work.
+Tick **Web stream instead of songs** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg, FLAC or AAC, also HLS `.m3u8` streams). On Linux, `https://` addresses use the libcurl that comes with nearly every system, and AAC needs the fdk-aac or faad2 library from your distribution (`libfaad2` on Debian and Ubuntu).
 
 ## Sending data instead of sound
 
@@ -59,7 +59,7 @@ On the **Signal** tab:
 
 - **KAAL-M**: digital, the best sound, up to 8 services, names, pictures and song guide. This app receives it.
 - **KAAL-AM**: plain AM that any AM radio plays (USB mode adds sound up to 11.75 kHz). A small digital block below the carrier carries the same programme in stereo, with the name, song, pictures and guide, for this app. If the block is lost, the app carries on with the AM sound. About 25 kHz wide. Older apps (1.7 and before) do not pick up this KAAL-AM; any AM radio still plays it.
-- **USB**: upper sideband to 11.75 kHz, for any USB radio.
+- **USB**: upper sideband, 45 Hz to 11.75 kHz, for any USB radio. In SDR++, listeners set the bandwidth to 12000 and the volume to half or less. With **Cleanest sound** on, they also set AGC Attack and AGC Decay to 1.
 - **KAAL-FM**: an FM stereo station with RDS that any FM radio plays, plus two small digital stations beside it.
 - **KAAN**: analog, 12 kHz wide, mono sound to 5 kHz. Other radios hear only noise; this app turns it back into clean sound, with quiet passages much cleaner than USB. No names or pictures.
 - **KAAL-HF**: a message (up to 1000 characters) and a file (up to 48 KB) over short wave, again and again, in one voice channel (2.7 kHz). No sound. Four speeds, from *Very weak*, which gets through at -11 dB, to *Fast* for a strong signal. The app shows how long a listener needs.

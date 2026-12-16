@@ -56,7 +56,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build-ffmpeg/install
-          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ffmpeg-audio-only.sh') }}
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ffmpeg-audio-only.sh', 'tools/curl-shim.c') }}
       - name: Cache the compiler output (ccache)
         uses: actions/cache@v4
         with:

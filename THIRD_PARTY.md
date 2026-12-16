@@ -12,7 +12,8 @@ This repository is GPL v3 or later (LICENSE). Every third-party piece copied int
 | Inter (The Inter Project Authors) | SIL OFL 1.1 (`LICENSES/OFL-1.1.txt`) | `third_party/fonts/Inter-*.ttf`, embedded in `app/ui/typo_fonts.inc` | subset, embedded | yes (bundling in a GPL program is allowed; copyright line in `third_party/fonts/README.md`) |
 | JetBrains Mono (The JetBrains Mono Project Authors) | SIL OFL 1.1 | `third_party/fonts/JetBrainsMono-*.ttf`, embedded in `app/ui/typo_fonts.inc` | subset, embedded | yes |
 | GLFW (Marcus Geelnard, Camilla Löwy) | zlib (`LICENSES/Zlib.txt`) | not copied; the release packages ship the GLFW shared library | linked (pkg-config) | yes |
-| FFmpeg 9.1: libavformat, libavcodec, libavutil, libswresample (the FFmpeg developers) | LGPL-2.1-or-later (`COPYING.LGPLv2.1`, `LICENSE.md`, `FFMPEG-BUILD.txt` in `licenses/ffmpeg/` of every package) | not copied; the release packages ship an unmodified, audio-only, LGPL-only build (no GPL, no non-free parts, no network, no video; decoders for WAV/AIFF PCM, MP3, FLAC, Vorbis and Opus only) | linked as shared libraries (pkg-config) | yes (LGPL-2.1+ allows use in GPL-3+) |
+| FFmpeg 9.1: libavformat, libavcodec, libavutil, libswresample (the FFmpeg developers) | LGPL-2.1-or-later (`COPYING.LGPLv2.1`, `LICENSE.md`, `FFMPEG-BUILD.txt` in `licenses/ffmpeg/` of every package) | not copied; the release packages ship an audio-only, LGPL-only build (no GPL, no non-free parts, no video; network for web streams; decoders for WAV/AIFF PCM, MP3, FLAC, Vorbis and Opus only) | linked as shared libraries (pkg-config) | yes (LGPL-2.1+ allows use in GPL-3+) |
+| curl header files 8.14.1 (Daniel Stenberg and many contributors) | curl licence, MIT-style (`LICENSES/curl.txt`) | not copied; `tools/ffmpeg-audio-only.sh` downloads them to build `tools/curl-shim.c`, which uses the system's own libcurl on macOS and Linux. libcurl itself is not shipped | headers only | yes |
 | MinGW-w64 winpthreads and runtime DLLs (MinGW-w64 project) | MIT-style (winpthreads licence, copied into the package when the DLL is bundled) | Windows package only, if a DLL needs it | shipped next to `onair-kaal.exe` | yes |
 | Apple system frameworks (Cocoa, Metal, CoreAudio, Accelerate, ...) | system | not copied | linked on macOS | system library exception |
 
@@ -22,7 +23,7 @@ No part is known to be incompatible with GPL-3. A few files were rewritten so th
 
 The FFmpeg libraries are LGPL-2.1-or-later and are linked dynamically, so you can use your own build instead:
 
-- **Source:** https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`). The packages contain it unmodified.
+- **Source:** https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`). The macOS and Windows packages contain it unmodified. In the Linux package one line of its `configure` is changed (`https_protocol_select="http_protocol"`), so that https goes through the system's libcurl; the script makes that change itself.
 - **Exact build:** `tools/ffmpeg-audio-only.sh` in this repository downloads that tarball, checks the checksum, configures it (`--enable-shared --disable-gpl --disable-nonfree --disable-autodetect --disable-everything` plus the listed demuxers and decoders) and installs it. The configure line of each package is also in `licenses/ffmpeg/FFMPEG-BUILD.txt`.
 - **Relink:** build FFmpeg 9.1 (or another build with the same library major versions) yourself, then replace the library files in the package: `lib/libav*` and `lib/libswresample*` (Linux), `OnAir KAAL.app/Contents/Frameworks/libav*.dylib` and `libswresample*.dylib` (macOS; re-sign the app with `codesign --force --sign - "OnAir KAAL.app"`), `avcodec-*.dll`, `avformat-*.dll`, `avutil-*.dll`, `swresample-*.dll` (Windows). Or build this program yourself against your FFmpeg: `KAAL_FFMPEG_PREFIX=/your/prefix ./build-kaal.sh`.
 
@@ -32,7 +33,7 @@ The FFmpeg libraries are LGPL-2.1-or-later and are linked dynamically, so you ca
 
 ## KAAN analog audio mode library
 
-`kaan/include/kaan/kaan.h` and `kaan/lib/<platform>/libkaan.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAAN](LICENSE-KAAN). Linking permission: [KAAL-EXCEPTION.md](KAAL-EXCEPTION.md).
+`kaan/include/kaan/kaan.h` with `kaan/lib/<platform>/libkaan.a`, and KAAN stereo: `kaan/include/kaan/stereo.h` with `kaan/lib/<platform>/libkaanstereo.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAAN](LICENSE-KAAN). Linking permission: [KAAL-EXCEPTION.md](KAAL-EXCEPTION.md).
 
 ## Mesa (Windows package only)
 

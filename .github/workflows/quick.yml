@@ -42,7 +42,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build-ffmpeg/install
-          key: ffmpeg-Linux-X64-${{ hashFiles('tools/ffmpeg-audio-only.sh') }}
+          key: ffmpeg-Linux-X64-${{ hashFiles('tools/ffmpeg-audio-only.sh', 'tools/curl-shim.c') }}
       - name: Install tools
         run: |
           PK="ninja-build ccache libglfw3-dev libgl1-mesa-dev libasound2-dev"

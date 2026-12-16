@@ -1,30 +1,32 @@
-# OnAir KAAL 2.2
+# OnAir KAAL 2.3
 
-2.2, 2.1 and 2.0 work together: the signal is the same as in 2.1.
+2.3, 2.2, 2.1 and 2.0 work together: the KAAL-M signal is the same.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **The API controls the whole app.** The broadcast, every service, songs, pictures, live inputs, the microphone, Spotify, the receiver and the program's own settings. Guide: https://github.com/adswill/onair-kaal/wiki/Remote-Control-and-API
-- **Every command answers with what happened.** Start answers once the signal goes out, or says why it does not. A change is answered with the new values, and a skip with the song that comes next and in how many seconds. Errors have a sentence for people and a code for programs.
-- **Listening over the API:** connect, tune, volume, record and skip, and get the received pictures, files and texts.
-- Play any song of the list, add a whole folder, and send requests as JSON.
-- Scripts made for the API since 1.4 keep working. One difference: an answer now comes when the command is done, so a start can take some seconds (`wait=0` answers at once).
+- **KAAN stereo, a signal you can see.** Analog stereo sound to 15 kHz in 38 kHz. Its music shows on the waterfall, every beat as one wave across the whole signal, but other radios do not turn it into music. The receiver finds it by itself within a second and goes on playing while you tune around it. This version receives it; it does not broadcast it.
+- **Much better sound for plain USB radios.** Bass from 45 Hz, treble to 11.75 kHz, full strength, and far less pumping in SDR++. The new option **Cleanest sound** goes further for listeners who set AGC Attack and AGC Decay in SDR++ to 1.
+- **Web streams:** https and AAC streams on Linux, more HLS stations, links to playlists, and streams that change their format midway.
 
 ## Fixed
 
-- The station's pictures, and which services use a live input, are kept when the program is closed.
-- A web page or script that waited for an answer held up all others.
-- Receiver settings changed while it was still connecting were lost.
+- Stations were not found, or were lost, in fading.
+- Sound that broke up now and then: the receiver keeps a small reserve and makes it larger when the connection needs it.
+- A station that plays only a web stream no longer needs a song list to start.
+
+## Faster
+
+- Searching, listening and an open window use less of the processor.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-2.2-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-2.2-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-2.2-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-2.3-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-2.3-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.3-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 
