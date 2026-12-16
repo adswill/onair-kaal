@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-# The prebuilt KAAN analog audio mode library (kaan/include/kaan/kaan.h, kaan/lib/<platform>/libkaan.a, LICENSE-KAAN). Defines the target `kaan`.
+# The prebuilt KAAN analog audio mode library (kaan/include/kaan/kaan.h, kaan/lib/<platform>/libkaan.a) and KAAN stereo (kaan/stereo.h,
+# libkaanstereo.a), LICENSE-KAAN. Defines the target `kaan`.
 if(NOT TARGET kaan)
   if(APPLE AND (CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64" OR CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
     set(KAAN_PLATFORM macos-arm64)
@@ -16,5 +17,6 @@ if(NOT TARGET kaan)
   set_target_properties(kaan PROPERTIES
     IMPORTED_LOCATION ${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaan.a
     INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../kaan/include
+    INTERFACE_LINK_LIBRARIES ${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaanstereo.a
     IMPORTED_LINK_INTERFACE_LANGUAGES CXX)
 endif()

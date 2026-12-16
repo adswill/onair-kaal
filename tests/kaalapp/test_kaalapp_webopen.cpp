@@ -126,7 +126,7 @@ int main() {
         std::string err;
         CHECK(!d.open(root + "/live", 48000, err));
         std::printf("server gone: %s\n", err.c_str());
-        CHECK(err.find("connection") != std::string::npos);
+        CHECK(err.find("connection") != std::string::npos || err.find("does not answer") != std::string::npos);   // Windows tries again until the time is up
     }
     std::printf(fails ? "FAILED\n" : "ok\n");
     return fails ? 1 : 0;

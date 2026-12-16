@@ -28,9 +28,9 @@ src=$(find app core tests tools cmake kava \( -name kaalvoice -o -name 'music_co
 for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kava/lib/$p/libkava.a" ] || bad "missing kava/lib/$p/libkava.a"; done
 [ -s kava/include/kava.h ] || bad "missing kava/include/kava.h"
 # KAAN the same way: prebuilt only, its source (modulator, demodulator, spread, dsp) never in this repository
-ksrc=$(find kaan -name '*.cpp' 2>/dev/null)
+ksrc=$( { find kaan -name '*.cpp'; grep -rlE 'kaanwide|kSpreadSec' app core tests kaan --include='*.cpp' --include='*.h'; } 2>/dev/null)
 [ -z "$ksrc" ] || bad "KAAN source is present, remove it: $(echo $ksrc)"
-for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kaan/lib/$p/libkaan.a" ] || bad "missing kaan/lib/$p/libkaan.a"; done
+for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kaan/lib/$p/libkaan.a" ] || bad "missing kaan/lib/$p/libkaan.a"; [ -s "kaan/lib/$p/libkaanstereo.a" ] || bad "missing kaan/lib/$p/libkaanstereo.a"; done
 [ -s kaan/include/kaan/kaan.h ] || bad "missing kaan/include/kaan/kaan.h"
 # The closed-source library is named on the About screen, and its licence and the linking permission travel with every package.
 grep -q 'KAVA audio codec library: closed-source.*KAAL-EXCEPTION\.md' app/release/about.h || bad "the About text does not say that KAVA is closed-source, bundled under KAAL-EXCEPTION.md"
