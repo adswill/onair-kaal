@@ -5,7 +5,6 @@
 // main app (app/gfx: Metal on macOS, OpenGL elsewhere) and Dear ImGui.
 // Developer flags: --size W H (window, default 1100 x 700), --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N), --expand (open every collapsed section).
 // ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
-#include "shared_audio.h"
 #include "ui.h"
 #include "rx_panel.h"
 #include "remote_ui.h"
@@ -73,8 +72,6 @@ int main(int argc, char** argv) {
     kaalapp::setupStyle(io);
     ImGui_ImplGlfw_InitForOther(window, true);
     rxPanelSetBackend(gfxb);
-    kaalapp::logLine("opening the sound output");
-    kaalapp::SharedAudio::instance().start();   // the one sound output: opened now, never again (a station or tab switch does not touch it)
     kaalapp::logLine("loading settings");
     app.backend = gfxb;
     kaalapp::loadSettings(app);
@@ -86,7 +83,8 @@ int main(int argc, char** argv) {
     while (!glfwWindowShouldClose(window) && !app.quit && !(quitAfter > 0 && glfwGetTime() - t0 > quitAfter)) {
         // A live picture (a receiver, a broadcast) is drawn 30 times a second (the spectrum itself updates 16 times), a still one about 10 times; a mouse or
         // key event wakes the wait at once, so the window stays as quick to react. A window in the background or minimised draws much less.
-        const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
+        static const bool asFocused = getenv("ONAIR_KAAL_AS_FOCUSED") != nullptr;   // developer: a hidden window drawn as often as one in front (CPU measurements)
+        const bool focused = asFocused || glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
         if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(minimised ? 0.5 : !app.live ? (focused ? 0.1 : 0.25) : focused ? 1.0 / 30 : 0.1);
         kaalapp::logAlive();
         int w = 0, h = 0;

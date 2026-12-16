@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <list>
+#include <map>
+#include <memory>
+#include <mutex>
 
 namespace dect2::kaalm {
 namespace {
@@ -75,6 +79,81 @@ int lowRank(int n, const std::function<cd(int, int)>& a, std::vector<cf>& B) {
     return r;
 }
 
+// What depends only on where the reference tones lie, not on what was received, is the same for every frame of a station: kept between frames
+// (the newest few), shared by all receivers. The key holds every number the value is made from.
+template <class V> class Kept {
+public:
+    explicit Kept(size_t most) : most_(most) {}
+    template <class Make> std::shared_ptr<const V> get(const std::vector<double>& key, const Make& make) {
+        {
+            std::lock_guard<std::mutex> l(mu_);
+            const auto it = at_.find(key);
+            if (it != at_.end()) { use_.splice(use_.begin(), use_, it->second); return it->second->second; }
+        }
+        auto v = std::make_shared<const V>(make());   // without the lock: the other receivers go on
+        std::lock_guard<std::mutex> l(mu_);
+        if (at_.count(key)) return v;
+        use_.emplace_front(key, v);
+        at_[key] = use_.begin();
+        if (use_.size() > most_) { at_.erase(use_.back().first); use_.pop_back(); }
+        return v;
+    }
+private:
+    std::mutex mu_;
+    std::list<std::pair<std::vector<double>, std::shared_ptr<const V>>> use_;
+    std::map<std::vector<double>, typename std::list<std::pair<std::vector<double>, std::shared_ptr<const V>>>::iterator> at_;
+    size_t most_;
+};
+
+// The inverses of the matrices of a set of models, for x^H M^-1 x summed over many x: that is the sum of inverse * (sum of x x^H), cell by cell. Of the
+// Hermitian matrices only the lower half is kept, the cells beside the diagonal twice (their mirror image gives the conjugate).
+struct Inverses {
+    int n = 0;
+    std::vector<char> ok;
+    std::vector<double> logDet;
+    std::vector<std::vector<double>> re, im;   // im stays empty for real matrices
+};
+void addInverse(Inverses& o, bool good, const Factor& f, bool real) {
+    const int n = o.n;
+    o.ok.push_back(good);
+    o.logDet.push_back(good ? f.logDet : 0);
+    o.re.emplace_back(); o.im.emplace_back();
+    if (!good) return;
+    std::vector<cd> w((size_t)n * n);   // rows: the inverse of the factor
+    for (int i = 0; i < n; i++) {
+        const double d = 1 / f.l[(size_t)i * n + i].real();
+        for (int j = 0; j < i; j++) {
+            cd s = 0;
+            for (int m = j; m < i; m++) s -= f.l[(size_t)i * n + m] * w[(size_t)m * n + j];
+            w[(size_t)i * n + j] = s * d;
+        }
+        w[(size_t)i * n + i] = d;
+    }
+    auto& re = o.re.back(); auto& im = o.im.back();
+    re.reserve((size_t)n * (n + 1) / 2);
+    if (!real) im.reserve((size_t)n * (n + 1) / 2);
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j <= i; j++) {
+            cd s = 0;
+            for (int m = i; m < n; m++) s += std::conj(w[(size_t)m * n + i]) * w[(size_t)m * n + j];
+            const double twice = i == j ? 1 : 2;
+            re.push_back(twice * s.real());
+            if (!real) im.push_back(twice * s.imag());
+        }
+}
+double sumOf(const std::vector<double>& a, const std::vector<double>& b) {   // four sums side by side: the compiler makes vectors of them
+    double s[4] = {0, 0, 0, 0};
+    size_t i = 0;
+    for (; i + 4 <= a.size(); i += 4) for (int k = 0; k < 4; k++) s[k] += a[i + k] * b[i + k];
+    for (; i < a.size(); i++) s[0] += a[i] * b[i];
+    return s[0] + s[1] + s[2] + s[3];
+}
+struct Basis { int r = 0; std::vector<cf> B; };
+Kept<Inverses>& keptTime() { static Kept<Inverses> k(24); return k; }
+Kept<Inverses>& keptFreq() { static Kept<Inverses> k(32); return k; }
+Kept<Basis>& keptBasis() { static Kept<Basis> k(24); return k; }
+constexpr size_t kMostInverse = 64;   // a larger matrix is not worth its memory (it does not occur: a carrier has at most a reference tone per symbol)
+
 constexpr double kRates[] = {0.0005, 0.003, 0.008, 0.016, 0.03, 0.05, 0.075, 0.11};   // turns per symbol (48 ms: 0.01 to 2.3 Hz)
 constexpr double kWidths[] = {0.03, 0.1, 0.25, 0.5, 0.8, 1.2, 1.8};                    // half the spread of the delays, ms
 constexpr double kPathWidths[] = {0.03, 0.1, 0.2};   // the same of each of several paths
@@ -112,27 +191,44 @@ bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vect
     // along the symbols: the most likely rate and noise, with the channel's power left open
     double best = -1e300, rate = 0, nu = 1, power = 0;
     std::vector<cd> x;
+    constexpr int kNoises = 16;   // -10 to 35 dB in steps of 3
+    auto noiseAt = [](int i) { return std::pow(10, -(-10.0 + 3 * i) / 10); };
+    std::vector<std::shared_ptr<const Inverses>> inv;
+    std::vector<std::vector<double>> seen;   // of each group: the sum of x x^T over its carriers, real and imaginary parts together
+    for (const Group& g : groups) {
+        const auto& a = kn[use[g.who[0]]];
+        const int n = (int)a.size();
+        if ((size_t)n > kMostInverse) return false;
+        std::vector<double> key;
+        for (const ChannelKnot& k : a) { key.push_back(k.t); key.push_back(k.b); }
+        inv.push_back(keptTime().get(key, [&] {
+            Inverses o;
+            o.n = n;
+            for (double r : kRates) for (int i = 0; i < kNoises; i++) { Factor f; const bool good = timeFactor(g, r, noiseAt(i), f); addInverse(o, good, f, true); }
+            return o;
+        }));
+        std::vector<double> s((size_t)n * (n + 1) / 2, 0.0);
+        for (int i : g.who) {
+            const auto& b = kn[use[i]];
+            size_t at = 0;
+            for (int p = 0; p < n; p++) { const double pr = b[p].h.real(), pi = b[p].h.imag(); for (int q = 0; q <= p; q++) s[at++] += pr * b[q].h.real() + pi * b[q].h.imag(); }
+        }
+        seen.push_back(std::move(s));
+    }
+    size_t model = 0;
     for (double r : kRates)
-        for (double db = -10; db <= 35; db += 3) {
-            const double v = std::pow(10, -db / 10);
+        for (int i = 0; i < kNoises; i++, model++) {
             double quad = 0, det = 0, num = 0;
             bool ok = true;
-            for (const Group& g : groups) {
-                Factor f;
-                if (!(ok = timeFactor(g, r, v, f))) break;
-                for (int i : g.who) {
-                    const auto& a = kn[use[i]];
-                    x.resize(a.size());
-                    for (size_t j = 0; j < a.size(); j++) x[j] = cd(a[j].h);
-                    f.forward(x.data());
-                    for (const cd& c : x) quad += std::norm(c);
-                }
-                det += f.logDet * (double)g.who.size();
-                num += (double)f.n * (double)g.who.size();
+            for (size_t g = 0; ok && g < groups.size(); g++) {
+                if (!(ok = inv[g]->ok[model])) break;
+                quad += sumOf(inv[g]->re[model], seen[g]);
+                det += inv[g]->logDet[model] * (double)groups[g].who.size();
+                num += (double)inv[g]->n * (double)groups[g].who.size();
             }
             if (!ok || quad <= 0) continue;
             const double like = -num * std::log(quad / num) - det;
-            if (like > best) { best = like; rate = r; nu = v; power = quad / num; }
+            if (like > best) { best = like; rate = r; nu = noiseAt(i); power = quad / num; }
         }
     if (power <= 0) return false;
     out.rate = rate;
@@ -182,6 +278,7 @@ bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vect
             const double mid = c * std::max(0.5 * w, 0.05);
             if (std::abs(mid) <= 1.6) tried.push_back({w, {{mid, 1.0}}});
         }
+    const size_t fixed = tried.size();   // the same in every frame; the places of the echoes are not
     if (paths.size() > 1) {
         std::vector<EchoPath> p = paths;
         std::sort(p.begin(), p.end(), [](const EchoPath& a, const EchoPath& b) { return a.power > b.power; });
@@ -193,32 +290,60 @@ bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vect
     }
     best = -1e300;
     const Delays* most = &tried[0];
-    for (const Delays& d : tried) {
-        double quad = 0, det = 0, num = 0;
-        bool ok = true;
-        for (int s = 0; ok && s + seg <= M; s += seg) {
+    std::vector<double> quads(tried.size(), 0.0), dets(tried.size(), 0.0);
+    std::vector<char> good(tried.size(), 1);
+    double num = 0;
+    const int rows = (T + 1) / 2;
+    for (int s = 0; s + seg <= M; s += seg) {
+        std::vector<double> sr((size_t)seg * (seg + 1) / 2, 0.0), si(sr.size(), 0.0);   // the sum of x x^H
+        for (int t = 1; t <= T; t += 2) {
+            size_t at = 0;
+            const cd* v = &A[t][s];
+            for (int p = 0; p < seg; p++) { const double pr = v[p].real(), pi = v[p].imag(); for (int q = 0; q <= p; q++, at++) { sr[at] += pr * v[q].real() + pi * v[q].imag(); si[at] += pi * v[q].real() - pr * v[q].imag(); } }
+        }
+        std::vector<double> key{turnsPerMs};
+        for (int i = 0; i < seg; i++) { key.push_back(use[s + i] - use[s]); key.push_back(vA[T / 2][s + i] + vA[T / 2 + 1][s + i]); }
+        const auto kept = keptFreq().get(key, [&] {
+            Inverses o;
+            o.n = seg;
+            for (size_t d = 0; d < fixed; d++) { Factor f; const bool is = freqFactor(s, seg, tried[d], f); addInverse(o, is, f, false); }
+            return o;
+        });
+        for (size_t d = 0; d < tried.size(); d++) {
+            if (!good[d]) continue;
+            if (d < fixed) {
+                if (!kept->ok[d]) { good[d] = 0; continue; }
+                quads[d] += sumOf(kept->re[d], sr) + sumOf(kept->im[d], si);
+                dets[d] += kept->logDet[d] * rows;
+                continue;
+            }
             Factor f;
-            if (!(ok = freqFactor(s, seg, d, f))) break;
+            if (!freqFactor(s, seg, tried[d], f)) { good[d] = 0; continue; }
             x.resize(seg);
-            int rows = 0;
-            for (int t = 1; t <= T; t += 2, rows++) {
+            for (int t = 1; t <= T; t += 2) {
                 for (int i = 0; i < seg; i++) x[i] = A[t][s + i];
                 f.forward(x.data());
-                for (const cd& v : x) quad += std::norm(v);
+                for (const cd& v : x) quads[d] += std::norm(v);
             }
-            det += f.logDet * rows;
-            num += (double)rows * seg;
+            dets[d] += f.logDet * rows;
         }
-        if (!ok || quad <= 0) continue;
-        const double like = -num * std::log(quad / num) - det;
-        if (like > best) { best = like; most = &d; }
+        num += (double)rows * seg;
+    }
+    for (size_t d = 0; d < tried.size(); d++) {
+        if (!good[d] || quads[d] <= 0) continue;
+        const double like = -num * std::log(quads[d] / num) - dets[d];
+        if (like > best) { best = like; most = &tried[d]; }
     }
     // what the solver works with: the channel is Bf z Bt^T with independent z of the same power
     out.K = K;
     out.T = T;
     out.power = power;
-    out.rf = lowRank(K, [&](int i, int j) { return corrF(*most, i - j); }, out.Bf);
-    out.rt = lowRank(3 * (T + 1), [&](int i, int j) { return cd(corrT(rate, (i - j) / 3.0)); }, out.Bt);   // three places in every symbol, for the change within it
+    auto alongF = [&] { Basis b; b.r = lowRank(K, [&](int i, int j) { return corrF(*most, i - j); }, b.B); return b; };
+    if (most < &tried[0] + fixed) { const auto b = keptBasis().get({1, (double)K, turnsPerMs, most->width, most->at[0].at}, alongF); out.rf = b->r; out.Bf = b->B; }
+    else { Basis b = alongF(); out.rf = b.r; out.Bf = std::move(b.B); }
+    const auto bt = keptBasis().get({2, (double)T, rate}, [&] { Basis b; b.r = lowRank(3 * (T + 1), [&](int i, int j) { return cd(corrT(rate, (i - j) / 3.0)); }, b.B); return b; });
+    out.rt = bt->r;
+    out.Bt = bt->B;   // three places in every symbol, for the change within it
     // values the channel has room for, for the error of the estimate
     out.freedom = (double)most->at.size() * (2 * most->width * turnsPerMs * K + 1) * (4 * rate * T + 1);
     return true;

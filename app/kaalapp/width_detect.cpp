@@ -59,6 +59,11 @@ struct CpStage {
     uint64_t pos = 0;                    // absolute index of x[0]
     std::complex<double> S{0, 0};
     double E = 0;
+    // The wide classes have many times the samples to average over: a part of every window is as sure there as all of it at 48 kHz, and these classes
+    // cost the most by far. skip: samples still to come before the correlation window holds only the part being heard.
+    double share = 1;
+    bool resting = false;
+    size_t skip = 0;
 
     void init(int rate, double inRate) {
         fs = rate; N = (int)(2048LL * rate / 48000); L = (int)((long long)dect2::kaalm::kShortCp * rate / 48000); T = N + L;
@@ -67,30 +72,42 @@ struct CpStage {
         x.assign((size_t)(N + L), cf32(0, 0));
         pos = 0; S = {0, 0}; E = 0;
         acc.assign((size_t)T, 0.0); cnt.assign((size_t)T, 0);
+        share = rate <= 192000 ? 1 : rate <= 384000 ? 0.5 : rate <= 768000 ? 0.35 : 0.3;
+        resting = false; skip = 0;
     }
     void clearFold() { std::fill(acc.begin(), acc.end(), 0.0); std::fill(cnt.begin(), cnt.end(), 0u); }
-    void feed(const cf32* iq, size_t n) {
+    // into: how much of the estimate's window has gone by, 0 .. 1
+    void feed(const cf32* iq, size_t n, double into) {
         if (!on) return;
+        if (into >= share) { resting = true; return; }
+        if (resting) {
+            resting = false;
+            rs.reset();
+            x.assign((size_t)(N + L), cf32(0, 0));
+            S = {0, 0}; E = 0;
+            skip = (size_t)(N + 2 * L) + 64;
+        }
         tmp.clear();
         rs.process(iq, n, tmp);
         const size_t keep = (size_t)(N + L), old = x.size();
         x.insert(x.end(), tmp.begin(), tmp.end());
+        // x always starts with N + L samples of the past, so both ends of the window are there
+        const float* v = reinterpret_cast<const float*>(x.data());
+        double sr = S.real(), si = S.imag(), en = E;
+        size_t ph = (size_t)((pos + old) % (uint64_t)T);
+        auto add = [&](size_t i, double sign) {   // one sample and the one a symbol length before it
+            const float ar = v[2 * i], ai = v[2 * i + 1], br = v[2 * (i - (size_t)N)], bi = v[2 * (i - (size_t)N) + 1];
+            sr += sign * (double)(ar * br + ai * bi); si += sign * (double)(ai * br - ar * bi);
+            en += sign * 0.5 * (double)(ar * ar + ai * ai + br * br + bi * bi);
+        };
         for (size_t i = old; i < x.size(); i++) {
-            if (i < (size_t)N) continue;
-            const cf32 p = x[i] * std::conj(x[i - (size_t)N]);
-            const double e = 0.5 * (std::norm(x[i]) + std::norm(x[i - (size_t)N]));
-            S += std::complex<double>(p); E += e;
-            if (i >= (size_t)(N + L)) {   // leave the window: the sample L back
-                const size_t j = i - (size_t)L;
-                S -= std::complex<double>(x[j] * std::conj(x[j - (size_t)N]));
-                E -= 0.5 * (std::norm(x[j]) + std::norm(x[j - (size_t)N]));
-            }
-            if (E > 1e-12) {
-                const size_t ph = (size_t)((pos + i) % (uint64_t)T);
-                acc[ph] += std::min(1.0, (double)std::abs(S) / E);
-                cnt[ph]++;
-            }
+            add(i, 1);
+            add(i - (size_t)L, -1);   // leaves the window: the sample L back
+            if (skip) skip--;
+            else if (en > 1e-12) { acc[ph] += std::min(1.0, std::sqrt(sr * sr + si * si) / en); cnt[ph]++; }
+            if (++ph == (size_t)T) ph = 0;
         }
+        S = {sr, si}; E = en;
         if (x.size() > 4 * keep) {   // trimmed in big steps: trimming on every call moved the whole window each time (about 100 MB/s over all classes)
             pos += x.size() - keep;
             x.erase(x.begin(), x.end() - (long)keep);
@@ -352,7 +369,7 @@ const WidthResult& WidthDetector::result() const { return p_->res; }
 
 void WidthDetector::feed(const cf32* iq, size_t n) {
     Impl& m = *p_;
-    for (auto& s : m.st) s.feed(iq, n);
+    for (auto& s : m.st) s.feed(iq, n, m.sinceEst / kWindowSeconds);
     // the spectrum: keep only what the next frames need
     if (m.frames < 48) {
         m.pend.insert(m.pend.end(), iq, iq + n);

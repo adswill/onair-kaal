@@ -51,6 +51,7 @@ constexpr float kBetterDb = 3.f;
 constexpr double kSteadyFor = 2.0;     // the picked receiver has been locked this long without a break: the others stop being fed
 constexpr double kProbePeriod = 10.0;  // ... except for a probe window once in this many seconds of stream,
 constexpr double kLongHold = 60.0, kProbePeriodLong = 30.0;   // ... or once in 30 s after a minute without a break (the probe ran every search 40 % of the time)
+constexpr double kProbeAlways = 20.0, kProbeTroubled = 60.0;   // a digital station is probed beside only this long after the lock, and after a lost or repaired frame: while it plays without a fault nothing can be better
 constexpr double kProbeLen = 4.0;      // this long (a superframe is 2.4 s: a better receiver needs one whole frame to lock, then kBetterFor)
 const ProfileId kLegacy[] = {ProfileId::Layered2x24, ProfileId::Strong2x32, ProfileId::Stereo1x72, ProfileId::Narrow1x32, ProfileId::Narrow1x16,
                              ProfileId::Audio1x12, ProfileId::Audio1x8, ProfileId::Audio1x6, ProfileId::Audio1x4, ProfileId::Audio1x2};
@@ -342,6 +343,8 @@ struct AutoReceiver::Impl {
     int rateSeen = 0;                       // ... one that needs this sample rate
     double searchFor = 0;                   // stream seconds with no receiver picked
     double inRate = 250000, lostFor = 0, betterFor = 0, streamSec = 0, heldFor = 0;
+    uint64_t troublesSeen = 0;              // of the picked receiver
+    double troubledAt = -1e9;               // stream time of its last lost or repaired frame
     int active = -1, betterIdx = -1, slot = 0;    // 1.. = music (0 is never picked)
     float volume = 0.8f;
     bool muted = false, silent = false, rec = false;
@@ -493,7 +496,7 @@ struct AutoReceiver::Impl {
             const KaalmRxView& kv = k[fmService - 1];
             v.quality = qualityText(kv);
             v.country = kv.country; v.language = kv.language;
-            v.points = kv.points; v.snrDb = kv.snrDb; v.concealed = kv.groupsConcealed; v.bandwidthHz = kv.bandwidthHz; v.needDb = kv.needDb; v.level = kv.level;
+            v.points = kv.points; v.snrDb = kv.snrDb; v.concealed = kv.groupsConcealed; v.soundGaps = kv.soundGaps; v.bandwidthHz = kv.bandwidthHz; v.needDb = kv.needDb; v.level = kv.level;
             v.info = kv.info; v.file = kv.file;
             v.recording = kv.recording; v.recordPath = kv.recordPath;
             if (kv.selected >= 0 && kv.selected < (int)kv.slotInfo.size()) v.sentWith = kv.slotInfo[(size_t)kv.selected].sentWith;
@@ -632,7 +635,10 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         if (m.fmRetuned) { m.fmRetuned = false; m.am.configure(m.inRate); m.setAmBlock(false); m.setFm(false); m.fm.configure(m.inRate); }   // KAAL-AM too: another station
         act = m.active;
         held = (act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active || m.fm.active || m.kn.active;
-        const bool probe = std::fmod(m.streamSec, m.heldFor >= kLongHold ? kProbePeriodLong : kProbePeriod) < kProbeLen;
+        if (act > 0 && m.music[(size_t)act - 1].rx)
+            if (const uint64_t t = m.music[(size_t)act - 1].rx->troubles(); t != m.troublesSeen) { m.troublesSeen = t; m.troubledAt = m.streamSec; }
+        const bool ask = act <= 0 || m.heldFor < kProbeAlways || m.streamSec - m.troubledAt < kProbeTroubled;
+        const bool probe = ask && std::fmod(m.streamSec, m.heldFor >= kLongHold ? kProbePeriodLong : kProbePeriod) < kProbeLen;
         steady = held && !probe;
         amOn = m.am.active;
         fmOn = m.fm.active;
@@ -764,7 +770,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) v.sentWith = k.slotInfo[(size_t)k.selected].sentWith;
         v.profileText = "KAAL-AM";
         v.bandwidthHz = kKaalAmDigitalWidthHz;
-        v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.needDb = k.needDb; v.level = k.level;
+        v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.soundGaps = k.soundGaps; v.needDb = k.needDb; v.level = k.level;
         v.recording = k.recording; v.recordPath = k.recordPath;
     } else if (m.am.active) {
         v.kind = AutoKind::Music;
@@ -796,7 +802,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.kind = AutoKind::Music; v.broadcastName = k.broadcastName; v.profileText = k.profileText; v.stationName = k.stationName; v.callsign = k.callsign;
         v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.serviceBio = k.serviceBio; v.theme = k.theme; v.country = k.country; v.language = k.language;
         v.quality = qualityText(k);
-        v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.bandwidthHz = k.bandwidthHz; v.levelName = k.levelName; v.needDb = k.needDb; v.level = k.level;
+        v.points = k.points; v.snrDb = k.snrDb; v.concealed = k.groupsConcealed; v.soundGaps = k.soundGaps; v.bandwidthHz = k.bandwidthHz; v.levelName = k.levelName; v.needDb = k.needDb; v.level = k.level;
         v.selected = k.selected;
         if (k.selected >= 0 && k.selected < (int)k.slotInfo.size()) { v.format = k.slotInfo[(size_t)k.selected].format; v.sentWith = k.slotInfo[(size_t)k.selected].sentWith; }
         // The station's name rides in every control block, so it is known from the first superframe; the metadata rotation brings the full

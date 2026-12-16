@@ -11,6 +11,7 @@
 #include "dect2/kaalm/receiver.h"
 #include "dect2/kaalm/rxprof.h"
 #include "lock_debug.h"
+#include "sound_reserve.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -235,12 +236,15 @@ struct KaalmRx::Impl {
     double cpuSmooth = 0;
     size_t picCount = 0;
     int picSong = -1;           // the song ahead that the pictures were put together for, -1 live
-    std::vector<float> recent;  // the newest stereo sound given to the speaker, while Skip is offered
+    std::vector<float> recent;  // the newest stereo sound given to the speaker, while Skip is offered (before the reserve made it faster or slower)
     int skipsWanted = 0;        // the buttons, under mu
     bool liveWanted = false;
     uint64_t textKey = ~0ull;   // snapshot(): the superframe, lock and selection the texts were last copied at
     int appliedSlot = -1;
     std::vector<float> tmp, held;
+    std::vector<float> steered;
+    SoundReserve reserve;       // keeps the speaker supplied when a burst of sound comes late
+    std::atomic<uint64_t> troubles{0};   // superframes lost or repaired so far
     int heldCh = 0;
     bool goodSeen = false;
     // async mode: feed() queues blocks, the worker runs feedNow() on them
@@ -342,7 +346,8 @@ struct KaalmRx::Impl {
         std::strftime(n, sizeof n, "kaalm-%Y%m%d-%H%M%S.wav", &lt);
         return recDir.empty() ? std::string(n) : recDir + "/" + n;
     }
-    void play(const std::vector<float>& a, int ch) {
+    // again: in place of sound that jump() took back from the speaker's queue
+    void play(const std::vector<float>& a, int ch, bool again = false) {
         if (!recWanted.load() && wav.isOpen()) {
             wav.close();
             std::lock_guard<std::mutex> lk(mu);
@@ -385,10 +390,21 @@ struct KaalmRx::Impl {
             tmp[2 * i] = a[i * (size_t)ch];
             tmp[2 * i + 1] = a[i * (size_t)ch + (size_t)(ch > 1 ? 1 : 0)];
         }
+        if (!again) {
+            if (const int quiet = reserve.before(out->bufferedFrames(), frames)) {
+                const std::vector<float> none((size_t)quiet * 2, 0.f);
+                out->write(none.data(), quiet);
+                recent.clear();   // all of it has been heard
+                std::lock_guard<std::mutex> lk(mu);
+                v.soundGaps = reserve.breaks();
+            }
+        }
+        steered.clear();
+        reserve.process(tmp.data(), frames, steered);
         out->setVolume(volume.load());
         out->setMuted(muted.load());
         if (out->bufferedFrames() > 48000 * 6) out->flush();   // the audio arrives in 2.4 s superframes; flush only a real backlog
-        out->write(tmp.data(), (int)frames);
+        out->write(steered.data(), (int)(steered.size() / 2));
         if (v.skip.offered) {   // written by this thread only
             recent.insert(recent.end(), tmp.begin(), tmp.end());
             constexpr size_t cap = 2 * 48000 * 7;
@@ -400,15 +416,18 @@ struct KaalmRx::Impl {
         if (inactive.load()) return;
         // A quarter of a second of the old sound stays: it plays while the new one is decoded, so there is no gap and it is known what was heard.
         constexpr int keep = 12000;
-        size_t n = out && !silent.load() ? std::min((size_t)std::max(0, out->bufferedFrames() - keep), recent.size() / 2) : 0;
-        std::vector<float> a(recent.end() - (long)(2 * n), recent.end());
+        const size_t inside = reserve.inside();   // given to the reserve, not yet at the speaker
+        size_t n = out && !silent.load() && recent.size() / 2 > inside + 4800 ? std::min((size_t)std::max(0, out->bufferedFrames() - keep), recent.size() / 2 - inside - 4800) : 0;
+        std::vector<float> a(recent.end() - (long)(n ? 2 * (reserve.madeOf(n) + inside) : 0), recent.end());
         if (!(live ? eng->backToLive(&a) : eng->skip(&a))) return;
         textKey = ~0ull;
         if (n) {
             n = (size_t)out->takeBack((int)n);   // less when the decoding took longer than that
-            recent.resize(recent.size() - 2 * n);
-            if (recWanted.load()) wav.takeBack(n);   // else play() closes it
-            play(a, 2);
+            const size_t made = reserve.madeOf(n) + inside;
+            recent.resize(recent.size() - 2 * made);
+            reserve.goOnAfter(recent.data(), recent.size() / 2);
+            if (recWanted.load()) wav.takeBack(made);   // else play() closes it
+            play(a, 2, true);
         }
         snapshot();
     }
@@ -461,6 +480,7 @@ struct KaalmRx::Impl {
             v.playing = st.locked && s.hasBackup ? s.playing : dect2::kaalm::M2Sound::None;
             v.piecesFull = s.piecesFull; v.piecesBackup = s.piecesBackup; v.piecesLost = s.piecesLost;
             v.groupsConcealed = s.groupsConcealed; v.frameErrors = s.superframesFailed;
+            troubles = v.groupsConcealed + v.frameErrors + v.lostSuperframes;
         }
         v.audioChannels = eng->channels();
         v.points = st.locked ? eng->points() : Constellations();
@@ -580,6 +600,7 @@ bool KaalmRx::syncInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu
 bool KaalmRx::cannotRead(bool& nw, int& rate) const { std::lock_guard<std::mutex> lk(p_->mu); nw = p_->v.newerFormat; rate = p_->v.needsRate; return nw || rate > 0; }
 bool KaalmRx::streamLocked() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.locked; }
 bool KaalmRx::lockInfo(float& snr) const { std::lock_guard<std::mutex> lk(p_->mu); snr = p_->v.snrDb; return p_->v.locked && p_->goodSeen; }   // locked and a CRC-good superframe seen: a false sync on noise never counts
+uint64_t KaalmRx::troubles() const { return p_->troubles.load(); }
 int KaalmRx::slotCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->v.slots; }
 
 std::vector<dect2::KaalSlotInfo> KaalmRx::slots() const {
@@ -623,6 +644,7 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
             if (std::fabs(d) >= m.eng->channelHz()) {   // another station: nothing of the old one is kept or played
                 m.rs.reset(); m.chan.reset(); m.band.reset(); m.plan.reset(); m.watch.clear(); m.held.clear(); m.goodSeen = false; m.loggedLock = m.loggedGood = false;
                 if (m.out) m.out->flush();
+                m.reserve.restart();
                 lockLog(m.v.profileName.c_str(), m.fedSec.load(), "retuned by %.0f Hz: lock dropped", d);
             } else m.plan.retuned(d);
             if (m.plan.on()) m.band.setBand(m.plan.centreHz(), m.plan.passHalfHz());

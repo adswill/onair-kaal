@@ -10,6 +10,7 @@
 #include "picture_prep.h"
 #include "playlist_source.h"
 #include "settings.h"
+#include "sound_reserve.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/kaalm/music4.h"
 #include "dect2/kaalm/receiver.h"
@@ -405,7 +406,7 @@ static void shuffled(const Broadcast& b) {
 // What a person at the speaker hears, with the output's own queue, and what is recorded.
 static void speaker(const Broadcast& b, const fs::path& dir) {
     const auto out = std::make_shared<dect2::AudioOut>();
-    out->setStartThreshold(96000);
+    out->setStartThreshold(4800);   // as the app does
     std::vector<float> heard;   // without the silence before it starts
     std::string wavPath;
     size_t press[2] = {}, frames = 0;
@@ -426,6 +427,7 @@ static void speaker(const Broadcast& b, const fs::path& dir) {
             }
         };
         run(18);
+        for (int i = 0; i < 30 && out->bufferedFrames() <= 48000; i++) run(0.1);
         CHECK(out->bufferedFrames() > 48000);   // more than a second is waiting
         press[0] = heard.size() / 2;
         CHECK(rx.skip());
@@ -453,6 +455,8 @@ static void speaker(const Broadcast& b, const fs::path& dir) {
     std::vector<int16_t> rec(data / 2);
     f.read((char*)rec.data(), (std::streamsize)data);
     CHECK(f && bytes == 44 + (size_t)data && rec.size() >= heard.size() && rec.size() <= heard.size() + 2 * 48000 * 5);   // the rest is still waiting
+    // In front of the sound there is the silence that makes the reserve (sound_reserve.h). It is not recorded.
+    rec.insert(rec.begin(), 2 * (size_t)(std::lround(SoundReserve::kFirst * kFs) + 33), 0);
     // The output sets the loudness (volume, leveler, boost); the recording has the sound before that. The recording through such an output, in the same steps:
     dect2::AudioOut again;
     again.setStartThreshold(1);
@@ -465,6 +469,7 @@ static void speaker(const Broadcast& b, const fs::path& dir) {
     CHECK(heard.size() % x.size() == 0);
     size_t other = 0;
     for (size_t i = 0; i < heard.size(); i++) other += std::fabs(want[i] - heard[i]) > 0.001f;
+    for (size_t i = 0; other && i < heard.size(); i++) if (std::fabs(want[i] - heard[i]) > 0.001f) { printf("first difference at %.4f s, clicks at %.4f and %.4f s\n", (double)(i / 2) / kFs, (double)press[0] / kFs, (double)press[1] / kFs); break; }
     printf("recording: %zu of %zu values differ from what was heard\n", other, 2 * frames);
     CHECK(frames > 25 * kFs && other == 0);
 }

@@ -92,14 +92,16 @@ struct KaalRtlInput::Impl {
         std::vector<cf32> x(kFft);
         size_t fill = 0, since = 0;
         acc.assign(kFft, 0.f);
+        double rateNow = 0;
         while (run) {
-            rg->waitData(4096, std::chrono::milliseconds(50));
+            rg->waitData((size_t)std::min(16384.0, std::max(4096.0, rateNow / 100)), std::chrono::milliseconds(50));   // 10 ms at a time: 100 to 150 wake-ups a second, not 600 at 2.4 Msps
             const size_t n = rg->read(buf.data(), buf.size());
             if (!n) continue;
             dec->feed(buf.data(), n);
             samples += n;
             double rate;
             { std::lock_guard<std::mutex> lk(mu); rate = ts.sampleRate; }
+            rateNow = rate;
             const size_t perPicture = (size_t)std::max(1.0, rate / 16);   // about 16 pictures a second at any sample rate
             for (size_t i = 0; i < n;) {
                 if (accN < kMaxAvg) {

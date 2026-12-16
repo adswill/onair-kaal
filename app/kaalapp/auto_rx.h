@@ -42,6 +42,7 @@ struct AutoView {
     std::string quality;                // "Mono" / "Stereo" / "Full quality"
     float snrDb = 0, signal = 0;        // signal 0..1 for the bar
     uint64_t concealed = 0;
+    uint64_t soundGaps = 0;             // times the speaker ran dry: the sound came too late
     double bandwidthHz = 0;
     std::string levelName;              // the protection level of the received signal, "extra weak" (empty: a signal without levels)
     double detectedWidthHz = 0;         // the occupied width the detector measures on the input (0: nothing seen), shown by the Receive box before a lock

@@ -92,6 +92,7 @@ struct KaalmRxView {
     std::string stationName, callsign, nowPlaying, bio, serviceBio, country, language;   // bio: the station's; serviceBio: the selected service's own
     dect2::kaalm::ServiceTheme theme = dect2::kaalm::ServiceTheme::None;   // ... and its look
     uint64_t superframes = 0, lostSuperframes = 0, groupsConcealed = 0, frameErrors = 0;
+    uint64_t soundGaps = 0;             // times the speaker ran dry: the sound came too late
     uint64_t decodeDrops = 0;       // async mode: frames dropped because the decode thread lagged by more than the queue limit
     float cpu = 0;                  // share of real time spent decoding (1 = the whole core)
     float level = 0;                // peak of the last audio block, 0..1
@@ -158,6 +159,7 @@ public:
     void setRecording(bool on);
     KaalmRxView view() const;
     bool streamLocked() const;           // the frame sync is up (a good superframe may still be missing)
+    uint64_t troubles() const;           // superframes lost or repaired so far (it only tells when something went wrong)
     bool lockInfo(float& snrDb) const;   // cheap: locked now, and the SNR (no picture copies)
     bool cannotRead(bool& newerFormat, int& needsRate) const;   // cheap: view().newerFormat and needsRate; true when one is set
     bool syncInfo(float& snrDb) const;   // cheap: frame sync only (view().syncing), and the SNR

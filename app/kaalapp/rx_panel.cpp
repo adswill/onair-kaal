@@ -18,7 +18,6 @@
 #include "perf_timers.h"
 #include "station_view.h"
 #include "overview_ui.h"
-#include "shared_audio.h"
 #include "../ui/freq_digits.h"
 #include "dect2/kaal/kaal_rtl_input.h"
 #include "imgui.h"
@@ -73,7 +72,6 @@ Rx& R() { static Rx r; return r; }
 // never waits for the network, poll() sees the result.
 bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     r.autoRx = nullptr; r.stations.clear(); r.view = kaalapp::AutoView(); r.viewSnap.reset();
-    kaalapp::SharedAudio::instance().setSource(nullptr);
     auto d = std::make_unique<kaalapp::AutoReceiver>();
     d->setAsync(true);
     r.data->clear();
@@ -701,7 +699,7 @@ std::string rxJson(AppState& a, bool whole) {
     if (!whole) return object(o);
     o = jsonFlag("ok", true) + o;
     o += jsonText("hint", v.searchNote) + jsonNumber("signal", std::round((double)v.signal * 100) / 100) + jsonText("format", v.format) + jsonText("quality", v.quality) + jsonText("protection", v.levelName) + jsonText("sentWith", v.sentWith) +
-         jsonNumber("widthHz", v.bandwidthHz > 0 ? v.bandwidthHz : v.detectedWidthHz) + jsonNumber("needDb", v.needDb) + jsonNumber("repairedFrames", (double)v.concealed) + jsonNumber("droppedSamples", (double)r.st.dropped) +
+         jsonNumber("widthHz", v.bandwidthHz > 0 ? v.bandwidthHz : v.detectedWidthHz) + jsonNumber("needDb", v.needDb) + jsonNumber("repairedFrames", (double)v.concealed) + jsonNumber("soundGaps", (double)v.soundGaps) + jsonNumber("droppedSamples", (double)r.st.dropped) +
          jsonText("bio", v.bio) + jsonText("country", v.country) + jsonText("language", v.language) + jsonNumber("service", v.selected + 1);
     std::string list;
     if (found) {
