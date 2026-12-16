@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 // KAAL-AM and plain USB: the broadcast processing, the modulator and the KAAL receiver's demodulator (layout in kaal_am.h).
 #include "kaal_am.h"
+#include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <atomic>
 #include <bitset>
@@ -178,6 +179,135 @@ std::vector<uint8_t> textFrame(uint8_t type, const std::string& payload) {
 
 }  // namespace
 
+// ---------------------------------------------------------------- USB's own sound
+// Plain USB for listening with any receiver, SDR++ first: flat from 45 Hz to 11.75 kHz, no added warmth or harmonics, gentle level control in three bands, and
+// a limiter that holds the peaks of the sent signal itself (a sideband's envelope, which the sound's own peaks say little about), so it goes out as strong
+// as it can. A USB receiver's filter begins at the carrier with a soft edge, SDR++'s 6 dB down there: the opposite goes into the sound.
+class UsbChain {
+public:
+    UsbChain() : fft(kN), H(kN), win(kN), hist(2 * kN) { design(); reset(); }
+    void reset() {
+        hp[0] = hp[1] = Biquad::highpass(35, 0.7071);
+        lo1 = lo2 = Biquad::lowpass(200, 0.7071); rl1 = rl2 = Biquad::highpass(200, 0.7071);
+        md1 = md2 = Biquad::lowpass(2500, 0.7071); hi1 = hi2 = Biquad::highpass(2500, 0.7071);
+        agc.set(0.16, -10, 12, 8.0, 2.0, -20);
+        loudSet = -1;
+        std::fill(del.begin(), del.end(), 0.0); delPos = 0;
+        std::fill(hist.begin(), hist.end(), 0.f); fill = 0;
+        ready.assign(kHop, dect2::cf32(0, 0));
+        minQ.clear(); t = 0; rel = 1; std::fill(avg.begin(), avg.end(), 1.0); avgSum = kLook; avgPos = 0;
+        std::fill(late.begin(), late.end(), dect2::cf32(0, 0)); latePos = 0;
+    }
+    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, float loudness, std::vector<float>& m) {
+        setLoudness(std::max(0.f, std::min(1.f, loudness)));
+        for (size_t i = 0; i < frames; i++) {
+            const double x = sound(0.5 * ((double)lr[2 * i] + lr[2 * i + 1]));
+            m[i] = (float)x;
+            hist[kN - kHop + fill] = (float)x;
+            const dect2::cf32 z = ready[fill];
+            if (++fill == kHop) block();
+            out.push_back(limited(z));
+        }
+    }
+private:
+    static constexpr int kN = 8192, kHop = 4096, kTapsU = kN - kHop + 1;
+    static constexpr int kBandLook = 240;                 // 5 ms, as above
+    static constexpr int kLook = 240;
+    static constexpr double kPeak = 0.92;                 // of full scale: the resampler to the link's rate overshoots a little
+    dect2::Fft fft;
+    std::vector<dect2::cf32> H, win, ready;
+    std::vector<float> hist;
+    size_t fill = 0;
+    Biquad hp[2], lo1, lo2, rl1, rl2, md1, md2, hi1, hi2;
+    Agc agc;
+    Band cLo, cMid, cHi;
+    double makeup = 1, loudSet = -1;
+    std::vector<double> del = std::vector<double>(3 * kBandLook, 0.0);
+    size_t delPos = 0;
+    std::deque<std::pair<uint64_t, double>> minQ;
+    uint64_t t = 0;
+    double rel = 1, avgSum = kLook;
+    std::vector<double> avg = std::vector<double>(kLook, 1.0);
+    size_t avgPos = 0, latePos = 0;
+    std::vector<dect2::cf32> late = std::vector<dect2::cf32>(kLook * 3 / 2, dect2::cf32(0, 0));
+
+    // what SDR++'s channel filter (12 kHz wide: a Nuttall-windowed sinc, 6 dB down at its edge) leaves of a tone `off` Hz inside the edge
+    static double edge(double off) {
+        constexpr int n = 152; constexpr double fs = 24000, fc = 6000;
+        double s = 0, dc = 0;
+        for (int i = 0; i < n; i++) {
+            const double x = i - n / 2.0 + 0.5, a = 2 * kPi * (i + 0.5) / n;
+            const double w = 0.355768 - 0.487396 * std::cos(a) + 0.144232 * std::cos(2 * a) - 0.012604 * std::cos(3 * a);
+            const double h = w * std::sin(2 * kPi * fc / fs * x) / (kPi * x);
+            dc += h; s += h * std::cos(2 * kPi * (fc - off) / fs * x);
+        }
+        return s / dc;
+    }
+    void design() {
+        constexpr int big = 32768;
+        dect2::Fft f(big);
+        std::vector<dect2::cf32> d(big, dect2::cf32(0, 0));
+        for (int k = 1; k < big / 2; k++) {
+            const double hz = (double)k * kFs / big;
+            if (hz < kKaalUsbLoHz || hz > kKaalUsbHiHz) continue;
+            const double in = std::min(hz, 12000 - hz);
+            d[(size_t)k] = (float)(2.0 * (in < 1200 ? std::min(2.0, 1 / std::max(0.4, edge(in))) : 1.0));
+        }
+        f.inverse(d.data());
+        auto i0 = [](double x) { double s = 1, u = 1; for (int k = 1; k < 30; k++) { u *= (x / 2) / k; s += u * u; } return s; };
+        std::fill(H.begin(), H.end(), dect2::cf32(0, 0));
+        const int mid = (kTapsU - 1) / 2;
+        for (int i = 0; i < kTapsU; i++) {
+            const double r = (double)(i - mid) / mid;
+            H[(size_t)i] = d[(size_t)((i - mid + big) % big)] * (float)(i0(6.0 * std::sqrt(std::max(0.0, 1 - r * r))) / i0(6.0) / big);
+        }
+        fft.forward(H.data());
+    }
+    void block() {
+        for (int i = 0; i < kN; i++) win[(size_t)i] = dect2::cf32(hist[(size_t)i], 0);
+        fft.forward(win.data());
+        for (int i = 0; i < kN; i++) win[(size_t)i] *= H[(size_t)i];
+        fft.inverse(win.data());
+        for (int i = 0; i < kHop; i++) ready[(size_t)i] = win[(size_t)(kN - kHop + i)] * (1.f / kN);
+        std::copy(hist.begin() + kHop, hist.begin() + kN, hist.begin());
+        fill = 0;
+    }
+    void setLoudness(double L) {
+        if (L == loudSet) return;
+        const bool first = loudSet < 0;
+        loudSet = L;
+        const double gl = cLo.g, gm = cMid.g, gh = cHi.g, thr = -19 - 6 * L, ratio = 1.06 + 0.7 * L * L, lim = 18 - 10 * L * L;   // measured on what SDR++ plays: more than this costs clearness
+        cLo.set(thr, ratio, lim, 0.005, 0.50, 0.025);
+        cMid.set(thr, ratio, lim, 0.003, 0.35, 0.010);
+        cHi.set(thr - 8, ratio, lim, 0.0015, 0.25, 0.005);
+        if (!first) { cLo.g = gl; cMid.g = gm; cHi.g = gh; }
+        makeup = std::pow(10.0, (-1 + 6 * L) / 20);
+    }
+    double sound(double x) {
+        x = hp[1].run(hp[0].run(x));
+        x *= agc.gain(x);
+        const double lo = lo2.run(lo1.run(x)), rest = rl2.run(rl1.run(x)), mid = md2.run(md1.run(rest)), hi = hi2.run(hi1.run(rest));
+        const double gl = cLo.gain(lo), gm = cMid.gain(mid), gh = cHi.gain(hi);
+        double* d = &del[3 * delPos];
+        const double y = gl * d[0] + gm * d[1] + gh * d[2];
+        d[0] = lo; d[1] = mid; d[2] = hi;
+        delPos = (delPos + 1) % kBandLook;
+        return y * makeup;
+    }
+    dect2::cf32 limited(dect2::cf32 z) {
+        const double a = std::abs(z), want = a > kPeak ? kPeak / a : 1.0;
+        while (!minQ.empty() && minQ.back().second >= want) minQ.pop_back();
+        minQ.emplace_back(t, want);
+        while (minQ.front().first + 2 * kLook <= t) minQ.pop_front();
+        rel = std::min(minQ.front().second, rel + (1 - rel) * (1.0 / (0.3 * kFs)));   // comes back slowly: no flutter on bass notes
+        avgSum += rel - avg[avgPos]; avg[avgPos] = rel; avgPos = (avgPos + 1) % kLook;
+        t++;
+        const dect2::cf32 o = late[latePos] * (float)(avgSum / kLook);
+        late[latePos] = z; latePos = (latePos + 1) % late.size();
+        return o;
+    }
+};
+
 // ---------------------------------------------------------------- processing + modulation
 struct KaalAmModulator::Impl {
     KaalAmMode mode;
@@ -202,7 +332,8 @@ struct KaalAmModulator::Impl {
     size_t delPos = 0;
     uint64_t t = 0;
     std::vector<double> hM;
-    std::vector<std::complex<double>> hExt, hSide, hUsb;
+    std::vector<std::complex<double>> hExt, hSide;
+    std::unique_ptr<UsbChain> usb;
     Line<double> lineM, lineS;
     double phSide = 0;
     std::vector<float> lastM, lastS;
@@ -256,10 +387,11 @@ struct KaalAmModulator::Impl {
         hM = kaiserLowpass(kKaalAmAudioHz, kTaps, 8.0);
         hExt = complexBand(kKaalAmExtLoHz, kKaalAmExtHiHz);
         hSide = complexBand(kKaalAmSideLoHz, kKaalAmSideHiHz);
-        hUsb = complexBand(kKaalUsbLoHz, kKaalUsbHiHz);
+        if (mode == KaalAmMode::Usb) usb = std::make_unique<UsbChain>();
         reset();
     }
     void reset() {
+        if (usb) usb->reset();
         for (int c = 0; c < 2; c++) {
             hp[c] = Biquad::highpass(28, 0.7071);
             shLow[c] = Biquad::shelf(150, 4.0, true);      // warm: fuller bass
@@ -355,6 +487,7 @@ struct KaalAmModulator::Impl {
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* block) {
         lastM.resize(frames); lastS.resize(frames);
         out.reserve(out.size() + frames);
+        if (usb) { std::fill(lastS.begin(), lastS.end(), 0.f); usb->process(lr, frames, out, loudness.load(), lastM); return; }
         applyLoudness();
         const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs, wData = 2 * kPi * kKaalAmDataHz / kFs, wBlock = 2 * kPi * kKaalAmBlockHz / kFs;
         // the block's level: Generator::renderBaseband has an RMS of about 0.283
@@ -372,11 +505,7 @@ struct KaalAmModulator::Impl {
             lastM[i] = (float)wm[(kTaps - 1) / 2];
             lastS[i] = (float)ws[(kTaps - 1) / 2];
             std::complex<double> z;
-            if (mode == KaalAmMode::Usb) {
-                std::complex<double> u = 0;
-                for (int k = 0; k < kTaps; k++) u += hUsb[(size_t)(kTaps - 1 - k)] * wm[k];
-                z = 2.0 * u;   // the whole sideband: as loud as the AM carrier's sidebands together
-            } else if (mode == KaalAmMode::Digital) {
+            if (mode == KaalAmMode::Digital) {
                 double m = 0;
                 std::complex<double> e = 0;
                 for (int k = 0; k < kTaps; k++) {

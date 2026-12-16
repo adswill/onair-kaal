@@ -232,7 +232,7 @@ int main() {
         std::printf("  text: %llu frames, '%s' '%s' '%s' utc %u\n", (unsigned long long)dem.textFrames(), got.stationName.c_str(), got.callsign.c_str(), got.nowPlaying.c_str(), got.utc);
         CHECK(got == sent && got.utc == sent.utc, "the station text did not arrive (off %.0f Hz)", off);
     }
-    // 6. plain USB: one sideband from 300 Hz to 11.75 kHz, nothing below the carrier (measured through a Hann window: a bare cut leaks about -42 dB)
+    // 6. plain USB: one sideband from 45 Hz to 11.75 kHz, nothing below the carrier (measured through a Hann window: a bare cut leaks about -42 dB)
     {
         KaalAmModulator usb(KaalAmMode::Usb);
         std::vector<dect2::cf32> u;
@@ -246,6 +246,27 @@ int main() {
         std::vector<float> re(kN);
         for (size_t i = 0; i < kN; i++) re[i] = (float)uu[i].real();
         CHECK(toneDb(re, 0, kN, 1, 0, 9500) > toneDb(re, 0, kN, 1, 0, 3000) - 12, "USB mode lost the top");
+        // the bass is there (3 to 7 dB up: a receiver's filter takes that off again), and hard-driven sound never passes full scale yet comes near it
+        KaalAmModulator bass(KaalAmMode::Usb);
+        const size_t n = 6 * 48000;
+        std::vector<float> s(2 * n);
+        for (size_t i = 0; i < n; i++) s[2 * i] = s[2 * i + 1] = (float)(0.04 * (std::sin(2 * kPi * 80 * (double)i / 48000) + std::sin(2 * kPi * 1000 * (double)i / 48000)));
+        u.clear();
+        bass.process(s.data(), n, u);
+        std::vector<float> b(kN);
+        for (size_t i = 0; i < kN; i++) b[i] = u[n - kN + i].real();
+        const double low = toneDb(b, 0, kN, 1, 0, 80) - toneDb(b, 0, kN, 1, 0, 1000);
+        KaalAmModulator loud(KaalAmMode::Usb);
+        loud.setLoudness(1);
+        uint32_t r = 1;
+        for (size_t i = 0; i < n; i++) { r = r * 1664525u + 1013904223u; s[2 * i] = s[2 * i + 1] = (i / 9000) % 3 ? ((r >> 31) ? 0.95f : -0.95f) : (float)std::sin(2 * kPi * 60 * (double)i / 48000); }
+        u.clear();
+        loud.process(s.data(), n, u);
+        float peak = 0;
+        for (const auto& q : u) peak = std::max(peak, std::abs(q));
+        std::printf("USB mode: 80 Hz %.1f dB above 1 kHz, loudest peak %.2f\n", low, peak);
+        CHECK(low > 2 && low < 8, "USB mode lost the bass");
+        CHECK(peak > 0.7f && peak < 0.96f, "USB mode's peaks are not held");
     }
     // 7. the app's receiver finds KAAL-AM by itself, says stereo, and plays it
     {

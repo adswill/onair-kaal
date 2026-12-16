@@ -54,9 +54,9 @@ constexpr double kKaalAmOutScale = 0.33;                 // complex output level
 enum class KaalAmMode {
     Stereo,   // KAAL-AM up to 1.7: the layout above with the analog side, the pilot and the text subcarrier (still received)
     Digital,  // KAAL-AM from 1.8: the AM part and a KAAL-M block (process() takes the block's baseband)
-    Usb,      // plain upper sideband, no carrier: M from 300 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
+    Usb,      // plain upper sideband, no carrier, with its own processing: M from 45 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
 };
-constexpr double kKaalUsbLoHz = 300, kKaalUsbHiHz = 11750;   // 300 Hz: the filter slope (480 Hz) stays above the carrier
+constexpr double kKaalUsbLoHz = 45, kKaalUsbHiHz = 11750;   // 45 Hz: the filter slope stays above the carrier
 
 // The station text of a KAAL-AM broadcast
 struct KaalAmText {

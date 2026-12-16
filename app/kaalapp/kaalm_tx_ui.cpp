@@ -838,7 +838,7 @@ void drawKaalmTx(AppState& s) {
                                "block below the carrier carries it in stereo, with the name, song and pictures, for this app. Occupies %.1f to +%.1f kHz around the carrier.",
                                kKaalAmDigitalLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
         else
-            ImGui::TextWrapped("Service A as upper sideband, 300 Hz to 11.75 kHz, no carrier: set the receiver to USB with a 12 kHz filter.");
+            ImGui::TextWrapped("Service A as upper sideband, 45 Hz to 11.75 kHz, no carrier. Set the receiver to USB and its bandwidth to 12000 Hz: SDR++ starts at 2800, which sounds like a telephone.");
         if (k.stations > 1 && k.kind != (int)TxKind::KaalFm) ImGui::TextDisabled("Only service A is sent.");
         if (k.kind == (int)TxKind::KaalAm || k.kind == (int)TxKind::Usb) {   // works while sending too
             int pct = (int)std::lround(k.amLoudness * 100);
