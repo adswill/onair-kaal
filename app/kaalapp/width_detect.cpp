@@ -6,6 +6,7 @@
 #include "dect2/dsp/resampler.h"
 #include <algorithm>
 #include <cmath>
+#include <deque>
 
 namespace kaalapp {
 
@@ -120,6 +121,10 @@ struct WidthDetector::Impl {
     std::vector<cf32> few;
     double sinceEst = 0;
     WidthResult res;
+    // Fading cuts notches of 20 dB and more into a wide signal, and they wander: at any one moment it looks narrower, off to one side, or like two signals.
+    // The strongest every frequency has been within the last kHeld estimates shows its true edges; a gap between two stations stays a gap.
+    static constexpr size_t kHeld = 12;   // 6 s
+    std::deque<std::vector<double>> past;
 
     void configure(double r) {
         inRate = r;
@@ -134,7 +139,7 @@ struct WidthDetector::Impl {
         reset();
     }
     void reset() {
-        psd.assign((size_t)nf, 0.0); frames = 0; pend.clear(); sinceEst = 0;
+        psd.assign((size_t)nf, 0.0); frames = 0; pend.clear(); sinceEst = 0; past.clear();
         slower.reset();
         for (auto& s : st) { s.rs.reset(); s.clearFold(); }
         const uint64_t seq = res.seq;
@@ -225,13 +230,13 @@ struct WidthDetector::Impl {
     }
     // occupied runs of the averaged spectrum, strongest first (frequencies relative to the tuned centre); `subs` (optional) gets the two parts of every run that
     // looks like two signals side by side, strongest first
-    std::vector<Run> runs(std::vector<Run>* subs = nullptr) const {
+    std::vector<Run> runs(const std::vector<double>& power, std::vector<Run>* subs = nullptr) const {
         std::vector<Run> out;
-        if (frames <= 0) return out;
+        if (power.empty()) return out;
         const double bin = inRate / nf;
         const int sw = std::max(1, (int)std::lround(300.0 / bin)) | 1;   // moving average of about 300 Hz
         std::vector<double> lin((size_t)nf), sm((size_t)nf), db((size_t)nf);
-        for (int k = 0; k < nf; k++) lin[(size_t)k] = psd[(size_t)((k + nf / 2) % nf)] / frames;   // index 0 = -rate/2
+        for (int k = 0; k < nf; k++) lin[(size_t)k] = power[(size_t)((k + nf / 2) % nf)];   // index 0 = -rate/2
         for (int k = 0; k < nf; k++) {
             double s = 0; int c = 0;
             for (int d = -sw / 2; d <= sw / 2; d++) { const int j = k + d; if (j >= 0 && j < nf) { s += lin[(size_t)j]; c++; } }
@@ -310,6 +315,24 @@ struct WidthDetector::Impl {
         if (subs) std::sort(subs->begin(), subs->end(), [](const Run& x, const Run& y) { return x.energy > y.energy; });
         return out;
     }
+    // Whether a good part of the remembered band has been nothing but noise in both of the last two estimates. A fade leaves more than that behind in a signal
+    // that stands well out of the noise; one that does not is left alone.
+    bool gone(const std::vector<Run>& rs, const std::vector<double>& a, const std::vector<double>& b) const {
+        if (rs.empty()) return false;
+        const double bin = inRate / nf;
+        std::vector<double> v(a);
+        std::nth_element(v.begin(), v.begin() + (long)(0.15 * nf), v.end());
+        const double quiet = v[(size_t)(0.15 * nf)] * 2.2;
+        const int lo = (int)std::ceil(rs[0].lo / bin), hi = (int)std::floor(rs[0].hi / bin), blk = std::max(1, (int)std::lround(1000.0 / bin));
+        int dead = 0, all = 0;
+        for (int k = lo; k + blk <= hi; k += blk) {
+            double x = 0, y = 0;
+            for (int j = k; j < k + blk; j++) { const size_t i = (size_t)((j + nf) % nf); x += a[i]; y += b[i]; }
+            all++;
+            dead += x < quiet * blk && y < quiet * blk;
+        }
+        return all >= 4 && dead * 4 >= all;
+    }
     void estimate() {
         WidthResult r;
         r.seq = res.seq + 1;
@@ -318,14 +341,35 @@ struct WidthDetector::Impl {
             r.classFound[c] = r.cpScore[c] >= kCpThreshold;
             st[c].clearFold();
         }
-        std::vector<Run> subs;
-        std::vector<Run> rs = runs(&subs);
+        std::vector<double> now, held;
+        if (frames > 0) {
+            now = psd;
+            for (double& v : now) v /= frames;
+            past.push_back(now);
+            if (past.size() > kHeld) past.pop_front();
+            held = now;
+            for (const auto& p : past) for (size_t k = 0; k < held.size(); k++) held[k] = std::max(held[k], p[k]);
+        }
+        std::vector<Run> subs, subsNow;
+        std::vector<Run> rs = runs(held, &subs);
+        std::vector<Run> rsNow = past.size() > 1 ? runs(now, &subsNow) : std::vector<Run>();
+        if (past.size() > 2 && gone(rs, now, past[past.size() - 2])) {   // not fading: the station sends something else now
+            past.erase(past.begin(), past.end() - 2);
+            held = now;
+            for (size_t k = 0; k < held.size(); k++) held[k] = std::max(held[k], past[0][k]);
+            subs.clear();
+            rs = runs(held, &subs);
+        }
+        if (rs.empty() && !rsNow.empty()) { rs = rsNow; subs = subsNow; }   // a weak signal: the held noise can hide it
         // The radio is tuned to a station: of two signals in the window the one on the tuned centre is the one meant, however strong the other is (a stronger
         // neighbour took the width, the centre and with them the receivers). Only when nothing lies on the centre does the strongest count.
         auto onCentre = [](const Run& x) { return x.lo <= kOnCentreHz && x.hi >= -kOnCentreHz; };
         auto centreFirst = [&](std::vector<Run>& v) { std::stable_sort(v.begin(), v.end(), [&](const Run& x, const Run& y) { return onCentre(x) && !onCentre(y); }); };
         centreFirst(rs);
         centreFirst(subs);
+        const bool any = !rs.empty();
+        const Run whole = any ? rs[0] : Run{};
+        if (any) r.wholeCentreHz = 0.5 * (whole.lo + whole.hi);
         // a run that is really two signals: its part on the centre is the signal, not the pair
         if (!rs.empty() && !subs.empty() && onCentre(subs[0]) && subs[0].lo >= rs[0].lo - 1 && subs[0].hi <= rs[0].hi + 1) rs.insert(rs.begin(), subs[0]);
         if (!rs.empty()) { r.widthHz = rs[0].hi - rs[0].lo; r.centreHz = 0.5 * (rs[0].hi + rs[0].lo); r.fillsSpan = r.widthHz >= kFillsSpan * inRate; }
@@ -338,10 +382,14 @@ struct WidthDetector::Impl {
                     if (std::find(r.candidates.begin(), r.candidates.end(), id) == r.candidates.end()) r.candidates.push_back(id);
             };
             add(rs[0].hi - rs[0].lo, 8);   // the strongest signal in the window first
+            add(whole.hi - whole.lo, 4);
             // A strong neighbour inside the window, or two signals the spectrum merges into one wide run, must not hide the wanted one: the parts of a run that
             // looks like two signals and the second run come next (a receiver for a neighbour that is not on the tuned centre simply never locks and is dropped).
             for (const Run& sb : subs) if (sb.hi - sb.lo >= kMinWidthHz) add(sb.hi - sb.lo, 4);
             if (rs.size() > 1) add(rs[1].hi - rs[1].lo, 4);
+            // and what it looks like right now: the station may have changed its signal within those seconds
+            for (size_t i = 0; i < rsNow.size(); i++) add(rsNow[i].hi - rsNow[i].lo, i ? 4 : 8);
+            for (const Run& sb : subsNow) if (sb.hi - sb.lo >= kMinWidthHz) add(sb.hi - sb.lo, 4);
         }
         std::fill(psd.begin(), psd.end(), 0.0); frames = 0;
         res = std::move(r);

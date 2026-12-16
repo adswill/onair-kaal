@@ -63,6 +63,7 @@ constexpr int kRotateGroup = 3;
 constexpr double kRotateSlot = 5.0;
 constexpr double kCentreAfter = 3.0;   // nothing picked this long and a signal sits to one side: shift it to the middle (auto-centre)
 constexpr double kCentreMin = 2000.0;  // closer than this the receivers find it themselves (they search about 5 kHz either side)
+constexpr double kCentreWhole = 4000.0, kCentreTrust = 12.0;   // Hz and seconds, see autoCentre()
 constexpr double kCentreAgree = 800.0; // two estimates in a row must agree this well
 constexpr double kFreezeAfter = 5.0;   // the shown receiver has held its lock this long: the variant receivers are not needed
 }  // namespace
@@ -342,6 +343,7 @@ struct AutoReceiver::Impl {
     bool newerSeen = false;                 // a receiver met a station this build cannot read (it may be released since): kept until a lock, a reset or a retune
     int rateSeen = 0;                       // ... one that needs this sample rate
     double searchFor = 0;                   // stream seconds with no receiver picked
+    double searchedSec = 0;                 // the same, not started again when the centre moves
     double inRate = 250000, lostFor = 0, betterFor = 0, streamSec = 0, heldFor = 0;
     uint64_t troublesSeen = 0;              // of the picked receiver
     double troubledAt = -1e9;               // stream time of its last lost or repaired frame
@@ -509,7 +511,11 @@ struct AutoReceiver::Impl {
         const WidthResult& r = det.result();
         if (r.seq == centreSeq) return;
         centreSeq = r.seq;
-        const double c = r.widthHz > 0 && !r.fillsSpan && !r.candidates.empty() ? r.centreHz : 1e12;
+        double c = r.widthHz > 0 && !r.fillsSpan && !r.candidates.empty() ? r.centreHz : 1e12;
+        // The whole band sits in the middle already and only a part of it does not: most likely one signal with a hole cut by fading. It stays where it is
+        // until that has been given a fair try.
+        if (c < 1e11 && std::fabs(r.wholeCentreHz) < kCentreWhole && searchedSec < kCentreTrust) c = 0;
+        searchedSec = active >= 0 ? 0 : searchedSec + 0.5;   // an estimate comes every half second
         const bool agreed = std::fabs(c - lastCentre) <= kCentreAgree;
         lastCentre = c;
         if (active >= 0 || searchFor < kCentreAfter || c > 1e11 || !agreed || std::fabs(c - shiftHz) < kCentreMin) return;
@@ -615,7 +621,7 @@ void AutoReceiver::reset() {
     }
     m.det.reset();
     m.newerSeen = false; m.rateSeen = 0;
-    m.shiftHz = 0; m.lastCentre = 1e12;
+    m.shiftHz = 0; m.lastCentre = 1e12; m.searchedSec = 0;
     m.active = -1; m.lostFor = 0; m.betterFor = 0; m.betterIdx = -1; m.searchFor = 0; m.heldFor = 0;
     for (double& d : m.lockedFor) d = 0;
 }
@@ -951,7 +957,7 @@ void AutoReceiver::retuned(double d) {
         m.kn.configure(m.inRate);
     }
     if (m.shiftHz != 0 && std::fabs(d) < 20000.0) { m.shiftHz -= d; return; }   // auto-centred: the shift follows the dial, the receivers hear no change
-    m.shiftHz = 0; m.lastCentre = 1e12;
+    m.shiftHz = 0; m.lastCentre = 1e12; m.searchedSec = 0;
     if (std::fabs(d) >= ChannelPlan::kGuardHz) { m.newerSeen = false; m.rateSeen = 0; }   // out of the receivers' reach
     if (std::fabs(d) >= 20000.0) m.fmRetuned = true;   // another station: KAAL-FM is looked for again (by feed(): it owns the block receivers)
     for (auto& k : m.music) if (k.rx) k.rx->retuned(d);

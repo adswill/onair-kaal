@@ -61,7 +61,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater reserve aac webopen sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_rx kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
+foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_rx kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -107,7 +107,7 @@ set_tests_properties(kaalapp_txstall kaalapp_slowlink kaalapp_kaalm_tx_lag kaala
 # The fast lane (.github/workflows/quick.yml, every push): the logic tests that take a second or two, plus the ones that guard the
 # window against waits (rxfreeze), the decode threads (async) and the snapshot the window reads. About 30 s on one machine with -j 4.
 # Everything else (the radio simulations, 15 s to 2 min each) runs in the full run on all three systems (release.yml).
-set(KAAL_QUICK_TESTS settings reserve webopen link rtl view playlist picture stations_ui live update remote info sound cover lyrics qr links sendfile log web kaalam kaalfm kaalfmauto nowplaying
+set(KAAL_QUICK_TESTS settings reserve webopen fadingwidth link rtl view playlist picture stations_ui live update remote info sound cover lyrics qr links sendfile log web kaalam kaalfm kaalfmauto nowplaying
     rxfreeze async snapshot)
 set(KAAL_QUICK_TARGETS)
 foreach(t ${KAAL_QUICK_TESTS})

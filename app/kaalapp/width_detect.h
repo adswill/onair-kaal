@@ -23,6 +23,7 @@ struct WidthResult {
     float cpScore[kClasses] = {};            // mean correlation at the peak minus the mean elsewhere (0 .. 1)
     double widthHz = 0;               // occupied bandwidth, 0 = nothing above the noise floor
     double centreHz = 0;              // centre of the occupied band, relative to the tuned centre
+    double wholeCentreHz = 0;         // the same for the whole band before it was taken apart into two signals: what fading does to one signal looks like two
     bool fillsSpan = false;           // the signal fills the whole input span: it is probably wider than the radio can show
     std::vector<dect2::kaalm::ProfileId> candidates;   // width variants worth a full receiver, closest width first
 };
