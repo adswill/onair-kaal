@@ -73,6 +73,7 @@ public:
     // the station text sent from now on (thread safe). utc 0: the clock goes out as it is when sent; else this fixed value (tests)
     void setText(const KaalAmText& t);
     void setLoudness(float loudness);   // 0 .. 1 (kKaalAmLoudnessDefault); any thread, takes effect at the next process()
+    void setUsbClean(bool on);          // USB: the listeners have turned their receiver's automatic volume down (SDR++: AGC Attack and Decay at 1)
     // stereo, 48 kHz, interleaved L R -> complex baseband at 48 kHz (appended to out). Any block size; the state carries over.
     // Digital: block holds `frames` samples of the KAAL-M block's complex baseband at 48 kHz (dect2::kaalm::Generator::renderBaseband of
     // kKaalAmBlockProfile, its centre at 0 Hz, its usual level), made from the same sound as lr: the modulator delays the AM part by

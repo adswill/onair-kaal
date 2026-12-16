@@ -267,6 +267,28 @@ int main() {
         std::printf("USB mode: 80 Hz %.1f dB above 1 kHz, loudest peak %.2f\n", low, peak);
         CHECK(low > 2 && low < 8, "USB mode lost the bass");
         CHECK(peak > 0.7f && peak < 0.96f, "USB mode's peaks are not held");
+        // Bass notes over a steady 1 kHz tone. Heard through SDR++'s volume control as it comes, the tone is pumped less than without the help; on a receiver that
+        // leaves the volume alone, "clean" is the steadier one. The tone's level in 25 ms pieces, its spread in dB.
+        auto spread = [&](bool clean, double up, double down) {
+            KaalAmModulator m(KaalAmMode::Usb);
+            m.setUsbClean(clean);
+            for (size_t i = 0; i < n; i++) s[2 * i] = s[2 * i + 1] = (float)(0.06 * std::sin(2 * kPi * 1000 * (double)i / 48000) + ((i / 12000) % 2 ? 0.3 * std::sin(2 * kPi * 120 * (double)i / 48000) : 0.0));
+            std::vector<dect2::cf32> q;
+            m.process(s.data(), n, q);
+            double level = 0.2, lo = 1e9, hi = -1e9;
+            std::vector<float> piece(1200);
+            for (size_t i = 0; i < n; i++) {
+                const double v = q[i].real(), a = std::fabs(v);
+                level += (a - level) * (a > level ? up : down) / 48000;
+                piece[i % 1200] = (float)(v / level);
+                if (i % 1200 == 1199 && i > 4 * 48000) { const double d = toneDb(piece, 0, 1200, 1, 0, 1000); lo = std::min(lo, d); hi = std::max(hi, d); }
+            }
+            return hi - lo;
+        };
+        const double helped = spread(false, 50, 5), bare = spread(true, 50, 5), wrong = spread(false, 0, 0), clean = spread(true, 0, 0);
+        std::printf("USB mode in SDR++: the tone moves %.1f dB (%.1f without the help); volume left alone: %.1f dB (%.1f with the help)\n", helped, bare, clean, wrong);
+        CHECK(helped < 0.75 * bare, "SDR++'s volume control is not countered");
+        CHECK(clean < 0.75 * wrong, "the clean USB sound still counters a volume control that is not there");
     }
     // 7. the app's receiver finds KAAL-AM by itself, says stereo, and plays it
     {

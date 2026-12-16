@@ -471,6 +471,7 @@ void startMusic(AppState& s, Panel& P) {
     updateSendFile(P);
     P.ctl.setBroadcastSound(k.broadcastSound);
     P.ctl.setAmLoudness(P.set.amLoudness);
+    P.ctl.setUsbClean(P.set.usbClean);
     P.ctl.setHfText(k.hfText);
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.pl[i]) P.pl[i]->setSent([&P, i] { return P.ctl.songSeconds(i); });   // the screen and the buttons go by what is sent, not by what is prepared
@@ -513,6 +514,7 @@ void applyLive(AppState& s, Panel& P) {
     if (!P.ctl.running()) return;
     const KaalmTxSettings& k = P.set;
     P.ctl.setAmLoudness(k.amLoudness);
+    P.ctl.setUsbClean(k.usbClean);
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.typed[i]) P.typed[i]->set(k.npText(i), k.npFile(i));
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.typedBio[i]) P.typedBio[i]->set(k.serviceBioSent(i));   // a service's own bio: on air at once
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.theme[i]) *P.theme[i] = k.serviceTheme[i];
@@ -838,7 +840,13 @@ void drawKaalmTx(AppState& s) {
                                "block below the carrier carries it in stereo, with the name, song and pictures, for this app. Occupies %.1f to +%.1f kHz around the carrier.",
                                kKaalAmDigitalLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
         else
-            ImGui::TextWrapped("Service A as upper sideband, 45 Hz to 11.75 kHz, no carrier. Set the receiver to USB and its bandwidth to 12000 Hz: SDR++ starts at 2800, which sounds like a telephone.");
+{
+            ImGui::TextWrapped("Service A as upper sideband, 45 Hz to 11.75 kHz, no carrier.\nListeners with SDR++: bandwidth 12000 (it starts at 2800, which sounds like a telephone) and its volume at about a third "
+                               "(higher, it cuts off the peaks and sounds rough).");
+            if (ImGui::Checkbox("Cleanest sound", &k.usbClean)) P.ctl.setUsbClean(k.usbClean);   // works while sending too
+            ImGui::SameLine();
+            ImGui::TextDisabled("Listeners set AGC Attack and AGC Decay in SDR++ to 1.");
+        }
         if (k.stations > 1 && k.kind != (int)TxKind::KaalFm) ImGui::TextDisabled("Only service A is sent.");
         if (k.kind == (int)TxKind::KaalAm || k.kind == (int)TxKind::Usb) {   // works while sending too
             int pct = (int)std::lround(k.amLoudness * 100);

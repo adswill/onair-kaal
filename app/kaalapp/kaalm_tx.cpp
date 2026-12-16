@@ -1109,6 +1109,7 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                 kaanUp.process(kaanBb.data(), kaanBb.size(), iq);
             } else {
                 mod.setLoudness(amLoud_.load());
+                mod.setUsbClean(usbClean_.load());
                 mod.process(pcm.data(), frames, iq, am ? block.data() : nullptr);
             }
             if (am) { block.erase(block.begin(), block.begin() + (long)frames); carouselSf_ = blockSf; }

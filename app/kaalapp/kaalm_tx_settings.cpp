@@ -85,6 +85,7 @@ std::string KaalmTxSettings::text() const {
     for (char& ch : msg) if (ch == '\n' || ch == '\r') ch = '\t';   // one line in the file
     o << "hfSpeed=" << hfSpeed << "\nhfText=" << msg << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
+    o << "usbClean=" << (usbClean ? 1 : 0) << "\n";
     o << "amLoudness=" << amLoudness << "\n";
     o << "reconnect=" << (reconnect ? 1 : 0) << "\n";
     std::string sched = schedule;
@@ -144,6 +145,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "hfSpeed") s.hfSpeed = std::max(0, std::min(3, std::atoi(v.c_str())));
         else if (k == "hfText") { s.hfText = v; for (char& ch : s.hfText) if (ch == '\t') ch = '\n'; }
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
+        else if (k == "usbClean") s.usbClean = v == "1";
         else if (k == "amLoudness") s.amLoudness = std::max(0.f, std::min(1.f, (float)std::atof(v.c_str())));
         else if (k == "reconnect") s.reconnect = v == "1";
         else if (k == "website") s.website = v;

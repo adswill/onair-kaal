@@ -182,7 +182,8 @@ std::vector<uint8_t> textFrame(uint8_t type, const std::string& payload) {
 // ---------------------------------------------------------------- USB's own sound
 // Plain USB for listening with any receiver, SDR++ first: flat from 45 Hz to 11.75 kHz, no added warmth or harmonics, gentle level control in three bands, and
 // a limiter that holds the peaks of the sent signal itself (a sideband's envelope, which the sound's own peaks say little about), so it goes out as strong
-// as it can. A USB receiver's filter begins at the carrier with a soft edge, SDR++'s 6 dB down there: the opposite goes into the sound.
+// as it can. SDR++'s volume control pumps music; half of that is undone in advance (all of it would sound wrong on other receivers),
+// unless the listeners have turned it down themselves (`clean`: its AGC sliders at 1, the best sound there is in this mode). A USB receiver's filter begins at the carrier with a soft edge, SDR++'s 6 dB down there: the opposite goes into the sound.
 class UsbChain {
 public:
     UsbChain() : fft(kN), H(kN), win(kN), hist(2 * kN) { design(); reset(); }
@@ -195,10 +196,12 @@ public:
         std::fill(del.begin(), del.end(), 0.0); delPos = 0;
         std::fill(hist.begin(), hist.end(), 0.f); fill = 0;
         ready.assign(kHop, dect2::cf32(0, 0));
+        level = 0.3; lg = 0;
         minQ.clear(); t = 0; rel = 1; std::fill(avg.begin(), avg.end(), 1.0); avgSum = kLook; avgPos = 0;
         std::fill(late.begin(), late.end(), dect2::cf32(0, 0)); latePos = 0;
     }
-    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, float loudness, std::vector<float>& m) {
+    void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, float loudness, bool clean, std::vector<float>& m) {
+        counterTo = clean ? 0 : 0.5; liftTo = clean ? 1.585 : 1;   // without the counter's swings there is room for 4 dB more
         setLoudness(std::max(0.f, std::min(1.f, loudness)));
         for (size_t i = 0; i < frames; i++) {
             const double x = sound(0.5 * ((double)lr[2 * i] + lr[2 * i + 1]));
@@ -206,7 +209,7 @@ public:
             hist[kN - kHop + fill] = (float)x;
             const dect2::cf32 z = ready[fill];
             if (++fill == kHop) block();
-            out.push_back(limited(z));
+            out.push_back(limited(countered(z)));
         }
     }
 private:
@@ -222,7 +225,8 @@ private:
     Agc agc;
     Band cLo, cMid, cHi;
     double makeup = 1, loudSet = -1;
-    std::vector<double> del = std::vector<double>(3 * kBandLook, 0.0);
+    std::vector<double> del = std::vector<double>(4 * kBandLook, 0.0);
+    double bands = 0;
     size_t delPos = 0;
     std::deque<std::pair<uint64_t, double>> minQ;
     uint64_t t = 0;
@@ -276,23 +280,38 @@ private:
         if (L == loudSet) return;
         const bool first = loudSet < 0;
         loudSet = L;
-        const double gl = cLo.g, gm = cMid.g, gh = cHi.g, thr = -19 - 6 * L, ratio = 1.06 + 0.7 * L * L, lim = 18 - 10 * L * L;   // measured on what SDR++ plays: more than this costs clearness
+        const double gl = cLo.g, gm = cMid.g, gh = cHi.g, push = std::max(0.0, 2 * L - 1), thr = -19 - 6 * L, ratio = 1 + 0.8 * push, lim = 18 - 10 * push;   // the bands only work above the middle: measured on what SDR++ plays, they cost clearness
         cLo.set(thr, ratio, lim, 0.005, 0.50, 0.025);
         cMid.set(thr, ratio, lim, 0.003, 0.35, 0.010);
         cHi.set(thr - 8, ratio, lim, 0.0015, 0.25, 0.005);
         if (!first) { cLo.g = gl; cMid.g = gm; cHi.g = gh; }
-        makeup = std::pow(10.0, (-1 + 6 * L) / 20);
+        makeup = std::pow(10.0, (-7 + 6 * L + 6 * push) / 20);
     }
     double sound(double x) {
         x = hp[1].run(hp[0].run(x));
         x *= agc.gain(x);
         const double lo = lo2.run(lo1.run(x)), rest = rl2.run(rl1.run(x)), mid = md2.run(md1.run(rest)), hi = hi2.run(hi1.run(rest));
         const double gl = cLo.gain(lo), gm = cMid.gain(mid), gh = cHi.gain(hi);
-        double* d = &del[3 * delPos];
-        const double y = gl * d[0] + gm * d[1] + gh * d[2];
-        d[0] = lo; d[1] = mid; d[2] = hi;
+        double* d = &del[4 * delPos];
+        bands += ((loudSet > 0.5 ? 1 : 0) - bands) * (1 / (0.02 * kFs));   // even at rest the split itself costs clearness: past it below the middle
+        const double y = bands * (gl * d[0] + gm * d[1] + gh * d[2]) + (1 - bands) * d[3];
+        d[0] = lo; d[1] = mid; d[2] = hi; d[3] = x;
         delPos = (delPos + 1) % kBandLook;
         return y * makeup;
+    }
+    // SDR++'s volume control run backwards. It divides by a level that follows the size of the sound (up in 20 ms, down in 200 ms); the same level is worked
+    // out here, as the mean over every phase the receiver may have, and half of its movement (in dB) is multiplied in; what is slower than 3 s is left out.
+    double level = 0.3, lg = 0, counter = 0.5, counterTo = 0.5, lift = 1, liftTo = 1;
+    dect2::cf32 countered(dect2::cf32 z) {
+        constexpr double kGlide = 1 / (0.3 * kFs);   // changed while sending: no jump
+        counter += (counterTo - counter) * kGlide; lift += (liftTo - lift) * kGlide;
+        const double g = std::exp(counter * lg) * lift, e = std::abs(z) * g;
+        double over = 0;
+        if (e > level) { const double c = std::acos(level / e); over = 2 / kPi * (e * std::sin(c) - level * c); }
+        const double under = over - (2 / kPi * e - level), was = level;
+        level = std::max(1e-3, level + (50 * over - 5 * under) / kFs);
+        lg += std::log(level / was) - lg / (3 * kFs);
+        return z * (float)g;
     }
     dect2::cf32 limited(dect2::cf32 z) {
         const double a = std::abs(z), want = a > kPeak ? kPeak / a : 1.0;
@@ -320,6 +339,7 @@ struct KaalAmModulator::Impl {
     std::vector<double> bandDel = std::vector<double>(6 * kBandLook, 0.0);   // lo, mid, hi of L then R
     size_t bandPos = 0;
     std::atomic<float> loudness{kKaalAmLoudnessDefault};
+    std::atomic<bool> usbClean{false};
     float loudSet = -1;
     Smooth exRefPw, exPw;
     // lookahead limiter on M: gain from a running minimum over 2n, averaged over n; the programme is delayed 1.5 n
@@ -487,7 +507,7 @@ struct KaalAmModulator::Impl {
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, const dect2::cf32* block) {
         lastM.resize(frames); lastS.resize(frames);
         out.reserve(out.size() + frames);
-        if (usb) { std::fill(lastS.begin(), lastS.end(), 0.f); usb->process(lr, frames, out, loudness.load(), lastM); return; }
+        if (usb) { std::fill(lastS.begin(), lastS.end(), 0.f); usb->process(lr, frames, out, loudness.load(), usbClean.load(), lastM); return; }
         applyLoudness();
         const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs, wData = 2 * kPi * kKaalAmDataHz / kFs, wBlock = 2 * kPi * kKaalAmBlockHz / kFs;
         // the block's level: Generator::renderBaseband has an RMS of about 0.283
@@ -539,6 +559,7 @@ struct KaalAmModulator::Impl {
 
 KaalAmModulator::KaalAmModulator(KaalAmMode mode) : p_(new Impl(mode)) {}
 void KaalAmModulator::setLoudness(float l) { p_->loudness = l; }
+void KaalAmModulator::setUsbClean(bool on) { p_->usbClean = on; }
 KaalAmModulator::~KaalAmModulator() = default;
 void KaalAmModulator::reset() { p_->reset(); }
 void KaalAmModulator::setText(const KaalAmText& t) { std::lock_guard<std::mutex> l(p_->textMu); p_->text = t; }

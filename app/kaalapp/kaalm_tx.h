@@ -229,6 +229,7 @@ public:
     void stop();
     void setBroadcastSound(bool on) { sound_ = on; }   // loudness processing of every service, also while sending
     void setTalking(bool on) { talking_ = on; }        // the microphone is open and the music dips
+    void setUsbClean(bool on) { usbClean_ = on; }      // USB for receivers with their automatic volume turned down, also while sending
     void setAmLoudness(float l) { amLoud_ = l; }       // KAAL-AM and USB: 0 natural .. 1 loud (kKaalAmLoudnessDefault), also while sending
     // true from start() until both threads are done: after stopAsync() it stays true while the producer finishes the segment it is making
     bool running() const { return running_.load() || prodAlive_.load(); }
@@ -296,6 +297,7 @@ private:
     uint16_t fileSeq_ = 0;
     std::atomic<bool> sound_{false}, talking_{false};
     std::atomic<float> amLoud_{0.5f};
+    std::atomic<bool> usbClean_{false};
     uint16_t infoId_ = 0;
     std::vector<dect2::kaalm::Picture> carousel() const;   // the cover pictures, then the pictures with the information card between them; call with mu_ held
     std::vector<dect2::kaalm::Picture> serviceCarousel(int service) const;   // one service's lyrics, cover and next covers as service 1 of its own signal (KAAL-FM's blocks); mu_ held

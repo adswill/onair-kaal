@@ -306,6 +306,7 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `message` | KAAL-HF: the message to send | 1000 |
 | `broadcastsound` | on / off: even out the volume | |
 | `loudness` | KAAL-AM and USB: 0 natural to 100 loud | |
+| `usbclean` | on / off: USB with the cleanest sound, for listeners who set AGC Attack and AGC Decay in SDR++ to 1 | |
 | `picturesize` | 3 to 15: target size of the station's pictures in kB | |
 | `picturefit` | `crop` pictures to fill, or show them `whole` with bars | |
 | `spotifyclientid` | Client ID of your own Spotify app | 64 |
