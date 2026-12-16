@@ -76,6 +76,8 @@ public:
     // next pull(), or stays as it is when the list has already reached it. onAir().next is the chosen song at once.
     void skip() { choose(1); }
     void previous() { choose(-1); }
+    // Goes on with song idx of the list, as pressing Next until it comes up would. False: it is not there or cannot be played.
+    bool playSong(int idx);
     // Seconds of this source's sound already sent. Without it the newest song pulled counts as the one on the air. Called from any thread.
     void setSent(std::function<double()> fn);
     PlaylistStatus status() const;   // the newest song pulled: what the block being made carries
@@ -118,6 +120,7 @@ private:
     static PlaylistCursor cursorFor(const std::shared_ptr<List>& l, const SlotConfig& c);
     void choose(int dir);
     // these with mu_ held
+    void step(int dir);
     void advance();                                   // forgets the songs that have been sent
     double sentFrames() const;
     Spot placeOf(const std::string& path, int near) const;   // that song in list_, or the one in its place

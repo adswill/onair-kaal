@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// onair-kaal: every setting the API reads and writes, in one table (docs/API.md). The request parser, /api/help, /api/settings and the test that looks for
+// settings the API forgot all go by it. Pure logic; the window's side (api_run.cpp, rx_panel.cpp) gets and sets the values.
+#pragma once
+#include <string>
+#include <vector>
+
+namespace kaalapp {
+
+// Station: /api/set. Service: /api/service. Live: /api/live, a service's live input. Listen: /api/listen/set. App: /api/app/set
+enum class ApiScope { Station, Service, Live, Listen, App };
+enum class ApiType { Text, OnOff, Whole, Number, Choice, File };   // File: a file name in the music folder, or empty
+
+struct ApiSetting {
+    const char* name;
+    ApiScope scope;
+    ApiType type;
+    double lo, hi;          // Whole and Number: the range; Text: hi bytes at most
+    const char* choices;    // Choice: "list|one|once"
+    bool restarts;          // a running broadcast starts again for it
+    const char* stored;     // the keys of the settings files it covers ("tx:kind app:host service:name live:device"), for the test; "" when it is not kept
+    const char* what;       // one plain sentence
+};
+
+const std::vector<ApiSetting>& apiSettings();
+const ApiSetting* apiSetting(ApiScope scope, const std::string& name);   // nullptr: there is none
+const char* apiScopeName(ApiScope s);                                    // "station", "service", "live", "listen", "app"
+
+// Brings a typed value into its one form (on/off -> 1/0, "Extra weak" -> 5, a text cut to its limit) or says what it has to look like.
+bool apiValue(const ApiSetting& s, const std::string& typed, std::string& value, std::string& error);
+
+int apiChoice(const char* choices, const std::string& value);   // its place in "a|b|c", -1
+std::string apiChoiceName(const char* choices, int i);          // "" outside the list
+
+constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf";   // in the order of TxKind
+constexpr const char* kApiRepeats = "list|one|once";
+constexpr const char* kApiSources = "songs|live|web|data";
+constexpr const char* kApiThemes = "none|christmas";
+constexpr const char* kApiSongInfos = "songs|computer|spotify";
+constexpr const char* kApiHfSpeeds = "veryweak|weak|normal|fast";
+constexpr const char* kApiOutputs = "simtx|wav";
+constexpr const char* kApiFits = "crop|whole";
+constexpr const char* kApiSamplings = "off|i|q";
+constexpr const char* kApiThemeLooks = "on|still|off";
+
+}  // namespace kaalapp

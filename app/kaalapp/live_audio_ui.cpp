@@ -3,6 +3,7 @@
 
 // onair-kaal: the live input widget (drawLiveInput), drawn inside the KAAL-M panel when a slot's source is "Live input". Plain English texts.
 #include "app_state.h"
+#include "kaalm_tx_panel.h"
 #include "live_audio_source.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
@@ -14,7 +15,6 @@
 
 namespace kaalapp {
 
-LiveAudioSource& liveInput(int station);
 void drawLiveInput(AppState& s, int station);
 
 namespace {
@@ -51,6 +51,35 @@ LiveUi& U(int i) {
 
 LiveAudioSource& liveInput(int station) { return U(station).src; }
 std::string liveInputDevice(int station) { return U(station).set.device; }
+
+const LiveSettings& liveInputSettings(int station) { return U(station).set; }
+
+static void saveLiveInput(LiveUi& u, int station) {
+    const std::string now = u.set.text();
+    if (now == u.saved) return;
+    dect2::SaveStream(path(station)) << now;
+    u.saved = now;
+}
+
+bool setLiveInputSettings(AppState& s, int station, const LiveSettings& k, std::string& err) {
+    LiveUi& u = U(station);
+    const std::string was = u.set.device;
+    u.set = k;
+    apply(u);
+    if (u.set.device != was && !s.mute && u.src.capturing()) {   // in use: the sound comes from the new one at once
+        u.started = true;
+        u.tried = u.set.device;
+        u.msg.clear();
+        if (!u.src.startCapture(u.set.device, err)) {
+            std::string e;
+            u.set.device = u.tried = was;
+            u.src.startCapture(was, e);
+            return false;
+        }
+    }
+    saveLiveInput(u, station);
+    return true;
+}
 
 void stopLiveInput(int station) { U(station).src.stopCapture(); U(station).started = false; }
 
@@ -112,13 +141,7 @@ void drawLiveInput(AppState& s, int station) {
                         src.liveDelaySeconds(), (unsigned long long)src.underruns(), (unsigned long long)src.overruns());
     if (!u.msg.empty()) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "%s", u.msg.c_str());
 
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {   // not on every frame of a slider drag (it rewrote the file 30 times a second)
-        const std::string now = k.text();
-        if (now != u.saved) {
-            dect2::SaveStream(path(station)) << now;
-            u.saved = now;
-        }
-    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) saveLiveInput(u, station);   // not on every frame of a slider drag (it rewrote the file 30 times a second)
 }
 
 }  // namespace kaalapp

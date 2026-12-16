@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "api_run.h"
+#include "api_settings.h"
 #include "data_link.h"
 #include "rx_panel.h"
-#include "app_state.h"
+#include "send_file.h"
+#include "station_info.h"
 #include "../gfx/waterfall.h"
 #include "app_state.h"
 #include "kaal_style.h"
@@ -88,19 +91,59 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
 }
 
 // Once per connect, on the first frame that sees it finished.
-void afterConnect(Rx& r) {
+void afterConnect(Rx& r, const kaalapp::AppState& a) {
     r.postInit = true;
     std::error_code ec;
     const std::string dir = kaalapp::configDir() + "/recordings";
     std::filesystem::create_directories(dir, ec);
-    if (r.autoRx) r.autoRx->setRecordDir(dir);
-    r.record = false;
+    if (r.autoRx) { r.autoRx->setRecordDir(dir); r.autoRx->setRecording(r.record); }
     r.in.decoder().setVolume(r.volume); r.in.decoder().setMuted(r.muted); r.in.decoder().setPlaySlot(r.slot);
+    // what was changed while it was connecting
+    std::string e;
+    if (r.cfg.gainDb != r.gain) r.in.setGain(r.gain, e);
+    if (r.cfg.ppm != r.ppm) r.in.setPpm(r.ppm, e);
+    if (r.cfg.directSampling != a.settings.rx.directSampling || r.cfg.upconverterHz != a.settings.rx.upconverterMhz * 1e6) {
+        r.in.setDirectSampling(a.settings.rx.directSampling, e);
+        r.in.setUpconverter(a.settings.rx.upconverterMhz * 1e6, e);
+        r.in.setFrequency(r.mhz * 1e6, e);
+    } else if (r.cfg.freqHz != r.mhz * 1e6) r.in.setFrequency(r.mhz * 1e6, e);
 }
 
 void tune(Rx& r) {
     std::string e;
     if (r.in.connected() && !r.in.setFrequency(r.mhz * 1e6, e)) r.msg = e;
+}
+
+// Ends the connection; again: to connect with new settings as soon as it has ended.
+void listenOff(Rx& r, bool again) {
+    r.in.disconnectAsync();
+    r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset(); r.postInit = false;
+    r.reconnect = again;
+    if (!again) { r.record = false; r.slot = -1; }
+}
+
+void pickService(Rx& r, int slot) {
+    r.slot = slot;
+    if (r.in.connected()) r.in.decoder().setPlaySlot(slot);
+}
+
+void newSampleRate(Rx& r, kaalapp::AppState& a, double hz) {
+    if (a.settings.rx.sampleRateHz == hz) return;
+    a.settings.rx.sampleRateHz = hz;
+    a.settings.sanitize();
+    r.zoom = 1.f; r.wf.filled = 0;
+    if (r.in.connected() || r.in.link() == dect2::KaalRtlInput::Link::Connecting) listenOff(r, true);
+}
+
+// direct sampling or the converter changed
+void newBand(Rx& r, kaalapp::AppState& a) {
+    a.settings.sanitize();
+    r.lowHint = false;
+    if (!r.in.connected()) return;
+    std::string e;
+    r.in.setDirectSampling(a.settings.rx.directSampling, e);
+    r.in.setUpconverter(a.settings.rx.upconverterMhz * 1e6, e);
+    tune(r);
 }
 
 void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
@@ -115,12 +158,12 @@ void spectrumAndWaterfall(Rx& r, const kaalapp::AppState& app, float height) {
     if (o.zoomChanged) r.zoom = o.newZoom;
 }
 
-void poll(Rx& r) {
+void poll(Rx& r, const kaalapp::AppState& a) {
     if (r.in.link() == dect2::KaalRtlInput::Link::Failed) {   // the worker could not connect: the reason in plain words
-        r.msg = r.in.linkMessage(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset();
+        r.msg = r.in.linkMessage(); r.reconnect = false; r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset();
         r.in.acknowledgeFailure();
     }
-    if (r.in.connected() && !r.postInit) afterConnect(r);
+    if (r.in.connected() && !r.postInit) afterConnect(r, a);
     r.st = r.in.status();
     if (!r.in.connected()) {
         r.stations.clear();
@@ -138,6 +181,10 @@ void poll(Rx& r) {
         r.lockLogged = true;
         fprintf(stderr, "onair-kaal: locked %.1f s after the app started, %.1f s after Connect, snr %.1f dB\n", ImGui::GetTime(), ImGui::GetTime() - r.connectedAt, (double)s.snrDb);
     }
+}
+
+void pollSpectrum(Rx& r) {
+    if (!r.in.connected()) return;
     uint64_t seq = r.specSeq;
     KAAL_PERF("rx poll: spectrum+wf");
     if (r.in.spectrum(r.spec, seq)) {   // straight into r.spec (it keeps its storage): a new frame only when the input made one
@@ -161,11 +208,6 @@ void drawRxPanel(kaalapp::AppState& a) {
     // No limit here: the server (a real radio or a simulator) decides what it can tune.
     const double lo = 0.001, hi = 2000.0;
     if (r.backend && !r.wfReady) { r.wf.init(r.backend); r.wfReady = true; }
-    if (!r.addrLoaded) {   // the server used last time: nobody wants to type it again at every start
-        r.addrLoaded = true;
-        snprintf(r.host, sizeof r.host, "%s", rs.host.c_str());
-        r.port = rs.port;
-    }
     if (const char* ac = std::getenv("ONAIR_KAAL_RX_CONNECT"); ac && !r.in.connected() && !r.autoTried) {   // developer: connect at once to host:port (screenshots)
         r.autoTried = true;
         std::string h = ac; const size_t c = h.find(':');
@@ -173,9 +215,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         snprintf(r.host, sizeof r.host, "%s", h.c_str());
         std::string e; r.msg = startRx(r, a, e) ? "" : e;
     }
-    { KAAL_PERF("rx poll"); poll(r); }
-    if (r.reconnect && r.in.link() == dect2::KaalRtlInput::Link::Idle) { r.reconnect = false; std::string e; r.msg = startRx(r, a, e) ? "" : e; }
-    if (r.reconnect) a.live = true;
+    pollSpectrum(r);   // the connection and what is received: rxTick()
     KAAL_PERF("rx panel (all)");
     const bool on = r.in.connected();
     const dect2::KaalRtlInput::Link lnk = r.in.link();
@@ -188,7 +228,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     ImGui::BeginChild("##rxpanel", ImVec2(0, 0), false);
     const std::vector<kaalapp::overview::Row> rows = kaalapp::overview::buildRows(kaalapp::overview::groupsFor(r.view, r.stations), kaalapp::overview::kMaxServices);
     auto applyPick = [&](int slot, int stationId) {   // a channel was clicked: its slot
-        if (on && slot != r.view.selected) r.in.decoder().setPlaySlot(slot);
+        if (on && slot != r.view.selected) pickService(r, slot);
         else if (!on && (stationId < 0 || stationId == 1) && slot != r.view.selected) { if (kaalapp::AutoReceiver* d = kaalapp::kaalmRxDemo()) d->setPlaySlot(slot); }
     };
     const float pageW = ImGui::GetContentRegionAvail().x;
@@ -213,7 +253,7 @@ void drawRxPanel(kaalapp::AppState& a) {
             std::string e;
             r.msg = startRx(r, a, e) ? "" : e;
         }
-    } else if (ImGui::Button("Disconnect")) { r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset(); r.postInit = false; }
+    } else if (ImGui::Button("Disconnect")) listenOff(r, false);
     {
         const ImU32 dot = !on ? IM_COL32(130, 130, 130, 255) : stIdx == 2 ? IM_COL32(70, 220, 120, 255) : IM_COL32(240, 190, 60, 255);
         ImGui::SameLine();
@@ -393,11 +433,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much spectrum you see. Higher uses more processor.");
-        if (want != rs.sampleRateHz) {
-            rs.sampleRateHz = want; a.settings.sanitize();
-            r.zoom = 1.f; r.wf.filled = 0;
-            if (on) { r.reconnect = true; r.in.disconnectAsync(); r.autoRx = nullptr; r.view = kaalapp::AutoView(); r.viewSnap.reset(); r.postInit = false; }
-        }
+        newSampleRate(r, a, want);
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
     }
     if (a.expandAll) ImGui::SetNextItemOpen(true);
@@ -414,15 +450,8 @@ void drawRxPanel(kaalapp::AppState& a) {
         if (ImGui::InputDouble("Converter offset (MHz)", &rs.upconverterMhz, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) changed = true;
         ImGui::EndDisabled();
         if (changed) {
-            a.settings.sanitize();
             r.mhz = std::min(hi, std::max(lo, r.mhz));
-            r.lowHint = false;
-            if (on) {
-                std::string e;
-                r.in.setDirectSampling(rs.directSampling, e);
-                r.in.setUpconverter(rs.upconverterMhz * 1e6, e);
-                tune(r);
-            }
+            newBand(r, a);
         }
     }
 
@@ -456,3 +485,259 @@ void drawRxPanel(kaalapp::AppState& a) {
     kaalapp::christmas::end();
     ImGui::EndChild();
 }
+
+// ---- the API (api_run.h) --------------------------------------------------------------------------------------------------------------------------------
+
+namespace kaalapp {
+
+namespace {
+
+std::string object(const std::string& fields) { return "{" + (fields.empty() ? "" : fields.substr(1)) + "}"; }
+std::string shortNumber(double v) { char b[32]; snprintf(b, sizeof b, "%.10g", v); return b; }
+
+// What /api/listen/set and /api/listen/start ask for, used only once the whole request is found good
+struct Draft {
+    bool on = false;
+    std::string host;
+    int port = 0;
+    double mhz = 0, stepKhz = 0, gain = 0, ppm = 0, rate = 0, converter = 0, volume = 0;
+    int sampling = 0, service = -1;
+    bool muted = false, record = false;
+    bool hasPosition = false;
+    std::string position;
+};
+Draft& draft() { static Draft d; return d; }
+
+void loadDraft(const Rx& r, const Settings& g) {
+    Draft& d = draft();
+    if (d.on) return;
+    d = Draft();
+    d.on = true;
+    d.host = r.host; d.port = r.port; d.mhz = r.mhz; d.stepKhz = r.stepKhz; d.gain = r.gain; d.ppm = r.ppm; d.volume = r.volume; d.muted = r.muted; d.record = r.record;
+    d.rate = g.rx.sampleRateHz; d.converter = g.rx.upconverterMhz; d.sampling = g.rx.directSampling;
+}
+
+void applyDraft(AppState& a) {
+    Draft& d = draft();
+    if (!d.on) return;
+    d.on = false;
+    Rx& r = R();
+    RxSettings& rs = a.settings.rx;
+    std::string e;
+    const bool on = r.in.connected();
+    if (d.host != r.host || d.port != r.port) {
+        snprintf(r.host, sizeof r.host, "%s", d.host.c_str());
+        r.port = d.port;
+        rs.host = r.host; rs.port = r.port;
+        if (on || r.in.link() == dect2::KaalRtlInput::Link::Connecting) listenOff(r, true);
+    }
+    r.stepKhz = d.stepKhz;
+    if (d.rate != rs.sampleRateHz) newSampleRate(r, a, d.rate);
+    if (d.sampling != rs.directSampling || d.converter != rs.upconverterMhz) { rs.directSampling = d.sampling; rs.upconverterMhz = d.converter; newBand(r, a); }
+    const bool still = r.in.connected();
+    if (d.mhz != r.mhz) { r.mhz = d.mhz; tune(r); }
+    if ((float)d.gain != r.gain) { r.gain = (float)d.gain; if (still) r.in.setGain(r.gain, e); }
+    if ((float)d.ppm != r.ppm) { r.ppm = (float)d.ppm; if (still) r.in.setPpm(r.ppm, e); }
+    r.volume = (float)d.volume;
+    r.muted = d.muted;
+    if (still) { r.in.decoder().setVolume(r.volume); r.in.decoder().setMuted(r.muted); }
+    if (d.record != r.record) { r.record = d.record; if (still && r.autoRx) r.autoRx->setRecording(r.record); }
+    if (d.service >= 0) pickService(r, d.service);
+    if (d.hasPosition) setMyListenPosition(d.position);
+}
+
+const KaalmFile& receivedFile(const AutoView& v) { return v.file.data.empty() ? v.hf.file : v.file; }
+
+std::string guideJson(const dect2::kaalm::GuideView& g) {
+    std::string next;
+    for (const auto& e : g.upcoming) next += (next.empty() ? "" : ",") + object(jsonText("title", e.title) + jsonNumber("duration", e.durationSec));
+    return object(jsonNumber("song", g.trackIndex) + jsonNumber("songs", g.trackCount) + jsonNumber("elapsed", std::round(g.elapsedSec * 10) / 10) + jsonNumber("duration", g.durationSec) + jsonRaw("upcoming", "[" + next + "]"));
+}
+
+bool setListen(Rx& r, const Settings& g, const RemoteCommand& c, ApiOutcome& o) {
+    loadDraft(r, g);
+    Draft& d = draft();
+    const std::string &n = c.key, &v = c.value;
+    const double num = atof(v.c_str());
+    if (n == "host") {
+        if (v.empty() || v.find(' ') != std::string::npos) return o.refuse(400, "bad_request", "host is the address of an rtl_tcp server, for example 127.0.0.1");
+        d.host = v;
+    }
+    else if (n == "port") d.port = (int)num;
+    else if (n == "frequency") d.mhz = num;
+    else if (n == "step") d.stepKhz = num;
+    else if (n == "gain") d.gain = num;
+    else if (n == "ppm") d.ppm = num;
+    else if (n == "samplerate") d.rate = num;
+    else if (n == "directsampling") d.sampling = apiChoice(kApiSamplings, v);
+    else if (n == "converter") d.converter = num;
+    else if (n == "volume") d.volume = num / 100;
+    else if (n == "mute") d.muted = v == "1";
+    else if (n == "record") d.record = v == "1";
+    else if (n == "service") {
+        const int count = r.view.kind == AutoKind::Searching ? 8 : (int)channelTabs(r.view).size();
+        if ((int)num > count) return o.refuse(404, "not_found", "There is no service " + v + ": the station has " + std::to_string(count) + ".");
+        d.service = (int)num - 1;
+    }
+    else if (n == "myposition") {
+        double lat = 0, lon = 0;
+        if (!v.empty() && !parsePosition(v, lat, lon)) return o.refuse(400, "bad_request", "myposition must be latitude, longitude, for example 25.2048, 55.2708");
+        d.position = v; d.hasPosition = true;
+    }
+    return true;
+}
+
+}  // namespace
+
+void rxTick(AppState& a) {
+    Rx& r = R();
+    if (!r.addrLoaded) {   // the server used last time: nobody wants to type it again at every start
+        r.addrLoaded = true;
+        snprintf(r.host, sizeof r.host, "%s", a.settings.rx.host.c_str());
+        r.port = a.settings.rx.port;
+    }
+    { KAAL_PERF("rx poll"); poll(r, a); }
+    if (r.reconnect && r.in.link() == dect2::KaalRtlInput::Link::Idle) { r.reconnect = false; std::string e; r.msg = startRx(r, a, e) ? "" : e; }
+    if (r.reconnect) a.live = true;
+}
+
+int rxLink(std::string& why) {
+    using L = dect2::KaalRtlInput::Link;
+    const Rx& r = R();
+    const L l = r.in.link();
+    if (r.reconnect || l == L::Connecting || l == L::Disconnecting || l == L::Failed) return 0;
+    if (l == L::Connected) return 1;
+    why = r.msg;
+    return -1;
+}
+
+bool rxFinish(AppState& a, bool good) {
+    if (good) applyDraft(a); else draft().on = false;
+    return R().reconnect || R().in.link() == dect2::KaalRtlInput::Link::Connecting;
+}
+
+std::string rxSetting(AppState& a, const std::string& n) {
+    const Rx& r = R();
+    const RxSettings& rs = a.settings.rx;
+    if (n == "host") return r.host;
+    if (n == "port") return std::to_string(r.port);
+    if (n == "frequency") return shortNumber(r.mhz);
+    if (n == "step") return shortNumber(r.stepKhz);
+    if (n == "gain") return shortNumber(std::round((double)r.gain * 100) / 100);
+    if (n == "ppm") return shortNumber(std::round((double)r.ppm * 100) / 100);
+    if (n == "samplerate") return shortNumber(rs.sampleRateHz);
+    if (n == "directsampling") return apiChoiceName(kApiSamplings, rs.directSampling);
+    if (n == "converter") return shortNumber(rs.upconverterMhz);
+    if (n == "volume") return shortNumber(std::round((double)r.volume * 1000) / 10);
+    if (n == "mute") return r.muted ? "1" : "0";
+    if (n == "record") return r.record ? "1" : "0";
+    if (n == "service") return std::to_string((r.slot >= 0 ? r.slot : r.view.selected) + 1);
+    if (n == "myposition") return myListenPosition();
+    return "";
+}
+
+bool rxRun(AppState& a, const RemoteCommand& c, ApiOutcome& o) {
+    Rx& r = R();
+    const std::string& n = c.action;
+    if (n == "listenset") return setListen(r, a.settings, c, o);
+    const bool on = r.in.connected();
+    if (n == "listen/start") {
+        applyDraft(a);
+        o.until = ApiOutcome::Until::Listening;
+        using L = dect2::KaalRtlInput::Link;
+        if (r.in.link() == L::Disconnecting) { r.reconnect = true; return true; }
+        std::string e;
+        if (!r.reconnect && r.in.link() != L::Connected && r.in.link() != L::Connecting) { r.in.acknowledgeFailure(); r.msg = startRx(r, a, e) ? "" : e; }
+        return true;
+    }
+    if (n == "listen/stop") { o.until = ApiOutcome::Until::NotListening; r.msg.clear(); listenOff(r, false); return true; }
+    if (n == "listen/step") {
+        r.mhz = std::min(2000.0, std::max(0.001, r.mhz + c.song * r.stepKhz / 1e3));
+        tune(r);
+        o.fields += jsonNumber("frequency", r.mhz);
+        return o.say("The frequency is " + shortNumber(r.mhz) + " MHz");
+    }
+    if (n == "listen/picture") {
+        if (c.song < 0 || c.song >= (int)r.view.pictures.size()) return o.refuse(404, "not_found", "No such picture was received: see pictures in /api/listen.");
+        const auto& j = r.view.pictures[(size_t)c.song].jpeg;
+        o.raw = true; o.type = "image/jpeg"; o.body.assign(j.begin(), j.end());
+        return true;
+    }
+    if (n == "listen/file") {
+        const KaalmFile& f = receivedFile(r.view);
+        if (f.data.empty()) return o.refuse(404, "not_found", "No file was received.");
+        if (c.value == "1") {
+            std::string path;
+            if (!saveReceivedFile(f, path)) return o.refuse(500, "not_saved", "The file could not be saved.");
+            o.fields += jsonText("file", path);
+            return o.say("Saved " + f.name);
+        }
+        o.raw = true; o.type = "application/octet-stream"; o.body.assign(f.data.begin(), f.data.end());
+        return true;
+    }
+    if (!on || !r.autoRx) return o.refuse(409, "not_connected", "The receiver is not connected: use /api/listen/start first.");
+    if (n == "listen/skip") {
+        const SkipButtons b = skipButtons(r.view.skip);
+        if (!b.skip) return o.refuse(409, "not_possible", "This service does not let you skip songs.");
+        if (!b.enabled || !r.autoRx->skip()) return o.refuse(409, "not_possible", "The next song is still on its way.");
+        return o.say(b.tip.substr(0, b.tip.size() - 1));
+    }
+    if (n == "listen/live") {
+        if (!r.autoRx->backToLive()) return o.say("You hear what is on air already");
+        return o.say("Back to what is on air");
+    }
+    return o.refuse(400, "unknown_command", "unknown command");
+}
+
+std::string rxJson(AppState& a, bool whole) {
+    const Rx& r = R();
+    const AutoView& v = r.view;
+    using L = dect2::KaalRtlInput::Link;
+    const L l = r.in.link();
+    const bool on = l == L::Connected, found = v.kind != AutoKind::Searching;
+    std::string o = jsonText("state", r.reconnect || l == L::Connecting ? "connecting" : l == L::Disconnecting ? "disconnecting" : !on ? "off" : found ? "receiving" : "searching") +
+                    jsonText("message", !r.msg.empty() ? r.msg : on ? (v.status.empty() ? r.st.message : v.status) : "") + jsonNumber("frequency", r.mhz) + jsonText("station", v.broadcastName.empty() ? v.stationName : v.broadcastName) +
+                    jsonText("callsign", v.callsign) + jsonText("nowPlaying", v.nowPlaying) + jsonNumber("snrDb", std::round((double)v.snrDb * 10) / 10);
+    if (!whole) return object(o);
+    o = jsonFlag("ok", true) + o;
+    o += jsonText("hint", v.searchNote) + jsonNumber("signal", std::round((double)v.signal * 100) / 100) + jsonText("format", v.format) + jsonText("quality", v.quality) + jsonText("protection", v.levelName) + jsonText("sentWith", v.sentWith) +
+         jsonNumber("widthHz", v.bandwidthHz > 0 ? v.bandwidthHz : v.detectedWidthHz) + jsonNumber("needDb", v.needDb) + jsonNumber("repairedFrames", (double)v.concealed) + jsonNumber("droppedSamples", (double)r.st.dropped) +
+         jsonText("bio", v.bio) + jsonText("country", v.country) + jsonText("language", v.language) + jsonNumber("service", v.selected + 1);
+    std::string list;
+    if (found) {
+        const std::vector<AutoStationTab> tabs = channelTabs(v);
+        for (size_t i = 0; i < tabs.size(); i++) {
+            const AutoStationTab& t = tabs[i];
+            std::string one = jsonNumber("number", (double)i + 1) + jsonText("name", t.name) + jsonText("callsign", t.callsign) + jsonText("nowPlaying", t.nowPlaying) + jsonText("bio", t.serviceBio) + jsonText("format", t.format) +
+                              jsonFlag("live", t.live) + jsonFlag("playing", (int)i == v.selected);
+            if (t.guide.valid) one += jsonRaw("guide", guideJson(t.guide));
+            list += (i ? "," : "") + object(one);
+        }
+    }
+    o += jsonRaw("services", "[" + list + "]");
+    if (v.guide.valid) o += jsonRaw("guide", guideJson(v.guide));
+    if (v.selected >= 0 && v.selected < 8 && !v.lyrics[v.selected].empty() && v.guide.valid && v.lyrics[v.selected].song == v.guide.counter) {
+        const Lyrics& ly = v.lyrics[v.selected];
+        const int at = ly.lineAt(v.guide.elapsedSec);
+        std::string lines;
+        for (const auto& x : ly.lines) lines += (lines.empty() ? "" : ",") + object(jsonNumber("at", x.at) + jsonText("text", x.text));
+        o += jsonText("lyric", at >= 0 ? ly.lines[(size_t)at].text : "") + jsonRaw("lyrics", "[" + lines + "]");
+    }
+    o += jsonRaw("skip", object(jsonFlag("offered", v.skip.offered) + jsonFlag("possible", v.skip.possible) + jsonFlag("ahead", v.skip.ahead) + jsonText("title", v.skip.title)));
+    std::vector<std::string> shows;
+    for (const Show& s : v.info.schedule) shows.push_back(showText(s));
+    o += jsonRaw("info", object(jsonText("website", v.info.website) + jsonText("email", v.info.email) + jsonText("social", v.info.social) + jsonText("weather", v.info.weather) +
+                                jsonText("position", v.info.hasPosition ? shortNumber(v.info.lat) + ", " + shortNumber(v.info.lon) : "") + jsonTexts("schedule", shows)));
+    std::string pics;
+    for (size_t i = 0; i < v.pictures.size(); i++) pics += (i ? "," : "") + object(jsonNumber("number", (double)i + 1) + jsonText("title", v.pictures[i].title) + jsonNumber("for", v.pictures[i].owner) + jsonNumber("bytes", (double)v.pictures[i].jpeg.size()));
+    o += jsonRaw("pictures", "[" + pics + "]");
+    const KaalmFile& f = receivedFile(v);
+    o += jsonRaw("file", f.data.empty() ? "null" : object(jsonText("name", f.name) + jsonNumber("bytes", (double)f.data.size())));
+    o += jsonRaw("hf", object(jsonTexts("messages", v.hf.texts) + jsonText("speed", v.hf.speed) + jsonNumber("pieces", v.hf.have) + jsonNumber("ofPieces", v.hf.need)));
+    o += jsonTexts("data", on ? r.data->lines() : std::vector<std::string>()) + jsonFlag("recording", v.recording) + jsonText("recordFile", v.recordPath);
+    std::string set;
+    for (const ApiSetting& t : apiSettings()) if (t.scope == ApiScope::Listen) set += jsonText(t.name, rxSetting(a, t.name));
+    return object(o + jsonRaw("settings", object(set)));
+}
+
+}  // namespace kaalapp

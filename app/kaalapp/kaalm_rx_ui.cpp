@@ -415,9 +415,7 @@ void drawStationInfo(const StationInfo& i) {
         snprintf(b, sizeof b, "%s", mine.c_str());
         ImGui::SetNextItemWidth(200);
         if (ImGui::InputTextWithHint("My position", "latitude, longitude", b, sizeof b)) {
-            mine = b;
-            dect2::SaveStream f(configDir() + "/myposition.txt", std::ios::trunc);
-            if (f) f << mine << "\n";
+            setMyListenPosition(b);
         }
         double lat = 0, lon = 0;
         if (parsePosition(mine, lat, lon)) {
@@ -445,17 +443,29 @@ void drawStationInfo(const StationInfo& i) {
 }
 
 // saved only when asked, never opened by the program
+bool saveReceivedFile(const KaalmFile& file, std::string& path) {
+    const std::string dir = configDir() + "/downloads";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    path = dir + "/" + safeFileName(file.name);
+    dect2::SaveStream f(path, std::ios::trunc | std::ios::binary);
+    if (f) f.write(reinterpret_cast<const char*>(file.data.data()), (std::streamsize)file.data.size());
+    return (bool)f;
+}
+
+std::string myListenPosition() { return myPosition(); }
+void setMyListenPosition(const std::string& p) {
+    myPosition() = p;
+    dect2::SaveStream f(configDir() + "/myposition.txt", std::ios::trunc);
+    if (f) f << p << "\n";
+}
+
 static void drawFile(const KaalmFile& file) {
     static std::string saved, savedName;
     ImGui::Text("%s  (%zu KB)", file.name.c_str(), (file.data.size() + 1023) / 1024);
     ImGui::SameLine();
     if (ImGui::SmallButton("Save")) {
-        const std::string dir = configDir() + "/downloads";
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        dect2::SaveStream f(dir + "/" + file.name, std::ios::trunc | std::ios::binary);
-        if (f) f.write(reinterpret_cast<const char*>(file.data.data()), (std::streamsize)file.data.size());
-        saved = f ? dir + "/" + file.name : "The file could not be saved.";
+        if (!saveReceivedFile(file, saved)) saved = "The file could not be saved.";
         savedName = file.name;
     }
     if (!saved.empty() && savedName == file.name) ImGui::TextDisabled("%s", saved.c_str());

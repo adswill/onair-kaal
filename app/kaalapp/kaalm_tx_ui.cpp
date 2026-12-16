@@ -15,8 +15,7 @@
 #include "guide_ui.h"
 #include "kaalm_tx.h"
 #include "dect2/kaalm/framing.h"
-#include "remote.h"
-#include "remote_ui.h"
+#include "kaalm_tx_panel.h"
 #include "dect2/common/u8file.h"
 #include <atomic>
 #include <chrono>
@@ -45,47 +44,9 @@
 namespace kaalapp {
 
 void drawKaalmTx(AppState& s);
-LiveAudioSource& liveInput(int station);      // live_audio_ui.cpp
-void drawLiveInput(AppState& s, int station);
-void stopLiveInput(int station);
-std::string liveInputDevice(int station);
-int linkTestState();   // ui.cpp: 1 the SimTX link tab found SimTX, 2 it did not, 0 not tested
+void drawLiveInput(AppState& s, int station);   // live_audio_ui.cpp
 
 namespace {
-
-// What Start would send with "Let listeners skip songs" as it is set, and the choices of the Signal tab with it. While on air: what is being sent.
-struct SendPlan {
-    std::string key;                        // the settings it was made from
-    KaalmEarlyFit fit;
-    std::vector<KaalmRow> rows, anyLinkRows;   // the second without the link rate, for the remote control
-    std::vector<KaalmLevelChoice> levels;
-};
-
-struct Panel {
-    SendPlan plan;   // ask planNow() for it
-    std::string fileChecked, fileError;   // the file last read from disk, and what was wrong with it
-    KaalmTxSettings set;
-    KaalmTxController ctl;
-    PictureSet pics;
-    std::shared_ptr<PlaylistSource> pl[kKaalmStationSlots];   // the song lists of the run in progress (kept for Previous / Skip and the track display)
-    std::string msg, saved;
-    bool loaded = false;
-    bool restart = false;   // a remote change that needs the broadcast started again
-    int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
-    std::shared_ptr<TypedText> typedBio[kKaalmStationSlots];   // each service's own bio, live
-    std::shared_ptr<std::atomic<int>> theme[kKaalmStationSlots];   // ... and its theme
-    std::shared_ptr<TypedNow> typed[kKaalmStationSlots];   // the typed now-playing text and file of each service, live
-    std::shared_ptr<ApiSong> api[kKaalmStationSlots];   // what a script says is playing
-    std::shared_ptr<WebStreamSource> web[kKaalmStationSlots];   // the web streams of the run in progress
-    std::unique_ptr<DataInput> dataIn[kKaalmStationSlots];   // the ports of the data services of the run in progress
-    std::shared_ptr<LiveAudioSource> mic;   // the presenter's microphone, when switched on
-    bool wantMic = false;
-    std::unique_ptr<NowPlayingFeed> feed;   // station A's song information from this computer's player or a Spotify account
-    SpotifyLogin login;
-    bool loginTaken = true;
-    std::string loginMsg;
-};
-
 
 std::string path() { return configDir() + "/kaalm_tx.txt"; }
 
@@ -102,6 +63,8 @@ bool inputStr(const char* label, std::string& v, size_t maxChars, float width) {
     return true;
 }
 
+}  // namespace
+
 // Keeps the song-information feed in step with the settings; takes a finished Spotify sign-in.
 void updateFeed(Panel& P) {
     KaalmTxSettings& k = P.set;
@@ -117,6 +80,8 @@ void updateFeed(Panel& P) {
     const std::string t = P.feed->status().refreshToken;
     if (src == SongInfoSource::Spotify && !t.empty() && t != k.spotifyToken) k.spotifyToken = t;   // Spotify gave a new lasting key: keep it
 }
+
+namespace {
 
 std::string clock(int sec) {
     char b[16];
@@ -182,19 +147,21 @@ std::string kHzText(double hz) {
     return b;
 }
 
+}  // namespace
+
 // The signal that Start sends with these settings
 const dect2::kaalm::BroadcastProfile& signalNow(const KaalmTxSettings& k) { return kaalmSignal((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection, k.backupSound); }
 
 // The service's own bit rate, the signal's when it has none
 int serviceKbps(const KaalmTxSettings& k, const SlotConfig& sc) { const auto& p = signalNow(k); return sc.kbps && dect2::kaalm::canShareRates(p) ? sc.kbps : p.netKbps; }
-bool playsSongs(const Panel& P, const SlotConfig& sc, int i) { return !sc.data && !sc.web && P.src[i] != 1; }
+static bool playsSongs(const Panel& P, const SlotConfig& sc, int i) { return !sc.data && !sc.web && P.src[i] != 1; }
 // Mono is no choice under 16 kbit/s (the page hides it): a tick left from a higher rate does not keep an early copy away
-bool monoForSkip(const KaalmTxSettings& k, const SlotConfig& sc) { return sc.mono && serviceKbps(k, sc) >= 16; }
+static bool monoForSkip(const KaalmTxSettings& k, const SlotConfig& sc) { return sc.mono && serviceKbps(k, sc) >= 16; }
 
 // Made again only when a setting it depends on changed, and not while on air
-const SendPlan& planNow(const AppState& s, Panel& P) {
+const SendPlan& planNow(const AppState& s, Panel& P, bool fresh) {
     SendPlan& plan = P.plan;
-    if (P.ctl.running() && !P.restart && !plan.key.empty()) return plan;
+    if (!fresh && P.ctl.running() && !P.restart && !plan.key.empty()) return plan;
     const KaalmTxSettings& k = P.set;
     const double link = s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz;
     std::ostringstream o;
@@ -236,6 +203,24 @@ const SendPlan& planNow(const AppState& s, Panel& P) {
 // The signal that goes out, with room for the early copies
 const dect2::kaalm::BroadcastProfile& signalSent(const AppState& s, Panel& P) { return kaalmSignal(planNow(s, P).fit.profile, P.set.oldSignal, P.set.protection, P.set.backupSound); }
 
+const dect2::kaalm::BroadcastProfile* widerSignal(const AppState& s, const KaalmTxSettings& k, std::vector<int>& rates) {
+    const auto& pr = signalNow(k);
+    rates.clear();
+    for (int j = 0; j < pr.slots; j++) rates.push_back(s.settings.kaalmSlots[j].kbps ? s.settings.kaalmSlots[j].kbps : pr.netKbps);
+    const dect2::kaalm::BroadcastProfile* best = nullptr;
+    for (const auto id : dect2::kaalm::profileList(pr.slots)) {
+        const auto& o = kaalmSignal(id, k.oldSignal, k.protection);
+        if (o.variant == pr.variant && dect2::kaalm::ratesFit(o, rates) && (!best || o.widthHz() < best->widthHz())) best = &o;
+    }
+    return best;
+}
+
+void useWiderSignal(AppState& s, KaalmTxSettings& k, const dect2::kaalm::BroadcastProfile& p, const std::vector<int>& rates) {
+    for (size_t j = 0; j < rates.size() && j < (size_t)kKaalmStationSlots; j++) s.settings.kaalmSlots[j].kbps = rates[j];   // every service keeps its rate
+    k.profile = (int)p.id;
+    k.sanitize();
+}
+
 // "Skip for service A: not in mono." -> "Not in mono."
 std::string skipReason(const std::string& refusal) {
     const size_t at = refusal.find(": ");
@@ -243,6 +228,8 @@ std::string skipReason(const std::string& refusal) {
     if (!t.empty()) t[0] = (char)toupper((unsigned char)t[0]);
     return t.empty() ? "Only a KAAL-M signal can carry it." : t;
 }
+
+namespace {
 
 // "Let listeners skip songs" of service i, below its songs
 void drawSkipOption(const AppState& s, Panel& P, SlotConfig& sc, int i, bool run) {
@@ -277,6 +264,8 @@ void debugPrint(const KaalmTxConfig& c, const dect2::kaalm::BroadcastProfile& p,
         fprintf(stderr, "[kaal-tx]   slot %zu: %zu bytes per superframe (%.1f kbit/s), source=%s name='%s' callsign='%s'\n", i, b.slots[i].infoBytes, b.slots[i].netKbps, c.slot[i].source ? "yes" : "silent", c.slot[i].name.c_str(), c.slot[i].callsign.c_str());
 }
 
+}  // namespace
+
 // The link rate this page sends at: the usual rate that carries the chosen signal when 'Match to signal' is on, else the rate of the SimTX link tab.
 double linkRateNow(const AppState& s, Panel& P) {
     const KaalmTxSettings& k = P.set;
@@ -306,6 +295,8 @@ void updateSendFile(Panel& P) {
     if (!P.set.sendFile.empty()) readSendFile(P.set.sendFile, f, P.fileError);
     P.ctl.setFile(f);
 }
+
+namespace {
 
 // "about 40 s", "about 12 min", "about 1.5 h"
 std::string aboutTime(double sec) {
@@ -358,6 +349,8 @@ void drawHfSettings(Panel& P, KaalmTxSettings& k, bool run) {
     if (run && P.ctl.hfRounds() > 0) ImGui::Text("Sent in full %.1f times so far.", P.ctl.hfRounds());
 }
 
+}  // namespace
+
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
@@ -370,6 +363,7 @@ void startMusic(AppState& s, Panel& P) {
     c.protection = k.protection;
     c.backupSound = k.backupSound;
     const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
         if (c.kind == TxKind::KaalFm && i > 0 && !fmServiceOn(s, P, i)) continue;   // nothing to play: that block is off
@@ -537,236 +531,6 @@ void applyLive(AppState& s, Panel& P) {
     P.ctl.setText(t);
 }
 
-std::string fileName(const std::string& path) {
-    const size_t cut = path.find_last_of("/\\");
-    return cut == std::string::npos ? path : path.substr(cut + 1);
-}
-
-std::vector<std::string> imagesIn(const std::string& dir) {
-    std::vector<std::string> out;
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(dect2::u8file(dir), ec), end; !ec && it != end; it.increment(ec)) {
-        const std::u8string n = it->path().filename().u8string();
-        const std::string name(n.begin(), n.end());
-        std::string e = name.size() > 4 ? name.substr(name.rfind('.') + 1) : "";
-        for (char& c : e) c = (char)std::tolower((unsigned char)c);
-        if (e == "jpg" || e == "jpeg" || e == "png" || e == "bmp" || e == "gif") out.push_back(name);
-    }
-    std::sort(out.begin(), out.end());
-    return out;
-}
-
-void runRemote(AppState& s, Panel& P, const RemoteCommand& c) {
-    KaalmTxSettings& k = P.set;
-    const bool run = P.ctl.running();
-    const int i = c.station >= 0 && c.station < kKaalmStationSlots ? c.station : 0;
-    SlotConfig& sc = s.settings.kaalmSlots[i];
-    const int n = (int)sc.tracks.size();
-    const bool has = c.song >= 0 && c.song < n;
-    const bool on = c.value == "1";
-    const std::string& dir = s.settings.remoteFolder;
-    if (c.action == "start") { if (!run) { startMusic(s, P); } }
-    else if (c.action == "stop") { P.restart = false; P.ctl.stopAsync(); }
-    else if (c.action == "next") { if (run && P.pl[i]) P.pl[i]->skip(); }
-    else if (c.action == "previous") { if (run && P.pl[i]) P.pl[i]->previous(); }
-    else if (c.action == "nowplaying") {
-        if (!P.api[i]) P.api[i] = std::make_shared<ApiSong>();
-        P.api[i]->set(c.value.substr(0, 120), c.duration, c.elapsed, c.next);
-    }
-    else if (c.action == "restart") { if (run) { P.restart = true; P.ctl.stopAsync(); } else startMusic(s, P); }
-    else if (c.action == "web" || c.action == "datamode" || c.action == "dataport") {
-        // a change of where a service gets its content from: it takes a restart
-        if (c.action == "web") { sc.web = !c.value.empty(); if (sc.web) { sc.url = c.value; sc.data = false; } }
-        else if (c.action == "datamode") { sc.data = on; if (on) sc.web = false; }
-        else sc.dataPort = atoi(c.value.c_str());
-        if (run) { P.restart = true; P.ctl.stopAsync(); }
-    }
-    else if (c.action == "senddata") { if (run && P.dataIn[i]) P.dataIn[i]->packer()->push((const uint8_t*)c.value.data(), c.value.size()); }
-    else if (c.action == "clear") sc.tracks.clear();
-    else if (c.action == "name") sc.serviceName = c.value;
-    else if (c.action == "callsign") sc.callsign = c.value;
-    else if (c.action == "mono") sc.mono = on;
-    else if (c.action == "follow") sc.useFileName = on;
-    else if (c.action == "shuffle") sc.shuffle = on;
-    else if (c.action == "repeat") sc.repeat = c.value == "1" ? RepeatMode::One : c.value == "2" ? RepeatMode::Once : RepeatMode::List;
-    else if (c.action == "remove" && has) sc.tracks.erase(sc.tracks.begin() + c.song);
-    else if (c.action == "up" && has && c.song > 0) std::swap(sc.tracks[(size_t)c.song], sc.tracks[(size_t)c.song - 1]);
-    else if (c.action == "down" && has && c.song + 1 < n) std::swap(sc.tracks[(size_t)c.song], sc.tracks[(size_t)c.song + 1]);
-    else if ((c.action == "add" || c.action == "picadd") && !dir.empty()) {
-        // only a file that is really in the chosen folder
-        if (c.action == "add") {
-            for (const std::string& f : listAudioFolder(dir)) if (fileName(f) == c.value) { sc.tracks.push_back(f); break; }
-        } else {
-            for (const std::string& f : imagesIn(dir)) if (f == c.value) {
-                std::string err;
-                if (P.pics.add(dir + "/" + f, err)) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners()); else P.msg = err;
-                break;
-            }
-        }
-    } else if (c.action == "picremove" && c.song >= 0 && c.song < (int)P.pics.items.size()) {
-        P.pics.remove(c.song);
-        P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());
-    } else if (c.action == "set") {
-        const int num = atoi(c.value.c_str());
-        LinkConfig& l = s.settings.link;
-        bool needsRestart = true;
-        if (c.key == "stations") { k.stations = std::max(1, std::min(kKaalmMaxUiStations, num)); k.profile = (int)kaalmWithStations(k.profile, k.stations); }
-        else if (c.key == "bitrate") {
-            for (const KaalmRow& r : kaalmRows(k.stations, kaalmStrongSide(k.protection))) if (r.kbps == num) k.profile = (int)r.id;
-        } else if (c.key == "profile") { for (const bool strong : {true, false}) for (const KaalmRow& r : kaalmRows(k.stations, strong)) if ((int)r.id == num) k.profile = num; }
-        else if (c.key == "strong") kaalmPickLevel(k.profile, k.protection, k.stations, on ? 2 : 4);
-        else if (c.key == "protection") kaalmPickLevel(k.profile, k.protection, k.stations, num);
-        else if (c.key == "backupsound") k.backupSound = on;
-        else if (c.key == "oldsignal") k.oldSignal = on;
-        else if (c.key == "level") k.level = (float)atof(c.value.c_str());
-        else if (c.key == "guide") k.sendGuide = on;
-        else if (c.key == "imprint") k.imprint = c.value;
-        else if (c.key == "titles") k.titlesAsNowPlaying = on;
-        else if (c.key == "host") l.host = c.value;
-        else if (c.key == "port") l.port = num;
-        else if (c.key == "linkrate") { l.sampleRateHz = atof(c.value.c_str()); l.matchSignal = false; }
-        else if (c.key == "match") l.matchSignal = on;
-        else {
-            needsRestart = false;
-            if (c.key == "stationname") k.stationName = c.value;
-            else if (c.key == "website") k.website = c.value;
-            else if (c.key == "email") k.email = c.value;
-            else if (c.key == "social") k.social = c.value;
-            else if (c.key == "weather") k.weather = c.value;
-            else if (c.key == "position") k.position = c.value;
-            else if (c.key == "schedule") k.schedule = c.value;
-            else if (c.key == "nowplaying") k.npText(i) = c.value;   // service= picks the service, 1 when absent
-            else if (c.key == "nowplayingfile") {   // only a plain file name inside the music folder, or empty
-                if (c.value.empty()) k.npFile(i).clear();
-                else if (!dir.empty() && c.value.find_first_of("/\\") == std::string::npos && c.value != "..") k.npFile(i) = dir + "/" + c.value;
-                needsRestart = true;
-            }
-            else if (c.key == "bio") k.bio = c.value;
-            else if (c.key == "servicebio") k.serviceBio[i] = c.value;   // service= picks the service, 1 when absent
-            else if (c.key == "country") k.country = c.value;
-            else if (c.key == "language") k.language = c.value;
-        }
-        if (needsRestart && run) { P.restart = true; P.ctl.stopAsync(); }
-    }
-    s.settings.sanitize();
-    k.sanitize();
-}
-
-RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
-    const KaalmTxSettings& k = P.set;
-    RemoteState r;
-    r.onAir = P.ctl.running() || P.restart;
-    r.message = r.onAir ? "" : P.msg;
-    for (int i = 0; i < k.stations && i < kKaalmStationSlots; i++) {
-        const SlotConfig& sc = s.settings.kaalmSlots[i];
-        RemoteStation t;
-        t.name = sc.serviceName; t.callsign = sc.callsign; t.mono = sc.mono; t.follow = sc.useFileName; t.shuffle = sc.shuffle; t.repeat = (int)sc.repeat;
-        for (const std::string& f : sc.tracks) t.songs.push_back(fileStem(f));
-        if (P.ctl.running() && P.pl[i]) { const PlaylistStatus st = P.pl[i]->onAir(); t.playing = st.cur.index; t.next = nextSongText(st); }
-        t.source = sc.data ? "data" : sc.web ? "web" : "songs";
-        t.url = sc.url;
-        t.dataPort = sc.data ? (sc.dataPort ? sc.dataPort : kDataInPort + i) : 0;
-        if (P.ctl.running() && sc.web && P.web[i]) t.status = P.web[i]->status();
-        if (P.ctl.running() && sc.data && P.dataIn[i]) t.status = std::to_string(P.dataIn[i]->packer()->sentBytes()) + " bytes sent";
-        r.stations.push_back(std::move(t));
-    }
-    if (!s.settings.remoteFolder.empty()) {   // the folder is read again after 10 s, not on every remote state (twice a second, on the window thread)
-        static std::string dir;
-        static std::vector<std::string> folder, images;
-        static double at = -100;
-        static uint64_t seenUploads = 0;
-        const double now = ImGui::GetTime();
-        if (dir != s.settings.remoteFolder || now - at >= 10.0 || uploads != seenUploads) {
-            dir = s.settings.remoteFolder; at = now; seenUploads = uploads;
-            folder.clear();
-            for (const std::string& f : listAudioFolder(dir)) folder.push_back(fileName(f));
-            images = imagesIn(dir);
-        }
-        r.folder = folder;
-        r.images = images;
-    }
-    for (const auto& p : P.pics.items) r.pictures.push_back(fileName(p.source));
-    const auto id = (dect2::kaalm::ProfileId)k.profile;
-    for (const KaalmRow& row : planNow(s, P).anyLinkRows) r.rates.push_back({(int)row.id, row.text});
-    for (const KaalmLevelChoice& l : planNow(s, P).levels) r.protections.push_back({l.protection, l.text});
-    char level[16];
-    snprintf(level, sizeof level, "%.2f", k.level);
-    const LinkConfig& l = s.settings.link;
-    auto flag = [](bool b) { return std::string(b ? "1" : "0"); };
-    r.values = {{"stations", std::to_string(k.stations)}, {"profile", std::to_string(k.profile)}, {"strong", flag(kaalmStrongSide(k.protection))}, {"protection", std::to_string(kaalmLevelSent(id, k.oldSignal, k.protection))}, {"oldsignal", flag(k.oldSignal)}, {"backupsound", flag(k.backupSound && kaalmBackupOffered(id, k.oldSignal, k.protection))}, {"level", level},
-                {"guide", flag(k.sendGuide)}, {"imprint", k.imprint}, {"titles", flag(k.titlesAsNowPlaying)}, {"stationname", k.stationName}, {"website", k.website}, {"email", k.email}, {"social", k.social}, {"weather", k.weather}, {"position", k.position}, {"schedule", k.schedule}, {"nowplaying", k.nowPlaying}, {"bio", k.bio}, {"servicebio", k.serviceBio[0]}, {"country", k.country},
-                {"language", k.language}, {"nowplayingfile", k.nowPlayingFile}, {"host", l.host}, {"port", std::to_string(l.port)}, {"match", flag(l.matchSignal)},
-                {"linkrate", std::to_string((long)linkRateNow(s, P))}};
-    for (int i = 1; i < 8; i++) {   // services 2 to 8: nowplaying2.., nowplayingfile2.. (set them with /api/set?service=N&nowplaying=...)
-        r.values.push_back({"nowplaying" + std::to_string(i + 1), k.npText(i)});
-        r.values.push_back({"nowplayingfile" + std::to_string(i + 1), k.npFile(i)});
-        r.values.push_back({"servicebio" + std::to_string(i + 1), k.serviceBio[i]});
-    }
-    return r;
-}
-
-RemoteServer& remoteServer() {
-    static RemoteServer r;
-    return r;
-}
-std::string gRemoteError;
-
-}  // namespace
-
-void remoteTick(AppState& s) {
-    {   // every frame, whichever tab is open: a web stream of a run that ended stops downloading (it went on until the next start)
-        Panel& P = panel(s);
-        if (!P.ctl.running() && !P.restart) for (auto& w : P.web) if (w) w->requestStop();
-    }
-    Settings& g = s.settings;
-    RemoteServer& srv = remoteServer();
-    static int triedPort = 0;
-    if (!g.remoteOn) {
-        if (srv.running()) srv.stop();
-        triedPort = 0;
-        gRemoteError.clear();
-        return;
-    }
-    if (g.remoteKey.empty()) g.remoteKey = newRemotePassword();
-    if (triedPort != g.remotePort) {
-        triedPort = g.remotePort;
-        gRemoteError.clear();
-        if (!srv.start(g.remotePort, g.remoteKey, gRemoteError)) return;
-    }
-    if (!srv.running()) return;
-    Panel& P = panel(s);
-    const auto commands = srv.takeCommands();
-    for (const RemoteCommand& c : commands) runRemote(s, P, c);
-    if (P.restart && !P.ctl.running()) { P.restart = false; startMusic(s, P); }
-    if (!commands.empty()) { P.set.sanitize(); P.ctl.setStationInfo(P.set.card().text()); applyLive(s, P); saveTxSettings(P); }
-    if (P.ctl.running() || P.restart) s.live = true;
-    static auto last = std::chrono::steady_clock::time_point();
-    const auto now = std::chrono::steady_clock::now();
-    if (commands.empty() && now - last < std::chrono::milliseconds(500)) return;
-    last = now;
-    srv.setFolder(g.remoteFolder);
-    srv.publish(remoteState(s, P, srv.uploads()));
-}
-
-void drawRemoteSettings(AppState& s) {
-    Settings& g = s.settings;
-    ImGui::Checkbox("Remote control from a web browser", &g.remoteOn);
-    if (!g.remoteOn) return;
-    ImGui::Indent();
-    if (!gRemoteError.empty()) ImGui::TextColored(kWarn, "%s", gRemoteError.c_str());
-    static const std::string address = localAddress();
-    ImGui::Text("Open  http://%s:%d  on another device on your network", address.c_str(), g.remotePort);
-    ImGui::Text("Password:  %s", g.remoteKey.c_str());
-    ImGui::SameLine(); if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(g.remoteKey.c_str());
-    ImGui::SameLine(); if (ImGui::SmallButton("New password")) { g.remoteKey = newRemotePassword(); remoteServer().stop(); g.remoteOn = true; std::string e; if (!remoteServer().start(g.remotePort, g.remoteKey, e)) gRemoteError = e; }
-    if (ImGui::Button("Audio folder...")) { const std::string d = pickFolder(); if (!d.empty()) g.remoteFolder = d; }
-    ImGui::SameLine();
-    if (g.remoteFolder.empty()) ImGui::TextDisabled("none chosen: songs cannot be added or uploaded remotely");
-    else ImGui::TextDisabled("%s", g.remoteFolder.c_str());
-    ImGui::TextDisabled("Anyone with the password has full control of the broadcast. The connection is not encrypted: use it on your own network.");
-    ImGui::Unindent();
-}
-
 void drawLinkSettings(AppState& s);   // ui.cpp
 
 void drawKaalmTx(AppState& s) {
@@ -903,20 +667,11 @@ void drawKaalmTx(AppState& s) {
                     }
                     else {
                         ImGui::TextColored(kWarn, "%d kbit/s do not fit in %d. Lower a service, or all go out at %d.", used, room, pr.netKbps);
-                        // the narrowest signal for this many services that holds the chosen rates
-                        const dect2::kaalm::BroadcastProfile* bigger = nullptr;
-                        for (const auto id : dect2::kaalm::profileList(pr.slots)) {
-                            const auto& o = kaalmSignal(id, k.oldSignal, k.protection);
-                            if (o.variant == pr.variant && dect2::kaalm::ratesFit(o, rates) && (!bigger || o.widthHz() < bigger->widthHz())) bigger = &o;
-                        }
+                        const dect2::kaalm::BroadcastProfile* bigger = widerSignal(s, k, rates);
                         if (bigger && !run) {
                             char t[64];
                             snprintf(t, sizeof t, "Use a wider signal (%.0f kHz)", bigger->widthHz() / 1000);
-                            if (ImGui::Button(t)) {
-                                for (int j = 0; j < pr.slots; j++) s.settings.kaalmSlots[j].kbps = rates[(size_t)j];   // every service keeps its rate
-                                k.profile = (int)bigger->id;
-                                k.sanitize();
-                            }
+                            if (ImGui::Button(t)) useWiderSignal(s, k, *bigger, rates);
                         }
                     }
                 }
@@ -1186,11 +941,10 @@ void drawKaalmTx(AppState& s) {
     ImGui::SameLine();
     if (P.mic) {
         ImGui::Button("Hold to talk", ImVec2(150, 46));
-        const bool held = ImGui::IsItemActive();
-        P.ctl.setTalking(held);
+        P.talkHeld = ImGui::IsItemActive();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Your voice goes out a few seconds after you speak. Use headphones.");
         ImGui::SameLine();
-    } else P.ctl.setTalking(false);
+    }
     ImGui::BeginGroup();
     if (P.msg.empty()) P.msg = P.ctl.lastError();
     if (run) {

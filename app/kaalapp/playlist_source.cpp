@@ -322,6 +322,30 @@ void PlaylistSource::advance() {
 
 void PlaylistSource::choose(int dir) {
     std::lock_guard<std::mutex> l(mu_);
+    step(dir);
+}
+
+bool PlaylistSource::playSong(int idx) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (line_.empty() || idx < 0 || idx >= (int)list_->tracks.size()) return false;
+    auto chosen = [&] { return !picked_ ? line_[0].spot.c.current() : pickAt_ >= 0 ? line_[(size_t)pickAt_].spot.c.current() : pick_.c.current(); };
+    const bool picked = picked_;
+    const int at = pickAt_, dir = pickDir_;
+    const Spot was = pick_;
+    // Forward through this round and the next one; a list that plays once ends on the way, then back to its first song.
+    const int n = 2 * (int)list_->tracks.size();
+    for (const int way : {1, -1})
+        for (int i = 0; i < n; i++) {
+            step(way);
+            const int now = chosen();
+            if (now == idx) return true;
+            if (now < 0) break;
+        }
+    picked_ = picked; pickAt_ = at; pickDir_ = dir; pick_ = was;
+    return false;
+}
+
+void PlaylistSource::step(int dir) {
     if (line_.empty()) return;
     advance();
     const int at = picked_ ? pickAt_ : 0;   // -1: a chosen song that has not been pulled

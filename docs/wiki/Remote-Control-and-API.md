@@ -8,16 +8,25 @@ Use it only on your own network: the connection is not encrypted.
 
 ## From scripts: the API
 
-Control a whole KAAL broadcast from a script, another program, a home-automation system or a browser: start and stop it, change songs,
-names and station information, send what is playing, upload files, and send your own data over the air.
+Control the whole of OnAir KAAL from a script, another program, a home-automation system or a browser: the broadcast, its services, songs,
+pictures and data, the receiver, and the program itself. Every command answers when it is done and says what happened, or why it did not.
 
-This guide describes the API of OnAir KAAL 2.0. It has been the same since 1.4; everything that worked then still works. 1.9 adds `protection`, `oldsignal` and `servicebio`, and `nowplaying` and `nowplayingfile` for each service.
+This guide describes the API of OnAir KAAL 2.2. Everything that worked since 1.4 still works. New in 2.2:
+
+- answers that confirm: `/api/start` answers once the signal goes out, or with the reason why not; every change is answered with the new values;
+- the whole receiver (`/api/listen`), live inputs, the microphone, pictures, Spotify, the SimTX test, updates and the program's own settings;
+- `/api/settings`, `/api/songs` and `/api/devices` to read, and much more in `/api/state`;
+- `/api/play`, adding a whole folder or at a chosen place, moving a song or picture to a number;
+- JSON as the body of a POST.
 
 - [Turning it on](#turning-it-on)
 - [How a request looks](#how-a-request-looks)
 - [Answers and errors](#answers-and-errors)
 - [Commands](#commands)
 - [Station settings: /api/set](#station-settings-apiset)
+- [Listening: /api/listen](#listening-apilisten)
+- [The program: /api/app](#the-program-apiapp)
+- [Every setting with its value: /api/settings](#every-setting-with-its-value-apisettings)
 - [Reading the state: /api/state](#reading-the-state-apistate)
 - [Uploading songs and pictures](#uploading-songs-and-pictures)
 - [Now playing from a script](#now-playing-from-a-script)
@@ -53,8 +62,8 @@ For example:
 
 The rules:
 
-- **GET or POST.** Both work. With POST, the values may also be sent in the body as a form (`name=value&name=value`, up to 16 KB);
-  they are added to the ones in the address.
+- **GET or POST.** Both work. With POST, the values may also be sent in the body, up to 64 KB, as a form (`name=value&name=value`) or as a
+  JSON object with `Content-Type: application/json` (`{"service":1,"name":"Rock","shuffle":true}`; a list repeats the name). They are added to the ones in the address.
 - **The password** goes in the `X-Key` header or as `key=` in the address or the body. The header is checked first.
 - **Text values** must be URL-encoded: a space is `%20` or `+`, `&` is `%26`. `curl -G URL --data-urlencode "name=value"` does it for you.
 - **`service=`** picks the service (station channel) a command works on: `service=1` is the first, up to `service=8`. Leave it out to mean
@@ -62,39 +71,64 @@ The rules:
 - **Song and picture numbers** start at 1: `song=1` is the first song in the list.
 - **On or off** values take `1`, `on`, `true` or `yes`, and `0`, `off`, `false` or `no`.
 - **Unknown names are refused**, so a typing mistake shows up as an error instead of doing nothing.
-- `http://ADDRESS:PORT/api/help` lists every command. It needs no password.
+- **Several callers at once** are fine: one that waits for a start, or uploads a file, holds up nobody else.
+- `http://ADDRESS:PORT/api/help` lists every command and every setting. It needs no password.
 
 #### When a command takes effect
 
-An answer of `{"ok":true}` means the command was **accepted**. The app carries it out a moment later (within a fraction of a second,
-the next time its window updates). Read [`/api/state`](#reading-the-state-apistate) afterwards to see the result.
+The answer comes **when the command is done**, usually within a hundredth of a second. A `/api/state` read right after it shows the change.
 
-Some changes **restart a running broadcast** (it stops and starts again by itself, a few seconds of silence on air): the signal settings, the
-SimTX link, the now-playing file, and where a service takes its sound from (songs, web stream or data). They are marked below.
-Everything else changes on air without a break.
+Starting and stopping take longer, so those commands wait: `/api/start`, `/api/restart`, `/api/stop`, `/api/testlink`, `/api/listen/start` and
+`/api/listen/stop` answer once the signal goes out, the broadcast has ended, or the server was reached. They wait up to 15 seconds; `wait=` changes
+that (0 to 60). When the time is up and it is still under way, the answer is `202` and `"state"` says how far it is.
+
+Some changes **restart a running broadcast** (it stops and starts again by itself, a moment of silence on air): the signal settings, the
+SimTX link, the now-playing file, and where a service takes its sound from. They are marked below. Their answer has `"restart":true` and comes
+at once; add `wait=20` to get it when the broadcast is back on air. Everything else changes on air without a break.
 
 ### Answers and errors
 
-Every command answers with JSON:
+Every command answers with JSON. When it worked:
 
-| HTTP status | Body | Meaning |
+```json
+{"ok": true, "done": "Set bitrate. The broadcast starts again with it", "values": {"bitrate": "32"}, "restart": true}
+```
+
+| Field | Meaning |
+|---|---|
+| `ok` | `true`: it is done |
+| `done` | What was done, to read |
+| `values` | After a change: the settings as they are now. On and off are `1` and `0`. A text that was too long is here as it was cut |
+| `restart` | `true` when the broadcast starts again because of it |
+| `state` | After a start or stop: `on`, `off`, `starting`, `stopping`, `restarting` or `reconnecting` |
+
+Some commands add their own, such as `song` and `inSeconds` for `/api/next`.
+
+When it did not work, nothing was changed:
+
+```json
+{"ok": false, "error": "Not on air: no song is playing.", "code": "not_on_air"}
+```
+
+`error` is for people, `code` for programs:
+
+| HTTP status | `code` | Meaning |
 |---|---|---|
-| 200 | `{"ok":true}` | Accepted |
-| 400 | `{"ok":false,"error":"..."}` | Something in the request was wrong; the error says what |
-| 401 | `{"ok":false,"error":"wrong password: send it as the X-Key header or key="}` | Wrong or missing password (the answer comes after half a second, to slow down guessing) |
-| 404 | `not found` | No such address |
-| 503 | `{"ok":false,"error":"busy, try again"}` | More than 100 commands are waiting; wait a moment |
+| 400 | `bad_request` | Something in the request was wrong; the error says what |
+| 401 | `wrong_password` | Wrong or missing password (the answer comes after half a second, to slow down guessing) |
+| 404 | `not_found` | No such song, picture, file or service |
+| 409 | `not_possible` | It cannot be done now, or not with this signal |
+| 409 | `not_on_air` | It needs a running broadcast |
+| 409 | `start_failed` | The broadcast did not start, or ended before it was on air |
+| 409 | `not_reached` | SimTX or the radio's server does not answer |
+| 409 | `not_connected` | It needs a connected receiver |
+| 409 | `no_folder` | No music folder is chosen in **Settings** |
+| 413 | `too_large` | The request is larger than 64 KB, or the file larger than 500 MB |
+| 500 | `upload_failed`, `not_saved` | The file could not be written |
+| 503 | `busy`, `closing` | Too many requests at once, or the program is closing |
+| 504 | `no_answer` | The program's window did not react, for example because a file window is open on that computer |
 
-The error texts are meant to be read by people, for example:
-
-    service must be a number from 1 to 8
-    /api/next does not take 'title'
-    unknown setting 'colour' (see /api/help)
-    song must be a number, 1 is the first
-    repeat must be list, one or once
-    there is no command 'skip' (see /api/help)
-
-A command with several settings (`/api/set?weather=Sunny&website=...`) is checked whole first: if one value is wrong, nothing is changed.
+A request with several settings (`/api/set?weather=Sunny&website=...`) is done whole or not at all: if one value is wrong, nothing is changed.
 
 ### Commands
 
@@ -102,22 +136,28 @@ A command with several settings (`/api/set?weather=Sunny&website=...`) is checke
 
 | Command | Parameters | What it does |
 |---|---|---|
-| `/api/start` | none | Starts broadcasting. Does nothing when already on air. |
-| `/api/stop` | none | Stops broadcasting. |
-| `/api/restart` | none | Stops and starts again; starts when stopped. |
-
-If a start fails (no radio, a file missing, ...), `/api/state` shows why in `message`.
+| `/api/start` | `wait` | Starts broadcasting and answers when the signal goes out, or why it does not. When already on air it says so. |
+| `/api/stop` | `wait` | Stops broadcasting. |
+| `/api/restart` | `wait` | Stops and starts again; starts when stopped. |
+| `/api/testlink` | `wait` | Checks that SimTX can be reached, while not on air. |
+| `/api/widen` | none | Picks the narrowest signal that holds the bit rates the services ask for (restarts). |
+| `/api/talk` | `on`, `for` | `on=1` lets the microphone be heard over the music until `on=0`, or for `for=` seconds. Needs `/api/set?microphone=on` first. |
 
 #### Songs
 
 | Command | Parameters | What it does |
 |---|---|---|
+| `/api/songs` | `service` | The list: `number`, `title`, `file`, whether the file is `found`, and which one is `playing` and `next`. |
 | `/api/next` | `service` | Skips to the next song (on air only). |
 | `/api/previous` | `service` | Goes back a song (on air only). |
-| `/api/add` | `service`, `file` | Adds a song from the music folder to the end of the list. `file` is a name as `/api/state` lists it in `folder`, for example `file=Blue Monday.mp3`. Files outside the music folder cannot be added. |
+| `/api/play` | `service`, `song` | Goes on with song number `song` (on air only). |
+| `/api/add` | `service`, `file`, `all`, `at` | Adds a song from the music folder. `file` is a name as `/api/state` lists it in `folder`, for example `file=Blue Monday.mp3`, and may repeat; `all=1` adds every song of the folder. `at=2` puts it in as number 2, else it goes to the end. Files outside the music folder cannot be added. |
 | `/api/remove` | `service`, `song` | Removes song number `song`. |
-| `/api/move` | `service`, `song`, `to` | Moves song number `song` one place `up` or `down`. |
+| `/api/move` | `service`, `song`, `to` | Moves song number `song` one place `up` or `down`, or to a number (`to=1`). |
 | `/api/clear` | `service` | Empties the song list. |
+
+The signal is made some seconds ahead, so a skip is heard a little later. The answers of `next`, `previous` and `play` say what comes and when:
+`{"ok":true,"done":"Next on service 1: Blue Monday","service":1,"song":{"number":3,"title":"Blue Monday"},"inSeconds":6.2}`.
 
 The music folder is the one chosen for remote control in **Settings**. Songs can be WAV, FLAC, MP3, Ogg/Opus, MKA, AIFF, and from 1.8 M4A and AAC.
 
@@ -133,6 +173,15 @@ The music folder is the one chosen for remote control in **Settings**. Songs can
 | `follow` | on / off | The service's name follows the song: the song's file name is shown as the name |
 | `shuffle` | on / off | Play the list in random order |
 | `repeat` | `list`, `one` or `once` | Repeat the list, repeat one song, or play the list once and stop |
+| `bio` | text, up to 500 characters | About this service (the same as `servicebio` of `/api/set`) |
+| `nowplaying` | text, up to 64 characters | A fixed now-playing text |
+| `theme` | `none` or `christmas` | The look listeners see |
+| `bitrate` | 256 192 128 72 32 24 16 8 4 2 1, or `0` | Its own bit rate in kbit/s; 0 is the station's. Signals with several services only. Restarts |
+| `skip` | `off`, `same`, or 4 8 16 32 72 128 | Let listeners skip songs: the next song goes out early as well, in the same quality or at that bit rate. Restarts |
+| `source` | `songs`, `live`, `web` or `data` | Where its sound comes from. Restarts |
+| `url` | web address | The web stream for `source=web`. Restarts |
+| `dataport` | port, or `0` | The port a data service reads from; 0 is the usual one. Restarts |
+| `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop. Restarts |
 
     curl "http://localhost:8073/api/service?key=PASSWORD&service=1&name=Rock&callsign=ROCK1&shuffle=on"
 
@@ -141,17 +190,37 @@ The music folder is the one chosen for remote control in **Settings**. Songs can
 | Command | Parameters | What it does | Restart |
 |---|---|---|---|
 | `/api/web` | `service`, `url` | Plays a web radio stream (an Icecast or Shoutcast address) on this service. An empty `url=` goes back to the song list. | yes |
+| `/api/live` | `service`, `on`, and the settings below | `on=1` takes the sound from a live input, `on=0` goes back to songs. | `on` only |
+| `/api/devices` | none | Lists the sound inputs of the computer: `id` and `name`. | no |
 | `/api/data` | `service`, `on`, `port` | `on=1` turns the service into a data service, `on=0` back to sound. `port` sets the local port it reads from (see [Data services](#data-services-your-own-data-over-the-air)). | yes |
 | `/api/send` | `service`, `text` | Sends `text` (up to 8192 bytes) over a data service that is on air. | no |
 
     curl -G "http://localhost:8073/api/web" -d key=PASSWORD -d service=2 --data-urlencode "url=http://stream.example.com:8000/live"
+    curl "http://localhost:8073/api/live?key=PASSWORD&service=1&on=1&gain=3"
+
+Settings of a live input, with `/api/live`:
+
+| Name | Value | Meaning |
+|---|---|---|
+| `device` | an `id` or `name` from `/api/devices`, or empty | The input; empty is the computer's default one |
+| `gain` | -20 to 20 | Gain in dB |
+| `stereo` | on / off | Stereo |
+| `monitor` | on / off | Hear the input on this computer |
+| `gate`, `gatelevel` | on / off, -80 to -10 | A noise gate, and its threshold in dBFS |
 
 #### Pictures
 
 | Command | Parameters | What it does |
 |---|---|---|
-| `/api/picture?add=FILE` | `add` | Adds a picture from the music folder (JPEG, PNG, BMP, GIF) to the pictures the station sends. `FILE` is a name from `images` in `/api/state`. |
+| `/api/picture?add=FILE` | `add`, `for`, `logo` | Adds a picture from the music folder (JPEG, PNG, BMP, GIF) to the pictures the station sends. `FILE` is a name from `images` in `/api/state`. `for=2` shows it for service 2 only, `logo=1` makes it the logo. |
 | `/api/picture?remove=N` | `remove` | Removes picture number `N` (1 is the first, in the order of `pictures` in `/api/state`). |
+| `/api/picture?picture=N` | `to`, `for`, `logo` | Changes picture number `N`: `to=up`, `to=down` or `to=1` moves it, `for=2` or `for=station` says who it is for, `logo=on` or `off` makes it the logo or not. |
+
+#### Spotify
+
+`/api/spotify?connect=1` opens Spotify's page in the browser **of the computer that runs the app**; agree there. `spotify` in `/api/state` says
+when it is connected. Then `/api/set?songinfo=spotify` takes the song information of service 1 from it. It needs the client ID of your own
+Spotify app (`/api/set?spotifyclientid=...`). `connect=0` disconnects.
 
 #### Now playing
 
@@ -189,8 +258,13 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `bio` | About the station (all of it goes on air, up to 500 characters; a longer text takes longer to arrive, and receivers older than this show the first 255). Always the station's, whatever `service=` says | 500 |
 | `servicebio` | About one service (all of it goes on air, up to 500 characters; a longer text takes longer to arrive, and receivers older than this show the first 255). Add `service=2` (1 to 8) for that service; without it, service 1. Empty sends none, and listeners then see no text for that service. Wide signals only (not the narrow single-service ones) | 500 |
 | `nowplaying` | A fixed now-playing text, when no song information is sent. Add `service=2` (1 to 8) for that service; without it, service 1 | 64 |
-| `titles` | on / off: use the song titles as now-playing text | |
-| `guide` | on / off: send the song guide (what is playing and what comes next) | |
+| `sendfile` | A document or picture in the music folder that listeners can save (48 KB at most); empty for none | |
+| `message` | KAAL-HF: the message to send | 1000 |
+| `broadcastsound` | on / off: even out the volume | |
+| `loudness` | KAAL-AM and USB: 0 natural to 100 loud | |
+| `picturesize` | 3 to 15: target size of the station's pictures in kB | |
+| `picturefit` | `crop` pictures to fill, or show them `whole` with bars | |
+| `spotifyclientid` | Client ID of your own Spotify app | 64 |
 
 #### Signal and broadcast
 
@@ -198,12 +272,19 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `stations` | 1 to 8 | Number of services on the signal |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan` or `kaalhf` | The kind of signal |
+| `stations` | 1 to 8 | Number of services on the signal (KAAL-M) |
 | `bitrate` | kbit/s, for example `32` | Sound quality of each service. Only rates the current number of services allows are taken: `rates` in `/api/state` lists them. |
 | `profile` | a number from `rates` in `/api/state` | Picks one row of that list exactly (rate and signal kind) |
 | `strong` | on / off | `on`: the narrower signal for good reception. `off`: the wider one that copes with weak reception. The bitrate stays. The same as `protection=strong` and `protection=weak`. |
 | `protection` | `extra strong`, `strong`, `medium`, `weak` or `extra weak`, or 1 to 5 in that order; `strong rings` or 9 | How strong the signal is where people listen. A weaker one gets through better and is wider. The bitrate stays. `protections` in `/api/state` lists what the current bitrate has; where a level is missing, 1 and 2 send strong, 3 to 5 send weak. |
 | `oldsignal` | on / off | `on`: KAAL 1.9 and older can receive the station too, with only strong and weak to choose from. `off`: listeners need a newer version. |
+| `backupsound` | on / off | Send the backup sound, where the signal offers it |
+| `titles` | on / off | Use the song titles as now-playing text |
+| `guide` | on / off | Send the song guide (what is playing and what comes next) |
+| `songinfo` | `songs`, `computer` or `spotify` | Where service 1 gets its song information: its own songs, the player of this computer, or Spotify |
+| `microphone` | on / off | Open the presenter's microphone, for `/api/talk` |
+| `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
 | `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop. Also takes `service=N`. |
@@ -218,12 +299,84 @@ These **restart** a running broadcast.
 | `port` | 1 to 65535 | Its port |
 | `linkrate` | samples per second | The link's sample rate (switches `match` off) |
 | `match` | on / off | The link rate follows the signal |
+| `reconnect` | on / off | Connect again by itself when the link drops |
+| `output` | `simtx` or `wav` | Send to SimTX, or write the signal into a WAV file in the music folder |
+| `wavfile` | a name ending in .wav | The file for `output=wav`. A file of yours with that name is never written over |
+| `wavseconds` | 1 to 3600 | Its length |
 
 Every signal also carries the version of the app that sends it (wide signals in every control block, narrow and many-station signals every 16 superframes as a metadata chunk that older receivers skip). Receivers show it as *sent with KAAL 1.9*, and when they cannot play a signal from a newer version they say *This signal needs OnAir KAAL x.y or newer (you have a.b).* instead of *Locked, buffering...*. There is nothing to set.
 
+### Listening: /api/listen
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `/api/listen` | none | Everything about the receiver, see below |
+| `/api/listen/start` | `wait` and every setting below | Connects to the radio and answers when it is connected, or why not |
+| `/api/listen/stop` | `wait` | Disconnects |
+| `/api/listen/set` | settings below | Changes settings, several at once |
+| `/api/listen/step` | `by` | Tunes by that many steps, for example `by=-1` |
+| `/api/listen/skip` | none | Skips the song, on a service that lets you. The songs to come arrive about 4 minutes early, so this works after listening that long |
+| `/api/listen/live` | none | Back to what is on air now |
+| `/api/listen/picture` | `number` | A received picture, as a JPEG |
+| `/api/listen/file` | `save` | The file the station sends; `save=1` saves it on the computer that runs the app instead |
+
+    curl "http://localhost:8073/api/listen/start?key=PASSWORD&host=127.0.0.1&port=1234&frequency=144.8&volume=60"
+    curl "http://localhost:8073/api/listen/picture?key=PASSWORD&number=1" -o cover.jpg
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `host`, `port` | address, 1 to 65535 | The rtl_tcp server (connects again) |
+| `frequency` | 0.001 to 2000 | In MHz |
+| `step` | 0.001 to 1000 | The tuning step in kHz |
+| `gain` | 0 to 50 | Gain of the radio in dB |
+| `ppm` | -1000 to 1000 | Frequency error of the radio |
+| `samplerate` | 48000 to 20000000 | Sample rate of the radio (connects again) |
+| `directsampling` | `off`, `i` or `q` | Direct sampling for short wave |
+| `converter` | 0 to 1700 | Offset of an upconverter in MHz |
+| `volume` | 0 to 100 | Volume |
+| `mute` | on / off | Mute |
+| `record` | on / off | Record what is heard to a WAV file |
+| `service` | 1 to 8 | The service to listen to |
+| `myposition` | `latitude, longitude` | Where you are, for the distance to the transmitter |
+
+`/api/listen` answers with, among others: `state` (`off`, `connecting`, `searching`, `receiving`, `disconnecting`), `message`, `station`, `bio`,
+`info` (website, weather, schedule, ...), `nowPlaying`, `guide` (the song, how far it is, what comes next), `lyric` and `lyrics`, `services`,
+`snrDb` and `needDb` (the signal-to-noise there is and that it needs), `skip` (`possible` says whether `/api/listen/skip` works now), `pictures`, `file`,
+`hf` (messages received over KAAL-HF), `data`, `recording`, `recordFile` and `settings`.
+
+### The program: /api/app
+
+| Command | Parameters | What it does |
+|---|---|---|
+| `/api/app` | none | Version, updates, where the settings, the log and the music folder are |
+| `/api/app/set` | settings below | Changes settings of the program |
+| `/api/app/update` | `do` | `check` looks for a new version, `download` gets it, `install` closes the program, installs it and starts it again. `/api/app` shows how far it is |
+| `/api/app/quit` | none | Stops everything and closes the program. It cannot be started again over the API |
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `textsize` | 75 to 200 | Text size in percent |
+| `themes` | `on`, `still` or `off` | Whether the look a service asks for is shown, moving or still |
+| `updatecheck` | on / off | Tell when a new version is out |
+| `apiport` | 1024 to 65535 | Port of this API. The answer still comes at the old one; a port in use is refused |
+| `password` | 8 to 64 letters and digits | Password of this API. From the next request on the new one counts |
+
+Two things can only be changed at the computer itself: whether remote control is on, and which folder is the music folder.
+
+### Every setting with its value: /api/settings
+
+`/api/settings?service=1` lists every setting there is, in the groups `station` (`/api/set`), `service` (`/api/service`), `live` (`/api/live`), `listen`
+(`/api/listen/set`) and `app` (`/api/app/set`). `service=` says whose values to show. A program can build its own control page from it:
+
+```json
+{"name": "stations", "type": "whole number", "value": "2", "min": 1, "max": 8, "restarts": true, "about": "Number of services (KAAL-M)"}
+```
+
+`type` is `text` (with `limit`), `on/off`, `whole number`, `number` (with `min` and `max`), `choice` (with `choices`) or `file` (a name in the music folder).
+
 ### Reading the state: /api/state
 
-`/api/state` answers with everything the remote page shows, as JSON. The app refreshes it twice a second.
+`/api/state` answers with everything the remote page shows, as JSON. The app refreshes it twice a second and after every command.
 
 ```json
 {
@@ -253,7 +406,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 }
 ```
 
-Each entry of `rates` is the number for `profile` and the text of the list. The text ends with the sound that is sent at that bit rate: `new KAVA` (4, 8, 16 and 32 kbit/s in the new signal, always stereo, heard about 2 seconds later than the old one) or `old KAVA`. A service set to mono always has the old sound.
+Each entry of `rates` is the number for `profile` and the text of the list. The text ends with the sound that is sent at that bit rate: `new KAVA` (4, 8, 16, 32, 72 and 128 kbit/s in the new signal, always stereo, heard about 2 seconds later than the old one) or `old KAVA`. A service set to mono always has the old sound.
 
 (The numbers in `rates` above are made up; read them from your own app.)
 
@@ -263,7 +416,7 @@ Each entry of `rates` is the number for `profile` and the text of the list. The 
 | `message` | Why the last start did not work, when stopped; otherwise empty |
 | `stations` | One entry per service, in order (`service=1` is the first) |
 | `stations[].repeat` | `0` repeat the list, `1` repeat one song, `2` play once |
-| `stations[].source` | `songs`, `web` or `data` |
+| `stations[].source` | `songs`, `live`, `web` or `data` |
 | `stations[].url` | The web stream's address |
 | `stations[].dataPort` | For a data service, the local port it reads from; else `0` |
 | `stations[].status` | On air: a web stream's state, or how many bytes a data service has sent |
@@ -276,18 +429,35 @@ Each entry of `rates` is the number for `profile` and the text of the list. The 
 | `protections` | What the current bitrate can be sent as: `[number, text]` pairs, for `/api/set?protection=` |
 | `values` | The current value of every `/api/set` setting, as text |
 
+New in 2.2, not in the example above:
+
+| Field | Meaning |
+|---|---|
+| `version` | Of the program |
+| `broadcast` | `state` (`off`, `starting`, `on`, `reconnecting`, `restarting`, `stopping`), `status` in words, `kind`, `seconds` on air, `widthHz`, `linkRateHz`, `peak` (1 is full level) and `clipping`, `gaps`, `load` (1 is all the time there is), `slowLink`, `talking`, `timesSent` (KAAL-HF) and `warnings`, a list of sentences |
+| `stations[].number`, `sent`, `bitrate`, `skip`, `theme` | Its number for `service=`, whether the signal carries it, its kbit/s, and two of its settings |
+| `stations[].now` | What is playing: `title`, and for songs `song` (the number, **counted from 1**), `elapsed` and `duration` in seconds |
+| `stations[].nextSong`, `nextIn` | The song that comes next, and in how many seconds |
+| `stations[].live` | A live input: `open`, `device`, `peakDb`, `rmsDb`, `clipped`, `gaps` |
+| `stations[].data` | A data service on air: `sentBytes`, `waitingBytes`, `droppedMessages` |
+| `documents` | Files in the music folder for `/api/set?sendfile=` |
+| `pictureList` | The pictures sent: `number`, `file`, `for` (0 the station, else the service), `logo`, `bytes` |
+| `spotify`, `songInfo` | Whether Spotify is connected, and what the chosen source of song information says |
+| `listen` | The receiver in short; all of it is in `/api/listen` |
+
 ### Uploading songs and pictures
 
-Send the file as the body of a POST to `/api/upload`, its name in the address and the password in the `X-Key` header (here only the
-header is accepted):
+Send the file as the body of a POST to `/api/upload`, its name in the address and the password in the `X-Key` header (or as `key=` in the address):
 
     curl -H "X-Key: PASSWORD" --data-binary @"Blue Monday.flac" "http://localhost:8073/api/upload?name=Blue%20Monday.flac"
 
 - The file lands in the music folder. Choose one in **Settings** first; without it the answer is `409`.
-- Allowed: WAV, FLAC, MP3, Ogg, Opus, MKA, AIFF, M4A, AAC (1.8), and JPEG, PNG, BMP, GIF pictures. Up to 500 MB.
+- Allowed: WAV, FLAC, MP3, Ogg, Opus, MKA, AIFF, M4A, AAC (1.8), JPEG, PNG, BMP, GIF pictures, LRC lyrics, and TXT, PDF, MD, CSV, ICS, EPUB documents. Up to 500 MB.
 - An existing file is never overwritten: a second `song.mp3` becomes `song (2).mp3`.
 - The answer is `ok` (200), or a sentence saying what was wrong (400, 409, 413, 500). An interrupted upload leaves nothing behind.
-- Uploading does not add the song to a list. Follow it with `/api/add?file=...` or `/api/picture?add=...`.
+- With `Accept: application/json` the answer is JSON like everywhere else, and `file` is the name it got in the folder.
+- Uploading does not add the song to a list, unless you add `add=1&service=1`: then it goes to the end of that list and the answer is the one of
+  `/api/add`. A picture is added with `/api/picture?add=...`.
 
 ### Now playing from a script
 
@@ -374,8 +544,9 @@ An error comes back as an HTTP error; its body holds `{"ok":false,"error":"..."}
 
 #### Upload a song and play it next
 
-    curl -H "X-Key: PASSWORD" --data-binary @new.mp3 "http://localhost:8073/api/upload?name=new.mp3"
-    curl "http://localhost:8073/api/add?key=PASSWORD&service=1&file=new.mp3"
+    curl -H "X-Key: PASSWORD" --data-binary @new.mp3 "http://localhost:8073/api/upload?name=new.mp3&add=1&service=1"
+    # {"ok":true,"done":"Added new as song 12 of service 1","songs":12}
+    curl "http://localhost:8073/api/play?key=PASSWORD&service=1&song=12"
 
 ### The older form: /api/do
 
@@ -385,11 +556,11 @@ Before 1.4 the API was `POST /api/do` with the password in the `X-Key` header an
 
 `action` is one of `start stop next previous name callsign mono follow shuffle repeat add remove up down set picadd picremove nowplaying`,
 `station` counts from **0**, `value` carries the value, `song` counts from 0, and `set` takes `key=NAME&value=VALUE`. It still works, so
-older scripts need no change. It answers `ok` or `unknown command` as plain text. New scripts should use the commands above.
+older scripts need no change. It answers in plain text: `ok`, or what was wrong. New scripts should use the commands above.
 
 ### Safety
 
-- The API listens on every network card of the computer, so anyone on the same network who has the password can control the broadcast.
+- The API listens on every network card of the computer, so anyone on the same network who has the password can control the whole program.
 - The connection is **not encrypted**: the password and everything else cross the network as plain text. Use it only on a network you
   trust, or reach it through a VPN or an SSH tunnel (`ssh -L 8073:localhost:8073 user@broadcast-computer`).
 - Do not forward the port to the internet.

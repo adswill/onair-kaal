@@ -8,6 +8,7 @@
 #include "shared_audio.h"
 #include "ui.h"
 #include "rx_panel.h"
+#include "remote_ui.h"
 #include "perf_timers.h"
 #include "kaal_style.h"
 #include "gl_fallback.h"
@@ -78,6 +79,7 @@ int main(int argc, char** argv) {
     app.backend = gfxb;
     kaalapp::loadSettings(app);
     if (app.settings.checkUpdates && !hidden) kaalapp::startUpdateCheck(KAAL_APP_VERSION);
+    kaalapp::setRemoteWake([] { glfwPostEmptyEvent(); });   // a command over the API is done at once, not at the next redraw
     int frame = 0;
     int scale = 0;
     const double t0 = glfwGetTime();
@@ -87,11 +89,13 @@ int main(int argc, char** argv) {
         const bool focused = glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
         if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(minimised ? 0.5 : !app.live ? (focused ? 0.1 : 0.25) : focused ? 1.0 / 30 : 0.1);
         kaalapp::logAlive();
-        if (minimised && !shot) continue;
-        app.live = false;
         int w = 0, h = 0;
         glfwGetFramebufferSize(window, &w, &h);
-        if (w <= 0 || h <= 0) continue;
+        if ((minimised && !shot) || w <= 0 || h <= 0) {   // nothing to draw: the broadcast, the receiver and the API go on
+            kaalapp::remoteTick(app);
+            continue;
+        }
+        app.live = false;
         if (scale != app.settings.uiScalePercent) { scale = app.settings.uiScalePercent; io.FontGlobalScale = scale / 100.f; }
         static const float kClear[4] = {0.08f, 0.08f, 0.09f, 1.f};
         const double tFrame = kaalapp::perf::nowMs();
@@ -134,6 +138,7 @@ int main(int argc, char** argv) {
         }
         if (last) break;
     }
+    kaalapp::remoteShutdown();
     kaalapp::saveSettingsNow(app);
     kaalapp::closeKaalmTx(app);   // a change made in the last half second before closing
     app.tx.stop();

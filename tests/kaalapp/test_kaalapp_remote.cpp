@@ -7,20 +7,25 @@
 #include "kaalm_tx_settings.h"
 #include "api_song.h"
 #include "net/tcp_client.h"
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 
-static std::string ask(int port, const std::string& request) {
+static std::string ask(int port, const std::string& request, int patienceMs = 3000) {
     std::string err, out;
     const dect2::sock_t c = dect2::tcpConnect("127.0.0.1", port, 2000, err);
     if (c == dect2::kBadSock) return out;
     dect2::sockSend(c, request.data(), request.size());
     char b[4096];
-    while (dect2::sockWait(c, false, 3000) > 0) {
+    while (dect2::sockWait(c, false, patienceMs) > 0) {
         const long long k = dect2::sockRecv(c, b, sizeof b);
         if (k <= 0) break;
         out.append(b, (size_t)k);
@@ -28,6 +33,26 @@ static std::string ask(int port, const std::string& request) {
     dect2::sockClose(c);
     return out;
 }
+
+// The window's side: takes every request at once, keeps its commands and says yes
+struct Window {
+    kaalapp::RemoteServer& srv;
+    std::mutex mu;
+    std::vector<kaalapp::RemoteCommand> got;
+    std::atomic<bool> quit{false}, away{false};
+    std::thread th;
+    explicit Window(kaalapp::RemoteServer& s) : srv(s), th([this] {
+        while (!quit) {
+            if (!away) for (const auto& q : srv.takeRequests()) {
+                { std::lock_guard<std::mutex> l(mu); got.insert(got.end(), q.commands.begin(), q.commands.end()); }
+                srv.answer(q.id, kaalapp::RemoteAnswer());
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }) {}
+    ~Window() { quit = true; th.join(); }
+    std::vector<kaalapp::RemoteCommand> take() { std::lock_guard<std::mutex> l(mu); std::vector<kaalapp::RemoteCommand> o; o.swap(got); return o; }
+};
 
 int main() {
     {   // the now-playing API: title, times and upcoming songs from a script
@@ -60,6 +85,7 @@ int main() {
     st.stations.push_back(one);
     srv.publish(st);
     const int p = srv.port();
+    Window window(srv);
     CHECK(ask(p, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").find("OnAir KAAL remote") != std::string::npos);
     CHECK(ask(p, "GET /api/state HTTP/1.1\r\nHost: x\r\n\r\n").find("401") != std::string::npos);
     CHECK(ask(p, "GET /api/state HTTP/1.1\r\nx-key: wrong\r\n\r\n").find("401") != std::string::npos);
@@ -68,30 +94,30 @@ int main() {
     CHECK(s.find("200 OK") != std::string::npos && s.find("A \\\"quoted\\\" name") != std::string::npos && s.find("\"songs\":[\"one\",\"two\"]") != std::string::npos);
     const std::string body = "action=remove&station=0&song=1";
     const std::string post = "POST /api/do HTTP/1.1\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
-    CHECK(ask(p, post + "\r\n" + body).find("401") != std::string::npos && srv.takeCommands().empty());   // no password, nothing happens
+    CHECK(ask(p, post + "\r\n" + body).find("401") != std::string::npos && window.take().empty());   // no password, nothing happens
     CHECK(ask(p, post + "X-Key: " + pw + "\r\n\r\n" + body).find("200 OK") != std::string::npos);
-    const auto got = srv.takeCommands();
+    const auto got = window.take();
     CHECK(got.size() == 1 && got[0].action == "remove" && got[0].song == 1);
     CHECK(ask(p, "GET /etc/passwd HTTP/1.1\r\n\r\n").find("404") != std::string::npos);
     {   // the simple form of the API
         auto get = [&](const std::string& t) { return ask(p, "GET " + t + " HTTP/1.1\r\nX-Key: " + pw + "\r\n\r\n"); };
         auto has = [](const std::string& r, const char* w) { return r.find(w) != std::string::npos; };
         CHECK(has(ask(p, "GET /api/help HTTP/1.1\r\n\r\n"), "/api/web?service=1"));
-        CHECK(has(ask(p, "GET /api/stop HTTP/1.1\r\n\r\n"), "401") && srv.takeCommands().empty());
-        CHECK(has(ask(p, "GET /api/stop?key=wrong HTTP/1.1\r\n\r\n"), "401") && srv.takeCommands().empty());
+        CHECK(has(ask(p, "GET /api/stop HTTP/1.1\r\n\r\n"), "401") && window.take().empty());
+        CHECK(has(ask(p, "GET /api/stop?key=wrong HTTP/1.1\r\n\r\n"), "401") && window.take().empty());
         CHECK(has(ask(p, "GET /api/stop?key=" + pw + " HTTP/1.1\r\n\r\n"), "{\"ok\":true}"));
-        auto c = srv.takeCommands();
+        auto c = window.take();
         CHECK(c.size() == 1 && c[0].action == "stop");
         CHECK(has(get("/api/state"), "\"source\":\"songs\""));
         CHECK(has(get("/api/set?weather=Sunny+day&stationname=R%26B&guide=off"), "200 OK"));
-        c = srv.takeCommands();
+        c = window.take();
         CHECK(c.size() == 3 && c[0].key == "weather" && c[0].value == "Sunny day" && c[1].value == "R&B" && c[2].value == "0");
         // now-playing text per service: service= picks it, service 1 when absent; old settings files keep working
         CHECK(has(get("/api/set?service=2&nowplaying=Two+Now&nowplayingfile=np.txt"), "200 OK"));
-        c = srv.takeCommands();
+        c = window.take();
         CHECK(c.size() == 2 && c[0].key == "nowplaying" && c[0].station == 1 && c[0].value == "Two Now" && c[1].key == "nowplayingfile" && c[1].station == 1);
         CHECK(has(get("/api/set?nowplaying=One+Now"), "200 OK"));
-        c = srv.takeCommands();
+        c = window.take();
         CHECK(c.size() == 1 && c[0].station == 0);
         {
             KaalmTxSettings k;
@@ -112,7 +138,7 @@ int main() {
         }
         // service bio: servicebio + service=N; bio stays the station's
         CHECK(has(get("/api/set?service=2&servicebio=Two+bio&bio=Station+bio"), "200 OK"));
-        c = srv.takeCommands();
+        c = window.take();
         CHECK(c.size() == 2 && c[0].key == "servicebio" && c[0].station == 1 && c[0].value == "Two bio" && c[1].key == "bio" && c[1].value == "Station bio");
         {
             KaalmTxSettings k;
@@ -126,20 +152,21 @@ int main() {
             CHECK(KaalmTxSettings::parse("bio=Old\n").serviceTheme[0] == 0);
         }
         CHECK(has(get("/api/service?service=2&name=Rock&mono=yes&repeat=once"), "200 OK"));
-        c = srv.takeCommands();
-        CHECK(c.size() == 3 && c[0].station == 1 && c[0].action == "name" && c[1].value == "1" && c[2].value == "2");
+        c = window.take();
+        CHECK(c.size() == 3 && c[0].station == 1 && c[0].action == "service" && c[0].key == "name" && c[1].value == "1" && c[2].value == "once");
+        CHECK(has(get("/api/service?service=2&repeat=2"), "repeat must be list, one or once") && window.take().empty());
         CHECK(has(get("/api/data?service=3&port=6000"), "200 OK"));
-        c = srv.takeCommands();
+        c = window.take();
         CHECK(c.size() == 2 && c[0].action == "dataport" && c[1].action == "datamode" && c[1].value == "1" && c[1].station == 2);
-        CHECK(has(get("/api/remove?song=1"), "200 OK") && srv.takeCommands()[0].song == 0);
+        CHECK(has(get("/api/remove?song=1"), "200 OK") && window.take()[0].song == 0);
         // mistakes are explained and do nothing
         {   // the protection level, by name or number, next to the older keys
             CHECK(has(get("/api/set?bitrate=16&strong=off&profile=17&protection=Extra+weak&oldsignal=on"), "200 OK"));
-            const auto c = srv.takeCommands();
+            const auto c = window.take();
             CHECK(c.size() == 5 && c[1].key == "strong" && c[1].value == "0" && c[2].value == "17" && c[3].key == "protection" && c[3].value == "5" && c[4].key == "oldsignal" && c[4].value == "1");
-            CHECK(has(get("/api/set?protection=medium"), "200 OK") && srv.takeCommands()[0].value == "3");
-            CHECK(has(get("/api/set?protection=2"), "200 OK") && srv.takeCommands()[0].value == "2");
-            CHECK(has(get("/api/set?protection=6"), "protection must be") && has(get("/api/set?protection=loud"), "protection must be") && srv.takeCommands().empty());
+            CHECK(has(get("/api/set?protection=medium"), "200 OK") && window.take()[0].value == "3");
+            CHECK(has(get("/api/set?protection=2"), "200 OK") && window.take()[0].value == "2");
+            CHECK(has(get("/api/set?protection=6"), "protection must be") && has(get("/api/set?protection=loud"), "protection must be") && window.take().empty());
             RemoteState r;
             r.protections = {{3, "Medium: 7.1 kHz"}};
             CHECK(has(remoteStateJson(r), "\"protections\":[[3,\"Medium: 7.1 kHz\"]]"));
@@ -147,11 +174,38 @@ int main() {
         CHECK(has(get("/api/set?wether=x"), "unknown setting 'wether'"));
         CHECK(has(get("/api/set?weather=ok&port=banana"), "400") && has(get("/api/next?service=0"), "from 1 to 8"));
         CHECK(has(get("/api/dance"), "there is no command") && has(get("/api/stop?now=1"), "does not take"));
-        CHECK(srv.takeCommands().empty());
+        CHECK(window.take().empty());
         const std::string text = "text=from+a+post";
         CHECK(has(ask(p, "POST /api/send?service=2 HTTP/1.1\r\nX-Key: " + pw + "\r\nContent-Length: " + std::to_string(text.size()) + "\r\n\r\n" + text), "200 OK"));
-        c = srv.takeCommands();
+        c = window.take();
         CHECK(c.size() == 1 && c[0].action == "senddata" && c[0].value == "from a post" && c[0].station == 1);
+    }
+    {   // JSON as the body, bad text, big bodies, callers that come together
+        auto post = [&](const std::string& t, const std::string& type, const std::string& b) {
+            return ask(p, "POST " + t + " HTTP/1.1\r\nX-Key: " + pw + "\r\nContent-Type: " + type + "\r\nContent-Length: " + std::to_string(b.size()) + "\r\n\r\n" + b);
+        };
+        CHECK(post("/api/service", "application/json", "{\"service\":3,\"name\":\"R & B\",\"mono\":true,\"bitrate\":16}").find("200 OK") != std::string::npos);
+        auto c = window.take();
+        CHECK(c.size() == 3 && c[0].station == 2);
+        for (const auto& x : c) CHECK((x.key == "name" && x.value == "R & B") || (x.key == "mono" && x.value == "1") || (x.key == "bitrate" && x.value == "16"));
+        CHECK(post("/api/set", "application/json", "{oops").find("\"code\":\"bad_request\"") != std::string::npos && window.take().empty());
+        CHECK(post("/api/set", "application/x-www-form-urlencoded", std::string(70000, 'x')).find("413") != std::string::npos);
+        CHECK(jsonQuote("a\xFF\"\n") == "\"a\xEF\xBF\xBD\\\"\\n\"");
+        std::vector<std::thread> many;
+        std::atomic<int> fine{0};
+        for (int i = 0; i < 12; i++) many.emplace_back([&] { if (ask(p, "GET /api/next?key=" + pw + " HTTP/1.1\r\n\r\n").find("{\"ok\":true}") != std::string::npos) fine++; });
+        for (auto& t : many) t.join();
+        CHECK(fine == 12 && window.take().size() == 12);
+        // a window that does not react (a file window is open): nothing is done, and the caller hears that
+        window.away = true;
+        std::string refused;
+        std::thread slow([&] { refused = ask(p, "GET /api/stop?key=" + pw + " HTTP/1.1\r\n\r\n", 60000); });
+        CHECK(ask(p, "GET /api/state?key=" + pw + " HTTP/1.1\r\n\r\n").find("200 OK") != std::string::npos);   // the state does not need the window
+        slow.join();
+        CHECK(refused.find("504") != std::string::npos && refused.find("\"code\":\"no_answer\"") != std::string::npos);
+        window.away = false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(window.take().empty());
     }
     CHECK(safeUploadName("../../etc/x.mp3") == "x.mp3" && safeUploadName("C:\\a\\.b.png") == "b.png" && safeUploadName("run.sh").empty() && safeUploadName(".mp3").empty());
     const auto dir = std::filesystem::temp_directory_path() / ("kaal_remote_" + pw);
