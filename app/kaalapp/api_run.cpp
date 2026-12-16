@@ -991,6 +991,8 @@ void remoteTick(AppState& s) {
         usedKey = g.remoteKey;
         gRemoteError.clear();
         srv.setWake([] { if (gWake) gWake(); });
+        srv.setFolder(g.remoteFolder);
+        srv.publish(remoteState(s, P, srv.uploads()));   // the first caller may be there before the first frame is over
         srv.start(g.remotePort, g.remoteKey, gRemoteError);
     };
     if (!g.remoteOn) {
