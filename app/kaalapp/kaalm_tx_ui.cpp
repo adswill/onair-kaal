@@ -841,7 +841,7 @@ void drawKaalmTx(AppState& s) {
                                kKaalAmDigitalLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
         else
 {
-            ImGui::TextWrapped("Service A as upper sideband, 45 Hz to 11.75 kHz, no carrier.\nListeners with SDR++: bandwidth 12000 (it starts at 2800, which sounds like a telephone) and its volume at about a third "
+            ImGui::TextWrapped("Service A as upper sideband, 45 Hz to 11.75 kHz, no carrier.\nListeners with SDR++: bandwidth 12000 (it starts at 2800, which sounds like a telephone) and its volume at half or less "
                                "(higher, it cuts off the peaks and sounds rough).");
             if (ImGui::Checkbox("Cleanest sound", &k.usbClean)) P.ctl.setUsbClean(k.usbClean);   // works while sending too
             ImGui::SameLine();

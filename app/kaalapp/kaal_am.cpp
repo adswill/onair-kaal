@@ -182,8 +182,9 @@ std::vector<uint8_t> textFrame(uint8_t type, const std::string& payload) {
 // ---------------------------------------------------------------- USB's own sound
 // Plain USB for listening with any receiver, SDR++ first: flat from 45 Hz to 11.75 kHz, no added warmth or harmonics, gentle level control in three bands, and
 // a limiter that holds the peaks of the sent signal itself (a sideband's envelope, which the sound's own peaks say little about), so it goes out as strong
-// as it can. SDR++'s volume control pumps music; half of that is undone in advance (all of it would sound wrong on other receivers),
-// unless the listeners have turned it down themselves (`clean`: its AGC sliders at 1, the best sound there is in this mode). A USB receiver's filter begins at the carrier with a soft edge, SDR++'s 6 dB down there: the opposite goes into the sound.
+// as it can. SDR++'s volume control pumps music and turns the hiss up in quiet moments. It only looks at how strong everything is together, so a 12 Hz tone,
+// far too low to hear, fills up what the music leaves: the level it sees hardly moves. What still moves is undone in advance in part (all of it would sound
+// wrong on other receivers), unless the listeners have turned the control down themselves (`clean`: SDR++'s AGC sliders at 1). A USB receiver's filter begins at the carrier with a soft edge, SDR++'s 6 dB down there: the opposite goes into the sound.
 class UsbChain {
 public:
     UsbChain() : fft(kN), H(kN), win(kN), hist(2 * kN) { design(); reset(); }
@@ -196,12 +197,12 @@ public:
         std::fill(del.begin(), del.end(), 0.0); delPos = 0;
         std::fill(hist.begin(), hist.end(), 0.f); fill = 0;
         ready.assign(kHop, dect2::cf32(0, 0));
-        level = 0.3; lg = 0;
+        level = 0.3; lg = 0; power = tone = turn = 0;
         minQ.clear(); t = 0; rel = 1; std::fill(avg.begin(), avg.end(), 1.0); avgSum = kLook; avgPos = 0;
         std::fill(late.begin(), late.end(), dect2::cf32(0, 0)); latePos = 0;
     }
     void process(const float* lr, size_t frames, std::vector<dect2::cf32>& out, float loudness, bool clean, std::vector<float>& m) {
-        counterTo = clean ? 0 : 0.5; liftTo = clean ? 1.585 : 1;   // without the counter's swings there is room for 4 dB more
+        counterTo = clean ? 0 : 0.2; liftTo = clean ? 1.122 : 1;   // without the counter's swings there is room for 1 dB more
         setLoudness(std::max(0.f, std::min(1.f, loudness)));
         for (size_t i = 0; i < frames; i++) {
             const double x = sound(0.5 * ((double)lr[2 * i] + lr[2 * i + 1]));
@@ -285,7 +286,7 @@ private:
         cMid.set(thr, ratio, lim, 0.003, 0.35, 0.010);
         cHi.set(thr - 8, ratio, lim, 0.0015, 0.25, 0.005);
         if (!first) { cLo.g = gl; cMid.g = gm; cHi.g = gh; }
-        makeup = std::pow(10.0, (-7 + 6 * L + 6 * push) / 20);
+        makeup = std::pow(10.0, (-4 + 6 * L + 3 * push) / 20);
     }
     double sound(double x) {
         x = hp[1].run(hp[0].run(x));
@@ -311,8 +312,16 @@ private:
         const double under = over - (2 / kPi * e - level), was = level;
         level = std::max(1e-3, level + (50 * over - 5 * under) / kFs);
         lg += std::log(level / was) - lg / (3 * kFs);
-        return z * (float)g;
+        z *= (float)g;
+        const double p = std::norm(z);
+        power += (p - power) * (1 / (0.03 * kFs));
+        tone += (std::sqrt(std::max(0.0, kHold * kHold - power)) - tone) * (1 / (0.01 * kFs));
+        turn += 2 * kPi * kToneHz / kFs;
+        if (turn > 2 * kPi) turn -= 2 * kPi;
+        return z + dect2::cf32((float)(tone * std::cos(turn)), (float)(tone * std::sin(turn)));
     }
+    static constexpr double kHold = 0.35, kToneHz = 12;   // the level held, of full scale
+    double power = 0, tone = 0, turn = 0;
     dect2::cf32 limited(dect2::cf32 z) {
         const double a = std::abs(z), want = a > kPeak ? kPeak / a : 1.0;
         while (!minQ.empty() && minQ.back().second >= want) minQ.pop_back();

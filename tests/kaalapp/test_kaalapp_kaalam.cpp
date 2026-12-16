@@ -268,13 +268,14 @@ int main() {
         CHECK(low > 2 && low < 8, "USB mode lost the bass");
         CHECK(peak > 0.7f && peak < 0.96f, "USB mode's peaks are not held");
         // Bass notes over a steady 1 kHz tone. Heard through SDR++'s volume control as it comes, the tone is pumped less than without the help; on a receiver that
-        // leaves the volume alone, "clean" is the steadier one. The tone's level in 25 ms pieces, its spread in dB.
-        auto spread = [&](bool clean, double up, double down) {
+        // leaves the volume alone, "clean" is the steadier one. A 12 Hz tone holds the level up when the music stops. The tone's level in 25 ms pieces, its spread in dB.
+        auto spread = [&](int clean, double up, double down) {   // clean -1: the sound as it is, without any of it
             KaalAmModulator m(KaalAmMode::Usb);
-            m.setUsbClean(clean);
+            m.setUsbClean(clean == 1);
             for (size_t i = 0; i < n; i++) s[2 * i] = s[2 * i + 1] = (float)(0.06 * std::sin(2 * kPi * 1000 * (double)i / 48000) + ((i / 12000) % 2 ? 0.3 * std::sin(2 * kPi * 120 * (double)i / 48000) : 0.0));
             std::vector<dect2::cf32> q;
             m.process(s.data(), n, q);
+            if (clean < 0) for (size_t i = 0; i < n; i++) q[i] = dect2::cf32(s[2 * i], 0);
             double level = 0.2, lo = 1e9, hi = -1e9;
             std::vector<float> piece(1200);
             for (size_t i = 0; i < n; i++) {
@@ -285,9 +286,9 @@ int main() {
             }
             return hi - lo;
         };
-        const double helped = spread(false, 50, 5), bare = spread(true, 50, 5), wrong = spread(false, 0, 0), clean = spread(true, 0, 0);
+        const double helped = spread(0, 50, 5), bare = spread(-1, 50, 5), wrong = spread(0, 0, 0), clean = spread(1, 0, 0);
         std::printf("USB mode in SDR++: the tone moves %.1f dB (%.1f without the help); volume left alone: %.1f dB (%.1f with the help)\n", helped, bare, clean, wrong);
-        CHECK(helped < 0.75 * bare, "SDR++'s volume control is not countered");
+        CHECK(helped < 0.5 * bare, "SDR++'s volume control still pumps");
         CHECK(clean < 0.75 * wrong, "the clean USB sound still counters a volume control that is not there");
     }
     // 7. the app's receiver finds KAAL-AM by itself, says stereo, and plays it
