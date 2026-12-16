@@ -186,12 +186,17 @@ struct ChannelFilter {
         std::copy(hr.begin(), hr.end(), xr.begin()); std::copy(hi.begin(), hi.end(), xi.begin());
         for (size_t i = 0; i < n; i++) { xr[hl + i] = b[i].real(); xi[hl + i] = b[i].imag(); }
         yr.assign(n, 0.f); yi.assign(n, 0.f);
-        for (size_t k = 0; k < T; k++) {
+        float* oy = yr.data(); float* oz = yi.data();
+        for (size_t k = 0; k < T / 2; k++) {   // the taps are the same from both ends: one multiplication for two of them
             const float c = h[k];
             const float* ar = xr.data() + k; const float* ai = xi.data() + k;
-            float* oy = yr.data(); float* oz = yi.data();
-            for (size_t i = 0; i < n; i++) { oy[i] += c * ar[i]; oz[i] += c * ai[i]; }
+            const float* br = xr.data() + (T - 1 - k); const float* bi = xi.data() + (T - 1 - k);
+            for (size_t i = 0; i < n; i++) oy[i] += c * (ar[i] + br[i]);
+            for (size_t i = 0; i < n; i++) oz[i] += c * (ai[i] + bi[i]);
         }
+        const float mid = h[T / 2];   // an odd number of taps
+        const float* ar = xr.data() + T / 2; const float* ai = xi.data() + T / 2;
+        for (size_t i = 0; i < n; i++) { oy[i] += mid * ar[i]; oz[i] += mid * ai[i]; }
         for (size_t i = 0; i < n; i++) b[i] = dect2::cf32(yr[i], yi[i]);
         std::copy(xr.end() - (long)hl, xr.end(), hr.begin()); std::copy(xi.end() - (long)hl, xi.end(), hi.begin());
     }

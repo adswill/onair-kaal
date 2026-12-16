@@ -143,19 +143,28 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
     std::partial_sort(res.begin(), res.begin() + kTop, res.end(), [](auto& a, auto& b) { return a.first > b.first; });
     Join best;
     float second = 0;   // best score of any other speed or place
-    std::vector<float> col(M);
+    std::vector<float> back(M);   // the scores of one place, last slot first
+    std::vector<float> sum;       // sum[P + M - 1]: what the schedule collects when the window starts at its slot P
+    std::vector<int> count[4];    // the crackles of the schedule inside the window
+    for (int si = 0; si < 4; si++) {
+        count[si].assign((size_t)kMaxSlot + 2 * M, 0);
+        for (int s : sched[si]) for (int P = s - M + 1; P <= s; P++) count[si][(size_t)(P + M - 1)]++;
+    }
     for (int q = 0; q < kTop; q++) {
         const int r = res[q].second;
-        for (int m = 0; m < M; m++) col[m] = (float)(z[(size_t)m * kSlot + r] - mu);
+        for (int m = 0; m < M; m++) back[(size_t)(M - 1 - m)] = (float)(z[(size_t)m * kSlot + r] - mu);
         for (int si = 0; si < 4; si++) {
-            const auto& sc = sched[si];
-            size_t lo = 0;
+            // a crackle in slot s is heard by the windows that start at s - M + 1 .. s: its score goes into all of their sums at once
+            sum.assign((size_t)kMaxSlot + 2 * M, 0.f);
+            for (int s : sched[si]) {
+                float* to = &sum[(size_t)s];
+                for (int j = 0; j < M; j++) to[j] += back[(size_t)j];
+            }
             for (int P = -M + 1; P + M < kMaxSlot; P++) {   // body slot seen at m = 0
-                while (sc[lo] < P) lo++;
-                float e = 0;
-                int n = 0;
-                for (size_t i = lo; i < sc.size() && sc[i] < P + M; i++, n++) e += col[sc[i] - P];
+                const int n = count[si][(size_t)(P + M - 1)];
                 if (n < kMinCrackles) continue;
+                const float e = sum[(size_t)(P + M - 1)];
+                if (e <= 0) continue;   // never the best or the second best
                 const float score = (float)(e / (sd * std::sqrt((double)n)));
                 const double start = (double)from + r - kCrackleLead - (double)P * kSlot - kVLen;
                 const bool other = best.speed != (Speed)si || std::fabs(start - best.startSample) > 4;

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "width_detect.h"
+#include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/resampler.h"
 #include <algorithm>
 #include <cmath>
@@ -23,29 +24,6 @@ constexpr double kMinPeakDb = 6.0;           // ... and the strongest part must 
 constexpr double kMinWidthHz = 400;
 constexpr double kOnCentreHz = 500;          // a signal that covers the tuned centre to within this much is the tuned one
 constexpr double kWindowHalfHz = 40000;      // the detector looks this far either side of the tuned centre by default (an 80 kHz window)
-
-// radix-2 FFT, in place
-void fft(std::vector<cf32>& a) {
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / (double)len;
-        const cf32 wl((float)std::cos(ang), (float)std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            cf32 w(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const cf32 u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v; a[i + k + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-}
 
 // Cyclic-prefix correlation at one class rate: |sum over the CP window of x[n] conj(x[n-N])| / energy, folded modulo the symbol length.
 struct CpStage {
@@ -135,6 +113,11 @@ struct WidthDetector::Impl {
     std::vector<double> psd;             // summed periodograms
     int frames = 0;
     std::vector<cf32> pend, fb;
+    std::unique_ptr<dect2::Fft> fft;
+    // The classes up to 192 kHz together need less than a fast radio delivers: the spectrum around the middle once, at 480 kHz or a little more, for all three.
+    dect2::RationalResampler slower;
+    bool slow = false;
+    std::vector<cf32> few;
     double sinceEst = 0;
     WidthResult res;
 
@@ -144,11 +127,15 @@ struct WidthDetector::Impl {
         while (nf < 32768 && r / nf > 70.0) nf <<= 1;
         win.resize((size_t)nf);
         for (int i = 0; i < nf; i++) win[(size_t)i] = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / nf));
-        for (int c = 0; c < kClasses; c++) st[c].init(kClassRate[c], r);
+        fft = std::make_unique<dect2::Fft>(nf);
+        const double less = r / std::max(1.0, std::floor(r / 480000));
+        slow = less < 0.6 * r && slower.configure(r, less);
+        for (int c = 0; c < kClasses; c++) st[c].init(kClassRate[c], slow && kClassRate[c] <= 192000 ? less : r);
         reset();
     }
     void reset() {
         psd.assign((size_t)nf, 0.0); frames = 0; pend.clear(); sinceEst = 0;
+        slower.reset();
         for (auto& s : st) { s.rs.reset(); s.clearFold(); }
         const uint64_t seq = res.seq;
         res = WidthResult();
@@ -161,7 +148,7 @@ struct WidthDetector::Impl {
             if (frames < 48) {
                 fb.assign(pend.begin() + (long)at, pend.begin() + (long)at + nf);
                 for (int i = 0; i < nf; i++) fb[(size_t)i] *= win[(size_t)i];
-                fft(fb);
+                fft->forward(fb.data());
                 for (int i = 0; i < nf; i++) psd[(size_t)i] += (double)std::norm(fb[(size_t)i]);
                 frames++;
             }
@@ -369,7 +356,11 @@ const WidthResult& WidthDetector::result() const { return p_->res; }
 
 void WidthDetector::feed(const cf32* iq, size_t n) {
     Impl& m = *p_;
-    for (auto& s : m.st) s.feed(iq, n, m.sinceEst / kWindowSeconds);
+    if (m.slow) { m.few.clear(); m.slower.process(iq, n, m.few); }
+    for (int c = 0; c < kClasses; c++) {
+        const bool f = m.slow && kClassRate[c] <= 192000;
+        m.st[c].feed(f ? m.few.data() : iq, f ? m.few.size() : n, m.sinceEst / kWindowSeconds);
+    }
     // the spectrum: keep only what the next frames need
     if (m.frames < 48) {
         m.pend.insert(m.pend.end(), iq, iq + n);
