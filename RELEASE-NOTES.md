@@ -1,26 +1,30 @@
-# OnAir KAAL 2.1
+# OnAir KAAL 2.2
 
-2.1 and 2.0 work together. Only the new "Strong, rings" signal needs 2.1 to listen: 2.0 cannot play it and is designed to ask for an update.
+2.2, 2.1 and 2.0 work together: the signal is the same as in 2.1.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **Strong, rings:** a new choice in the Signal menu for one service at 4, 8, 16 or 32 kbit/s. Same width and bit rate as Strong, and it needs about 0.15 dB less signal in plain noise. In slow fading it needs about 0.1 dB more, so Strong stays the default.
-- **Less work for the computer:** the new KAVA sound takes about half the processor time to encode and about a third less to decode, with the same sound. Measured on an Apple M2 Pro at 16 kbit/s: 4.7 % of one core to encode (was 10.1 %) and 0.9 % to decode (was 1.5 %). The older KAVA rates are lighter too.
+- **The API controls the whole app.** The broadcast, every service, songs, pictures, live inputs, the microphone, Spotify, the receiver and the program's own settings. Guide: https://github.com/adswill/onair-kaal/wiki/Remote-Control-and-API
+- **Every command answers with what happened.** Start answers once the signal goes out, or says why it does not. A change is answered with the new values, and a skip with the song that comes next and in how many seconds. Errors have a sentence for people and a code for programs.
+- **Listening over the API:** connect, tune, volume, record and skip, and get the received pictures, files and texts.
+- Play any song of the list, add a whole folder, and send requests as JSON.
+- Scripts made for the API since 1.4 keep working. One difference: an answer now comes when the command is done, so a start can take some seconds (`wait=0` answers at once).
 
 ## Fixed
 
-- The KAVA encoder at 72 and 128 kbit/s wrote past the end of its memory, which could crash a station. 2.0 has this fault, so stations that send at 72 or 128 kbit/s should update.
-- A smaller memory fault in the decoder of the older KAVA sound.
+- The station's pictures, and which services use a live input, are kept when the program is closed.
+- A web page or script that waited for an answer held up all others.
+- Receiver settings changed while it was still connecting were lost.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-2.1-macos-arm64.zip` | macOS 11 or later, Apple silicon |
-| `onair-kaal-2.1-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-2.1-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-2.2-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-2.2-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.2-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 

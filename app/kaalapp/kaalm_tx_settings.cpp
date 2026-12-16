@@ -99,6 +99,7 @@ std::string KaalmTxSettings::text() const {
     o << "imprint=" << imprint << "\n";
     for (int i = 0; i < 8; i++) if (!serviceBio[i].empty()) o << "serviceBio" << i + 1 << "=" << serviceBio[i] << "\n";
     for (int i = 0; i < 8; i++) if (serviceTheme[i]) o << "serviceTheme" << i + 1 << "=" << serviceTheme[i] << "\n";
+    for (int i = 0; i < 8; i++) if (liveInput[i]) o << "liveInput" << i + 1 << "=1\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
       << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
@@ -155,6 +156,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "bio") s.bio = v;
         else if (k.size() == 11 && k.compare(0, 10, "serviceBio") == 0 && k[10] >= '1' && k[10] <= '8') s.serviceBio[k[10] - '1'] = v;
         else if (k.size() == 13 && k.compare(0, 12, "serviceTheme") == 0 && k[12] >= '1' && k[12] <= '8') s.serviceTheme[k[12] - '1'] = std::atoi(v.c_str());
+        else if (k.size() == 10 && k.compare(0, 9, "liveInput") == 0 && k[9] >= '1' && k[9] <= '8') s.liveInput[k[9] - '1'] = v == "1";
         else if (k == "country") s.country = v;
         else if (k == "language") s.language = v;
         else if (k == "toWav") { if (num(v, d)) s.toWav = d != 0; }

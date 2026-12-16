@@ -72,7 +72,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"bio", S::Service, T::Text, 0, 1000, "", false, "tx:serviceBio", "About this service"},
         {"nowplaying", S::Service, T::Text, 0, 64, "", false, "tx:nowPlaying", "Fixed now-playing text"},
         {"nowplayingfile", S::Service, T::File, 0, 0, "", true, "tx:nowPlayingFile", "Text file in the music folder the now-playing text is read from"},
-        {"source", S::Service, T::Choice, 0, 0, kApiSources, true, "service:web service:data", "Where its sound comes from"},
+        {"source", S::Service, T::Choice, 0, 0, kApiSources, true, "service:web service:data tx:liveInput", "Where its sound comes from"},
         {"url", S::Service, T::Text, 0, 1000, "", true, "service:url", "Address of the web stream"},
         {"dataport", S::Service, T::Whole, 0, 65535, "", true, "service:dataport", "Port a data service reads from, 0 for the usual one"},
         // ---- /api/live

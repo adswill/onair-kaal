@@ -21,6 +21,7 @@
 #include <chrono>
 #include <filesystem>
 #include "perf_timers.h"
+#include "picture_settings.h"
 #include "picture_ui.h"
 #include "playlist_source.h"
 #include "slot_ui.h"
@@ -154,7 +155,7 @@ const dect2::kaalm::BroadcastProfile& signalNow(const KaalmTxSettings& k) { retu
 
 // The service's own bit rate, the signal's when it has none
 int serviceKbps(const KaalmTxSettings& k, const SlotConfig& sc) { const auto& p = signalNow(k); return sc.kbps && dect2::kaalm::canShareRates(p) ? sc.kbps : p.netKbps; }
-static bool playsSongs(const Panel& P, const SlotConfig& sc, int i) { return !sc.data && !sc.web && P.src[i] != 1; }
+static bool playsSongs(const Panel& P, const SlotConfig& sc, int i) { return !sc.data && !sc.web && !P.set.liveInput[i]; }
 // Mono is no choice under 16 kbit/s (the page hides it): a tick left from a higher rate does not keep an early copy away
 static bool monoForSkip(const KaalmTxSettings& k, const SlotConfig& sc) { return sc.mono && serviceKbps(k, sc) >= 16; }
 
@@ -283,7 +284,7 @@ double linkRateNow(const AppState& s, Panel& P) {
 // KAAL-FM: service i (1 C, 2 D) has a block on air when it has something to play: a live input, a web stream or songs
 bool fmServiceOn(const AppState& s, const Panel& P, int i) {
     const SlotConfig& sc = s.settings.kaalmSlots[i];
-    return !sc.data && (P.src[i] == 1 || sc.web || !sc.tracks.empty());
+    return !sc.data && (P.set.liveInput[i] || sc.web || !sc.tracks.empty());
 }
 
 // reads the chosen file when the choice changes and hands it to the transmitter
@@ -355,7 +356,7 @@ void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
     const bool hfKind = k.kind == (int)TxKind::KaalHf;   // a message and a file, no songs
-    if (!hfKind && P.src[0] == 0 && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
+    if (!hfKind && !P.set.liveInput[0] && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
     KaalmTxConfig c;
     c.kind = (TxKind)k.kind;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
@@ -404,7 +405,7 @@ void startMusic(AppState& s, Panel& P) {
         }
         if (!P.api[i]) P.api[i] = std::make_shared<ApiSong>();
         const std::shared_ptr<ApiSong> api = P.api[i];
-        if (P.src[i] == 1) {
+        if (P.set.liveInput[i]) {
             c.slot[i].guideFn = [api] { return api->schedule(); };
             c.slot[i].nowPlayingFn = [api, ty] { return api->active() ? api->title() : ty->text(); };
             if (i == 0) c.nowPlayingFn = c.slot[0].nowPlayingFn;
@@ -485,6 +486,8 @@ Panel& panel(AppState& s) {
         if (f) { std::ostringstream b; b << f.rdbuf(); k = KaalmTxSettings::parse(b.str()); }
         else k.sanitize();   // the default profile becomes a variant of the table
         P.saved = k.text();
+        P.pics = loadPictureSet();
+        P.savedPics = pictureSetText(P.pics);   // a picture that cannot be read now (its disk is away) stays in the file until the set is changed
         for (int i = 0; i < 2; i++)   // a single file chosen before the song lists existed becomes a one-song list
             if (!k.slot[i].file.empty() && s.settings.kaalmSlots[i].tracks.empty()) { s.settings.kaalmSlots[i].tracks.push_back(k.slot[i].file); k.slot[i].file.clear(); }
     }
@@ -497,6 +500,11 @@ void saveTxSettings(Panel& P) {
     if (now != P.saved) {
         dect2::SaveStream(path()) << now;
         P.saved = now;
+    }
+    const std::string pics = pictureSetText(P.pics);
+    if (pics != P.savedPics) {
+        savePictureSet(P.pics);
+        P.savedPics = pics;
     }
 }
 
@@ -539,7 +547,7 @@ void drawKaalmTx(AppState& s) {
     KaalmTxSettings& k = P.set;
     updateFeed(P);
     static bool perfStarted = false;
-    if (!perfStarted && perf::on() && getenv("KAAL_PERF_TX")) { perfStarted = true; P.src[0] = 1; startMusic(s, P); }   // developer: KAAL_PERF=1 KAAL_PERF_TX=1 starts the broadcast (live input, silent with --mute) at once
+    if (!perfStarted && perf::on() && getenv("KAAL_PERF_TX")) { perfStarted = true; k.liveInput[0] = true; startMusic(s, P); }   // developer: KAAL_PERF=1 KAAL_PERF_TX=1 starts the broadcast (live input, silent with --mute) at once
     const bool run = P.ctl.running();
     if (run) s.live = true;   // the level meter, the song clock and the status move by themselves
     auto live = [&](int i) { return run && P.pl[i]; };
@@ -721,12 +729,12 @@ void drawKaalmTx(AppState& s) {
             }
             {
                 ImGui::BeginDisabled(run);
-                bool liveOn = P.src[i] == 1;
+                bool liveOn = P.set.liveInput[i];
                 if (ImGui::Checkbox("Live input instead of songs", &liveOn) && !liveOn) stopLiveInput(i);   // back to songs: the input is closed
-                P.src[i] = liveOn ? 1 : 0;
+                P.set.liveInput[i] = liveOn;
                 ImGui::EndDisabled();
             }
-            if (P.src[i] == 1) {
+            if (P.set.liveInput[i]) {
                 drawLiveInput(s, i);
             } else {
                 const PlaylistStatus st = liveStatus(i);

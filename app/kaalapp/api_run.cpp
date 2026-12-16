@@ -12,6 +12,7 @@
 #include "dect2/kaalm/framing.h"
 #include "file_dialog.h"
 #include "kaalm_tx_panel.h"
+#include "picture_settings.h"
 #include "remote_ui.h"
 #include "send_file.h"
 #include "ui.h"
@@ -26,6 +27,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <numeric>
+#include <optional>
 
 namespace kaalapp {
 
@@ -98,7 +100,7 @@ int sentServices(const KaalmTxSettings& k) {
     return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf ? 0 : 1;
 }
 
-std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.src[i] == 1 ? "live" : "songs"; }
+std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
 
 // Everything a running broadcast took over when it started: when this changes it has to start again, and only then.
 std::string startKey(AppState& s, Panel& P) {
@@ -392,8 +394,8 @@ bool setService(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "source") {
         sc.web = v == "web";
         sc.data = v == "data";
-        if (P.src[i] == 1 && v != "live" && !P.ctl.running()) stopLiveInput(i);
-        P.src[i] = v == "live" ? 1 : 0;
+        if (P.set.liveInput[i] && v != "live" && !P.ctl.running()) stopLiveInput(i);
+        P.set.liveInput[i] = v == "live";
     }
     else if (n == "url") { if (!v.empty() && !webUrlOk(v, r)) return false; sc.url = v; }
     else if (n == "dataport") sc.dataPort = atoi(v.c_str());
@@ -774,8 +776,8 @@ ApiOutcome runRequest(AppState& s, Panel& P, const RemoteRequest& q) {
     const Settings hadSettings = s.settings;
     const KaalmTxSettings had = P.set;
     const SendPlan hadPlan = P.plan;
-    int hadSrc[kKaalmStationSlots];
-    std::copy(std::begin(P.src), std::end(P.src), std::begin(hadSrc));
+    std::optional<PictureSet> hadPics;
+    if (q.command == "set" || q.command == "picture") hadPics = P.pics;
     const std::string before = reads ? "" : startKey(s, P);
     bool ok = true;
     for (const RemoteCommand& c : q.commands) {
@@ -790,7 +792,10 @@ ApiOutcome runRequest(AppState& s, Panel& P, const RemoteRequest& q) {
         s.settings = hadSettings;
         P.set = had;
         P.plan = hadPlan;
-        std::copy(std::begin(hadSrc), std::end(hadSrc), std::begin(P.src));
+        if (hadPics && pictureSetText(*hadPics) != pictureSetText(P.pics)) {
+            P.pics = *hadPics;
+            P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());
+        }
         r.done.clear();
         return r;
     }

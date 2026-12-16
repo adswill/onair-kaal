@@ -35,11 +35,11 @@ struct Panel {
     KaalmTxSettings set;
     KaalmTxController ctl;
     PictureSet pics;
+    std::string savedPics;   // the picture set as it was last read or written
     std::shared_ptr<PlaylistSource> pl[kKaalmStationSlots];   // the song lists of the run in progress (kept for Previous / Skip and the track display)
     std::string msg, saved;
     bool loaded = false;
     bool restart = false;   // a remote change that needs the broadcast started again
-    int src[kKaalmStationSlots] = {};    // per station: 0 File, 1 Live input
     std::shared_ptr<TypedText> typedBio[kKaalmStationSlots];   // each service's own bio, live
     std::shared_ptr<std::atomic<int>> theme[kKaalmStationSlots];   // ... and its theme
     std::shared_ptr<TypedNow> typed[kKaalmStationSlots];   // the typed now-playing text and file of each service, live

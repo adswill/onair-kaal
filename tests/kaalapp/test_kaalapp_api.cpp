@@ -87,7 +87,7 @@ static void everythingIsCovered() {
         for (std::string k; in >> k;) known.insert(k);
     }
     KaalmTxSettings tx;
-    for (int i = 0; i < 8; i++) { tx.serviceBio[i] = "x"; tx.serviceTheme[i] = 1; tx.npText(i) = "x"; tx.npFile(i) = "x"; }
+    for (int i = 0; i < 8; i++) { tx.serviceBio[i] = "x"; tx.serviceTheme[i] = 1; tx.liveInput[i] = true; tx.npText(i) = "x"; tx.npFile(i) = "x"; }
     Settings app;
     for (auto& s : app.kaalmSlots) s.tracks = {"/a.mp3", "/b.mp3"};
     const std::pair<const char*, std::string> files[] = {{"tx:", tx.text()}, {"app:", app.text()}, {"live:", LiveSettings().text()}};
@@ -108,6 +108,28 @@ static void everythingIsCovered() {
         }
     }
     CHECK(keys > 60, "%d keys", keys);
+}
+
+static std::string contents(const std::string& path) { std::ifstream f(path); std::ostringstream b; b << f.rdbuf(); return b.str(); }
+static void writeBmp(const std::string& path) {   // 8 x 8, 24 bit
+    std::ofstream f(path, std::ios::binary);
+    auto u32 = [&](uint32_t v) { f.write((const char*)&v, 4); };
+    f << "BM"; u32(54 + 192); u32(0); u32(54); u32(40); u32(8); u32(8); u32(1 | 24u << 16); u32(0); u32(192); u32(0); u32(0); u32(0); u32(0);
+    for (int i = 0; i < 192; i++) f.put((char)i);
+}
+// The pictures and "Live input" are there again after the program was closed: main() wrote the files of the run before.
+static void keptFromLastTime(const std::string& dir, const std::string& music) {
+    const std::string s = ask("/api/state");
+    CHECK(has(s, "\"pictures\":[\"one.bmp\"]") && has(s, "\"for\":2"), "%s", s.c_str());
+    std::string two = ask("/api/settings?service=2");
+    CHECK(has(two, "\"value\":\"live\""), "service 2 forgot its live input: %s", two.c_str());
+    CHECK(contents(dir + "/pictures.txt").find("gone.bmp") != std::string::npos, "a picture whose disk is away was struck from the file");
+    CHECK(is(ask("/api/picture?add=two.bmp"), 200) && has(contents(dir + "/pictures.txt"), "pic=" + music + "/two.bmp"), "a new picture is not kept");
+    CHECK(is(ask("/api/service?service=3&source=live"), 200) && has(contents(dir + "/kaalm_tx.txt"), "liveInput3=1"), "the live input is not kept");
+    CHECK(is(ask("/api/service?service=3&source=songs"), 200) && is(ask("/api/service?service=2&source=songs"), 200) && !has(contents(dir + "/kaalm_tx.txt"), "liveInput"), "songs again");
+    CHECK(is(ask("/api/set?picturesize=9&bitrate=999"), 409) || is(ask("/api/set?picturesize=9&bitrate=999"), 400), "no such bit rate");
+    CHECK(has(contents(dir + "/pictures.txt"), "target=5000"), "one wrong value, but the picture size was changed");
+    CHECK(is(ask("/api/picture?remove=1"), 200) && is(ask("/api/picture?remove=1"), 200) && !has(contents(dir + "/pictures.txt"), "two.bmp"), "a removed picture comes back");
 }
 
 // Sets every setting to several values and reads each back, from the answer and from /api/settings.
@@ -256,6 +278,10 @@ int main() {
     writeWav(music + "/b.wav", 400, 30);
     writeWav(music + "/c.wav", 500, 30);
     std::ofstream(music + "/info.txt") << "hello";
+    writeBmp(music + "/one.bmp");
+    writeBmp(music + "/two.bmp");
+    std::ofstream(base / "pictures.txt") << "target=5000\nfit=crop\nlogo=0\npic=" << music << "/one.bmp\nfor=2\npic=" << music << "/gone.bmp\n";
+    std::ofstream(base / "kaalm_tx.txt") << "liveInput2=1\n";
     {   // a port nobody uses
         kaaltest::LoopbackSimTx p;
         kaaltest::SimTxOptions o;
@@ -276,6 +302,7 @@ int main() {
     std::thread caller([&] {
         for (int i = 0; i < 3000 && !is(ask("/api/state"), 200); i++)   // the first frame builds the table of signals
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        keptFromLastTime(base.string(), music);
         everySettingReadsBack();
         commands(sim, simPort, music);
         done = true;

@@ -55,6 +55,7 @@ struct KaalmTxSettings {
     std::string bio;        // up to 1000 typed, kKaalmBioCarried (500) sent (the station's)
     std::string serviceBio[8];   // each service's own bio, the same limits; empty = none sent for that service (settings keys serviceBio1..8)
     int serviceTheme[8] = {};    // the look each service asks listeners for, a dect2::kaalm::ServiceTheme: 0 none, 1 Christmas (keys serviceTheme1..8)
+    bool liveInput[8] = {};      // the service sends its live input instead of songs (keys liveInput1..8, only where it is on)
     std::string country, language;   // 2 letters each
     bool toWav = false;     // false: SimTX (the link of the SimTX link tab), true: a WAV file
     std::string wavPath;
