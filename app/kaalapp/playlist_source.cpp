@@ -38,7 +38,7 @@ std::string webReason(int e, bool late, bool https) {
     if (e == AVERROR_HTTP_SERVER_ERROR) return "the server has a fault (5xx)";
     if (e == AVERROR(ECONNREFUSED)) return "the server refuses the connection";
     if (e == AVERROR_INVALIDDATA) return "there is no sound stream at this address";
-    if (https && (e == AVERROR(ENOSYS) || e == AVERROR_PROTOCOL_NOT_FOUND)) return "https needs the libcurl library (7.88 or newer) on this system";
+    if (https && (e == AVERROR(ENOSYS) || e == AVERROR_PROTOCOL_NOT_FOUND)) return "https needs the libcurl library on this system";
     if (e == AVERROR(EIO) || e == AVERROR_EOF) return https ? "no connection, or no secure one" : "no connection";
     char t[AV_ERROR_MAX_STRING_SIZE] = "";
     av_strerror(e, t, sizeof t);
@@ -69,11 +69,12 @@ struct TrackDecoder::Impl {
     std::vector<float> sysOut;
     std::vector<std::pair<size_t, size_t>> adtsFrames;
     int swrRate = 0, swrChannels = 0, badRun = 0;
+    int asRate = 0, asChannels = 0;   // as the ADTS header had them when sys was opened
     static constexpr int kMostBad = 250;   // packets in a row (5 s) that cannot be decoded: then it is no use
     // One packet. A damaged one is left out, as FFmpeg's own decoders do: it once ended the stream.
     bool sysPacket(const AVPacket* p) {
         if (sysDecode(p)) { badRun = 0; return true; }
-        if (!sys || ++badRun > kMostBad) return false;
+        if (++badRun > kMostBad) return false;   // the first packet of a broadcast one joins is often cut in half
         return true;
     }
     bool sysDecode(const AVPacket* p) {
@@ -83,7 +84,9 @@ struct TrackDecoder::Impl {
         AdtsInfo ai;
         adtsFrames.clear();
         const bool adts = adtsSplit(p->data, (size_t)std::max(0, p->size), ai, adtsFrames);
+        if (sys && adts && ai.rate > 0 && ai.channels > 0 && (ai.rate != asRate || ai.channels != asChannels)) sys.reset();   // the station changed its sound
         if (!sys) {
+            if (adts) { asRate = ai.rate; asChannels = ai.channels; }
             sys = std::make_unique<SysAacDecoder>();
             const bool ok = adts ? ai.rate > 0 && ai.channels > 0 && sys->open(ai.asc, 2, ai.rate, ai.channels, false)
                                  : sys->open(cp->extradata, (size_t)std::max(0, cp->extradata_size), cp->sample_rate, std::max(1, cp->ch_layout.nb_channels), false);
@@ -131,9 +134,26 @@ struct TrackDecoder::Impl {
         if (ctx) avcodec_free_context(&ctx);
         if (fmt) avformat_close_input(&fmt);
         av_channel_layout_uninit(&outL);
+        av_channel_layout_uninit(&inL);
+    }
+    int inRate = 0, inFormat = -1;   // what swr was made for, with inL; a web stream may change all three on the way (advertisements)
+    AVChannelLayout inL{};
+    bool resampleFrom(const AVChannelLayout& l, int format, int hz) {
+        if (swr && inRate == hz && inFormat == format && av_channel_layout_compare(&inL, &l) == 0) return true;
+        if (swr) swr_free(&swr);
+        inRate = hz; inFormat = format;
+        av_channel_layout_uninit(&inL);
+        if (l.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&inL, l.nb_channels);
+        else if (av_channel_layout_copy(&inL, &l) < 0) return false;
+        swr_alloc_set_opts2(&swr, &outL, AV_SAMPLE_FMT_FLT, rate, &inL, (AVSampleFormat)format, hz, 0, nullptr);
+        if (swr && swr_init(swr) >= 0) return true;
+        swr_free(&swr);
+        return false;
     }
     void append(AVFrame* f) {
-        const int maxOut = (int)((int64_t)f->nb_samples * rate / std::max(1, ctx->sample_rate) + 256);
+        const int hz = f->sample_rate > 0 ? f->sample_rate : ctx->sample_rate;
+        if (f->ch_layout.nb_channels <= 0 || hz <= 0 || !resampleFrom(f->ch_layout, f->format, hz)) return;
+        const int maxOut = (int)((int64_t)f->nb_samples * rate / hz + 256);
         const size_t at = buf.size();
         buf.resize(at + (size_t)maxOut * 2);
         uint8_t* out[1] = {(uint8_t*)(buf.data() + at)};
@@ -298,8 +318,7 @@ bool TrackDecoder::open(const std::string& path, int rate, std::string& err) {
             err = st->codecpar->codec_id == AV_CODEC_ID_AAC ? "AAC cannot be decoded on this system" : "cannot decode " + path;
             return false;
         }
-        swr_alloc_set_opts2(&d.swr, &d.outL, AV_SAMPLE_FMT_FLT, rate, &d.ctx->ch_layout, d.ctx->sample_fmt, d.ctx->sample_rate, 0, nullptr);
-        if (!d.swr || swr_init(d.swr) < 0) { err = "cannot resample " + path; return false; }
+        if (d.ctx->sample_rate > 0 && d.ctx->ch_layout.nb_channels > 0 && d.ctx->sample_fmt != AV_SAMPLE_FMT_NONE && !d.resampleFrom(d.ctx->ch_layout, d.ctx->sample_fmt, d.ctx->sample_rate)) { err = "cannot resample " + path; return false; }
     }
     d.pk = av_packet_alloc();
     d.fr = av_frame_alloc();

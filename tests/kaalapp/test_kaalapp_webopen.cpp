@@ -38,6 +38,25 @@ int main() {
         return sec > 9 ? 0 : 1;
     }
 
+    {   // a station that changes its sound on the way, as for advertisements: 2 s each of 44.1 kHz stereo, 44.1 kHz mono, 48 kHz mono and 44.1 kHz stereo, always 1 kHz
+        TrackDecoder d;
+        std::string err;
+        CHECK(d.open(std::string(KAAL_AAC_DATA) + "/../change/changes.mp3", 48000, err));
+        std::vector<float> all, b(2 * 4800);
+        for (int k; (k = d.read(b.data(), 4800)) > 0;) all.insert(all.end(), b.begin(), b.begin() + 2 * k);
+        std::printf("changes: %.2f s\n", all.size() / 96000.0);
+        CHECK(std::fabs(all.size() / 96000.0 - 8) < 0.4);
+        for (int part = 0; part < 4; part++)
+            for (int side = 0; side < 2; side++) {
+                const size_t from = (size_t)((2 * part + 0.6) * 48000), to = from + 48000;
+                int cross = 0;
+                float peak = 0;
+                for (size_t i = from; i < to && 2 * i + 3 < all.size(); i++) { cross += (all[2 * i + side] < 0) != (all[2 * i + 2 + side] < 0); peak = std::max(peak, std::fabs(all[2 * i + side])); }
+                std::printf("part %d side %d: %d Hz, peak %.2f\n", part, side, cross / 2, peak);
+                CHECK(std::abs(cross / 2 - 1000) < 10 && peak > 0.15f && peak < 0.35f   /* mono plays 3 dB lower on each side */);
+            }
+    }
+
     dect2::netInit();
     const dect2::sock_t s = socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a{};

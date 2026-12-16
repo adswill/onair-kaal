@@ -59,7 +59,7 @@ case "$(uname -s)" in
     cc -O2 -fPIC ${MIN[@]+"${MIN[@]}"} -I"$SHIM/include" -c "$HERE/tools/curl-shim.c" -o "$SHIM/curl-shim.o"
     ar rcs "$SHIM/libcurl.a" "$SHIM/curl-shim.o"
     DL="-lpthread"; [ "$(uname -s)" = Linux ] && DL="-ldl -lpthread"
-    printf 'Name: libcurl\nDescription: the system libcurl, loaded when needed\nVersion: %s\nLibs: "%s/libcurl.a" %s\nCflags: "-I%s/include"\n' "$CURL_VERSION" "$SHIM" "$DL" "$SHIM" > "$SHIM/libcurl.pc"
+    printf 'Name: libcurl\nDescription: the system libcurl, loaded when needed\nVersion: %s\nLibs: "-L%s" -lcurl %s\nCflags: "-I%s/include"\n' "$CURL_VERSION" "$SHIM" "$DL" "$SHIM" > "$SHIM/libcurl.pc"
     export PKG_CONFIG_PATH="$SHIM${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
     EXTRA+=(--enable-libcurl); PROTO="$PROTO,libcurl" ;;
 esac
