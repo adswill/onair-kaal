@@ -18,7 +18,7 @@ class SoundReserve {
 public:
     static constexpr double kFirst = 0.4, kMost = 2.0;   // seconds kept
     static constexpr double kMaxTrim = 0.0005;
-    static constexpr double kNear = 0.1;                 // seconds off that are left alone
+    static constexpr double kNear = 0.1, kSpare = 0.6;   // seconds too little and too much that are left alone (the speaker's queue holds 5.4 s)
     static constexpr double kSteerEvery = 10.0;          // seconds of sound between two corrections, and at least three bursts
 
     // A burst of `frames` is about to be written and `queued` frames still wait for the speaker. Gives the frames of silence to write first.
@@ -32,7 +32,7 @@ public:
         least_ = std::min(least_, queued / 48000.0);
         since_ += (double)frames / 48000.0;
         if (++bursts_ >= 3 && since_ >= kSteerEvery) {
-            const double off = least_ - want_, over = off > kNear ? off - kNear : off < -kNear ? off + kNear : 0;
+            const double off = least_ - want_, over = off > kSpare ? off - kSpare : off < -kNear ? off + kNear : 0;
             trim_ = std::max(-kMaxTrim, std::min(kMaxTrim, over * 0.005));   // near enough: the sound stays as it is
             least_ = 1e9; since_ = 0; bursts_ = 0;
         }

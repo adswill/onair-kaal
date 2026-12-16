@@ -58,6 +58,7 @@ int main(int argc, char** argv) {
         if (c == kBadSock) continue;
         sockSendAll(c, hdr, sizeof hdr);
         size_t pos = 0;
+        auto next = std::chrono::steady_clock::now();
         for (;;) {
             fd_set r2; FD_ZERO(&r2); FD_SET(c, &r2);
             timeval t0{0, 0};
@@ -68,7 +69,8 @@ int main(int argc, char** argv) {
             if (pos + chunk > iq.size()) pos = 0;
             if (!sockSendAll(c, iq.data() + pos, chunk)) break;
             pos += chunk;
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            next += std::chrono::milliseconds(20);   // by the clock: a sleep of 20 ms each time sends slower than a tuner does
+            std::this_thread::sleep_until(next);
         }
         sockShutdown(c);
         sockClose(c);

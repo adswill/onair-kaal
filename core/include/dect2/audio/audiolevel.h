@@ -33,7 +33,8 @@ inline void setOutputBoostDb(float db) { outputBoostGain() = std::pow(10.f, (db 
 inline float softLimit(float x) {
     const float a = std::fabs(x), k = 0.8f;
     if (a <= k) return x;
-    const float y = k + (1.f - k) * std::tanh((a - k) / (1.f - k));
+    const float t = (a - k) / (1.f - k), q = t < 3.f ? t : 3.f;
+    const float y = k + (1.f - k) * (q * (27.f + q * q) / (27.f + 9.f * q * q));   // tanh, closely enough, and 1 from 3 on: this runs for every sample of loud sound
     return x < 0 ? -y : y;
 }
 

@@ -343,6 +343,21 @@ void qamDemap(cf y, float noiseVar, int bitsPerCell, float* llr, bool shaped) {
     shaped = shaped && m == 3;
     const float nrm = qamNorm(m);
     const float nv = std::max(noiseVar, 1e-9f);
+    if (m == 3) {   // 64 points: the eight distances at once, then the least of each half of the Gray code
+        float lev[8];
+        for (int i = 0; i < 8; i++) lev[i] = shaped ? shapedLevel(i) : (float)(2 * i - 7) * nrm;
+        const auto lo = [](float a, float b) { return a < b ? a : b; };
+        for (int axis = 0; axis < 2; axis++) {
+            const float v = axis ? y.imag() : y.real();
+            float d[8];
+            for (int i = 0; i < 8; i++) d[i] = (v - lev[i]) * (v - lev[i]);
+            const float p01 = lo(d[0], d[1]), p23 = lo(d[2], d[3]), p45 = lo(d[4], d[5]), p67 = lo(d[6], d[7]);   // labels 000 001 011 010 110 111 101 100
+            llr[axis * 3] = std::clamp((lo(p45, p67) - lo(p01, p23)) / nv, -50.f, 50.f);
+            llr[axis * 3 + 1] = std::clamp((lo(p23, p45) - lo(p01, p67)) / nv, -50.f, 50.f);
+            llr[axis * 3 + 2] = std::clamp((lo(lo(d[1], d[2]), lo(d[5], d[6])) - lo(lo(d[0], d[3]), lo(d[4], d[7]))) / nv, -50.f, 50.f);
+        }
+        return;
+    }
     for (int axis = 0; axis < 2; axis++) {
         const float v = axis ? y.imag() : y.real();
         float d0[3], d1[3];
@@ -1068,6 +1083,33 @@ void OfdmReceiver::smoothEstimate(const std::vector<std::vector<cf>>& Y, std::ve
     }
 }
 
+namespace {
+// cos and sin of first, first + step, first + 2 step ..: one multiplication each (the error stays under 1e-12 over a symbol's carriers)
+class Turning {
+public:
+    Turning(double first, double step) : at_(std::polar(1.0, first)), by_(std::polar(1.0, step)) {}
+    cf operator()() {
+        const cf v((float)at_.real(), (float)at_.imag());
+        at_ = {at_.real() * by_.real() - at_.imag() * by_.imag(), at_.real() * by_.imag() + at_.imag() * by_.real()};
+        return v;
+    }
+private:
+    std::complex<double> at_, by_;
+};
+// the sum of h[i] * conj(h[i - m]), eight at a time
+cf lagProduct(const float* re, const float* im, int n, int m) {
+    float r[8] = {}, q[8] = {};
+    const float *a = re + m, *b = im + m;
+    const int len = n - m;
+    int i = 0;
+    for (; i + 8 <= len; i += 8)
+        for (int k = 0; k < 8; k++) { r[k] += a[i + k] * re[i + k] + b[i + k] * im[i + k]; q[k] += b[i + k] * re[i + k] - a[i + k] * im[i + k]; }
+    for (; i < len; i++) { r[0] += a[i] * re[i] + b[i] * im[i]; q[0] += b[i] * re[i] - a[i] * im[i]; }
+    for (int k = 1; k < 8; k++) { r[0] += r[k]; q[0] += q[k]; }
+    return cf(r[0], q[0]);
+}
+}  // namespace
+
 constexpr double kFastRate = 0.012;   // turns per symbol: above it the cells help to follow the channel (demod)
 constexpr int kFastRounds = 3;
 constexpr double kMostFreedom = 0.6;  // values of the channel per reference tone: the fastest fading that can be read stays under 0.4, another signal gives 0.8 to 1.2
@@ -1203,12 +1245,12 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         fr.echoes.assign((size_t)L, cf(0, 0));
         const double turn = step * (theta + 2 * kPi * (c.cpLen - c.cpLen / 4) / c.fftSize);
         std::vector<cf> h((size_t)n);
+        std::vector<float> re((size_t)n), im((size_t)n), taper((size_t)n);
+        for (int i = 0; i < n; i++) { const float s = (float)std::sin(kPi * (i + 0.5) / n); taper[(size_t)i] = s * s; }   // a strong path must not look like weak ones beside it
         for (int t = 1; t <= T; t++) {
-            for (int i = 0; i < n; i++) {
-                const float s = (float)std::sin(kPi * (i + 0.5) / n);   // tapered: a strong path must not look like weak ones beside it
-                h[(size_t)i] = known[t][i * step] && !hot[i * step] ? Hk[t][i * step] * (s * s) : cf(0, 0);
-            }
-            for (int m = 0; m < L; m++) for (int i = m; i < n; i++) fr.echoes[(size_t)m] += h[(size_t)i] * std::conj(h[(size_t)(i - m)]);
+            for (int i = 0; i < n; i++) h[(size_t)i] = known[t][i * step] && !hot[i * step] ? Hk[t][i * step] * taper[(size_t)i] : cf(0, 0);
+            for (int i = 0; i < n; i++) { re[(size_t)i] = h[(size_t)i].real(); im[(size_t)i] = h[(size_t)i].imag(); }
+            for (int m = 0; m < L; m++) fr.echoes[(size_t)m] += lagProduct(re.data(), im.data(), n, m);
         }
         for (int m = 0; m < L; m++) {
             const double w = L < n ? std::cos(0.5 * kPi * m / L) : 1;   // cut off softly: no false paths beside a strong one
@@ -1216,14 +1258,22 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
         }
     }
 
-    // frequency interpolation and equalisation
     H.assign(T + 1, std::vector<cf>(K));
-    for (int t = 1; t <= T; t++) {
+    fit = ChannelFit();
+    std::vector<EchoPath> paths;   // of this frame, in ms from its mean delay
+    if (!fr.echoes.empty()) {
+        paths = echoPaths(std::vector<std::complex<double>>(fr.echoes.begin(), fr.echoes.end()), 2 * kPi * (c.pilotDx / c.pilotDy) / c.fftSize);
+        for (EchoPath& p : paths) p.at = (p.at - fr.timingSamples) * 1000 / c.fs;
+    }
+    fitted = fitChannel(flat, hot, T, L_.spacingHz() / 1000, paths, fit) && (!aid || fit.rate > kFastRate);   // the aided pass below averages over a few symbols: right for a slow channel
+    // no fit: between the reference tones of each symbol, straight lines
+    for (int t = 1; !fitted && t <= T; t++) {
         std::vector<int> kt;
         for (int k = 0; k < K; k++) if (known[t][k] && !hot[k]) kt.push_back(k);   // a jammed reference tone is bridged from its neighbours
         if (kt.empty()) for (int k = 0; k < K; k++) if (known[t][k]) kt.push_back(k);
         if (kt.empty()) continue;
         size_t seg = 0;
+        Turning turn(0, theta);
         for (int k = 0; k < K; k++) {
             cf h;
             if (k <= kt.front()) h = Hk[t][kt.front()];
@@ -1234,21 +1284,16 @@ OfdmFrame OfdmReceiver::demod(const std::vector<cf>& z, int start, double cfoHz,
                 const float u = (float)(k - k0) / (float)(k1 - k0);
                 h = Hk[t][k0] * (1.f - u) + Hk[t][k1] * u;
             }
-            H[t][k] = h * cf((float)std::cos(theta * k), (float)std::sin(theta * k));
+            H[t][k] = h * turn();
         }
     }
-    fit = ChannelFit();
-    std::vector<EchoPath> paths;   // of this frame, in ms from its mean delay
-    if (!fr.echoes.empty()) {
-        paths = echoPaths(std::vector<std::complex<double>>(fr.echoes.begin(), fr.echoes.end()), 2 * kPi * (c.pilotDx / c.pilotDy) / c.fftSize);
-        for (EchoPath& p : paths) p.at = (p.at - fr.timingSamples) * 1000 / c.fs;
-    }
-    fitted = fitChannel(flat, hot, T, L_.spacingHz() / 1000, paths, fit) && (!aid || fit.rate > kFastRate);   // the aided pass below averages over a few symbols: right for a slow channel
     if (fitted) {
         std::vector<std::vector<cf>> rot(T + 1, std::vector<cf>(K)), seen(T + 1, std::vector<cf>(K));
         std::vector<std::vector<float>> w(T + 1, std::vector<float>(K, 0.f));
-        for (int t = 0; t <= T; t++)
-            for (int k = 0; k < K; k++) { const double a = theta * k + (omega + rho * (k - kc)) * t; rot[t][k] = cf((float)std::cos(a), (float)std::sin(a)); }
+        for (int t = 0; t <= T; t++) {   // the angle theta k + (omega + rho (k - kc)) t
+            Turning turn((omega - rho * kc) * t, theta + rho * t);
+            for (int k = 0; k < K; k++) rot[t][k] = turn();
+        }
         auto know = [&](int t, int k, cf x) { if (!hot[k]) { w[t][k] = std::norm(x); seen[t][k] = Y[t][k] / x * std::conj(rot[t][k]); } };
         float preambleWeight = 0, preambleGain = 1;
         auto pilots = [&] {
