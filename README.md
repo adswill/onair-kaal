@@ -7,6 +7,7 @@ OnAir KAAL broadcasts audio over software-defined radio. It sends and receives K
 - **1 to 8 services in one signal.** Each has its own audio, name, song guide and bit rate.
 - **More than audio.** Album covers, synced lyrics, links with QR codes, a show schedule, pictures and small files.
 - **KAVA audio codec.** Audio is coded with KAVA, a closed-source library that comes with the program (see [Licence and credits](#licence-and-credits)).
+- **Control it from a script.** The API controls the whole program and answers every command with what happened (see [Control it from a script](#control-it-from-a-script)).
 - **Transmit** through a SimTX link: the program makes the IQ signal and sends it to a SimTX server.
 - **Receive** through `rtl_tcp`: connect to an RTL-SDR server and the receiver finds the signal and its layout by itself (auto-detecting receiver). The Receive page shows a spectrum and waterfall, every station of the signal, what is playing on each one now, and its song guide.
 
@@ -37,6 +38,20 @@ Get the package for your computer from the Releases page of this repository: `on
 3. The receiver detects the signal by itself and lists the services.
 
 Audio files that can be sent: WAV, MP3, FLAC, Ogg (Vorbis and Opus). Sending is never blocked by the program; check what you are allowed to transmit where you are.
+
+## Control it from a script
+
+Turn on **Settings > Remote control from a web browser**, then any script, program or browser can control the broadcast, the songs, the pictures, the receiver and every setting over HTTP. Answers are JSON:
+
+```bash
+curl "http://localhost:8073/api/start?key=PASSWORD"
+```
+
+```json
+{"ok": true, "done": "On air", "state": "on"}
+```
+
+**API guide: [docs/API.md](docs/API.md)**, with a quick start, every command and setting, and examples. The same guide is [in the wiki](https://github.com/adswill/onair-kaal/wiki/Remote-Control-and-API).
 
 ## Build from source
 

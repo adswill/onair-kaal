@@ -11,6 +11,7 @@ This guide describes the API of OnAir KAAL 2.2. Everything that worked since 1.4
 - `/api/play`, adding a whole folder or at a chosen place, moving a song or picture to a number;
 - JSON as the body of a POST.
 
+- [Quick start](#quick-start)
 - [Turning it on](#turning-it-on)
 - [How a request looks](#how-a-request-looks)
 - [Answers and errors](#answers-and-errors)
@@ -25,7 +26,54 @@ This guide describes the API of OnAir KAAL 2.2. Everything that worked since 1.4
 - [Data services: your own data over the air](#data-services-your-own-data-over-the-air)
 - [Examples](#examples)
 - [The older form: /api/do](#the-older-form-apido)
+- [When it does not work](#when-it-does-not-work)
 - [Safety](#safety)
+
+## Quick start
+
+1. In the app, open **Settings** and turn on **Remote control from a web browser**. Copy the password it shows.
+2. Choose a music folder there too, if you want to add songs or pictures over the API.
+3. In a terminal on the same computer, ask for the state (put your password in place of `PASSWORD`):
+
+       curl "http://localhost:8073/api/state?key=PASSWORD"
+
+4. Put every song of the folder on service 1, name the station, and start:
+
+       curl "http://localhost:8073/api/add?key=PASSWORD&service=1&all=1"
+       {"ok": true, "done": "Added 4 songs to service 1", "songs": 4}
+
+       curl "http://localhost:8073/api/set?key=PASSWORD&stationname=Radio+Nova&weather=Sunny"
+       {"ok": true, "done": "Set stationname, weather", "values": {"stationname": "Radio Nova", "weather": "Sunny"}}
+
+       curl "http://localhost:8073/api/start?key=PASSWORD"
+       {"ok": true, "done": "On air", "state": "on"}
+
+5. Jump to song 3, then stop:
+
+       curl "http://localhost:8073/api/play?key=PASSWORD&service=1&song=3"
+       {"ok": true, "done": "Next on service 1: Delta", "service": 1, "song": {"number": 3, "title": "Delta"}, "inSeconds": 13.2}
+
+       curl "http://localhost:8073/api/stop?key=PASSWORD"
+       {"ok": true, "done": "Stopped", "state": "off"}
+
+### I want to...
+
+| | Command |
+|---|---|
+| see everything at a glance | `/api/state` |
+| start, stop, start again | `/api/start`, `/api/stop`, `/api/restart` |
+| change the station's name, website, weather, schedule | `/api/set` |
+| change the bit rate, protection or number of services | `/api/set` |
+| change one service: name, shuffle, repeat, web stream | `/api/service` |
+| skip, go back, play a certain song | `/api/next`, `/api/previous`, `/api/play` |
+| add, remove or order songs | `/api/add`, `/api/remove`, `/api/move`, `/api/clear` |
+| put a file into the music folder | `/api/upload` |
+| say what is playing, from another player | `/api/nowplaying` |
+| broadcast a live input, or talk over the music | `/api/live`, `/api/talk` |
+| send pictures | `/api/picture` |
+| send my own data | `/api/data`, `/api/send` |
+| receive a station | `/api/listen/start`, `/api/listen` |
+| look up what a setting takes | `/api/settings`, `/api/help` |
 
 ## Turning it on
 
@@ -49,8 +97,12 @@ For example:
     curl "http://localhost:8073/api/start?key=PASSWORD"
     curl "http://localhost:8073/api/next?key=PASSWORD&service=2"
     curl -G "http://localhost:8073/api/nowplaying" -d key=PASSWORD --data-urlencode "title=Daft Punk - One More Time"
-    # the bio of service 2 (the station's is bio=), changes on air: curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "servicebio=Late-night jazz, every night from 22:00"
-    # fixed text for service 2, changes on air: curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "nowplaying=Late show"
+
+    # the bio of service 2 (the station's own is bio=)
+    curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "servicebio=Late-night jazz, every night from 22:00"
+
+    # a fixed now-playing text for service 2
+    curl -G "http://localhost:8073/api/set" -d key=PASSWORD -d service=2 --data-urlencode "nowplaying=Late show"
 
 The rules:
 
@@ -370,72 +422,98 @@ Two things can only be changed at the computer itself: whether remote control is
 
 `/api/state` answers with everything the remote page shows, as JSON. The app refreshes it twice a second and after every command.
 
-```json
+This is a real answer of 2.2, with the long lists cut short (`...`):
+
+```text
 {
   "onAir": true,
   "message": "",
+  "version": "2.2",
+  "broadcast": {
+    "state": "on", "status": "sending at 48000 Hz", "kind": "kaalm", "seconds": 13.7,
+    "widthHz": 25429.6875, "linkRateHz": 48000, "peak": 0.42, "clipping": false, "gaps": 0,
+    "load": 0.021, "slowLink": false, "talking": false, "warnings": []
+  },
   "stations": [
     {
-      "name": "Rock", "callsign": "ROCK1",
-      "mono": false, "follow": false, "shuffle": true, "repeat": 0,
+      "number": 1, "name": "Rock", "callsign": "", "sent": true, "bitrate": 24,
+      "mono": false, "follow": false, "shuffle": false, "repeat": 0, "skip": "off", "theme": "none",
       "source": "songs", "url": "", "dataPort": 0, "status": "",
-      "playing": 2,
-      "next": "Next: Daft Punk - One More Time, in 12 s",
-      "songs": ["Song One", "Song Two", "Song Three"]
-    }
+      "now": {"title": "Alpha", "song": 1, "elapsed": 13.7, "duration": 20},
+      "nextSong": {"number": 2, "title": "Bravo", "duration": 20}, "nextIn": 6.3,
+      "playing": 0, "next": "Next: Bravo, in 7 s", "finished": false,
+      "songs": ["Alpha", "Bravo", "Delta", "Čarlie"]
+    },
+    ...
   ],
-  "folder": ["Song One.flac", "Song Two.mp3", "Song Three.wav"],
-  "images": ["cover.jpg", "logo.png"],
-  "pictures": ["cover.jpg"],
-  "rates": [[16, "24 kbit/s x 1 service - 7.4 kHz - 17 dB SNR - old KAVA"], [18, "16 kbit/s x 1 service - 4.8 kHz - 16 dB SNR - new KAVA"]],
-  "protections": [[1, "Extra strong: 4.3 kHz, 18 dB SNR"], [2, "Strong: 4.8 kHz, 16 dB SNR"], [3, "Medium: 7.1 kHz, 11 dB SNR"]],
-  "values": {
-    "stations": "1", "profile": "17", "strong": "1", "protection": "2", "oldsignal": "0", "level": "0.80", "guide": "1", "imprint": "",
-    "titles": "1", "stationname": "Radio Nova", "website": "", "email": "", "social": "", "weather": "Sunny",
-    "position": "", "schedule": "", "nowplaying": "", "bio": "", "servicebio": "", "country": "", "language": "",
-    "nowplayingfile": "", "host": "127.0.0.1", "port": "1234", "match": "1", "linkrate": "250000"
-  }
+  "folder": ["Alpha.wav", "Bravo.wav", "Delta.wav", "Čarlie.wav"],
+  "images": ["one.png", "two.png"],
+  "documents": ["info.txt", "np.txt"],
+  "pictures": ["one.png"],
+  "pictureList": [{"number": 1, "file": "one.png", "for": 0, "logo": true, "bytes": 4975, "quality": 89}],
+  "rates": [[29, "32 kbit/s x 2 services - 35 kHz - 10 dB SNR - new KAVA"], [31, "24 kbit/s x 2 services - 25 kHz - 10 dB SNR - old KAVA"], ...],
+  "protections": [[2, "Strong: 13.2 kHz, 18 dB SNR"], [4, "Weak: 25.4 kHz, 10 dB SNR"]],
+  "values": {"stationname": "Radio Nova", "weather": "Sunny", "kind": "kaalm", "stations": "2", "bitrate": "24", "protection": "4", ...},
+  "spotify": {"connected": false, "waiting": false, "message": ""},
+  "listen": {"state": "off", "message": "", "frequency": 144.8, "station": "", "callsign": "", "nowPlaying": "", "snrDb": 0}
 }
 ```
 
 Each entry of `rates` is the number for `profile` and the text of the list. The text ends with the sound that is sent at that bit rate: `new KAVA` (4, 8, 16, 32, 72 and 128 kbit/s in the new signal, always stereo, heard about 2 seconds later than the old one) or `old KAVA`. A service set to mono always has the old sound.
 
-(The numbers in `rates` above are made up; read them from your own app.)
+The numbers in `rates` depend on the number of services and may change between versions: read them from your own app.
 
 | Field | Meaning |
 |---|---|
 | `onAir` | `true` while broadcasting, or while a restart is under way |
 | `message` | Why the last start did not work, when stopped; otherwise empty |
-| `stations` | One entry per service, in order (`service=1` is the first) |
-| `stations[].repeat` | `0` repeat the list, `1` repeat one song, `2` play once |
-| `stations[].source` | `songs`, `live`, `web` or `data` |
-| `stations[].url` | The web stream's address |
-| `stations[].dataPort` | For a data service, the local port it reads from; else `0` |
-| `stations[].status` | On air: a web stream's state, or how many bytes a data service has sent |
-| `stations[].playing` | The song playing now, **counted from 0** (`0` is the first song; `-1` when stopped). Add 1 for `song=` |
-| `stations[].songs` | The song list, without file extensions |
+| `version` | Of the program (from 2.2) |
 | `folder` | Songs in the music folder, as `/api/add?file=` takes them |
 | `images` | Pictures in the music folder, as `/api/picture?add=` takes them |
+| `documents` | Files in the music folder for `/api/set?sendfile=` (from 2.2) |
 | `pictures` | The pictures the station sends now, in order |
+| `pictureList` | The same with more: `number`, `file`, `for` (0 the station, else the service), `logo`, `bytes` (from 2.2) |
 | `rates` | The bitrates possible for the current number of services and signal kind: `[profile, text]` pairs, for `/api/set?profile=` |
 | `protections` | What the current bitrate can be sent as: `[number, text]` pairs, for `/api/set?protection=` |
-| `values` | The current value of every `/api/set` setting, as text |
+| `values` | The current value of every `/api/set` setting, as text. On and off are `1` and `0`. `nowplaying`, `nowplayingfile` and `servicebio` are those of service 1; `nowplaying2` to `nowplaying8` and so on are the other services' |
+| `spotify`, `songInfo` | Whether Spotify is connected, and what the chosen source of song information says (from 2.2) |
+| `listen` | The receiver in short; all of it is in `/api/listen` (from 2.2) |
 
-New in 2.2, not in the example above:
+`broadcast` (from 2.2) is how the transmission is doing:
 
 | Field | Meaning |
 |---|---|
-| `version` | Of the program |
-| `broadcast` | `state` (`off`, `starting`, `on`, `reconnecting`, `restarting`, `stopping`), `status` in words, `kind`, `seconds` on air, `widthHz`, `linkRateHz`, `peak` (1 is full level) and `clipping`, `gaps`, `load` (1 is all the time there is), `slowLink`, `talking`, `timesSent` (KAAL-HF) and `warnings`, a list of sentences |
-| `stations[].number`, `sent`, `bitrate`, `skip`, `theme` | Its number for `service=`, whether the signal carries it, its kbit/s, and two of its settings |
-| `stations[].now` | What is playing: `title`, and for songs `song` (the number, **counted from 1**), `elapsed` and `duration` in seconds |
-| `stations[].nextSong`, `nextIn` | The song that comes next, and in how many seconds |
-| `stations[].live` | A live input: `open`, `device`, `peakDb`, `rmsDb`, `clipped`, `gaps` |
-| `stations[].data` | A data service on air: `sentBytes`, `waitingBytes`, `droppedMessages` |
-| `documents` | Files in the music folder for `/api/set?sendfile=` |
-| `pictureList` | The pictures sent: `number`, `file`, `for` (0 the station, else the service), `logo`, `bytes` |
-| `spotify`, `songInfo` | Whether Spotify is connected, and what the chosen source of song information says |
-| `listen` | The receiver in short; all of it is in `/api/listen` |
+| `state` | `off`, `starting`, `on`, `reconnecting`, `restarting` or `stopping` |
+| `status` | The same in words |
+| `kind`, `seconds` | The kind of signal, and how long it has been on air |
+| `widthHz`, `linkRateHz` | Width of the signal, and the sample rate of the link |
+| `peak`, `clipping` | The highest level (1 is full), and whether it goes over |
+| `load` | How busy the computer is with the signal: 1 is all the time there is |
+| `gaps`, `slowLink` | Interruptions so far, and whether the link is too slow |
+| `talking` | The microphone is being heard |
+| `timesSent` | KAAL-HF: how often the message went out |
+| `warnings` | A list of sentences, empty when all is well |
+
+`stations` has one entry per service, in order. The fields from `number` to `data` are from 2.2:
+
+| Field | Meaning |
+|---|---|
+| `number` | Its number for `service=` |
+| `sent`, `bitrate` | Whether the signal carries it, and its kbit/s |
+| `skip`, `theme` | Two of its settings |
+| `now` | What is playing: `title`, and for songs `song` (the number, **counted from 1**), `elapsed` and `duration` in seconds. Not there when nothing plays |
+| `nextSong`, `nextIn` | The song that comes next, and in how many seconds |
+| `finished` | On air, with nothing left to play |
+| `live` | A live input: `open`, `device`, `peakDb`, `rmsDb`, `clipped`, `gaps` |
+| `data` | A data service on air: `sentBytes`, `waitingBytes`, `droppedMessages` |
+| `name`, `callsign`, `mono`, `follow`, `shuffle` | Its settings |
+| `repeat` | `0` repeat the list, `1` repeat one song, `2` play once |
+| `source` | `songs`, `live`, `web` or `data` |
+| `url` | The web stream's address |
+| `dataPort` | For a data service, the local port it reads from; else `0` |
+| `status` | On air: a web stream's state, or how many bytes a data service has sent |
+| `songs` | The song list, without file extensions. `/api/songs` has the file names |
+| `playing`, `next` | Older forms of `now` and `nextSong`. `playing` is **counted from 0** (`-1` when nothing plays): add 1 for `song=` |
 
 ## Uploading songs and pictures
 
@@ -498,26 +576,27 @@ first data of that service arrives; the Receive page shows it.
 ### Python: start, set information, follow the state
 
 ```python
-import json, urllib.parse, urllib.request
+import json, urllib.error, urllib.parse, urllib.request
 
 BASE, KEY = "http://localhost:8073", "PASSWORD"
 
 def api(command, **values):
     q = urllib.parse.urlencode(values, doseq=True)   # doseq: next=[...] becomes next=...&next=...
     req = urllib.request.Request(f"{BASE}/api/{command}?{q}", headers={"X-Key": KEY})
-    with urllib.request.urlopen(req) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:   # the app said no: its answer says why
+        raise SystemExit(f"{command}: {json.load(e)['error']}")
 
 api("set", stationname="Radio Nova", weather="Sunny", guide="on")
-api("start")
-state = api("state")
-for n, s in enumerate(state["stations"], 1):
-    now = s["songs"][s["playing"]] if 0 <= s["playing"] < len(s["songs"]) else "-"
-    print(f"service {n}: {s['name']}, playing {now}")
+print(api("start")["done"])
+for s in api("state")["stations"]:
+    print(f"service {s['number']}: {s['name']}, playing {s['now']['title'] if 'now' in s else '-'}")
 api("nowplaying", service=1, title="Artist - Song", duration=200, next=["Next One", "And Then"])
 ```
 
-An error comes back as an HTTP error; its body holds `{"ok":false,"error":"..."}`.
+It prints `On air` and what each service plays. When the app refuses something, it stops with the app's own reason, such as `next: Not on air: no song is playing.`
 
 ### Follow a player (macOS Music)
 
@@ -549,6 +628,18 @@ Before 1.4 the API was `POST /api/do` with the password in the `X-Key` header an
 `action` is one of `start stop next previous name callsign mono follow shuffle repeat add remove up down set picadd picremove nowplaying`,
 `station` counts from **0**, `value` carries the value, `song` counts from 0, and `set` takes `key=NAME&value=VALUE`. It still works, so
 older scripts need no change. It answers in plain text: `ok`, or what was wrong. New scripts should use the commands above.
+
+## When it does not work
+
+| You see | Do this |
+|---|---|
+| `Connection refused` | The app is not running, remote control is off in **Settings**, or the port is another one |
+| `401`, wrong password | Copy the password from **Settings** again. In a shell, keep the address in quotes: `&` cuts it off otherwise |
+| `409`, no folder | Choose a music folder in **Settings** |
+| `409`, the start failed | Read `error`. Most often SimTX is not running at the address in `host` and `port`: try `/api/testlink` |
+| `400`, an unknown name | A typing mistake, or a setting of another command: `/api/help` lists them all |
+| `504` | A window on that computer, such as a file window, waits for an answer |
+| It works on that computer but not from another | Use the address the app shows, not `localhost`, and let the port through that computer's firewall |
 
 ## Safety
 
