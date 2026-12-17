@@ -178,6 +178,31 @@ struct ChannelFilter {
         reset();
     }
     void reset() { hr.assign(h.size() > 0 ? h.size() - 1 : 0, 0.f); hi = hr; }
+    // n outputs, 32 at a time with their sums in registers. The taps are the same from both ends: one multiplication for two of them.
+    void run(const float* x, size_t n, float* y) const {
+        typedef float V __attribute__((vector_size(16)));
+        constexpr size_t R = 8, B = 4 * R;
+        const size_t T = h.size(), half = T / 2;   // an odd number of taps
+        const float mid = h[half];
+        size_t i = 0;
+        for (; i + B <= n; i += B) {
+            V s[R] = {}, a[R], b[R];
+            for (size_t k = 0; k < half; k++) {
+                const float c = h[k];
+                std::memcpy(a, x + i + k, sizeof a);
+                std::memcpy(b, x + i + (T - 1 - k), sizeof b);
+                for (size_t r = 0; r < R; r++) s[r] += c * (a[r] + b[r]);
+            }
+            std::memcpy(a, x + i + half, sizeof a);
+            for (size_t r = 0; r < R; r++) s[r] += mid * a[r];
+            std::memcpy(y + i, s, sizeof s);
+        }
+        for (; i < n; i++) {
+            float s = 0;
+            for (size_t k = 0; k < half; k++) s += h[k] * (x[i + k] + x[i + T - 1 - k]);
+            y[i] = s + mid * x[i + half];
+        }
+    }
     // in place; the output is delayed by (taps-1)/2 samples
     void process(std::vector<dect2::cf32>& b) {
         if (!active() || b.empty()) return;
@@ -185,18 +210,9 @@ struct ChannelFilter {
         xr.resize(hl + n); xi.resize(hl + n);
         std::copy(hr.begin(), hr.end(), xr.begin()); std::copy(hi.begin(), hi.end(), xi.begin());
         for (size_t i = 0; i < n; i++) { xr[hl + i] = b[i].real(); xi[hl + i] = b[i].imag(); }
-        yr.assign(n, 0.f); yi.assign(n, 0.f);
-        float* oy = yr.data(); float* oz = yi.data();
-        for (size_t k = 0; k < T / 2; k++) {   // the taps are the same from both ends: one multiplication for two of them
-            const float c = h[k];
-            const float* ar = xr.data() + k; const float* ai = xi.data() + k;
-            const float* br = xr.data() + (T - 1 - k); const float* bi = xi.data() + (T - 1 - k);
-            for (size_t i = 0; i < n; i++) oy[i] += c * (ar[i] + br[i]);
-            for (size_t i = 0; i < n; i++) oz[i] += c * (ai[i] + bi[i]);
-        }
-        const float mid = h[T / 2];   // an odd number of taps
-        const float* ar = xr.data() + T / 2; const float* ai = xi.data() + T / 2;
-        for (size_t i = 0; i < n; i++) { oy[i] += mid * ar[i]; oz[i] += mid * ai[i]; }
+        yr.resize(n); yi.resize(n);
+        run(xr.data(), n, yr.data());
+        run(xi.data(), n, yi.data());
         for (size_t i = 0; i < n; i++) b[i] = dect2::cf32(yr[i], yi[i]);
         std::copy(xr.end() - (long)hl, xr.end(), hr.begin()); std::copy(xi.end() - (long)hl, xi.end(), hi.begin());
     }

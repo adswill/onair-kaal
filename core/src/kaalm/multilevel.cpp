@@ -284,7 +284,7 @@ void MultilevelMapper::decodeFailed(int level, const std::vector<float>& llr, Le
         const float* in = llr.data() + (size_t)c * lp.n;
         uint8_t* hard = r.hardBits.data() + (size_t)c * lp.n;
         const auto res = p_.family == CodeFamily::Strong ? codes_[level]->decodeFast(in, nullptr, hard, maxIter > 0 ? maxIter : 50)
-                                                         : codes_[level]->decode(in, nullptr, hard, maxIter > 0 ? maxIter : 40);
+                                                         : codes_[level]->decodeFast(in, nullptr, hard, maxIter > 0 ? maxIter : 40, 0.8f);
         if (res.converged) { r.codewordsOk++; r.wordOk[(size_t)c] = 1; }
     }
     r.infoBytes.assign(lp.infoBytes, 0);

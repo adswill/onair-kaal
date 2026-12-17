@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <numeric>
 #include <stdexcept>
@@ -703,9 +704,18 @@ std::vector<cf> OfdmReceiver::symbolBins(const std::vector<cf>& z, int symStart,
     if (!rxDebugOff("KAALM_RX_NOBLANK")) {
         std::vector<float> p2(N);
         for (int i = 0; i < N; i++) p2[i] = std::norm(a[i]);
-        std::vector<float> m(p2);
-        std::nth_element(m.begin(), m.begin() + N / 2, m.end());
-        const float thr = 31.6f * m[N / 2] / 0.693f;
+        const auto limit = [](float median) { return 31.6f * median / 0.693f; };
+        float top = 0;
+        for (int i = 0; i < N; i++) top = std::max(top, p2[i]);
+        int over = 0;
+        for (int i = 0; i < N; i++) over += limit(p2[i]) >= top;
+        // When at least half of the samples put the strongest one under their limit, the median does too: no burst, and no need to look for the median.
+        float thr = 0;
+        if (over < N - N / 2) {
+            std::vector<float> m(p2);
+            std::nth_element(m.begin(), m.begin() + N / 2, m.end());
+            thr = limit(m[N / 2]);
+        }
         if (thr > 0)
             for (int i = 0; i < N; i++)
                 if (p2[i] > thr) for (int j = std::max(0, i - 4); j <= std::min(N - 1, i + 4); j++) a[j] = cf(0, 0);
@@ -725,6 +735,29 @@ std::vector<float> pairSigns(const OfdmLayout& L) {
     for (int k = 0; k < K; k++) { const float v = L.preambleValue(k).real(); sg[(size_t)k] = v > 0 ? 1.f : v < 0 ? -1.f : 0.f; }
     for (int k = 0; k + 1 < K; k++) ws[(size_t)k] = sg[(size_t)k] * sg[(size_t)k + 1];
     return ws;
+}
+
+// out[i] = sum of ws[k] p[i + k] over k = 0, step, 2 step ... below count. Sixteen places at a time with their sums in registers; every sum adds in the order of k.
+template <class T>
+void slidingSums(const T* p, const float* ws, int count, int step, int n, T* out) {
+    typedef T V __attribute__((vector_size(16)));
+    constexpr int L = (int)(16 / sizeof(T)), R = 8;
+    int i = 0;
+    for (; i + R * L <= n; i += R * L) {
+        V s[R] = {};
+        for (int k = 0; k < count; k += step) {
+            const T w = (T)ws[k];
+            V x[R];
+            std::memcpy(x, p + i + k, sizeof x);
+            for (int r = 0; r < R; r++) s[r] += w * x[r];
+        }
+        std::memcpy(out + i, s, sizeof s);
+    }
+    for (; i < n; i++) {
+        T s = 0;
+        for (int k = 0; k < count; k += step) s += (T)ws[k] * p[i + k];
+        out[i] = s;
+    }
 }
 
 // How well the pairs [from, to) match at one place. Y[0] is carrier 0.
@@ -782,12 +815,12 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
     const long M0 = (lastD + 1) / P;
     std::vector<std::complex<double>> S(P, 0);
     std::vector<double> E(P, 0);
-    for (int phi = 0; phi < P; phi++)
-        for (long m = 0; m < M0; m++) {
-            const long d = phi + m * P;
-            S[phi] += pc[d + cp] - pc[d];
-            E[phi] += pe[d + cp] - pe[d];
-        }
+    for (long m = 0; m < M0; m++) {   // symbol by symbol: straight through the samples
+        const std::complex<double>* c0 = pc.data() + m * P;
+        const double* e0 = pe.data() + m * P;
+        for (int phi = 0; phi < P; phi++) S[phi] += c0[phi + cp] - c0[phi];
+        for (int phi = 0; phi < P; phi++) E[phi] += e0[phi + cp] - e0[phi];
+    }
     int best = 0;
     double bm = -1;
     for (int phi = 0; phi < P; phi++) {
@@ -875,7 +908,10 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
         if (d + P > n) break;   // the preamble symbol must be there; the frame after it may still be arriving
         const std::vector<cf> Y = symbolBins(z, (int)d, fFrac, lowBin, nb);
         std::vector<double> mag((size_t)nb);
-        for (int m = 0; m < nb; m++) mag[(size_t)m] = std::abs(Y[(size_t)m]);
+        for (int m = 0; m < nb; m++) {   // the length: in double precision the squares are exact, and no call for each is needed
+            const double re = Y[(size_t)m].real(), im = Y[(size_t)m].imag();
+            mag[(size_t)m] = (float)std::sqrt(re * re + im * im);
+        }
         pa[0] = 0;
         pq[0] = 0;
         for (int m = 0; m + 1 < nb; m++) {
@@ -886,16 +922,8 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
         }
         double nrmMax = 0;
         for (int i = 0; i < nsh; i++) nrmMax = std::max(nrmMax, pa[(size_t)(i + at + pairs)] - pa[(size_t)(i + at)]);
-        std::fill(ar.begin(), ar.end(), 0.0);
-        std::fill(ai.begin(), ai.end(), 0.0);
-        for (int k = 0; k < pairs; k++) {
-            const double w = ws[(size_t)k];
-            const double* pr = ur.data() + at + k;
-            const double* pi = ui.data() + at + k;
-            double* xr = ar.data();
-            double* xi = ai.data();
-            for (int i = 0; i < nsh; i++) { xr[i] += w * pr[i]; xi[i] += w * pi[i]; }
-        }
+        slidingSums(ur.data() + at, ws.data(), pairs, 1, nsh, ar.data());
+        slidingSums(ui.data() + at, ws.data(), pairs, 1, nsh, ai.data());
         for (int sh = -Smax; sh <= Smax; sh++) {
             const int i = sh + Smax;
             const double nrm = (pa[(size_t)(i + at + pairs)] - pa[(size_t)(i + at)]) + 1e-20;
@@ -913,15 +941,11 @@ OfdmSearch OfdmReceiver::search(const std::vector<cf>& z, bool otherTiming, cons
         for (int m = 0; m < nb; m++) { fr[(size_t)m] = (float)ur[(size_t)m]; fi[(size_t)m] = (float)ui[(size_t)m]; }
         for (SeedGroup& g : groups) {
             const int np = (int)g.ws.size(), ns = g.hi - g.lo + 1, g0 = g.lo - lowBin, rows = g.core ? kCoreWords : 1;
-            gr.assign((size_t)(ns * rows), 0.f);
-            gi.assign((size_t)(ns * rows), 0.f);
-            for (int k = 0; k < np; k++) {
-                const float w = g.ws[(size_t)k];
-                const float* pr = fr.data() + g0 + k;
-                const float* pi = fi.data() + g0 + k;
-                float* xr = gr.data() + (k % rows) * ns;
-                float* xi = gi.data() + (k % rows) * ns;
-                for (int i = 0; i < ns; i++) { xr[i] += w * pr[i]; xi[i] += w * pi[i]; }
+            gr.resize((size_t)(ns * rows));
+            gi.resize((size_t)(ns * rows));
+            for (int r = 0; r < rows; r++) {
+                slidingSums(fr.data() + g0 + r, g.ws.data() + r, np - r, rows, ns, gr.data() + r * ns);
+                slidingSums(fi.data() + g0 + r, g.ws.data() + r, np - r, rows, ns, gi.data() + r * ns);
             }
             for (int h = 1; h < rows; h *= 2)   // the Walsh transform of the partial sums: row w becomes the sum for word w
                 for (int r = 0; r < rows; r++) {

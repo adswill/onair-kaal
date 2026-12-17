@@ -4,6 +4,7 @@
 #include "channel_fit.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <list>
 #include <map>
@@ -159,6 +160,50 @@ constexpr double kWidths[] = {0.03, 0.1, 0.25, 0.5, 0.8, 1.2, 1.8};             
 constexpr double kPathWidths[] = {0.03, 0.1, 0.2};   // the same of each of several paths
 constexpr size_t kMostPaths = 4;
 constexpr int kMostTaps = 28;   // reference tones along the carriers looked at together
+
+// o[k] = sum of f[a][k] m[a] over the rows a, f stored row by row (stride apart)
+void sumOfRows(const float* fr, const float* fi, int stride, int rows, int n, const float* mr, const float* mi, float* or_, float* oi) {
+    typedef float V __attribute__((vector_size(16)));
+    constexpr int R = 4, B = 4 * R;
+    int k = 0;
+    for (; k + B <= n; k += B) {
+        V sr[R] = {}, si[R] = {}, x[R], y[R];
+        for (int a = 0; a < rows; a++) {
+            std::memcpy(x, fr + (size_t)a * stride + k, sizeof x);
+            std::memcpy(y, fi + (size_t)a * stride + k, sizeof y);
+            for (int r = 0; r < R; r++) { sr[r] += x[r] * mr[a] - y[r] * mi[a]; si[r] += x[r] * mi[a] + y[r] * mr[a]; }
+        }
+        std::memcpy(or_ + k, sr, sizeof sr);
+        std::memcpy(oi + k, si, sizeof si);
+    }
+    for (; k < n; k++) {
+        float re = 0, im = 0;
+        for (int a = 0; a < rows; a++) { const float x = fr[(size_t)a * stride + k], y = fi[(size_t)a * stride + k]; re += x * mr[a] - y * mi[a]; im += x * mi[a] + y * mr[a]; }
+        or_[k] = re; oi[k] = im;
+    }
+}
+
+// m[a] = sum of conj(g[k][a]) x[k] over the carriers k of the list, g stored carrier by carrier
+void sumOfKnown(const float* gr, const float* gi, int n, const std::vector<int>& list, const float* xr, const float* xi, float* mr, float* mi) {
+    typedef float V __attribute__((vector_size(16)));
+    constexpr int R = 4, B = 4 * R;
+    int a = 0;
+    for (; a + B <= n; a += B) {
+        V sr[R] = {}, si[R] = {}, x[R], y[R];
+        for (int k : list) {
+            std::memcpy(x, gr + (size_t)k * n + a, sizeof x);
+            std::memcpy(y, gi + (size_t)k * n + a, sizeof y);
+            for (int r = 0; r < R; r++) { sr[r] += x[r] * xr[k] + y[r] * xi[k]; si[r] += x[r] * xi[k] - y[r] * xr[k]; }
+        }
+        std::memcpy(mr + a, sr, sizeof sr);
+        std::memcpy(mi + a, si, sizeof si);
+    }
+    for (; a < n; a++) {
+        float re = 0, im = 0;
+        for (int k : list) { const float x = gr[(size_t)k * n + a], y = gi[(size_t)k * n + a]; re += x * xr[k] + y * xi[k]; im += x * xi[k] - y * xr[k]; }
+        mr[a] = re; mi[a] = im;
+    }
+}
 }  // namespace
 
 bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vector<uint8_t>& skip, int T, double turnsPerMs, const std::vector<EchoPath>& paths, ChannelFit& out) {
@@ -351,46 +396,67 @@ bool fitChannel(const std::vector<std::vector<ChannelKnot>>& kn, const std::vect
 
 // Conjugate gradients for (A^H W A + noise) z = A^H W y, A from z to the cells with a weight.
 void ChannelFit::solve(const std::vector<std::vector<cf>>& y, const std::vector<std::vector<float>>& w) {
-    const size_t n = (size_t)rf * rt;
+    // Real and imaginary parts apart, sixteen values at a time with their sums in registers. Every sum adds in the order of its formula.
+    const size_t n = (size_t)rf * rt, cellsAll = (size_t)(T + 1) * K;
     const float reg = (float)(noise / power);
-    std::vector<cf> mid((size_t)rf * (T + 1));
-    auto cells = [&](const std::vector<cf>& z, int sub, std::vector<std::vector<cf>>& o) {
-        o.assign(T + 1, std::vector<cf>(K, cf(0, 0)));
+    std::vector<float> Fr((size_t)rf * K), Fi(Fr.size()), Gr(Fr.size()), Gi(Fr.size());   // Bf: by basis then carrier, and by carrier then basis
+    for (int k = 0; k < K; k++)
+        for (int a = 0; a < rf; a++) {
+            const cf f = Bf[(size_t)k * rf + a];
+            Fr[(size_t)a * K + k] = Gr[(size_t)k * rf + a] = f.real();
+            Fi[(size_t)a * K + k] = Gi[(size_t)k * rf + a] = f.imag();
+        }
+    std::vector<std::vector<int>> known((size_t)T + 1);   // the carriers with a weight
+    std::vector<float> W(cellsAll);
+    for (int t = 0; t <= T; t++)
+        for (int k = 0; k < K; k++) {
+            W[(size_t)t * K + k] = w[t][k];
+            if (!(w[t][k] <= 0)) known[t].push_back(k);
+        }
+    std::vector<float> mr((size_t)rf), mi((size_t)rf), Hr(cellsAll), Hi(cellsAll);
+    auto cells = [&](const std::vector<cf>& from, int sub) {   // into Hr, Hi
         for (int t = 0; t <= T; t++) {
-            std::vector<cf> m(rf, cf(0, 0));
-            for (int b = 0; b < rt; b++) { const float g = Bt[(size_t)(3 * t + sub) * rt + b].real(); for (int a = 0; a < rf; a++) m[a] += z[(size_t)b * rf + a] * g; }
-            for (int k = 0; k < K; k++) {
-                const cf* f = &Bf[(size_t)k * rf];
-                float re = 0, im = 0;
-                for (int a = 0; a < rf; a++) { re += f[a].real() * m[a].real() - f[a].imag() * m[a].imag(); im += f[a].real() * m[a].imag() + f[a].imag() * m[a].real(); }
-                o[t][k] = cf(re, im);
+            std::fill(mr.begin(), mr.end(), 0.f);
+            std::fill(mi.begin(), mi.end(), 0.f);
+            for (int b = 0; b < rt; b++) {
+                const float g = Bt[(size_t)(3 * t + sub) * rt + b].real();
+                const cf* x = &from[(size_t)b * rf];
+                for (int a = 0; a < rf; a++) { mr[a] += x[a].real() * g; mi[a] += x[a].imag() * g; }
             }
+            sumOfRows(Fr.data(), Fi.data(), K, rf, K, mr.data(), mi.data(), Hr.data() + (size_t)t * K, Hi.data() + (size_t)t * K);
         }
     };
-    auto adjoint = [&](const std::vector<std::vector<cf>>& v, std::vector<cf>& z) {   // of W v
-        z.assign(n, cf(0, 0));
+    std::vector<float> xr((size_t)K), xi((size_t)K);
+    auto adjoint = [&](const std::vector<float>& vr, const std::vector<float>& vi, std::vector<cf>& to) {   // of W v
+        to.assign(n, cf(0, 0));
         for (int t = 0; t <= T; t++) {
-            std::vector<cf> m(rf, cf(0, 0));
-            for (int k = 0; k < K; k++) {
-                if (w[t][k] <= 0) continue;
-                const cf* f = &Bf[(size_t)k * rf];
-                const float xr = v[t][k].real() * w[t][k], xi = v[t][k].imag() * w[t][k];
-                for (int a = 0; a < rf; a++) m[a] += cf(f[a].real() * xr + f[a].imag() * xi, f[a].real() * xi - f[a].imag() * xr);
+            const float* wt = &W[(size_t)t * K];
+            const float* pr = &vr[(size_t)t * K];
+            const float* pi = &vi[(size_t)t * K];
+            for (int k = 0; k < K; k++) { xr[k] = pr[k] * wt[k]; xi[k] = pi[k] * wt[k]; }
+            sumOfKnown(Gr.data(), Gi.data(), rf, known[t], xr.data(), xi.data(), mr.data(), mi.data());
+            for (int b = 0; b < rt; b++) {
+                const float g = Bt[(size_t)(3 * t) * rt + b].real();
+                cf* o = &to[(size_t)b * rf];
+                for (int a = 0; a < rf; a++) o[a] += cf(mr[a] * g, mi[a] * g);
             }
-            for (int b = 0; b < rt; b++) { const float g = Bt[(size_t)(3 * t) * rt + b].real(); for (int a = 0; a < rf; a++) z[(size_t)b * rf + a] += m[a] * g; }
         }
     };
     std::vector<cf> r, q;
-    adjoint(y, r);
+    {
+        std::vector<float> yr(cellsAll), yi(cellsAll);
+        for (int t = 0; t <= T; t++) for (int k = 0; k < K; k++) { yr[(size_t)t * K + k] = y[t][k].real(); yi[(size_t)t * K + k] = y[t][k].imag(); }
+        adjoint(yr, yi, r);
+    }
     if (z.size() != n) z.assign(n, cf(0, 0));
-    cells(z, 0, H);
-    adjoint(H, q);
+    cells(z, 0);
+    adjoint(Hr, Hi, q);
     double rr = 0, start = 0, sum = 0;
     for (size_t i = 0; i < n; i++) { start += std::norm(r[i]); r[i] -= q[i] + reg * z[i]; rr += std::norm(r[i]); }
     std::vector<cf> p = r;
     for (int it = 0; it < 60 && rr > 1e-6 * start; it++) {
-        cells(p, 0, H);
-        adjoint(H, q);
+        cells(p, 0);
+        adjoint(Hr, Hi, q);
         double pq = 0;
         for (size_t i = 0; i < n; i++) { q[i] += reg * p[i]; pq += (std::conj(p[i]) * q[i]).real(); }
         if (!(pq > 0)) break;
@@ -401,9 +467,17 @@ void ChannelFit::solve(const std::vector<std::vector<cf>>& y, const std::vector<
         rr = next;
         for (size_t i = 0; i < n; i++) p[i] = r[i] + b * p[i];
     }
-    std::vector<std::vector<cf>> before;
-    cells(z, 0, H);
-    cells(z, 1, dH);
+    auto rows = [&](std::vector<std::vector<cf>>& o) {
+        o.resize((size_t)T + 1);
+        for (int t = 0; t <= T; t++) {
+            o[t].resize((size_t)K);
+            for (int k = 0; k < K; k++) o[t][k] = cf(Hr[(size_t)t * K + k], Hi[(size_t)t * K + k]);
+        }
+    };
+    cells(z, 0);
+    rows(H);
+    cells(z, 1);
+    rows(dH);
     for (int t = 0; t <= T; t++) for (int k = 0; k < K; k++) dH[t][k] = (dH[t][k] - H[t][k]) * 3.f;
     for (const auto& row : w) for (float v : row) sum += v;
     error = noise * std::min(1.0, freedom / std::max(sum, 1.0));

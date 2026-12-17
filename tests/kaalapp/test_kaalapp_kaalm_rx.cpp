@@ -3,8 +3,9 @@
 
 // The KAAL-M receive controller of the onair-kaal app (KaalmRx): a synthetic 2x24 broadcast from the generator (two tones, metadata) is fed as baseband
 // IQ at 48 kHz and at 250 kHz (the rtl_tcp rate): it locks, reports the profile, decodes the metadata, records audio correlated with the source, and
-// selects slot B. The correlation is "known-weak" (printed, not failing) when it stays under 0.8: the receiver's base layer is still being improved.
+// selects slot B.
 #include "kaalm_rx.h"
+#include "dect2/dsp/fftutil.h"
 #include "dect2/kaalm/generator.h"
 #include <cmath>
 #include <cstdio>
@@ -46,20 +47,30 @@ static Wav readWav(const std::string& path) {
     return w;
 }
 
-// best normalised correlation of the recording against the source over a delay window (the codec and the receiver delay the audio)
+// best normalised correlation of the recording against the source over a delay window (the codec and the receiver delay the audio): every other sample of six
+// seconds, at 12000 delays up to four seconds. The products of all delays come from one transform, the powers from running sums.
 static double bestCorr(const std::vector<float>& rec, const std::vector<float>& srcStereo) {
-    std::vector<float> src(srcStereo.size() / 2);
-    for (size_t i = 0; i < src.size(); i++) src[i] = srcStereo[2 * i];
-    double best = 0;
     const size_t skip = 48000 * 2;   // the first two seconds are the lock and the start-up
-    // delay search: rec[i] ~ src[i - lag]
-    for (int lag = 0; lag < 48000 * 4; lag += 4) {
-        double xy = 0, xx = 0, yy = 0;
-        for (size_t i = skip + (size_t)lag; i < rec.size() && i < src.size() && i < skip + (size_t)lag + 48000 * 6; i += 2) {
-            const double a = rec[i], b = src[i - (size_t)lag];
-            xy += a * b; xx += a * a; yy += b * b;
-        }
-        if (xx > 0 && yy > 0) best = std::max(best, xy / std::sqrt(xx * yy));
+    const size_t end = std::min(rec.size(), srcStereo.size() / 2), lags = 48000 * 4, span = 48000 * 6, N = 1 << 18;
+    if (end <= skip) return 0;
+    std::vector<cf32> a(N), b(N);
+    std::vector<double> xx(1, 0.0), yy(1, 0.0);   // running sums over every other sample
+    for (size_t i = skip, n = 0; n < (lags + span) / 2; i += 2, n++) {
+        const double r = i < end ? rec[i] : 0, s = i < end && n < span / 2 ? srcStereo[2 * i] : 0;
+        a[n] = cf32((float)r, 0); b[n] = cf32((float)s, 0);
+        xx.push_back(xx.back() + r * r); yy.push_back(yy.back() + s * s);
+    }
+    Fft fft((int)N);
+    fft.forward(a.data()); fft.forward(b.data());
+    for (size_t i = 0; i < N; i++) a[i] *= std::conj(b[i]);
+    fft.inverse(a.data());
+    double best = 0;
+    for (size_t lag = 0; lag < lags; lag += 4) {
+        const size_t from = skip + lag;
+        if (from >= end) break;
+        const size_t n = (std::min(end, from + span) - from + 1) / 2;
+        const double px = xx[lag / 2 + n] - xx[lag / 2], py = yy[n];
+        if (px > 0 && py > 0) best = std::max(best, a[lag / 2].real() / (double)N / std::sqrt(px * py));
     }
     return best;
 }
@@ -154,7 +165,7 @@ int main() {
         if (w.ok) {
             const double c = bestCorr(w.left, slot == 0 ? tA : tB);
             printf("pass %d: recorded %.1f s, %d ch, correlation with the source %.3f\n", pass, (double)w.left.size() / 48000.0, w.channels, c);
-            if (c < 0.8) printf("KNOWN-WEAK: correlation %.3f < 0.8 (base layer issue of the receiver), not failing\n", c);
+            CHECK(c > 0.99, "pass %d: correlation with the source %.3f", pass, c);
             CHECK(w.left.size() > 48000 * 8, "pass %d: recorded %zu samples", pass, w.left.size());
         }
     }
