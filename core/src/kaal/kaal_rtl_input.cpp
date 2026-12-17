@@ -173,7 +173,9 @@ bool KaalRtlInput::connect(const KaalRtlConfig& c, std::string& err) {
     d.name = "rtl_tcp " + d.nativeArgs + " (network)";
     std::shared_ptr<IqSource> src = makeSource(d);
     if (!src) { err = "no rtl_tcp support in this build"; return false; }
-    auto ring = std::make_shared<IqRing>(1u << 22);
+    size_t ringN = 1u << 18;   // about 2 s of samples (a stalled decoder catches up), at most the old fixed 4 M (32 MB) for the fastest rates
+    while (ringN < (size_t)(2 * std::max(1.0, c.sampleRate)) && ringN < (1u << 22)) ringN <<= 1;
+    auto ring = std::make_shared<IqRing>(ringN);
     { std::lock_guard<std::mutex> lk(m.smu); m.src = src; m.ring = ring; }
     TuneSettings ts;   // built here, stored under mu: a window-thread setter may be changing m.ts.radio while a reconnect runs
     ts.centerHz = tunedHz(c);

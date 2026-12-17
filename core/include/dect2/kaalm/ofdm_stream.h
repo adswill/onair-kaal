@@ -104,7 +104,8 @@ private:
     std::deque<OfdmStreamFrame> out_;
     // analytic signal of buf_ (absolute index of z_[0] is base_) and the gate state
     bool zStale_ = true, gateStale_ = true;
-    std::vector<cf> z_;
+    std::vector<cf> z_;                            // only for a real input: a complex input is its own analytic signal (cbuf_), never copied
+    const std::vector<cf>& zv() const { return cplx_ ? cbuf_ : z_; }
     uint64_t zPos_ = 0;                            // next sample that has no analytic value yet
     uint64_t gateNext_ = 0, gateFirst_ = 0;        // next sample whose lag-N product is not in the sums yet; first sample of this run of sums
     int gateN_ = 0, gateCp_ = 0, gateP_ = 0;

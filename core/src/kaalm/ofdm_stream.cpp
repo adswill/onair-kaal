@@ -48,7 +48,6 @@ void OfdmStream::analyticAdvance() {
     if (zStale_) { z_.clear(); zPos_ = base_; zStale_ = false; gateStale_ = true; }
     const uint64_t end = base_ + bufSize();
     if (cplx_) {   // the input already is the analytic signal: no transform, the new samples are appended as they are
-        z_.insert(z_.end(), cbuf_.begin() + (long)(zPos_ - base_), cbuf_.end());
         zPos_ = end;
         return;
     }
@@ -83,9 +82,10 @@ void OfdmStream::gateAdvance() {
     analyticAdvance();
     if (gateStale_) gateReset();
     const size_t N = (size_t)gateN_, cp = (size_t)gateCp_, P = (size_t)gateP_;
+    const std::vector<cf>& z = zv();
     while (gateNext_ + N < zPos_) {   // r(i) needs z(i + N)
         const uint64_t i = gateNext_++;
-        const cf a = z_[(size_t)(i - base_)], b = z_[(size_t)(i + N - base_)];
+        const cf a = z[(size_t)(i - base_)], b = z[(size_t)(i + N - base_)];
         const cf r = a * std::conj(b);
         const float re = 0.5f * (std::norm(a) + std::norm(b));
         const size_t rs = (size_t)(i % cp);
@@ -170,12 +170,14 @@ void OfdmStream::trim(size_t keep) {
     if (!zStale_) keep = std::max(keep, kBlock + (size_t)gateN_ + 2 * (size_t)gateP_);   // the search still needs the samples the block analytic signal and the lag-N sums lag behind by
     if (bufSize() <= keep) return;
     const size_t cut = bufSize() - keep;
-    if (cplx_) cbuf_.erase(cbuf_.begin(), cbuf_.begin() + (long)cut);
-    else buf_.erase(buf_.begin(), buf_.begin() + (long)cut);
+    // a vector keeps its largest size after an erase: give the memory back once it is mostly unused (the search phase grows these far beyond a lock's needs)
+    const auto cutFront = [cut](auto& v) { v.erase(v.begin(), v.begin() + (long)std::min(cut, v.size())); if (v.capacity() > 2 * v.size() + 65536) v.shrink_to_fit(); };
+    if (cplx_) cutFront(cbuf_);
+    else cutFront(buf_);
     base_ += cut;
     if (!zStale_) {
         if (base_ >= zPos_) { z_.clear(); zPos_ = base_; gateStale_ = true; }
-        else z_.erase(z_.begin(), z_.begin() + (long)std::min<size_t>(cut, z_.size()));
+        else if (!cplx_) cutFront(z_);
     }
     searchedAt_ = searchedAt_ > cut ? searchedAt_ - cut : 0;
 }
@@ -203,8 +205,9 @@ void OfdmStream::search() {
     const uint64_t now = base_ + bufSize();
     if (!failingSince_) failingSince_ = now;
     const uint64_t failing = now - failingSince_;
-    const size_t skip = locked_ && z_.size() > win ? z_.size() - win : 0;   // the newest window only
-    const OfdmSearch found = rx_.search(skip ? std::vector<cf>(z_.begin() + (long)skip, z_.end()) : z_, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, otherPtrs_);
+    const std::vector<cf>& z = zv();
+    const size_t skip = locked_ && z.size() > win ? z.size() - win : 0;   // the newest window only
+    const OfdmSearch found = rx_.search(skip ? std::vector<cf>(z.begin() + (long)skip, z.end()) : z, failing > (uint64_t)F * 3 / 2 && (failing / (uint64_t)F) % 2 == 0, otherPtrs_);
     int signal = 0;
     for (int i = 1; i <= (int)others_.size(); i++) {
         const OfdmAcq& b = found.acq[(size_t)i];
