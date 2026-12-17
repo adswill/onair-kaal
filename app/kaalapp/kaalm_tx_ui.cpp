@@ -607,7 +607,7 @@ void drawKaalmTx(AppState& s) {
             EndItem endItem{many};
             ImGui::PushID(100 + i);
             ImGui::Spacing();
-            if (!many) ImGui::SeparatorText(head);
+            ImGui::SeparatorText(many ? "Name and text" : head);
             drawStationFields(s.settings.kaalmSlots[i], 2 + i);   // names and songs can be edited while on air
             {   // this service's own now-playing text and text file (service 1 is the first)
                 inputStr("Now-playing text", k.npText(i), 64, 420);
@@ -640,6 +640,7 @@ void drawKaalmTx(AppState& s) {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Christmas: whoever listens to this service sees falling snow and a string of lights. It can be changed while on air.");
             }
             {
+                ImGui::SeparatorText("Sound");
                 const auto& pr = signalNow(k);
                 int& own = s.settings.kaalmSlots[i].kbps;
                 if (dect2::kaalm::canShareRates(pr)) {
@@ -695,9 +696,19 @@ void drawKaalmTx(AppState& s) {
             }
             ImGui::PushID(i);
             SlotConfig& slotCfg = s.settings.kaalmSlots[i];
-            ImGui::BeginDisabled(run);
-            ImGui::Checkbox("Data stream instead of sound", &slotCfg.data);
-            ImGui::EndDisabled();
+            {   // what the service plays: one choice (three checkboxes that overrode each other hid which one won)
+                ImGui::SeparatorText("Plays");
+                int src = slotCfg.data ? 3 : slotCfg.web ? 1 : P.set.liveInput[i] ? 2 : 0;
+                const int was = src;
+                ImGui::BeginDisabled(run);
+                static const char* kSrc[] = {"Songs", "Web stream", "Live input", "Data"};
+                for (int j = 0; j < 4; j++) { if (j) ImGui::SameLine(0, 18); ImGui::RadioButton(kSrc[j], &src, j); }
+                ImGui::EndDisabled();
+                if (src != was) {
+                    if (P.set.liveInput[i] && src != 2) stopLiveInput(i);   // back to songs (or another source): the input is closed
+                    slotCfg.data = src == 3; slotCfg.web = src == 1; P.set.liveInput[i] = src == 2;
+                }
+            }
             if (slotCfg.data) {
                 int port = slotCfg.dataPort ? slotCfg.dataPort : kDataInPort + i;
                 ImGui::BeginDisabled(run);
@@ -713,9 +724,6 @@ void drawKaalmTx(AppState& s) {
                 ImGui::PopID();
                 continue;
             }
-            ImGui::BeginDisabled(run);
-            ImGui::Checkbox("Web stream instead of songs", &slotCfg.web);
-            ImGui::EndDisabled();
             if (slotCfg.web) {
                 ImGui::BeginDisabled(run);
                 inputStr("Address##web", slotCfg.url, 1000, 320);
@@ -728,13 +736,6 @@ void drawKaalmTx(AppState& s) {
                 ImGui::PopID();
                 ImGui::PopID();
                 continue;
-            }
-            {
-                ImGui::BeginDisabled(run);
-                bool liveOn = P.set.liveInput[i];
-                if (ImGui::Checkbox("Live input instead of songs", &liveOn) && !liveOn) stopLiveInput(i);   // back to songs: the input is closed
-                P.set.liveInput[i] = liveOn;
-                ImGui::EndDisabled();
             }
             if (P.set.liveInput[i]) {
                 drawLiveInput(s, i);

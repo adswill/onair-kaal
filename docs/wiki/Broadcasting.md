@@ -16,7 +16,7 @@ No SimTX yet? On the **Signal** tab open **Advanced** and tick **Save to a WAV f
 2. Give the service a name.
 3. Press **Add songs...** or **Add folder...** (MP3, WAV, FLAC, Ogg, Opus, M4A and AAC work). **Import list...** reads a text file with one song file per line.
 
-To send a microphone or another program's sound instead, tick **Live input instead of songs**.
+To send a microphone or another program's sound instead, pick **Live input** under **Plays** on its service.
 
 ## 3. Name your station
 
@@ -36,11 +36,11 @@ Use the **Services** counter on the **Music** tab to have up to 8 (up to 5 at 72
 
 ## A web stream instead of songs
 
-Tick **Web stream instead of songs** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg, FLAC or AAC, also HLS `.m3u8` streams). On Linux, `https://` addresses use the libcurl that comes with nearly every system, and AAC needs the fdk-aac or faad2 library from your distribution (`libfaad2` on Debian and Ubuntu).
+Pick **Web stream** under **Plays** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg, FLAC or AAC, also HLS `.m3u8` streams). On Linux, `https://` addresses use the libcurl that comes with nearly every system, and AAC needs the fdk-aac or faad2 library from your distribution (`libfaad2` on Debian and Ubuntu).
 
 ## Sending data instead of sound
 
-Tick **Data stream instead of sound** and the service carries your own bytes. Send them to UDP or TCP port 5000 on the broadcasting computer (first service), 5001 for the second, and so on. The listener receives them on port 5100, 5101 and so on.
+Pick **Data** under **Plays** and the service carries your own bytes. Send them to UDP or TCP port 5000 on the broadcasting computer (first service), 5001 for the second, and so on. The listener receives them on port 5100, 5101 and so on.
 
 ## Talking over the music
 

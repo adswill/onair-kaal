@@ -89,6 +89,7 @@ void linkTab(AppState& s) {
 }
 
 void settingsTab(AppState& s) {
+    ImGui::SeparatorText("Look");
     ImGui::SetNextItemWidth(200);
     ImGui::SliderInt("Text size (%)", &s.settings.uiScalePercent, 75, 200);
     {
@@ -98,6 +99,8 @@ void settingsTab(AppState& s) {
         if (ImGui::Combo("Service themes", &pick, kThemes, 3)) s.settings.serviceThemes = pick + 1;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("A service can ask for a look of its own, such as Christmas, while you listen to it. Still shows it without movement.");
     }
+    ImGui::Spacing();
+    ImGui::SeparatorText("Updates and remote control");
     ImGui::Checkbox("Tell me when a new version is out", &s.settings.checkUpdates);
     drawRemoteSettings(s);
     if (s.expandAll) ImGui::SetNextItemOpen(true);
