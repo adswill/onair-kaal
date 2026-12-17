@@ -19,6 +19,8 @@
 #include "dect2/common/incognito.h"
 #include "dect2/dsp/resampler.h"
 #include "kaan/kaan.h"
+#include "kaan/stereo.h"
+#include "dect2/dsp/dsp_compat.h"
 #include "dect2/kaalhf/carousel.h"
 #include "hf_lane.h"
 #include <algorithm>
@@ -767,12 +769,12 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     const bool fm = c.kind == TxKind::KaalFm;
     const double genRate = fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
+    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
@@ -1018,6 +1020,22 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                 return;
             }
         }
+        // KAAN stereo: service A at 48 kHz (left real, right imaginary) -> 51.2 kHz -> kaan::StereoModulator -> 51.2 kHz baseband -> 48 kHz. The sender
+        // hands over whole 0.64 s pieces: a queue in between, filled for two pieces before anything goes out (silence until then), never runs dry.
+        const bool stereoKind = c.kind == TxKind::KaanStereo;
+        std::unique_ptr<kaan::StereoModulator> stereoMod;
+        dect2::RationalResampler stereoIn, stereoOut;
+        std::vector<dect2::cf32> stereoLr, stereoSig, stereoQueue;
+        std::vector<float> stereoPcm;
+        bool stereoPrimed = false;
+        if (stereoKind) {
+            stereoMod = std::make_unique<kaan::StereoModulator>(dect2::fftSplit);
+            if (!stereoIn.configure((double)kKaalAmRate, kaan::kStereoFs) || !stereoOut.configure(kaan::kStereoFs, (double)kKaalAmRate)) {
+                fail("this sample rate cannot be made");
+                prodDone_ = true; prodAlive_ = false; cv_.notify_all();
+                return;
+            }
+        }
         std::vector<dect2::cf32> kaanAudio, kaanBb;
         std::vector<float> kaanMono;
         IAudioSource& src = *c.slot[0].source;
@@ -1097,7 +1115,24 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                 if (block.size() < frames) block.resize(frames);
             }
             iq.clear();
-            if (kaanKind) {   // mono (L+R)/2 -> 24 kHz -> KAAN baseband -> 48 kHz
+            if (stereoKind) {
+                stereoLr.resize(frames);
+                for (size_t i = 0; i < frames; i++) stereoLr[i] = dect2::cf32(pcm[2 * i], pcm[2 * i + 1]);
+                kaanAudio.clear();
+                stereoIn.process(stereoLr.data(), frames, kaanAudio);
+                stereoPcm.resize(2 * kaanAudio.size());
+                for (size_t i = 0; i < kaanAudio.size(); i++) { stereoPcm[2 * i] = kaanAudio[i].real(); stereoPcm[2 * i + 1] = kaanAudio[i].imag(); }
+                stereoMod->process(stereoPcm.data(), kaanAudio.size(), stereoQueue);
+                const size_t need = kaanAudio.size(), piece = (size_t)std::lround(0.64 * kaan::kStereoFs);
+                if (!stereoPrimed && stereoQueue.size() >= piece + need) stereoPrimed = true;
+                stereoSig.assign(need, dect2::cf32(0));
+                if (stereoPrimed) {
+                    const size_t take = std::min(need, stereoQueue.size());
+                    std::copy(stereoQueue.begin(), stereoQueue.begin() + (long)take, stereoSig.begin());
+                    stereoQueue.erase(stereoQueue.begin(), stereoQueue.begin() + (long)take);
+                }
+                stereoOut.process(stereoSig.data(), stereoSig.size(), iq);
+            } else if (kaanKind) {   // mono (L+R)/2 -> 24 kHz -> KAAN baseband -> 48 kHz
                 std::vector<dect2::cf32> mono(frames);
                 for (size_t i = 0; i < frames; i++) mono[i] = dect2::cf32(0.5f * (pcm[2 * i] + pcm[2 * i + 1]), 0.f);
                 kaanAudio.clear();

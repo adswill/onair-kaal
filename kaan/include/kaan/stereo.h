@@ -4,6 +4,7 @@
 #include <complex>
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 namespace kaan {
 
@@ -40,6 +41,21 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
+// The sender: stereo sound in at kStereoFs, the signal out at kStereoFs as complex baseband centred on the channel, RMS about kStereoTxLevel times 2.
+// Works in pieces of 0.64 s: process() hands over whatever is finished. The signal follows the sound by latencySeconds() (each band waits up to
+// kSpreadSec more, by design; the receiver undoes that).
+constexpr float kStereoTxLevel = 0.05f;
+class StereoModulator {
+public:
+    explicit StereoModulator(StereoDemodulator::Fft fft);
+    ~StereoModulator();
+    void reset();
+    void process(const float* lr, size_t frames, std::vector<std::complex<float>>& out);   // lr: frames left/right pairs in [-1, 1]; appends to out
+    static double latencySeconds();
+private:
+    struct Impl;
+    std::unique_ptr<Impl> p_;
+};
 // A signal for tests: steady tones on the left (side 0) and the right (side 1), all scaled by loud(seconds). Slow.
 struct StereoTone { int side; double hz, level; };
 void stereoTestSignal(const StereoTone* tones, int count, double (*loud)(double), double rateHz, double clockPpm, std::complex<float>* out, size_t n);

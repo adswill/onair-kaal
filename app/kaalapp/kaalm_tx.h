@@ -62,7 +62,7 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5 };
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6 };   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h)
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
