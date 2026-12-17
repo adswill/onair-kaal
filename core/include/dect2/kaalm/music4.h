@@ -51,10 +51,39 @@ private:
     std::unique_ptr<kava_music4_encoder, Del> e_;
 };
 
+// Sender of a shared pool: the services' sound side by side, a set of packets out for every 1.36 s, one per service, together at most poolBytes.
+class Music4Pool {
+public:
+    Music4Pool(int kbps, int services, size_t poolBytes) : n_(services), p_(kava_music4_pool_create(kbps, services, poolBytes)) {
+        if (!p_) throw std::invalid_argument("KAVA: no shared pool for this bitrate and number of services");
+    }
+    // stereo[i]: service i's sound, frames frames each
+    void push(const std::vector<const float*>& stereo, size_t frames) { check(kava_music4_pool_push(p_.get(), stereo.data(), frames)); }
+    void finish() { check(kava_music4_pool_finish(p_.get())); }
+    size_t ready() const { return kava_music4_pool_available(p_.get()); }
+    // The oldest set: out[i] gets service i's packet (replaced). False when there is none.
+    bool pull(std::vector<std::vector<uint8_t>>& out) {
+        out.resize((size_t)n_);
+        std::vector<uint8_t*> at;
+        for (auto& v : out) { v.resize(KAVA_MUSIC4_POOL_MAX_BYTES); at.push_back(v.data()); }
+        std::vector<size_t> len((size_t)n_, 0);
+        const int r = kava_music4_pool_pull(p_.get(), at.data(), KAVA_MUSIC4_POOL_MAX_BYTES, len.data());
+        for (int i = 0; i < n_; i++) out[(size_t)i].resize(r == 1 ? len[(size_t)i] : 0);
+        if (r < 0) check(r);
+        return r == 1;
+    }
+private:
+    static void check(int r) { if (r < 0) throw std::runtime_error("KAVA: music encoding failed"); }
+    struct Del { void operator()(kava_music4_pool* p) const { kava_music4_pool_destroy(p); } };
+    int n_;
+    std::unique_ptr<kava_music4_pool, Del> p_;
+};
+
 // Receiver. The sound of a packet comes with the next one, so it is always one packet (1.36 s) behind.
 class Music4Decoder {
 public:
-    explicit Music4Decoder(int kbps) : d_(kava_music4_decoder_create(kbps)) {
+    // shared: the packets of a shared pool (Music4Pool), each of its own size
+    explicit Music4Decoder(int kbps, bool shared = false) : d_(shared ? kava_music4_decoder_create_shared(kbps) : kava_music4_decoder_create(kbps)) {
         if (!d_) throw std::invalid_argument("KAVA: no music version 4 at this bitrate");
     }
     // A packet that cannot be read counts as lost. False in that case.
@@ -91,11 +120,19 @@ public:
 };
 class Music4Decoder {
 public:
-    explicit Music4Decoder(int) { throw std::invalid_argument("KAVA: this library has no music version 4"); }
+    explicit Music4Decoder(int, bool = false) { throw std::invalid_argument("KAVA: this library has no music version 4"); }
     bool packet(const uint8_t*, size_t) { return false; }
     void lost() {}
     void finish() {}
     size_t read(std::vector<float>&) { return 0; }
+};
+class Music4Pool {
+public:
+    Music4Pool(int, int, size_t) { throw std::invalid_argument("KAVA: this library has no music version 4"); }
+    void push(const std::vector<const float*>&, size_t) {}
+    void finish() {}
+    size_t ready() const { return 0; }
+    bool pull(std::vector<std::vector<uint8_t>>&) { return false; }
 };
 inline size_t music4DelayFrames(int) { return 0; }
 #endif

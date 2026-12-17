@@ -165,6 +165,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "protection") return std::to_string(kaalmLevelSent(id, k.oldSignal, k.protection));
             if (n == "oldsignal") return flag(k.oldSignal);
             if (n == "backupsound") return flag(k.backupSound && kaalmBackupOffered(id, k.oldSignal, k.protection));
+            if (n == "sharepool") return flag(k.sharePool);
             if (n == "level") return number(k.level, "%.2f");
             if (n == "imprint") return k.imprint;
             if (n == "broadcastsound") return flag(k.broadcastSound);
@@ -315,6 +316,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
             return r.refuse(409, "not_possible", "The backup sound needs one service at 16 kbit/s (protection strong, medium or weak) or 32 kbit/s (strong), without oldsignal.");
         k.backupSound = on;
     }
+    else if (n == "sharepool") k.sharePool = on;
     else if (n == "level") k.level = (float)atof(v.c_str());
     else if (n == "imprint") k.imprint = v;
     else if (n == "broadcastsound") { k.broadcastSound = on; P.ctl.setBroadcastSound(on); }

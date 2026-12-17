@@ -57,6 +57,7 @@ struct SlotRx {
     std::vector<std::vector<uint8_t>> messages;
     int rate = 0, layers = 0;          // what the decoder was built for
     int newer = 0;                     // ... its KAVA version (0, 2, 3 or 4), kNoCodec after a service this build cannot play
+    bool pool = false;                 // ... its packets are in a shared pool
     static constexpr int kNoCodec = -1;
     static constexpr int kM2Codec = -2;   // `newer` while m2 plays
     std::unique_ptr<M2Player> m2;      // instead of dec and music4, for KAAL-M2
@@ -142,13 +143,16 @@ struct KaalmReceiver::Impl {
         signals.push_back(p);
         std::vector<LevelInfo> levels = protectionLevels(id);
         for (const LevelInfo& l : backupLevels(id)) levels.push_back(l);
+        for (const LevelInfo& l : poolLevels(id)) levels.push_back(l);
+        size_t pooled = 0;   // a shared pool comes on top of the id's own strong signal
         for (const LevelInfo& l : levels) {
             BroadcastProfile q = profileWithLevel(id, l.level);
             if (q.sampleRate > p.sampleRate) { if (q.preambleWord >= 0) tooWide[(size_t)q.preambleWord] = q.sampleRate; continue; }
             q.sampleRate = p.sampleRate;   // the same carriers, sampled faster
             signals.push_back(q);
+            pooled += l.level == ProtectionLevel::StrongPool;
         }
-        if (signals.size() == 1 && familyAvailable(p, CodeFamily::Strong)) signals.push_back(profileWithFamily(id, CodeFamily::Strong));
+        if (signals.size() - pooled == 1 && familyAvailable(p, CodeFamily::Strong)) signals.push_back(profileWithFamily(id, CodeFamily::Strong));
         codes.resize(signals.size());
         centreBin = centre(p);
         if (hasLevels()) for (const BroadcastProfile& q : signals) centreBin = std::max(centreBin, reference(q));   // they share the baseband's centre: room for the widest above DC
@@ -379,20 +383,23 @@ struct KaalmReceiver::Impl {
         if ((flags & kEarlyCopyFlag) && newer != 4) { cannotPlay(); return; }   // only music version 4 has early copies
         const int kbps = rate ? kWidthRates[rate - 1] : p.netKbps;
         const size_t packet = music4PacketBytes(kbps);
-        if (newer == 4 && (!kHasMusic4 || !packet || chans != 2 || (flags & ~kEarlyCopyFlag) != kMusic4Flag || G % kMusic4Groups)) { cannotPlay(); return; }
-        if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate || newer != sr.newer)) {
+        const bool pool = (flags & kPoolFlag) != 0;   // a shared pool: the sizes of the packets come first in the shared space
+        if (newer == 4 && (!kHasMusic4 || !packet || chans != 2 || (flags & ~(kEarlyCopyFlag | kPoolFlag)) != kMusic4Flag || G % kMusic4Groups)) { cannotPlay(); return; }
+        if (pool && (newer != 4 || !rate || (flags & kEarlyCopyFlag))) { cannotPlay(); return; }
+        if ((chans == 1 || chans == 2) && (chans != sr.channels || rate != sr.rate || newer != sr.newer || pool != sr.pool)) {
             sr.endMusic4();
             if (sr.channels) rechannel(sr.audio, sr.channels, chans);   // sound nobody has taken yet
             sr.newer = newer;
             sr.channels = chans;
             sr.rate = rate;
+            sr.pool = pool;
             const BroadcastProfile& cp = rate ? rateProfile(p, rate - 1) : p;
             sr.layers = cp.audioLayers;
             Config cc = codecConfigFor(cp, sr.channels);
             sr.pi = profileInfo(cc);
             if (newer == 4) {
                 sr.dec.reset();
-                sr.music4 = std::make_unique<Music4Decoder>(kbps);
+                sr.music4 = std::make_unique<Music4Decoder>(kbps, pool);
             } else {
                 if (newer) {
                     cc.version = 2;
@@ -418,6 +425,8 @@ struct KaalmReceiver::Impl {
         };
         if (!sr.rate) {
             for (int l = 0; l < sr.layers; l++) take(sr, sr.code->layout.layerOff[l], sr.code->layout.layerLen[l]);
+        } else if (sr.pool) {   // the whole space: where this service's packets are, their sizes say
+            for (int s = 0; s < p.slots; s++) take(*slots[s], p.controlBytes(), sharedAudioBytes(p, slots[s]->code->budget));
         } else {
             size_t start = 0;   // where this service begins in the shared space
             for (int s = 0; s < idx; s++) {
@@ -456,6 +465,27 @@ struct KaalmReceiver::Impl {
             const size_t had = sr.audio.size();
             int ok = 0;
             rxprof::RxStage stage(rxprof::Codec);
+            if (sr.pool) {
+                const size_t head = poolHeaderBytes(p.slots, packets);
+                const bool sizes = aud.size() >= head && std::find(good.begin(), good.begin() + (long)head, 0) == good.begin() + (long)head;
+                size_t o = head;
+                for (int k = 0; k < packets; k++) {
+                    size_t at = 0, len = 0;
+                    for (int s = 0; sizes && s < p.slots; s++) {
+                        const size_t n = aud[2 * ((size_t)k * (size_t)p.slots + (size_t)s)] | (size_t)aud[2 * ((size_t)k * (size_t)p.slots + (size_t)s) + 1] << 8;
+                        if (s == idx) { at = o; len = n; }
+                        o += n;
+                    }
+                    const bool whole = sizes && len && at + len <= aud.size() && std::find(good.begin() + (long)at, good.begin() + (long)(at + len), 0) == good.begin() + (long)(at + len);
+                    if (!whole) sr.music4->lost();
+                    if (whole && sr.music4->packet(&aud[at], len)) ok++;
+                    else ss.groupsConcealed += kMusic4Groups;
+                }
+                sr.music4->read(sr.audio);
+                if (idx == sel) skip.blend(sr.audio, had);
+                ss.audioLayersOk = ok == packets ? p.audioLayers : 0;
+                return;
+            }
             for (int k = 0; k < packets; k++) {
                 const size_t o = (size_t)k * packet;
                 const bool whole = o + packet <= aud.size() && std::find(good.begin() + (long)o, good.begin() + (long)(o + packet), 0) == good.begin() + (long)(o + packet);

@@ -19,7 +19,8 @@ constexpr uint8_t kNewCodecFlag = 0x40;      // in ControlBlock::audioChannels: 
 constexpr uint8_t kCodec3Flag = 0x20;        // with kNewCodecFlag: KAVA version 3 (from 1.8, stereo of 128 kbit/s and more). A 1.7 receiver plays nothing for such a service.
 constexpr uint8_t kMusic4Flag = 0x10;        // the audio is KAVA music version 4 (from 1.9, new signal only, stereo): music4.h. Never together with the two above.
 constexpr uint8_t kEarlyCopyFlag = 0x08;     // with kMusic4Flag: the early copy of another service's song list (EarlyMark, framing.h). Not a station of its own.
-constexpr uint8_t kChannelFlags = kDataServiceFlag | kNewCodecFlag | kCodec3Flag | kMusic4Flag | kEarlyCopyFlag;
+constexpr uint8_t kPoolFlag = 0x04;          // with kMusic4Flag: the service's packets are in the shared pool (ProtectionLevel::StrongPool), each of its own size
+constexpr uint8_t kChannelFlags = kDataServiceFlag | kNewCodecFlag | kCodec3Flag | kMusic4Flag | kEarlyCopyFlag | kPoolFlag;
 constexpr size_t kDataBlock = 128, kDataBlockPayload = kDataBlock - 6;
 constexpr size_t kDataMaxMessage = 8192;
 

@@ -27,6 +27,7 @@ struct SendPlan {
     KaalmEarlyFit fit;
     std::vector<KaalmRow> rows, anyLinkRows;   // the second without the link rate, for the remote control
     std::vector<KaalmLevelChoice> levels;
+    bool pool = false;                      // the services share one pool of bytes (kaalmPoolFits, and the setting is on)
 };
 
 struct Panel {

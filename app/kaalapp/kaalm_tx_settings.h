@@ -29,6 +29,7 @@ struct KaalmTxSettings {
     int protection = 2;     // how strong the signal must arrive (dect2::kaalm::ProtectionLevel, 1 extra strong .. 5 extra weak, 9 strong with rings). sanitize() keeps it on the same
                             // side as the profile id (1, 2, 9 strong; 3 .. 5 weak); a bit rate without the five levels uses only the side
     bool backupSound = false;   // the backup sound (KaalmTxConfig::backupSound); kept, but without effect, where it is not offered
+    bool sharePool = true;      // the services share one pool of bytes (KaalmTxConfig::sharePool), where it fits
     int stations = 2;       // 1 .. 8; follows the variant id (sanitize); for an old narrow id it is the stepper value
     KaalmSlotSettings slot[2];
     bool slotB = false;     // legacy: read only to migrate an old profile number

@@ -83,7 +83,10 @@ enum class ProtectionLevel : uint8_t { Standard = 0, ExtraStrong = 1, Strong = 2
     // KAAL-M2 (m2.h), one station: the same with a backup of the sound that needs 5 to 9 dB less. In backupLevels(), not in protectionLevels()
     StrongBackup = 6, MediumBackup = 7, WeakBackup = 8,
     // Strong with its 64 points on four rings (docs/KAALM-RINGS.md): the same width, a little less signal in plain noise
-    StrongRings = 9 };
+    StrongRings = 9,
+    // 2 to 5 services of 72 kbit/s whose sound shares one pool of bytes, kPoolShare of their packets together (kava_music4_pool): split anew every
+    // 1.36 s so that each gets what its music needs at the moment. The strong signal's code, narrower. Music version 4 only (poolLevels)
+    StrongPool = 10 };
 constexpr bool isBackupLevel(ProtectionLevel l) { return l >= ProtectionLevel::StrongBackup && l <= ProtectionLevel::WeakBackup; }
 struct LevelSpec {
     int axisBits = 1;   // QAM label bit levels (per axis) carried by this level
@@ -177,6 +180,13 @@ std::vector<LevelInfo> protectionLevels(ProfileId id);
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level);
 // The levels with a backup of the sound, as protectionLevels(); neededCnDb is that of the full sound. 16 kbit/s: strong, medium, weak; 32 kbit/s: strong.
 std::vector<LevelInfo> backupLevels(ProfileId id);
+// The shared pool (ProtectionLevel::StrongPool) of an id of 2 to 5 services at 72 kbit/s, strong signal: one level, else none.
+constexpr double kPoolShare = 0.85;   // of the services' packets together: measured to sound as good as a packet of its own each
+std::vector<LevelInfo> poolLevels(ProfileId id);
+// Bytes of the pool for each 1.36 s (all services' packets of that time together at most); 0 when p is no pool signal.
+size_t poolBytes(const BroadcastProfile& p);
+// The pool's space in a superframe starts with the size of every packet in it (2 bytes, little endian; packet time first, then service).
+inline size_t poolHeaderBytes(int services, int packets) { return 2 * (size_t)services * (size_t)packets; }
 // Throws std::invalid_argument with the reason when the profile is not available (never for the profiles of the table; kept for callers).
 void requireAvailable(const BroadcastProfile& p);
 const std::vector<ProfileId>& allProfiles();

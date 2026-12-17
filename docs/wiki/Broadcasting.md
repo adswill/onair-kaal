@@ -34,6 +34,8 @@ With **Reconnect by itself if the connection drops** ticked, the broadcast retri
 
 Use the **Services** counter on the **Music** tab to have up to 8 (up to 5 at 72 or 128 kbit/s, 4 at 192 or 256). Each has its own name, callsign, songs and [bit rate](Choosing-the-Quality). More services make the signal wider. Each service then gets its own small tab.
 
+With 2 to 5 services at 72 kbit/s on the strong signal, **Share bytes between services** (on by default) makes the signal about 14 % narrower with the same sound: 3 services take 49.1 kHz instead of 57.4 kHz. Every 1.36 s the services share one pool of bytes, so a busy song gets more and a quiet one less. It works when every service plays music in stereo (no data service, no mono, no early copy for skipping). It takes about twice the processor time to make the sound. OnAir KAAL 2.4 and newer receive it.
+
 ## A web stream instead of songs
 
 Pick **Web stream** under **Plays** on a service and type the address of an Icecast or SHOUTcast stream, or of a sound file on a web server (MP3, Ogg, FLAC or AAC, also HLS `.m3u8` streams). On Linux, `https://` addresses use the libcurl that comes with nearly every system, and AAC needs the fdk-aac or faad2 library from your distribution (`libfaad2` on Debian and Ubuntu).

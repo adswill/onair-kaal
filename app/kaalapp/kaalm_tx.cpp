@@ -8,6 +8,7 @@
 #include "kaalm_tx.h"
 #include "playlist_source.h"
 #include "music4_feed.h"
+#include "music4_pool_feed.h"
 #include "kaal_am.h"
 #include "kaal_fm.h"
 #include "station_info.h"
@@ -215,19 +216,44 @@ std::string kaalmBackupText(ProfileId id, int protection) {
     return b;
 }
 
-const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c) {
-    const KaalmSlotConfig& s = c.slot[0];
-    return kaalmSignal(c.profile, c.oldSignal, c.protection, c.backupSound && s.source && !s.data);
+bool kaalmPoolOffered(ProfileId id, bool oldSignal, int protection) {
+    using namespace dect2::kaalm;
+    return !oldSignal && kHasMusic4 && kaalmStrongSide(protection) && protection != (int)ProtectionLevel::StrongRings && !poolLevels(id).empty();
 }
 
-const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, int protection, bool backup) {
+bool kaalmPoolFits(const KaalmTxConfig& c) {
+    if (c.kind != TxKind::KaalM || !c.slotB || !kaalmPoolOffered(c.profile, c.oldSignal, c.protection)) return false;
+    const int n = dect2::kaalm::profileById(c.profile).slots;
+    for (int i = 0; i < n && i < 8; i++) {
+        const KaalmSlotConfig& s = c.slot[i];
+        if (!s.source || s.data || s.mono || s.oldSound || s.earlyKbps || (s.kbps && s.kbps != 72)) return false;
+    }
+    return true;
+}
+
+std::string kaalmPoolText(ProfileId id) {
+    if (!kaalmPoolOffered(id, false, 2)) return "";
+    const dect2::kaalm::BroadcastProfile &with = kaalmSignal(id, false, 2, false, true), &plain = kaalmSignal(id, false, 2);
+    char b[320];
+    snprintf(b, sizeof b, "The services share their bytes: each gets what its music needs at the moment.\n%.1f kHz instead of %.1f kHz (%.0f %% narrower), the same sound and signal needed.\n"
+             "Every service must play music in stereo. Encoding takes about twice the processor time.", with.widthHz() / 1000, plain.widthHz() / 1000, 100 * (1 - with.widthHz() / plain.widthHz()));
+    return b;
+}
+
+const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c) {
+    const KaalmSlotConfig& s = c.slot[0];
+    return kaalmSignal(c.profile, c.oldSignal, c.protection, c.backupSound && s.source && !s.data, c.sharePool && kaalmPoolFits(c));
+}
+
+const dect2::kaalm::BroadcastProfile& kaalmSignal(ProfileId id, bool oldSignal, int protection, bool backup, bool pool) {
     using namespace dect2::kaalm;
     const BroadcastProfile& own = profileById(id);
     if (oldSignal || !own.variantProfile || !familyAvailable(own, CodeFamily::Strong)) return own;
     static std::mutex mu;
     static std::map<std::pair<int, int>, BroadcastProfile> made;
     std::lock_guard<std::mutex> l(mu);
-    const ProtectionLevel withBackup = backup && kaalmBackupOffered(id, oldSignal, protection) ? backupLevelOf(id, protection) : ProtectionLevel::Standard;
+    const ProtectionLevel withBackup = pool && kaalmPoolOffered(id, oldSignal, protection) ? ProtectionLevel::StrongPool
+                                     : backup && kaalmBackupOffered(id, oldSignal, protection) ? backupLevelOf(id, protection) : ProtectionLevel::Standard;
     const auto key = std::make_pair((int)id, withBackup != ProtectionLevel::Standard ? (int)withBackup : protection);
     const auto it = made.find(key);
     if (it != made.end()) return it->second;
@@ -830,6 +856,8 @@ void KaalmTxController::produce(KaalmTxConfig c) {
         double elapsed = 0;
         const uint32_t utc0 = (uint32_t)std::time(nullptr);
         std::unique_ptr<Music4Feed> feed[8];   // the new sound, for the services that have it
+        std::unique_ptr<Music4PoolFeed> poolFeed;   // ... all of them together, in a shared pool
+        const bool pooled = prof.level == dect2::kaalm::ProtectionLevel::StrongPool;
         HeardTracks heard[8];
         int early[8];
         std::copy(std::begin(earlyOf_), std::end(earlyOf_), early);
@@ -890,7 +918,10 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;   // after the pull: the track that fills the segment
                 if (c.slot[i].songFn && (i == 0 || c.slotB)) followSong(i, c.slot[i].songFn(), c.slot[i].songNumberFn ? c.slot[i].songNumberFn() : 0, early[i] >= 0);
                 if (i == 0 || c.slotB) in.data = c.slot[i].data;
-                if (!kava) feed[i].reset();
+                if (pooled) {   // all services' sound goes to the pool below
+                    if (!kava) throw std::runtime_error("a shared pool needs the new sound on every service");
+                    lag[i] = Music4Feed::lagSeconds(kava);
+                } else if (!kava) feed[i].reset();
                 else if (c.slot[i].readyMusicFn && !m2) { feed[i].reset(); c.slot[i].readyMusicFn(frames / dect2::kaalm::kMusic4Frames, in.music4); }
                 else {
                     if (!feed[i]) feed[i] = std::make_unique<Music4Feed>(kava, raiseThreadPriority, c.beforeMusicPacket, m2);
@@ -899,6 +930,12 @@ void KaalmTxController::produce(KaalmTxConfig c) {
                 }
                 lag_[i] = lag[i];
                 inputs.push_back(std::move(in));
+            }
+            if (pooled) {
+                if (!poolFeed) poolFeed = std::make_unique<Music4PoolFeed>(prof.netKbps, prof.slots, dect2::kaalm::poolBytes(prof), raiseThreadPriority, c.beforeMusicPacket);
+                std::vector<const std::vector<float>*> all;
+                for (const auto& in : inputs) all.push_back(&in.pcm);
+                poolFeed->push(all);
             }
             dect2::kaalm::StationMetadata meta = c.meta;
             if (c.nowPlayingFn) meta.nowPlaying = c.nowPlayingFn();
@@ -934,6 +971,23 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             // The packets of the new sound. A file waits for them. On air, a packet still missing when the rest of the signal is nearly sent is
             // given up (the time to make the signal itself is kept free).
             const auto tooLate = [&] { return onAir_ && produced_ - sentSamples_ / rate_ < 1.0 + cpu_ * segSec; };
+            if (poolFeed) {
+                int missed = 0;
+                Music4PoolFeed::Set set;
+                for (size_t n = frames / dect2::kaalm::kMusic4Frames; n > 0 && !stopReq_; n--) {
+                    const Music4PoolFeed::Take t = poolFeed->take(set, tooLate, [&] { return stopReq_.load(); });
+                    if (t == Music4PoolFeed::Take::Stopped) break;
+                    missed += t == Music4PoolFeed::Take::Silence;
+                    for (size_t i = 0; i < inputs.size() && i < set.size(); i++) {
+                        inputs[i].music4.insert(inputs[i].music4.end(), set[i].begin(), set[i].end());
+                        inputs[i].music4Sizes.push_back((uint32_t)set[i].size());
+                    }
+                }
+                if (missed) {
+                    musicGivenUp_ += (uint64_t)missed;
+                    logLine("broadcast: this computer was too slow for the shared sound, " + std::to_string(missed) + " x 1.36 s of silence sent");
+                }
+            }
             for (size_t i = 0; i < inputs.size(); i++) {
                 int missed = 0;
                 for (size_t n = frames / dect2::kaalm::kMusic4Frames; feed[i] && n > 0 && !stopReq_; n--)
@@ -985,6 +1039,7 @@ void KaalmTxController::produce(KaalmTxConfig c) {
             cv_.notify_all();
         }
         for (auto& f : feed) if (f) f->end();   // all at once: Stop then waits for one packet, not for one of each service
+        if (poolFeed) poolFeed->end();
     } catch (const std::exception& e) {
         fail(std::string("the music encoder stopped: ") + e.what());
     }

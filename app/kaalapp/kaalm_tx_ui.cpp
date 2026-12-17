@@ -167,7 +167,7 @@ const SendPlan& planNow(const AppState& s, Panel& P, bool fresh) {
     const KaalmTxSettings& k = P.set;
     const double link = s.settings.link.matchSignal ? 0.0 : s.settings.link.sampleRateHz;
     std::ostringstream o;
-    o << k.kind << ' ' << k.stations << ' ' << k.profile << ' ' << k.oldSignal << ' ' << k.protection << ' ' << k.backupSound << ' ' << (P.mic != nullptr) << ' ' << std::lround(link);
+    o << k.kind << ' ' << k.stations << ' ' << k.profile << ' ' << k.oldSignal << ' ' << k.protection << ' ' << k.backupSound << ' ' << k.sharePool << ' ' << (P.mic != nullptr) << ' ' << std::lround(link);
     for (int i = 0; i < k.stations && i < kKaalmStationSlots; i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
         o << ' ' << playsSongs(P, sc, i) << ' ' << sc.mono << ' ' << sc.kbps << ' ' << sc.earlyKbps;
@@ -193,6 +193,8 @@ const SendPlan& planNow(const AppState& s, Panel& P, bool fresh) {
         asked = asked || sc.earlyKbps;
     }
     c.backupSound = k.backupSound;
+    c.sharePool = k.sharePool;
+    plan.pool = k.sharePool && kaalmPoolFits(c);
     const KaalmTxConfig* early = asked ? &c : nullptr;
     plan.anyLinkRows = kaalmRowsFor(k.stations, k.oldSignal, k.protection, 0, k.backupSound, early);
     plan.rows = link > 0 ? kaalmRowsFor(k.stations, k.oldSignal, k.protection, link, k.backupSound, early) : plan.anyLinkRows;
@@ -203,7 +205,7 @@ const SendPlan& planNow(const AppState& s, Panel& P, bool fresh) {
 }
 
 // The signal that goes out, with room for the early copies
-const dect2::kaalm::BroadcastProfile& signalSent(const AppState& s, Panel& P) { return kaalmSignal(planNow(s, P).fit.profile, P.set.oldSignal, P.set.protection, P.set.backupSound); }
+const dect2::kaalm::BroadcastProfile& signalSent(const AppState& s, Panel& P) { const SendPlan& pl = planNow(s, P); return kaalmSignal(pl.fit.profile, P.set.oldSignal, P.set.protection, P.set.backupSound, pl.pool); }
 
 const dect2::kaalm::BroadcastProfile* widerSignal(const AppState& s, const KaalmTxSettings& k, std::vector<int>& rates) {
     const auto& pr = signalNow(k);
@@ -365,6 +367,7 @@ void startMusic(AppState& s, Panel& P) {
     c.oldSignal = k.oldSignal;
     c.protection = k.protection;
     c.backupSound = k.backupSound;
+    c.sharePool = k.sharePool;
     const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
@@ -886,6 +889,14 @@ void drawKaalmTx(AppState& s) {
             ImGui::Checkbox("Backup sound", &k.backupSound);
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", skips ? "Not together with \"Let listeners skip songs\"." : kaalmBackupText((dect2::kaalm::ProfileId)k.profile, k.protection).c_str());
+        }
+        if (kaalmPoolOffered((dect2::kaalm::ProfileId)k.profile, k.oldSignal, k.protection)) {
+            ImGui::Checkbox("Share bytes between services", &k.sharePool);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kaalmPoolText((dect2::kaalm::ProfileId)k.profile).c_str());
+            if (k.sharePool && !planNow(s, P).pool) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(only when every service plays music in stereo)");
+            }
         }
         const std::vector<KaalmRow> rows = planNow(s, P).rows;
         const float rowH = ImGui::GetTextLineHeightWithSpacing();

@@ -38,6 +38,7 @@ struct Generator::SlotState {
     std::shared_ptr<MultilevelMapper> mapper;
     SlotBudget budget;
     SlotPayloadLayout layout;
+    std::vector<size_t> at;   // shared pool: where each packet of music4 begins, and its end
     int rate = 0;        // shared audio space: rate index + 1, else 0
     int layers = 0;      // audio layers of this slot's codec
 };
@@ -145,6 +146,8 @@ void Generator::prepare() {
         kbps.push_back(in_[(size_t)s].kbps ? in_[(size_t)s].kbps : p_.netKbps);
         shared = shared || kbps.back() != p_.netKbps;
     }
+    const bool pool = p_.level == ProtectionLevel::StrongPool;
+    if (pool) for (int k : kbps) if (k != p_.netKbps) throw std::runtime_error("kaalm: a shared pool has every service at its rate");
     if (shared && !ratesFit(p_, kbps)) throw std::runtime_error("kaalm: these service rates do not fit the channel together");
     for (int s = 0; s < p_.slots; s++) {
         auto st = std::make_shared<SlotState>();
@@ -157,10 +160,10 @@ void Generator::prepare() {
             for (int i = 0; i < m.pictureRecords(); i++) st->layout.pictureRecOff.push_back(kM2BackupBytes + m.pictureAt(i));
             st->layout.fits = true;
         } else st->layout = slotPayloadLayout(p_, st->budget);
-        if (!st->layout.fits) throw std::runtime_error("kaalm: audio does not fit the slot payload of this profile");
+        if (!st->layout.fits && !pool) throw std::runtime_error("kaalm: audio does not fit the slot payload of this profile");   // the pool checks its own space below
         st->mapper = std::make_shared<MultilevelMapper>(p_, s);
-        st->rate = shared ? shareRateIndex(kbps[(size_t)s]) + 1 : 0;
-        const BroadcastProfile& cp = shared ? rateProfile(p_, st->rate - 1) : p_;
+        st->rate = shared || pool ? shareRateIndex(kbps[(size_t)s]) + 1 : 0;   // the pool is in the shared audio space too
+        const BroadcastProfile& cp = st->rate ? rateProfile(p_, st->rate - 1) : p_;
         st->layers = cp.audioLayers;
         if (shared && !cp.stereo) st->channels = 1;
         st->data = in_[(size_t)s].data;
@@ -168,19 +171,36 @@ void Generator::prepare() {
         if (!st->data && !in_[(size_t)s].music4.empty()) {
             const size_t perSf = music4PacketsPerSuperframe(p_, kbps[(size_t)s]);
             if (!perSf) throw std::runtime_error("kaalm: this profile cannot carry music version 4");
-            if (in_[(size_t)s].music4.size() != (size_t)SF * perSf * music4PacketBytes(kbps[(size_t)s])) throw std::runtime_error("kaalm: wrong number of music packets");
+            const std::vector<uint32_t>& sizes = in_[(size_t)s].music4Sizes;
+            if (pool) {
+                if (sizes.size() != (size_t)SF * perSf) throw std::runtime_error("kaalm: wrong number of music packets");
+                st->at.assign(1, 0);
+                for (uint32_t n : sizes) st->at.push_back(st->at.back() + n);
+                if (st->at.back() != in_[(size_t)s].music4.size()) throw std::runtime_error("kaalm: the music packets are not as long as their sizes say");
+            } else if (in_[(size_t)s].music4.size() != (size_t)SF * perSf * music4PacketBytes(kbps[(size_t)s])) throw std::runtime_error("kaalm: wrong number of music packets");
             if (isM2() && !in_[(size_t)s].backup.empty() && in_[(size_t)s].backup.size() != (size_t)SF * kM2BackupAudioBytes) throw std::runtime_error("kaalm: wrong number of backup packets");
             st->music4 = &in_[(size_t)s].music4;
             st->channels = 2;   // always stereo, at every rate
         }
-        if (isM2() && !st->music4) throw std::runtime_error("kaalm: this signal sends ready music packets only");
+        if ((isM2() || pool) && !st->music4) throw std::runtime_error("kaalm: this signal sends ready music packets only");
         st_.push_back(st);
+    }
+    if (pool) {   // every superframe's packets and their sizes must fit the space
+        const size_t n = music4PacketsPerSuperframe(p_, p_.netKbps);
+        size_t space = 0;
+        for (const auto& st : st_) space += sharedAudioBytes(p_, st->budget);
+        for (int sf = 0; sf < SF; sf++) {
+            size_t used = poolHeaderBytes(p_.slots, (int)n);
+            for (const auto& st : st_) used += st->at[(size_t)(sf + 1) * n] - st->at[(size_t)sf * n];
+            if (used > space) throw std::runtime_error("kaalm: the services' packets do not fit the shared pool");
+        }
     }
     if (p_.audioLayers > 0 && !isM2()) {   // the slots' codec encodes are independent: one task per slot
         std::vector<std::future<void>> jobs;
         for (int s = 0; s < p_.slots; s++) {
             jobs.push_back(std::async(std::launch::async, [this, s, G] {
                 SlotState& st = *st_[(size_t)s];
+                if (!st.at.empty()) return;   // a shared pool: its packets go out as they are
                 if (st.data || st.music4) {   // each superframe's audio space is filled with data blocks or ready music packets, then cut like audio packets so the layout stays the same
                     const ProfileInfo pi = profileInfo(codecConfigFor(st.rate ? rateProfile(p_, st.rate - 1) : p_, st.channels));
                     const int gps = p_.groupsPerSuperframe();
@@ -235,7 +255,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         const BroadcastProfile& cp = st.rate ? rateProfile(p_, st.rate - 1) : p_;
         const Config cc = codecConfigFor(cp, st.channels);
         const bool newer = !st.data && !st.music4 && p_.audioLayers > 0 && !simpleCodec_ && newCodec(p_, cc);
-        cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0) | (st.music4 ? kMusic4Flag : 0) | (newer ? kNewCodecFlag : 0) | (newer && codec3Fits(cc, cp.netKbps) ? kCodec3Flag : 0));
+        cb.audioChannels = (uint8_t)(st.channels | (st.data ? kDataServiceFlag : 0) | (st.music4 ? kMusic4Flag : 0) | (!st.at.empty() ? kPoolFlag : 0) | (newer ? kNewCodecFlag : 0) | (newer && codec3Fits(cc, cp.netKbps) ? kCodec3Flag : 0));
     }
     cb.superframe = (uint32_t)gsf;
     const uint64_t sentIn = gsf + (isM2() ? (uint64_t)m2_->format().profile().spread - 1 : 0);   // a backup goes out with the last part of its piece
@@ -267,7 +287,7 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         if (baseMd.theme == ServiceTheme::None) scheduleMetadata(metadataChunks(baseMd), (uint32_t)gsf, cb, guide);
         else if (themeSuperframe((uint32_t)gsf)) cb.meta = themeChunk(baseMd.theme);
         else scheduleMetadata(metadataChunks(baseMd), metaSuperframe((uint32_t)gsf, kThemeEvery), cb, guide);
-        if (const auto e = slotEarly_.find(slot); e != slotEarly_.end() && st.music4) {
+        if (const auto e = slotEarly_.find(slot); e != slotEarly_.end() && st.music4 && st.at.empty()) {
             const uint64_t groups = (uint64_t)gps, end = (gsf + 1) * groups;
             const auto newest = [&](const std::vector<EarlySong>& songs) {
                 const EarlySong* n = nullptr;
@@ -305,6 +325,21 @@ std::vector<std::vector<uint8_t>> Generator::slotLevelBytes(int slot, int sf) {
         if (in.backup.empty()) std::fill_n(payload.begin() + (long)kControlBytes, kM2BackupAudioBytes, (uint8_t)0);
         else copy(in.backup, kM2BackupAudioBytes, kControlBytes);
         copy(in.music4, m2_->format().profile().audioBytes(), kM2BackupBytes);
+    } else if (!st.at.empty()) {   // the shared pool: the sizes of this superframe's packets, then the packets, packet time first; this slot carries its stretch of it
+        const size_t n = music4PacketsPerSuperframe(p_, p_.netKbps);
+        std::vector<uint8_t> pool;
+        for (size_t k = 0; k < n; k++)
+            for (const auto& o : st_) {
+                const size_t len = o->at[(size_t)sf * n + k + 1] - o->at[(size_t)sf * n + k];
+                pool.push_back((uint8_t)(len & 0xFF));
+                pool.push_back((uint8_t)(len >> 8));
+            }
+        for (size_t k = 0; k < n; k++)
+            for (const auto& o : st_) pool.insert(pool.end(), o->music4->begin() + (long)o->at[(size_t)sf * n + k], o->music4->begin() + (long)o->at[(size_t)sf * n + k + 1]);
+        size_t before = 0;
+        for (int s = 0; s < slot; s++) before += sharedAudioBytes(p_, st_[(size_t)s]->budget);
+        const size_t mine = sharedAudioBytes(p_, st.budget);
+        if (before < pool.size()) std::copy(pool.begin() + (long)before, pool.begin() + (long)std::min(pool.size(), before + mine), payload.begin() + (long)p_.controlBytes());
     } else if (st.rate) {   // all services' audio in one space; this slot carries its stretch of it
         std::vector<uint8_t> pool;
         size_t before = 0, mine = 0;

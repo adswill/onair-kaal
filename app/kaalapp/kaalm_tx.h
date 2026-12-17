@@ -71,6 +71,7 @@ struct KaalmTxConfig {
     bool oldSignal = true;                   // the first signal (KAAL 1.9 and older receive it); false: the new one, at `protection` (see kaalmSignal)
     int protection = 0;
     bool backupSound = false;                // KAAL-M2: a second, small copy of the sound that gets through with less signal. Only where kaalmBackupOffered()
+    bool sharePool = true;                   // the services share one pool of bytes (ProtectionLevel::StrongPool): about 14 % narrower, the same sound. Only where kaalmPoolFits()
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -142,11 +143,17 @@ inline bool kaalmIsProtection(int n) { return (n >= 1 && n <= 5) || n == (int)de
 // What is sent for an id: the old signal, or the new one at the level. Bit rates without the five levels have the id's own strong or weak signal only; the few
 // without a new signal, and the old narrow ids, are always sent as the old one. The reference stays good (made once).
 // backup: with the backup sound, where it is offered; elsewhere it changes nothing.
-const dect2::kaalm::BroadcastProfile& kaalmSignal(dect2::kaalm::ProfileId id, bool oldSignal, int protection, bool backup = false);
+// pool: the shared pool, where kaalmPoolOffered (else it changes nothing).
+const dect2::kaalm::BroadcastProfile& kaalmSignal(dect2::kaalm::ProfileId id, bool oldSignal, int protection, bool backup = false, bool pool = false);
 const dect2::kaalm::BroadcastProfile& kaalmSignal(const KaalmTxConfig& c);   // what start() sends: no backup for a data service
 // The backup sound works with one service, the new signal at a level that has it (16 kbit/s: Strong, Medium, Weak; 32 kbit/s: Strong), and a KAVA library that has it.
 bool kaalmBackupOffered(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
-std::string kaalmBackupText(dect2::kaalm::ProfileId id, int protection);   // what it brings and costs there, for the page; "" where it is not offered
+std::string kaalmBackupText(dect2::kaalm::ProfileId id, int protection);
+// The shared pool: the new signal, strong, 2 to 5 services of 72 kbit/s, a KAVA library that has it.
+bool kaalmPoolOffered(dect2::kaalm::ProfileId id, bool oldSignal, int protection);
+// ... and every service of c plays music in stereo with the new sound (no data service, mono, old sound or early copy): then start() sends it when c.sharePool.
+bool kaalmPoolFits(const KaalmTxConfig& c);
+std::string kaalmPoolText(dect2::kaalm::ProfileId id);   // what it brings and costs, for the page; "" where it is not offered   // what it brings and costs there, for the page; "" where it is not offered
 struct KaalmLevelChoice {
     int protection = 0;
     std::string text;                   // "Medium: 7.1 kHz, 11 dB SNR"

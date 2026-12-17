@@ -138,8 +138,27 @@ size_t kava_music4_encoder_available(const kava_music4_encoder* e); /* packets r
  * kava_music4_packet_bytes(). */
 int kava_music4_encoder_pull(kava_music4_encoder* e, uint8_t* out, size_t cap, size_t* len);
 
+/* A station whose services (2 to 8, one bitrate) share one pool of bytes: pool_bytes for each packet time (1.36 s), shared anew every time:
+ * a service that is busy at the moment gets more, a quiet one less. So a pool smaller than the services' packets together sounds as good
+ * (three 72 kbit/s services in 85 % of their bytes). Each packet has its own size, KAVA_MUSIC4_POOL_MIN_BYTES .. KAVA_MUSIC4_POOL_MAX_BYTES;
+ * the container must carry it. Decode them with kava_music4_decoder_create_shared(). About twice the work of separate encoders. */
+#define KAVA_MUSIC4_POOL_MIN_BYTES 340
+#define KAVA_MUSIC4_POOL_MAX_BYTES 43520
+#define KAVA_MUSIC4_POOL_MAX_SERVICES 8
+typedef struct kava_music4_pool kava_music4_pool;
+kava_music4_pool* kava_music4_pool_create(int kbit, int services, size_t pool_bytes);   /* NULL: unknown bitrate, 2..8 services, a pool under 340 per service */
+void kava_music4_pool_destroy(kava_music4_pool* p);
+/* pcm[i]: service i's sound, frames frames each (the same for all), as kava_music4_encoder_push. */
+int kava_music4_pool_push(kava_music4_pool* p, const float* const* pcm, size_t frames);
+int kava_music4_pool_finish(kava_music4_pool* p);
+size_t kava_music4_pool_available(const kava_music4_pool* p);   /* packet sets ready: one packet of every service */
+/* The oldest set: service i's packet to out[i] (cap bytes each, at least KAVA_MUSIC4_POOL_MAX_BYTES) and its size to len[i]. 1, or 0 when none is ready. */
+int kava_music4_pool_pull(kava_music4_pool* p, uint8_t* const* out, size_t cap, size_t* len);
+
 typedef struct kava_music4_decoder kava_music4_decoder;
 kava_music4_decoder* kava_music4_decoder_create(int kbit); /* NULL for an unknown bitrate */
+/* The same for the packets of a shared pool: any size from KAVA_MUSIC4_POOL_MIN_BYTES to KAVA_MUSIC4_POOL_MAX_BYTES. */
+kava_music4_decoder* kava_music4_decoder_create_shared(int kbit);
 void kava_music4_decoder_destroy(kava_music4_decoder* d);
 /* One packet. The first one gives no sound yet, every later one gives the sound of the packet before it. KAVA_ERR_ARG for a wrong size:
  * nothing has changed, call kava_music4_decoder_lost for it. A damaged packet is safe, but damage is not always noticed: check packets

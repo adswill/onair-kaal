@@ -93,6 +93,7 @@ KaalmTxConfig config(const std::vector<int>& kbps, int protection, bool live = f
     c.oldSignal = false;
     c.protection = kaalmLevelSent(c.profile, false, protection);
     c.slotB = kbps.size() > 1;
+    c.sharePool = false;   // packets of their own size, as the encoder makes them alone (the shared pool: test_kaalapp_pool)
     for (size_t i = 0; i < kbps.size(); i++) {
         c.slot[i].source = std::make_shared<Music>((int)i, live);
         c.slot[i].name = "S" + std::to_string(i);

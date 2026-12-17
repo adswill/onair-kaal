@@ -102,6 +102,7 @@ public:
         widths_.clear();
         for (const auto& l : dect2::kaalm::protectionLevels(id)) if (l.sampleRate <= sampleRate) widths_.push_back(l.widthHz);
         for (const auto& l : dect2::kaalm::backupLevels(id)) if (l.sampleRate <= sampleRate) widths_.push_back(l.widthHz);
+        for (const auto& l : dect2::kaalm::poolLevels(id)) if (l.sampleRate <= sampleRate) widths_.push_back(l.widthHz);
         on_ = !widths_.empty();
         widths_.push_back(p.widthHz());   // the first code family
         std::sort(widths_.begin(), widths_.end());

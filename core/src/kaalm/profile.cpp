@@ -463,8 +463,48 @@ std::vector<LevelInfo> backupLevels(ProfileId id) {
     return out;
 }
 
+namespace {
+constexpr int kPoolWord = 4;   // the pool's word in the preamble (its sequences are its own: the seed has the rate and the number of services)
+bool poolRow(const BroadcastProfile& own) { return own.variantProfile && own.variant == SignalVariant::Strong && own.netKbps == 72 && own.slots >= 2 && own.slots <= kMaxHighRateStations; }
+// The narrowest width (carriers) of the strong row's code whose shared audio space holds the pool and its sizes. Part of the signal format.
+int poolCarriers(const BroadcastProfile& strong) {
+    static std::mutex mu;
+    static std::map<int, int> made;
+    std::lock_guard<std::mutex> lk(mu);
+    if (const auto it = made.find(strong.slots); it != made.end()) return it->second;
+    const size_t packets = (size_t)strong.groupsPerSuperframe() * 1920  / 65280;   // KAVA packets (1.36 s)
+    const size_t need = poolHeaderBytes(strong.slots, (int)packets) + packets * (size_t)(kPoolShare * strong.slots * 12240);
+    int k = strong.numCarriers;
+    for (int c = strong.numCarriers; c >= kMinCarriers; c--) {
+        BroadcastProfile q = strong;
+        q.numCarriers = c;
+        size_t have = 0;
+        for (const SlotBudget& b : computeBudget(q).slots) have += sharedAudioBytes(q, b);
+        if (have < need) break;
+        k = c;
+    }
+    return made[strong.slots] = k;
+}
+}  // namespace
+
 BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
     if (level == ProtectionLevel::Standard) return profileWithFamily(id, CodeFamily::Strong);
+    if (level == ProtectionLevel::StrongPool && poolRow(profileById(id))) {
+        BroadcastProfile p = profileWithFamily(widthProfileId(profileById(id).slots, 0, SignalVariant::Strong), CodeFamily::Strong);
+        const int k = poolCarriers(p);
+        p.firstCarrier += (p.numCarriers - k) / 2;   // around the same centre
+        p.numCarriers = k;
+        p.level = level;
+        p.preambleWord = kPoolWord;
+        p.coreCarriers = 177;
+        static std::deque<std::string> names;
+        static std::mutex mu;
+        std::lock_guard<std::mutex> lk(mu);
+        names.push_back(std::to_string(p.slots) + " x 72 kbit/s, strong signal, shared");
+        p.name = names.back().c_str();
+        p.baseThresholdDb = p.fullThresholdDb = p.fadingDb = 0;
+        return p;
+    }
     const RateLevels* rl = levelsOf(profileById(id));
     if (rl && isBackupLevel(level))
         for (const M2Profile& m : m2Profiles()) if (m.kbps == rl->kbps && m.level == level) return m2BroadcastProfile(m);
@@ -490,6 +530,16 @@ BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
     throw std::invalid_argument(std::string("kaalm: no such protection level for ") + profileById(id).name);
 }
 
+
+std::vector<LevelInfo> poolLevels(ProfileId id) {
+    const BroadcastProfile& own = profileById(id);
+    if (!poolRow(own)) return {};
+    const BroadcastProfile p = profileWithLevel(id, ProtectionLevel::StrongPool);
+    return {{ProtectionLevel::StrongPool, "strong, shared", p.widthHz(), (double)profileWithFamily(widthProfileId(own.slots, 0, SignalVariant::Strong), CodeFamily::Strong).fullThresholdDb, p.sampleRate, p.sampleRate == 48000}};
+}
+
+size_t poolBytes(const BroadcastProfile& p) { return p.level == ProtectionLevel::StrongPool ? (size_t)(kPoolShare * p.slots * 12240) : 0; }
+
 bool familyAvailable(const BroadcastProfile& p, CodeFamily family) {
     if (family == CodeFamily::First) return true;
     for (int l = 0; l < p.numLevels; l++) if (p.levels[l].kb < kStrongMinKb || p.levels[l].kb > kStrongMaxKb) return false;
@@ -510,6 +560,10 @@ OfdmConfig ofdmConfigFor(const BroadcastProfile& p) {
         if (p.netKbps != 16) {   // each bitrate has sequences of its own, so that a receiver of another one does not take its preamble for a newer format
             c.seed += (uint32_t)p.netKbps << 8;
             c.coreSeed += (uint32_t)p.netKbps << 8;
+        }
+        if (p.level == ProtectionLevel::StrongPool) {   // and each number of services
+            c.seed += (uint32_t)p.slots << 16;
+            c.coreSeed += (uint32_t)p.slots << 16;
         }
         if (isBackupLevel(p.level)) {
             const M2Profile& m = m2ProfileOf(p);

@@ -174,3 +174,5 @@ test_kaalm_twofamilies 9
 test_kaalm_version 3
 test_kaalm_wideclass 11
 test_kaalm_widths 7
+test_kaalm_pool 6
+test_kaalapp_pool 60

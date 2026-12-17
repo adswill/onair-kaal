@@ -29,6 +29,7 @@ struct SlotInput {
     std::string callsign;       // (12)
     int kbps = 0;               // audio rate of this service; 0 = the channel's. Others share the channel (framing.h, ratesFit)
     std::vector<uint8_t> music4;        // ready packets of KAVA music version 4 (music4.h), one after the other, one for every 1.36 s: sent as they are; pcm only sets the length. Only where music4PacketsPerSuperframe() is not 0, and exactly enough for the whole render
+    std::vector<uint32_t> music4Sizes;  // ProtectionLevel::StrongPool only (and there always): the size of each packet in music4 (Music4Pool)
     std::vector<uint8_t> backup;        // ProtectionLevel::StrongBackup only: ready packets of the backup audio (kM2BackupAudioBytes each, M2BackupCodec), one for every one in music4, or none at all: then the backup only says the names
     std::shared_ptr<DataPacker> data;   // set: a data service (data_stream.h) of that rate; pcm only sets the length
 };

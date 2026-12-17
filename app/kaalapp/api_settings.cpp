@@ -42,6 +42,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"protection", S::Station, T::Choice, 0, 0, "extra strong|strong|medium|weak|extra weak|strong rings", true, "tx:protection", "How weak the signal may arrive (or 1 to 5, and 9 for strong rings)"},
         {"oldsignal", S::Station, T::OnOff, 0, 0, "", true, "tx:oldSignal", "Works with KAAL 1.9 and older"},
         {"backupsound", S::Station, T::OnOff, 0, 0, "", true, "tx:backupSound", "Send the backup sound, where the signal offers it"},
+        {"sharepool", S::Station, T::OnOff, 0, 0, "", true, "tx:sharePool", "2 to 5 music services of 72 kbit/s share their bytes: about 14 % narrower"},
         {"level", S::Station, T::Number, 0.05, 1, "", true, "tx:level", "Output level"},
         {"imprint", S::Station, T::Text, 0, 10, "", true, "tx:imprint", "Text that shows on a waterfall"},
         {"broadcastsound", S::Station, T::OnOff, 0, 0, "", false, "tx:broadcastSound", "Even out the volume"},

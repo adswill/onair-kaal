@@ -137,6 +137,7 @@ std::string profileText(const dect2::kaalm::BroadcastProfile& p) {
 dect2::kaalm::LevelInfo levelOf(const dect2::kaalm::BroadcastProfile& p) {
     if (p.level != dect2::kaalm::ProtectionLevel::Standard)
         for (const auto& l : dect2::kaalm::protectionLevels(p.id)) if (l.level == p.level) return l;
+    if (p.level == dect2::kaalm::ProtectionLevel::StrongPool) for (const auto& l : dect2::kaalm::poolLevels(p.id)) return l;
     return {};
 }
 // The base threshold the view quotes: measured, else the estimate for a width variant (strong 14 dB, weak 10 dB).
