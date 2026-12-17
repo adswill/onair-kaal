@@ -24,7 +24,7 @@ Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 | File | System |
 |---|---|
-| `onair-kaal-2.3-macos-arm64.zip` | macOS 11 or later, Apple silicon |
+| `onair-kaal-2.3-macos-arm64.zip` | macOS 15 or later, Apple silicon |
 | `onair-kaal-2.3-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
 | `onair-kaal-2.3-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 

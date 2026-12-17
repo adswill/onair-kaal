@@ -2,7 +2,7 @@
 
 Download the file for your computer from the [Releases page](https://github.com/adswill/onair-kaal/releases/latest).
 
-## macOS (Apple silicon, macOS 11 or later)
+## macOS (Apple silicon, macOS 15 or later)
 
 1. Unzip `onair-kaal-<version>-macos-arm64.zip`.
 2. Drag **OnAir KAAL** to Applications.
