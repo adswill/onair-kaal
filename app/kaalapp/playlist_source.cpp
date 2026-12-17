@@ -34,7 +34,10 @@ std::string webReason(int e, bool late, bool https) {
     if (late || e == AVERROR(ETIMEDOUT)) return "the server does not answer";
     if (e == AVERROR_HTTP_NOT_FOUND) return "the server says there is nothing there (404)";
     if (e == AVERROR_HTTP_UNAUTHORIZED || e == AVERROR_HTTP_FORBIDDEN) return "the server does not let this app in (401 or 403)";
-    if (e == AVERROR_HTTP_BAD_REQUEST || e == AVERROR_HTTP_OTHER_4XX || e == AVERROR_HTTP_TOO_MANY_REQUESTS) return "the server refuses the request";
+    if (e == AVERROR_HTTP_BAD_REQUEST || e == AVERROR_HTTP_OTHER_4XX) return "the server refuses the request";
+#ifdef AVERROR_HTTP_TOO_MANY_REQUESTS   // newer FFmpeg only; older ones lack it
+    if (e == AVERROR_HTTP_TOO_MANY_REQUESTS) return "the server refuses the request";
+#endif
     if (e == AVERROR_HTTP_SERVER_ERROR) return "the server has a fault (5xx)";
     if (e == AVERROR(ECONNREFUSED)) return "the server refuses the connection";
     if (e == AVERROR_INVALIDDATA) return "there is no sound stream at this address";
