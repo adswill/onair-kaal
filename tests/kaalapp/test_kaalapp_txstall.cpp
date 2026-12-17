@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <thread>
 
 using namespace kaalapp;
@@ -47,7 +48,9 @@ public:
             done_ = true;
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count();
             printf("             hold at %.2f s of signal, %.2f s after open: %.2f s ahead of the clock\n", (double)sent_ / rate_, wall, (double)sent_ / rate_ - wall);
+            const auto h0 = std::chrono::steady_clock::now();
             std::this_thread::sleep_for(std::chrono::milliseconds(ms_));
+            printf("             held for %.1f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - h0).count());
         }
         return in_->write(x, n, e);
     }
@@ -151,7 +154,11 @@ Run runOnce(double leadSec, int senderStallMs, double farStopAt, double farStopS
 }
 }  // namespace
 
-int main() {
+// Every part by itself: "lead", "deep", "bare", "small", "smallstuck", "stuck". No argument: one after another.
+int main(int argc, char** argv) {
+    const std::string only = argc > 1 ? argv[1] : "";
+    const auto part = [&](const char* n) { return only.empty() || only == n; };
+    if (part("lead")) {
     // 1. a 1.2 s hold of the sender, with and without the lead
     const Run lead = runOnce(1.5, 1200, 0, 0, 0);
     printf("lead 1.5 s : far end starvation %.1f ms in total, longest %.1f ms (%d events), exact-zero run %.2f ms, window-thread getters %.2f ms, ended %d\n", lead.farEnd.starveTotalMs, lead.farEnd.starveMaxMs, lead.farEnd.starveEvents, lead.farEnd.zeroRunMaxMs, lead.uiMs, lead.ended);
@@ -160,16 +167,22 @@ int main() {
     CHECK(lead.farEnd.starveTotalMs < 50);
     CHECK(lead.farEnd.zeroRunMaxMs < 1.0 || lead.farEnd.zeroRunAtSec > 11.0);   // (the silence that ends a stream is not a hole)
     CHECK(lead.uiMs < 16);
+    }
+    if (part("deep")) {
     // the far end takes more into its own buffer before its clock starts (a radio program with a longer start buffer, or a socket that already held more
     // at its first read): that signal has left the socket, and the hold must still be covered
     const Run deep = runOnce(1.5, 1200, 0, 0, 0, 0, 0.45, kDeepHoldAtSec);
     printf("far end takes 0.45 s first: starvation %.1f ms in total, longest %.1f ms (%d events), ended %d\n", deep.farEnd.starveTotalMs, deep.farEnd.starveMaxMs, deep.farEnd.starveEvents, deep.ended);
     CHECK(deep.ended);
     CHECK(deep.farEnd.starveTotalMs < 50);
+    }
+    if (part("bare")) {
     const Run bare = runOnce(0, 1200, 0, 0, 0);
     printf("no lead    : far end starvation %.1f ms in total, longest %.1f ms (%d events), exact-zero run %.2f ms\n", bare.farEnd.starveTotalMs, bare.farEnd.starveMaxMs, bare.farEnd.starveEvents, bare.farEnd.zeroRunMaxMs);
     CHECK(bare.farEnd.starveTotalMs > 500);   // the control: without the lead the hold is a hole of the same size
 
+    }
+    if (part("small")) {
     // the same with a system that gives only a small send buffer (a Linux default): the lead must hold all the same, and Stop must still end the send
     const Run tight = runOnce(1.5, 1200, 0, 0, 0, 65536);
     printf("small buffer: far end starvation %.1f ms in total, longest %.1f ms (%d events), exact-zero run %.2f ms, ended %d\n", tight.farEnd.starveTotalMs, tight.farEnd.starveMaxMs, tight.farEnd.starveEvents, tight.farEnd.zeroRunMaxMs, tight.ended);
@@ -178,11 +191,15 @@ int main() {
     CHECK(tight.farEnd.starveTotalMs < 50);
     CHECK(tight.farEnd.zeroRunMaxMs < 1.0 || tight.farEnd.zeroRunAtSec > 11.0);   // (the silence that ends a stream may already have arrived: not a hole)
     CHECK(tight.farEnd.seconds > 11.0);   // of 12 s: what still waited in the queue at the end was sent, not thrown away
+    }
+    if (part("smallstuck")) {
     const Run tightStuck = runOnce(1.5, 0, 2.0, 60.0, 3.5, 65536);   // Stop while the queue's feeder waits on the full socket
     printf("small buffer, far end stuck: send ended after %.0f ms (ended %d)\n", tightStuck.endMs, tightStuck.ended);
     CHECK(tightStuck.ended);
     CHECK(tightStuck.endMs < 1000);
 
+    }
+    if (part("stuck")) {
     // 2. the far end stops reading for good at 2 s; Stop at 4.5 s, while a write waits on the full socket (it would give up by itself after 2 s without progress)
     const Run stuck = runOnce(1.5, 0, 2.0, 60.0, 4.5);
     printf("far end stuck: stopAsync %.2f ms, send ended after %.0f ms (ended %d), window-thread getters %.2f ms\n", stuck.stopMs, stuck.endMs, stuck.ended, stuck.uiMs);
@@ -191,6 +208,7 @@ int main() {
     CHECK(stuck.endMs < 1000);
     CHECK(stuck.uiMs < 16);
 
+    }
     printf(fails ? "FAILED: %d\n" : "OK\n", fails);
     return fails ? 1 : 0;
 }

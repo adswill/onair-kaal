@@ -33,6 +33,17 @@ if(TARGET onair-kaal)
   endif()
 endif()
 
+# How long each test takes (tests/seconds.txt): ctest -j starts the long ones first, tools/ci_shares.sh splits them over the machines by it.
+file(STRINGS tests/seconds.txt KAAL_SECONDS REGEX "^[a-z]")
+foreach(line ${KAAL_SECONDS})
+  string(REGEX MATCHALL "[^ ]+" part ${line})
+  list(GET part 0 name)
+  list(GET part 1 sec)
+  if(TEST ${name})
+    set_tests_properties(${name} PROPERTIES COST ${sec})
+  endif()
+endforeach()
+
 # The fast lane builds only this (.github/workflows/quick.yml): the program, so every source still compiles, and the tests labelled quick.
 add_custom_target(kaal_quick)
 add_dependencies(kaal_quick ${KAAL_QUICK_TARGETS})

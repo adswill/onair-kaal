@@ -248,11 +248,14 @@ void lost() {
         listen(c, iq, 0, kbps, 12, {4, 7, 8});
     }
 }
-void pace() {   // in real time: nothing given up, no gap
+void pace(int which = -1) {   // in real time: nothing given up, no gap. which: one of the four runs
     const char* e = std::getenv("KAAL_PACE_SECONDS");
     const double seconds = e ? std::atof(e) : 14;
     struct Run { std::vector<int> kbps; bool live; };
-    for (const Run& r : {Run{{72}, false}, Run{{128}, false}, Run{{72, 72}, false}, Run{{128}, true}}) {
+    const std::vector<Run> runs = {{{72}, false}, {{128}, false}, {{72, 72}, false}, {{128}, true}};
+    for (size_t i = 0; i < runs.size(); i++) {
+        if (which >= 0 && (size_t)which != i) continue;
+        const Run& r = runs[i];
         KaalmTxConfig c = config(r.kbps, 2, r.live);
         c.seconds = seconds;
         c.segmentSuperframes = std::max(1, (int)std::lround(kKaalmLiveSegmentSeconds / kaalmSignal(c).superframeSeconds()));   // as the page does
@@ -279,6 +282,7 @@ int main(int argc, char** argv) {
     if (only.empty() || only == "several") several();
     if (only.empty() || only == "lost") lost();
     if (only.empty() || only == "pace") pace();
+    for (int i = 0; i < 4; i++) if (only == "pace" + std::to_string(i)) pace(i);
     if (fails) { printf("kaalapp_highrate: %d FAILED\n", fails); return 1; }
     printf("kaalapp_highrate: all passed\n");
 }

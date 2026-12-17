@@ -106,7 +106,11 @@ KaalmTxConfig config(int services, int kbps) {
 double segmentSeconds(const KaalmTxConfig& c) { return c.segmentSuperframes * kaalmSignal(c.profile, false, c.protection).superframeSeconds(); }
 }  // namespace
 
-int main() {
+// Parts run side by side, each with one controller through several runs: "file" (every rate), "slow" (a rate, the slow computer, Stop), "live" (Stop, the live input,
+// mono ticked). No argument: one after another.
+int main(int argc, char** argv) {
+    const std::string only = argc > 1 ? argv[1] : "";
+    const bool file = only.empty() || only == "file", slow = only.empty() || only == "slow", live = only.empty() || only == "live";
     const std::string wav = (std::filesystem::temp_directory_path() / ("kaalm_newsound_" + std::to_string(getpid()) + ".wav")).string();
     std::string err;
 
@@ -135,6 +139,7 @@ int main() {
 
     KaalmTxController ctl;   // the same one for every run: a restart begins anew
     for (int kbps : {4, 8, 16, 32, 72, 128}) {
+        if (!file && !(slow && kbps == 128)) continue;
         KaalmTxConfig c = config(1, kbps);
         const BroadcastProfile& p = kaalmSignal(c.profile, false, c.protection);
         const double lag = (double)(music4DelayFrames(kbps) - kMusic4Frames) / 48000;
@@ -226,7 +231,7 @@ int main() {
         CHECK(std::fabs(late - lag) < 0.03);
     }
 
-    {   // a computer that is too slow for a while: silence in the sound, never a gap in the signal, and the sound comes back
+    if (slow) {   // a computer that is too slow for a while: silence in the sound, never a gap in the signal, and the sound comes back
         Counts n;
         KaalmTxConfig c = config(2, 4);
         c.segmentSuperframes = (int)std::lround(5.44 / kaalmSignal(c.profile, false, 2).superframeSeconds());
@@ -245,7 +250,7 @@ int main() {
         CHECK(ctl.musicGivenUp() > 0 && ctl.musicGivenUp() == givenUpBefore);
         CHECK(ctl.underruns() == 0 && n.silentBlocks == 0 && ctl.lastError().empty() && std::fabs(ctl.seconds() - c.seconds) < 0.01);
     }
-    {   // Stop while the packets are made: it waits for one packet, not for the segment
+    if (slow || live) {   // Stop while the packets are made: it waits for one packet, not for the segment
         KaalmTxConfig c = config(4, 4);
         c.toWav = true; c.wavPath = wav; c.seconds = 600;
         std::atomic<int> made{0};
@@ -257,7 +262,7 @@ int main() {
         printf("stop: %.2f s\n", now() - t0);
         CHECK(made >= 5 && now() - t0 < 2.0 && !ctl.running() && ctl.lastError().empty());
     }
-    {   // a live input on a real-time link
+    if (live) {   // a live input on a real-time link
         Counts n;
         KaalmTxConfig c = config(1, 16);
         c.slot[0].source = std::make_shared<LiveTones>();
@@ -268,7 +273,7 @@ int main() {
         printf("live input: %llu packets given up, %llu gaps, %zu silent blocks\n", (unsigned long long)ctl.musicGivenUp(), (unsigned long long)ctl.underruns(), n.silentBlocks.load());
         CHECK(ctl.musicGivenUp() == 0 && ctl.underruns() == 0 && n.silentBlocks == 0 && ctl.lastError().empty() && std::fabs(ctl.seconds() - 20) < 0.01);
     }
-    {   // mono ticked and unticked on air: the old sound in between
+    if (live) {   // mono ticked and unticked on air: the old sound in between
         KaalmTxConfig c = config(1, 16);
         c.toWav = true; c.wavPath = wav; c.segmentSuperframes = 2; c.seconds = 4 * segmentSeconds(c);
         std::atomic<int> made{0}, atMono{0}, afterMono{0};

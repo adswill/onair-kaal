@@ -8,9 +8,7 @@
 
 set(KL ${ONAIR_ROOT})
 file(GLOB KL_KAAL_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaal/*.cpp)
-file(GLOB KL_KAALM_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalm/*.cpp)
-file(GLOB KL_KAALHF_SRC CONFIGURE_DEPENDS ${KL}/core/src/kaalhf/*.cpp)
-include(${KL}/cmake/kava.cmake)
+include(${KL}/cmake/engines.cmake)   # kaalm, kaalhf (and kava)
 include(${KL}/cmake/kaan.cmake)
 set(KL_CORE_SRC
   ${KL}/core/src/common/diag.cpp ${KL}/core/src/common/inflate.cpp ${KL}/core/src/dsp/resampler.cpp ${KL}/core/src/dsp/dsp_compat.cpp
@@ -27,7 +25,7 @@ if(APPLE)
 else()
   list(APPEND KL_CORE_SRC ${KL}/core/src/tx/tx_activity_other.cpp ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
-add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL_KAALM_SRC} ${KL_KAALHF_SRC} ${KL}/app/kaalapp/hf_lane.cpp ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/aac_linux.cpp ${KL}/app/kaalapp/live_audio_source.cpp)
+add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL}/app/kaalapp/hf_lane.cpp ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/aac_linux.cpp ${KL}/app/kaalapp/live_audio_source.cpp)
 include(CheckCXXCompilerFlag)
 check_cxx_compiler_flag(-fcx-limited-range KL_PLAIN_COMPLEX)   # complex products and quotients without the special handling of infinities: no library call for each
 if(KL_PLAIN_COMPLEX)
@@ -39,7 +37,6 @@ target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/t
 if(APPLE)
   target_link_libraries(kaal_lean PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework AVFoundation" "-framework Foundation")
 endif()
-set_source_files_properties(${KL_KAALVOICE_SRC} ${KL_KAALM_SRC} ${KL_KAALHF_SRC} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")   # deterministic float, as in dect2core
 if(WIN32)
   target_link_libraries(kaal_lean PUBLIC shell32)
 endif()
@@ -51,7 +48,7 @@ pkg_check_modules(KL_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec liba
 target_link_libraries(kaal_lean PUBLIC PkgConfig::KL_FFMPEG)
 find_package(Threads REQUIRED)
 target_link_libraries(kaal_lean PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
-target_link_libraries(kaal_lean PUBLIC kava kaan)
+target_link_libraries(kaal_lean PUBLIC kaalhf kaalm kava kaan)
 if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings folder; as in the main app
   target_link_libraries(kaal_lean PUBLIC ws2_32 iphlpapi shell32 crypt32 winhttp advapi32 winmm ole32 oleaut32 bcrypt wtsapi32 mfplat mfuuid)   # mfplat: AAC through Media Foundation (aac_mf.cpp)
   target_compile_definitions(kaal_lean PUBLIC _USE_MATH_DEFINES NOMINMAX)
@@ -75,11 +72,18 @@ foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link 
       add_test(NAME kaalapp_kaalm_tx_${part} COMMAND test_kaalapp_kaalm_tx ${part})
     endforeach()
     set_tests_properties(kaalapp_kaalm_tx_lag PROPERTIES RUN_SERIAL TRUE)
+  elseif(t STREQUAL "newsound")
+    foreach(part file slow live)
+      add_test(NAME kaalapp_newsound_${part} COMMAND test_kaalapp_newsound ${part})
+    endforeach()
   elseif(t STREQUAL "highrate")
-    foreach(part one several lost pace)
+    foreach(part one several lost)
       add_test(NAME kaalapp_highrate_${part} COMMAND test_kaalapp_highrate ${part})
     endforeach()
-    set_tests_properties(kaalapp_highrate_pace PROPERTIES RUN_SERIAL TRUE LABELS soak)   # it keeps to the clock
+    foreach(i RANGE 3)
+      add_test(NAME kaalapp_highrate_pace${i} COMMAND test_kaalapp_highrate pace${i})
+      set_tests_properties(kaalapp_highrate_pace${i} PROPERTIES RUN_SERIAL TRUE LABELS soak)   # it keeps to the clock
+    endforeach()
   elseif(t MATCHES "^(widthswitch|neighbour|levels|offsets|rxchannel|autorx_wide|m2_auto)$")   # many independent scenarios: slices side by side (tests/kaalapp/shard.h)
     if(t STREQUAL "autorx_wide")
       set(slices 4)
@@ -92,18 +96,20 @@ foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link 
     foreach(i RANGE ${last})
       add_test(NAME kaalapp_${t}_${i} COMMAND test_kaalapp_${t} shard=${i}/${slices})
     endforeach()
+  elseif(t STREQUAL "txstall")
+    foreach(part lead deep bare small smallstuck stuck)
+      add_test(NAME kaalapp_txstall_${part} COMMAND test_kaalapp_txstall ${part})
+      set_tests_properties(kaalapp_txstall_${part} PROPERTIES RUN_SERIAL TRUE LABELS soak)   # it times the transmitter to the millisecond: nothing else may run beside it
+    endforeach()
   else()
     add_test(NAME kaalapp_${t} COMMAND test_kaalapp_${t})
   endif()
-  if(t STREQUAL "txstall")   # it times the transmitter to the millisecond: nothing else may run beside it
-    set_tests_properties(kaalapp_txstall PROPERTIES RUN_SERIAL TRUE)
-  endif()
 endforeach()
-# these two measure real-time pacing (the far end must not run dry for 50 ms): alone on the machine, not beside the other tests
-set_tests_properties(kaalapp_txstall kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)
+# real-time pacing (the far end must not run dry for 50 ms): alone on the machine, not beside the other tests
+set_tests_properties(kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)
 # The real-time soak tests: they wait on the clock (26 to 58 s each, three of them alone on the machine), so a local run leaves them out
 # (tools/kaal_test.sh, ctest -LE soak) and CI runs them.
-set_tests_properties(kaalapp_txstall kaalapp_slowlink kaalapp_kaalm_tx_lag kaalapp_livetx kaalapp_webtx PROPERTIES LABELS soak)
+set_tests_properties(kaalapp_slowlink kaalapp_kaalm_tx_lag kaalapp_livetx kaalapp_webtx PROPERTIES LABELS soak)
 # The fast lane (.github/workflows/quick.yml, every push): the logic tests that take a second or two, plus the ones that guard the
 # window against waits (rxfreeze), the decode threads (async) and the snapshot the window reads. About 30 s on one machine with -j 4.
 # Everything else (the radio simulations, 15 s to 2 min each) runs in the full run on all three systems (release.yml).
@@ -150,8 +156,16 @@ if(NOT ONAIR_KAAL_NO_GUI)
   else()
     target_link_libraries(kaal_imgui PUBLIC ${CMAKE_DL_LIBS})
   endif()
-  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/christmas.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/gl_fallback.cpp ${KL_GFX_SRC})
-  target_sources(onair-kaal PRIVATE ${KL}/app/kaalapp/picture_ui.cpp)
+  # the window's code, compiled once for the program and the two tests that draw it
+  add_library(kaal_ui OBJECT
+    ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp
+    ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp
+    ${KL}/app/kaalapp/christmas.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/stations_ui.cpp
+    ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/picture_ui.cpp
+    ${KL_GFX_SRC})
+  target_include_directories(kaal_ui PRIVATE ${KL}/app ${KL}/app/kaalapp ${KL}/third_party/stb)
+  target_link_libraries(kaal_ui PRIVATE kaal_lean kaal_imgui)
+  add_executable(onair-kaal ${KL}/app/kaalapp/main.cpp ${KL}/app/kaalapp/gl_fallback.cpp $<TARGET_OBJECTS:kaal_ui>)
   if(APPLE)
     target_sources(onair-kaal PRIVATE ${KL}/app/kaalapp/file_dialog_mac.mm ${KL}/app/kaalapp/file_dialog_images_mac.mm)
   elseif(WIN32)
@@ -166,10 +180,8 @@ if(NOT ONAIR_KAAL_NO_GUI)
     set_source_files_properties(${KL}/app/gfx/gfx_metal.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   endif()
   # draws every tab headless for a few frames and fails on a duplicate Dear ImGui ID (its own ImGui copy, built with the conflict tracking on)
-  add_executable(test_kaalapp_ui_ids ${KL}/tests/kaalapp/test_kaalapp_ui_ids.cpp ${KL_IMGUI_SRC} ${KL_GFX_SRC}
-    ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp
-    ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/christmas.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/picture_ui.cpp
-    ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/file_dialog_stub.cpp ${KL}/app/kaalapp/file_dialog_images_stub.cpp)
+  add_executable(test_kaalapp_ui_ids ${KL}/tests/kaalapp/test_kaalapp_ui_ids.cpp ${KL_IMGUI_SRC} $<TARGET_OBJECTS:kaal_ui>   # (no file of the window's code includes imgui_internal.h, the only header this definition changes)
+    ${KL}/app/kaalapp/file_dialog_stub.cpp ${KL}/app/kaalapp/file_dialog_images_stub.cpp)
   target_compile_definitions(test_kaalapp_ui_ids PRIVATE IMGUI_DEBUG_HIGHLIGHT_ALL_ID_CONFLICTS)
   target_include_directories(test_kaalapp_ui_ids PRIVATE ${KL}/third_party/stb ${KL}/app ${KL}/app/kaalapp ${KL}/third_party/imgui ${KL}/third_party/imgui/backends)
   target_link_libraries(test_kaalapp_ui_ids PRIVATE kaal_lean PkgConfig::KL_GLFW)
@@ -183,10 +195,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   endif()
   add_test(NAME kaalapp_ui_ids COMMAND test_kaalapp_ui_ids)
   # the API against the window side of the program, over real connections (fails for a saved setting the API does not have)
-  add_executable(test_kaalapp_api ${KL}/tests/kaalapp/test_kaalapp_api.cpp ${KL_GFX_SRC}
-    ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp
-    ${KL}/app/kaalapp/stations_ui.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp ${KL}/app/kaalapp/christmas.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/picture_ui.cpp
-    ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/file_dialog_stub.cpp ${KL}/app/kaalapp/file_dialog_images_stub.cpp)
+  add_executable(test_kaalapp_api ${KL}/tests/kaalapp/test_kaalapp_api.cpp $<TARGET_OBJECTS:kaal_ui> ${KL}/app/kaalapp/file_dialog_stub.cpp ${KL}/app/kaalapp/file_dialog_images_stub.cpp)
   target_include_directories(test_kaalapp_api PRIVATE ${KL}/third_party/stb ${KL}/app ${KL}/app/kaalapp)
   target_link_libraries(test_kaalapp_api PRIVATE kaal_lean kaal_imgui)
   add_test(NAME kaalapp_api COMMAND test_kaalapp_api)

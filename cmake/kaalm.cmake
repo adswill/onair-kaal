@@ -1,16 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-# The KAAL-M engine (core/src/kaalm) as a static library, its tests (tests/kaalm) and the signal generator tool.
-file(GLOB KM_SRC CONFIGURE_DEPENDS ${ONAIR_ROOT}/core/src/kaalm/*.cpp)
-if(KM_SRC)
-  add_library(kaalm STATIC ${KM_SRC})
-  target_include_directories(kaalm PUBLIC ${ONAIR_ROOT}/core/include)
-  include(${ONAIR_ROOT}/cmake/kava.cmake)
-  target_link_libraries(kaalm PUBLIC kava)
-  if(NOT MSVC)
-    target_compile_options(kaalm PRIVATE -ffp-contract=off)   # deterministic float
-  endif()
+# The tests of the KAAL-M engine (tests/kaalm) and the signal generator tool.
+include(${ONAIR_ROOT}/cmake/engines.cmake)
+if(TARGET kaalm)
   file(GLOB KM_TESTS CONFIGURE_DEPENDS ${ONAIR_ROOT}/tests/kaalm/test_kaalm_*.cpp)
   foreach(src ${KM_TESTS})
     get_filename_component(stem ${src} NAME_WE)
