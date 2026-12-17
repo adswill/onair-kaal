@@ -385,6 +385,7 @@ struct AutoReceiver::Impl {
     std::unique_ptr<KaalmRx> amBlock;     // the KAAL-M block of a KAAL-AM 1.8 signal, while a carrier is held; fed and released like fmSide
     bool amBlockLive = false;             // the lane plays and the block decodes: its digital stereo is heard, not the AM sound
     bool fmRetuned = false;
+    bool wasSteady = false;   // feeding thread only
     mutable std::mutex mu;
     bool asyncWanted = false;
     double pubAt = -1e9;   // stream time of the last published view
@@ -712,6 +713,10 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         for (auto& k : m.fmSide) fmSideLocked = fmSideLocked || (k && k->lockInfo(s));
         amBlockLocked = m.amBlock && m.amBlock->lockInfo(s);
     }
+    if (steady && !m.wasSteady)   // the others now wait for the next probe: what they hold is stale by then, and they give its memory back
+        for (size_t i = 0; i < m.music.size(); i++)
+            if (m.music[i].rx && act != (int)i + 1) m.music[i].rx->retuned(1e9);
+    m.wasSteady = steady;
     if (!steady) { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Detect); m.det.feed(iq, n); }   // locked: the width is known, the probe windows keep it fresh
     double shift;
     {

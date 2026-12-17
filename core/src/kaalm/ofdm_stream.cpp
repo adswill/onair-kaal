@@ -121,7 +121,9 @@ bool OfdmStream::gatePass() {
 OfdmStream::~OfdmStream() = default;
 
 void OfdmStream::reset() {
-    buf_.clear(); cbuf_.clear(); base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; echoes_->clear(); cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; far_ = false; failingSince_ = 0; on_ = 0; newerAt_ = 0; unsure_ = false; out_.clear();
+    // a receiver that is reset may stay idle for long (the steady state feeds only the one that plays): its buffers give their memory back
+    std::vector<float>().swap(buf_); std::vector<cf>().swap(cbuf_); std::vector<cf>().swap(z_); std::vector<cf>().swap(gateV_); std::vector<float>().swap(gateVE_);
+    base_ = 0; zStale_ = true; gateStale_ = true; locked_ = false; nextStart_ = 0; echoes_->clear(); cfo_ = 0; drift_ = 0; bad_ = 0; searchedAt_ = 0; tentative_ = false; far_ = false; failingSince_ = 0; on_ = 0; newerAt_ = 0; unsure_ = false; out_.clear();
     st_ = OfdmStreamStatus();
 }
 

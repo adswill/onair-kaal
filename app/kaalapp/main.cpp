@@ -25,6 +25,11 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#elif defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 int main(int argc, char** argv) {
     bool hidden = false;
@@ -87,6 +92,17 @@ int main(int argc, char** argv) {
         const bool focused = asFocused || glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
         if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(minimised ? 0.5 : !app.live ? (focused ? 0.1 : 0.25) : focused ? 1.0 / 30 : 0.1);
         kaalapp::logAlive();
+        {   // memory the receivers and the search freed goes back to the system now and then (the allocator keeps it otherwise: 100 MB and more after a search)
+            static double lastGiveBack = 0;
+            if (glfwGetTime() - lastGiveBack > 20) {
+                lastGiveBack = glfwGetTime();
+#if defined(__APPLE__)
+                malloc_zone_pressure_relief(nullptr, 0);
+#elif defined(__GLIBC__)
+                malloc_trim(0);
+#endif
+            }
+        }
         int w = 0, h = 0;
         glfwGetFramebufferSize(window, &w, &h);
         if ((minimised && !shot) || w <= 0 || h <= 0) {   // nothing to draw: the broadcast, the receiver and the API go on
