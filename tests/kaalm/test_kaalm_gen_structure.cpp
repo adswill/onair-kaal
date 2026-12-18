@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <cstring>
 
 using namespace dect2::kaalm;
 static int g_fail = 0;
