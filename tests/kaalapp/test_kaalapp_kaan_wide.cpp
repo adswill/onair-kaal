@@ -110,6 +110,25 @@ int main() {
         CHECK(o.st.locked && o.unlocks == 0, "lost in fading");
         CHECK((p + q) / all > 0.9 && std::fabs(10 * std::log10(all / wall)) < 1.5, "fading is heard: tones %.1f %%, level %.1f dB", 100 * (p + q) / all, 10 * std::log10(all / wall));
     }
+    {   // 4b. HF at its worst (ITU poor): two equally strong paths 2 ms apart, each fading at 1 Hz, 20 dB of noise. The guide lines repeat every
+        // 600 Hz, so an echo 2 ms away looks much like the copies every echo draws 1.67 ms off; the receiver must keep the real one, and in a
+        // deep fade the band goes quiet rather than screech: the tones stay the sound on both sides, treble included.
+        std::mt19937 g(9); std::normal_distribution<double> nd;
+        std::vector<cf> z(clean.size());
+        for (int path = 0; path < 2; path++) {
+            std::complex<double> a[9]; double f[9], p = 0;
+            for (int i = 0; i < 9; i++) { a[i] = {nd(g), nd(g)}; f[i] = (i - 4) * 0.25; a[i] *= std::exp(-f[i] * f[i]); p += std::norm(a[i]); }
+            const size_t late = path ? (size_t)(0.002 * R) : 0;
+            for (size_t i = late; i < z.size(); i++) { std::complex<double> h = 0; for (int q = 0; q < 9; q++) h += a[q] * std::polar(1.0, k2Pi * f[q] * (double)i / R); z[i] += clean[i - late] * cf(h / std::sqrt(2 * p)); }
+        }
+        noise(z, lev * std::pow(10, -20 / 20.0), 7);
+        const Out o = demod(z, R);
+        double l1, l2, r1, r2, lall, rall;
+        tone(o.lr, 0, 3, 8.5, 110, l1, lall); tone(o.lr, 0, 3, 8.5, 1030, l2, lall); tone(o.lr, 1, 3, 8.5, 3100, r1, rall); tone(o.lr, 1, 3, 8.5, 12040, r2, rall);
+        std::printf("ITU poor HF: locked %d after %.2f s (%d losses), tones %.1f %% / %.1f %% of the sound\n", (int)o.st.locked, o.lockedAt, o.unlocks, 100 * (l1 + l2) / lall, 100 * (r1 + r2) / rall);
+        CHECK(o.st.locked && o.unlocks == 0, "lost on poor HF");
+        CHECK((l1 + l2) / lall > 0.8 && (r1 + r2) / rall > 0.8, "poor HF screeches: tones %.1f %% / %.1f %% of the sound", 100 * (l1 + l2) / lall, 100 * (r1 + r2) / rall);
+    }
     {   // 5. a transmitter whose clock is 60 ppm fast
         std::vector<cf> z = kaanWideSignal(kTones, steady, 30, R, 60);
         noise(z, lev * 0.03, 6);
