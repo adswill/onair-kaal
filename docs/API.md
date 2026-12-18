@@ -5,7 +5,7 @@ pictures and data, the receiver, and the program itself. Every command answers w
 
 This guide describes the API of OnAir KAAL 2.4. Everything that worked since 1.4 still works.
 
-New in 2.4: `sharepool` and `slideseconds` in `/api/set`, and `slide` for each picture in `/api/listen`. New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
+New in 2.5: `amsidebands` in `/api/set`. New in 2.4: `sharepool` and `slideseconds` in `/api/set`, and `slide` for each picture in `/api/listen`. New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
 
 - answers that confirm: `/api/start` answers once the signal goes out, or with the reason why not; every change is answered with the new values;
 - the whole receiver (`/api/listen`), live inputs, the microphone, pictures, Spotify, the SimTX test, updates and the program's own settings;
@@ -308,6 +308,7 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `message` | KAAL-HF: the message to send | 1000 |
 | `broadcastsound` | on / off: even out the volume | |
 | `loudness` | KAAL-AM and USB: 0 natural to 100 loud | |
+| `amsidebands` | on / off: KAAL-AM with its two digital sidebands (on), or plain AM only (off) (from 2.5) | |
 | `usbclean` | on / off: USB with the cleanest sound, for listeners who set AGC Attack and AGC Decay in SDR++ to 1 (from 2.3) | |
 | `picturesize` | 3 to 15: target size of the station's pictures in kB | |
 | `picturefit` | `crop` pictures to fill, or show them `whole` with bars | |

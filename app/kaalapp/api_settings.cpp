@@ -47,6 +47,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"imprint", S::Station, T::Text, 0, 10, "", true, "tx:imprint", "Text that shows on a waterfall"},
         {"broadcastsound", S::Station, T::OnOff, 0, 0, "", false, "tx:broadcastSound", "Even out the volume"},
         {"loudness", S::Station, T::Number, 0, 100, "", false, "tx:amLoudness", "KAAL-AM and USB: 0 natural to 100 loud"},
+        {"amsidebands", S::Station, T::OnOff, 0, 0, "", false, "tx:amSides", "KAAL-AM: the two digital sidebands (off: plain AM only)"},
         {"usbclean", S::Station, T::OnOff, 0, 0, "", false, "tx:usbClean", "USB: cleanest sound, for SDR++ with AGC Attack and AGC Decay at 1"},
         {"microphone", S::Station, T::OnOff, 0, 0, "", true, "", "Open the presenter's microphone, for /api/talk"},
         {"message", S::Station, T::Text, 0, 1000, "", false, "tx:hfText", "KAAL-HF: the message"},

@@ -866,9 +866,9 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.callsign = tx.callsign;
         v.nowPlaying = tx.nowPlaying;
         v.quality = st ? "Stereo" : "Mono";
-        v.format = "AM, sound to 11.75 kHz";
+        v.format = "AM, sound to 7.3 kHz";
         v.profileText = "KAAL-AM";
-        v.bandwidthHz = seen ? kKaalAmDigitalWidthHz : kKaalAmWidthHz;
+        v.bandwidthHz = seen ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz;
         v.level = m.am.level;
         v.snrDb = 20.f;
     } else if (m.kn.active) {   // KAAN carries no station text

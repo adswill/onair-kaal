@@ -60,7 +60,7 @@ Your voice goes out a few seconds after you speak, so use headphones.
 On the **Signal** tab:
 
 - **KAAL-M**: digital, the best sound, up to 8 services, names, pictures and song guide. This app receives it.
-- **KAAL-AM**: plain AM that any AM radio plays (USB mode adds sound up to 11.75 kHz). A small digital block below the carrier carries the same programme in stereo, with the name, song, pictures and guide, for this app. If the block is lost, the app carries on with the AM sound. About 25 kHz wide. Older apps (1.7 and before) do not pick up this KAAL-AM; any AM radio still plays it.
+- **KAAL-AM**: AM that any AM radio plays, with sound to 7.3 kHz. Like HD AM, two digital sidebands, one on each side of the carrier, carry the same programme in stereo at 32 kbit/s, with the name, song, pictures and guide, for this app. If they are lost, the app carries on with the AM sound. About 27 kHz wide. Switch off **Digital sidebands** to send plain AM only, about 15 kHz wide. Apps older than 2.5 do not pick up the digital part of this KAAL-AM; any AM radio still plays it.
 - **USB**: upper sideband, 45 Hz to 11.75 kHz, for any USB radio. In SDR++, listeners set the bandwidth to 12000 and the volume to half or less. With **Cleanest sound** on, they also set AGC Attack and AGC Decay to 1.
 - **KAAL-FM**: an FM stereo station with RDS that any FM radio plays, plus two small digital stations beside it.
 - **KAAN**: analog, 12 kHz wide, mono sound to 5 kHz. Other radios hear only noise; this app turns it back into clean sound, with quiet passages much cleaner than USB. No names or pictures.

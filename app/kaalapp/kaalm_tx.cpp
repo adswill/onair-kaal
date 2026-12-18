@@ -819,7 +819,7 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? kKaalAmDigitalWidthHz : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
@@ -1152,7 +1152,10 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
             if (c.slot[0].songFn) followSong(0, c.slot[0].songFn(), c.slot[0].songNumberFn ? c.slot[0].songNumberFn() : 0);
             Segment seg;
             const auto t0 = std::chrono::steady_clock::now();
-            if (am) {   // the block: the same programme in digital stereo with the station text, pictures and guide; after the pull, so it follows the song
+            const bool sides = am && amSides_.load();   // plain AM: no block is made at all
+            if (am) occupiedHz_ = sides ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz;
+            if (!sides) block.clear();
+            if (sides) {   // the block: the same programme in digital stereo with the station text, pictures and guide; after the pull, so it follows the song
                 {
                     std::lock_guard<std::mutex> l(mu_);
                     if (haveText_) { c.slot[0].name = text_.name[0]; c.slot[0].callsign = text_.callsign[0]; c.slot[0].mono = text_.mono[0]; c.meta = text_.meta; }
@@ -1219,9 +1222,9 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
             } else {
                 mod.setLoudness(amLoud_.load());
                 mod.setUsbClean(usbClean_.load());
-                mod.process(pcm.data(), frames, iq, am ? block.data() : nullptr);
+                mod.process(pcm.data(), frames, iq, sides ? block.data() : nullptr);
             }
-            if (am) { block.erase(block.begin(), block.begin() + (long)frames); carouselSf_ = blockSf; }
+            if (sides) { block.erase(block.begin(), block.begin() + (long)frames); carouselSf_ = blockSf; }
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const double sec = (double)frames / kKaalAmRate;
             cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall / sec : wall / sec;

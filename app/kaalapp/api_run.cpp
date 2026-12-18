@@ -171,6 +171,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "broadcastsound") return flag(k.broadcastSound);
             if (n == "loudness") return number(std::round(k.amLoudness * 1000) / 10);
             if (n == "usbclean") return flag(k.usbClean);
+            if (n == "amsidebands") return flag(k.amSides);
             if (n == "microphone") return flag(P.mic != nullptr);
             if (n == "message") return k.hfText;
             if (n == "hfspeed") return apiChoiceName(kApiHfSpeeds, k.hfSpeed);
@@ -323,6 +324,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "broadcastsound") { k.broadcastSound = on; P.ctl.setBroadcastSound(on); }
     else if (n == "loudness") k.amLoudness = (float)(atof(v.c_str()) / 100);
     else if (n == "usbclean") { k.usbClean = on; P.ctl.setUsbClean(on); }
+    else if (n == "amsidebands") { k.amSides = on; P.ctl.setAmSidebands(on); }
     else if (n == "microphone") {
         if (!on) { P.mic.reset(); P.wantMic = false; return true; }
         if (P.mic) return true;

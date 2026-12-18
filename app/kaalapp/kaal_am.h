@@ -12,13 +12,15 @@
 //                      the side a USB receiver throws away)
 // Nothing is carried in the carrier's phase, so the AM and USB sound stay clean. KaalAmDemodulator undoes it: carrier lock, envelope, extension, side.
 //
-// KAAL-AM 1.8 (KaalAmMode::Digital, what the transmitter sends from 1.8): the AM part and the USB extension as above; the pilot, the analog side
-// and the text subcarrier are gone, and below the carrier sits one small KAAL-M station instead:
-//   -8.4 .. -13.5 kHz  a KAAL-M block (kKaalAmBlockProfile: 16 kbit/s stereo, the strong-signal variant, 5.1 kHz wide) centred at kKaalAmBlockHz,
-//                      kKaalAmBlockDb under the carrier: the programme in digital stereo, the station's name and text, pictures, the song guide
-// Outside a 15 kHz AM filter, and on the side a USB receiver throws away, as the old side band was. The AM part goes out kKaalAmLeadSec later than
-// the block carries the same sound, so a receiver that plays the block and falls back to AM when it is lost hears no jump. Flat, 2 kHz narrower
-// than 1.7's layout, and no bulge below the carrier.
+// KAAL-AM 2.5 (KaalAmMode::Digital): the AM part (double-sided M to 7.3 kHz, no USB extension) and, like hybrid HD AM, a digital sideband on each
+// side of the carrier, both halves of ONE KAAL-M station (kKaalAmBlockProfile: 32 kbit/s stereo, the strong-signal variant, 9.4 kHz wide):
+//   -8.4 .. -13.4 kHz  the block's lower half (its baseband from -4.7 kHz to +0.24 kHz)
+//   +8.4 .. +13.4 kHz  the block's upper half (-0.24 .. +4.7 kHz)
+// The block is split by one filter (the lower half) and what is left (the upper half), so the halves add up to the block exactly; around 0 Hz
+// (+-kKaalAmSplitHz) both carry part of it, which the receiver uses to find the phase between the two sides before it adds them back.
+// Together kKaalAmBlockDb under the carrier: the programme in digital stereo, the station's name and text, pictures, the song guide. Outside a
+// 15 kHz AM filter. The AM part goes out kKaalAmLeadSec later than the block carries the same sound, so a receiver that plays the block and falls
+// back to AM when it is lost hears no jump. Without the block (plain AM) the signal is only the AM part.
 #pragma once
 #include <complex>
 #include <cstddef>
@@ -40,20 +42,23 @@ constexpr double kKaalAmPilotLevel = 0.0316;             // of the carrier: -30 
 constexpr double kKaalAmDataHz = -15000, kKaalAmDataBaud = 600, kKaalAmDataLevel = 0.0316;
 constexpr double kKaalAmLowEdgeHz = -15700, kKaalAmHighEdgeHz = 11800;   // what the signal occupies around its carrier
 constexpr double kKaalAmWidthHz = kKaalAmHighEdgeHz - kKaalAmLowEdgeHz;
-constexpr int kKaalAmBlockProfile = 18;                  // dect2::kaalm::ProfileId: 16 kbit/s stereo, strong signal, 48 kHz baseband, 5133 Hz wide
-constexpr double kKaalAmBlockHz = -10970;                // the block's centre: its upper edge at -8.4 kHz
-constexpr double kKaalAmBlockHalfHz = 2570;              // half its occupied width
-constexpr double kKaalAmBlockDb = -20;                   // the block's power to the carrier's
+constexpr int kKaalAmBlockProfile = 14;                  // dect2::kaalm::ProfileId: 32 kbit/s stereo, strong signal, 48 kHz baseband, 9375 Hz wide
+constexpr double kKaalAmBlockHalfHz = 4688;              // half the block's occupied width
+constexpr double kKaalAmSplitHz = 240;                   // the halves share the block's middle, -240 .. +240 Hz (the split filter's slope)
+constexpr double kKaalAmSideShiftHz = 8640;              // the lower half moves down by this, the upper half up: their inner edges at +-8.4 kHz
+constexpr double kKaalAmBlockDb = -17.4;                 // the whole block's power to the carrier's (the 1.8 block's density: -20 dB in 5.1 kHz)
 constexpr double kKaalAmLeadSec = 1.06;                  // the AM part's delay behind the block's sound (set from test_kaalapp_kaalam_block)
-constexpr double kKaalAmDigitalLowEdgeHz = kKaalAmBlockHz - kKaalAmBlockHalfHz - 30;
-constexpr double kKaalAmDigitalWidthHz = kKaalAmHighEdgeHz - kKaalAmDigitalLowEdgeHz;
+constexpr double kKaalAmDigitalHighEdgeHz = kKaalAmSideShiftHz + kKaalAmBlockHalfHz + 30;
+constexpr double kKaalAmDigitalLowEdgeHz = -kKaalAmDigitalHighEdgeHz;
+constexpr double kKaalAmDigitalWidthHz = 2 * kKaalAmDigitalHighEdgeHz;
+constexpr double kKaalAmPlainWidthHz = 2 * (kKaalAmAudioHz + 400);   // plain AM (no sidebands): the AM part alone
 constexpr float kKaalAmLoudnessDefault = 0.5f;           // the Loudness slider: 0 natural .. 1 loud and dense
 constexpr double kKaalAmOutScale = 0.33;                 // complex output level: the loudest peaks stay inside +-1
 
 // What the transmitter sends from the processed programme
 enum class KaalAmMode {
     Stereo,   // KAAL-AM up to 1.7: the layout above with the analog side, the pilot and the text subcarrier (still received)
-    Digital,  // KAAL-AM from 1.8: the AM part and a KAAL-M block (process() takes the block's baseband)
+    Digital,  // KAAL-AM: the AM part and the KAAL-M block in two sidebands (process() takes the block's baseband; none: plain AM)
     Usb,      // plain upper sideband, no carrier, with its own processing: M from 45 Hz to 11.75 kHz (any USB receiver, 12 kHz filter)
 };
 constexpr double kKaalUsbLoHz = 45, kKaalUsbHiHz = 11750;   // 45 Hz: the filter slope stays above the carrier
@@ -101,10 +106,11 @@ public:
     float pilotDb() const;      // pilot to carrier, dB
     // false: only the carrier, the pilot and the text are followed, no sound comes out (cheap: for looking for a signal)
     void setListen(bool on);
-    // the KAAL-M block of a 1.8 signal: when on, each process() also brings the band at kKaalAmBlockHz down to complex baseband at 48 kHz, at about the
-    // level Generator::renderBaseband makes, for a dect2::kaalm::KaalmReceiver of kKaalAmBlockProfile. Off by default (it costs a filter).
+    // the KAAL-M block: when on, each process() also brings the two sidebands back, lines up their phase and adds them into the block's complex baseband
+    // at 48 kHz, at about the level Generator::renderBaseband makes, for a dect2::kaalm::KaalmReceiver of kKaalAmBlockProfile. Off by default (it costs filters).
     void setBlock(bool on);
     void takeBlock(std::vector<dect2::cf32>& out);   // appended, then cleared
+    double sidePhase() const;   // the phase of the upper sideband against the lower one that the block's join takes out (radians; tests)
     KaalAmText text() const;    // the station text received so far (thread safe)
     uint64_t textFrames() const;   // good text frames received
 private:

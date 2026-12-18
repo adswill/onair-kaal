@@ -132,6 +132,34 @@ std::vector<std::complex<double>> complexBand(double lo, double hi, bool negativ
     return h;
 }
 
+// a complex FIR of its own length (shorter than kTaps where a wider slope will do)
+std::vector<std::complex<double>> complexBandN(double lo, double hi, int n) {
+    const std::vector<double> lp = kaiserLowpass((hi - lo) / 2, n, 8.0);
+    const double c = (lo + hi) / 2, m = (n - 1) / 2.0;
+    std::vector<std::complex<double>> h(lp.size());
+    for (size_t i = 0; i < lp.size(); i++) h[i] = lp[i] * std::polar(1.0, 2 * kPi * c / kFs * ((double)i - m));
+    return h;
+}
+struct CFir {
+    std::vector<std::complex<double>> h, buf;
+    size_t pos = 0;
+    explicit CFir(std::vector<std::complex<double>> taps) : h(std::move(taps)), buf(2 * h.size()) {}
+    std::complex<double> run(std::complex<double> x) {
+        const size_t n = h.size();
+        buf[pos] = buf[pos + n] = x;
+        pos = (pos + 1) % n;
+        const std::complex<double>* w = buf.data() + pos;   // oldest first
+        double re = 0, im = 0;
+        for (size_t k = 0; k < n; k++) {
+            const std::complex<double> a = h[n - 1 - k], b = w[k];
+            re += a.real() * b.real() - a.imag() * b.imag();
+            im += a.real() * b.imag() + a.imag() * b.real();
+        }
+        return {re, im};
+    }
+    void clear() { std::fill(buf.begin(), buf.end(), std::complex<double>(0)); pos = 0; }
+};
+
 // a delay line of the last kTaps inputs, kept twice over so a window is always contiguous
 template <typename T> struct Line {
     std::vector<T> buf = std::vector<T>(2 * kTaps, T(0));
@@ -369,7 +397,10 @@ struct KaalAmModulator::Impl {
     // Digital: the AM part's input waits kKaalAmLeadSec (a ring of stereo frames); the block's place below the carrier
     std::vector<float> lead;
     size_t leadPos = 0;
-    double phBlock = 0;
+    double phBlock = 0;   // the lower sideband's oscillator; the upper one is its mirror
+    // the block's split: the lower half through hSplit (its slope centred on 0 Hz), the upper half the block less that
+    std::vector<std::complex<double>> hSplit = complexBand(-kKaalAmBlockHalfHz - 900, 0);
+    Line<std::complex<double>> lineBlk;
     // the station text: bits waiting, the differential symbol history, the pulse
     std::mutex textMu;
     KaalAmText text;
@@ -443,7 +474,7 @@ struct KaalAmModulator::Impl {
         std::fill(delL.begin(), delL.end(), 0.f); std::fill(delR.begin(), delR.end(), 0.f); delPos = 0;
         std::fill(bandDel.begin(), bandDel.end(), 0.0); bandPos = 0;
         t = 0; lineM.clear(); lineS.clear(); phSide = 0;
-        lead.assign(mode == KaalAmMode::Digital ? 2 * (size_t)std::llround(kKaalAmLeadSec * kFs) : 0, 0.f); leadPos = 0; phBlock = 0;
+        lead.assign(mode == KaalAmMode::Digital ? 2 * (size_t)std::llround(kKaalAmLeadSec * kFs) : 0, 0.f); leadPos = 0; phBlock = 0; lineBlk.clear();
         bits.clear(); bitPos = 0; rot = 0; for (double& v : sym) v = 0; dstate = 1; symPhase = 0; phData = 0;
     }
 
@@ -518,7 +549,7 @@ struct KaalAmModulator::Impl {
         out.reserve(out.size() + frames);
         if (usb) { std::fill(lastS.begin(), lastS.end(), 0.f); usb->process(lr, frames, out, loudness.load(), usbClean.load(), lastM); return; }
         applyLoudness();
-        const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs, wData = 2 * kPi * kKaalAmDataHz / kFs, wBlock = 2 * kPi * kKaalAmBlockHz / kFs;
+        const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs, wData = 2 * kPi * kKaalAmDataHz / kFs, wBlock = 2 * kPi * kKaalAmSideShiftHz / kFs;
         // the block's level: Generator::renderBaseband has an RMS of about 0.283
         const double gBlock = std::pow(10.0, kKaalAmBlockDb / 20) / 0.283;
         for (size_t i = 0; i < frames; i++) {
@@ -536,15 +567,16 @@ struct KaalAmModulator::Impl {
             std::complex<double> z;
             if (mode == KaalAmMode::Digital) {
                 double m = 0;
-                std::complex<double> e = 0;
-                for (int k = 0; k < kTaps; k++) {
-                    const size_t j = (size_t)(kTaps - 1 - k);
-                    m += hM[j] * wm[k];
-                    e += hExt[j] * wm[k];
-                }
+                for (int k = 0; k < kTaps; k++) m += hM[(size_t)(kTaps - 1 - k)] * wm[k];
                 m = std::max(-0.96, std::min(1.30, m));
-                z = 1.0 + m + e;
-                if (block) z += gBlock * std::complex<double>(block[i].real(), block[i].imag()) * std::polar(1.0, phBlock);
+                z = 1.0 + m;
+                if (block) {   // the lower half below the carrier, the rest above it
+                    const std::complex<double>* wb = lineBlk.push(std::complex<double>(block[i].real(), block[i].imag()));
+                    std::complex<double> lo = 0;
+                    for (int k = 0; k < kTaps; k++) lo += hSplit[(size_t)(kTaps - 1 - k)] * wb[k];
+                    const std::complex<double> up = wb[(kTaps - 1) / 2] - lo;   // the block as late as the filter's output, less its lower half
+                    z += gBlock * (lo * std::polar(1.0, -phBlock) + up * std::polar(1.0, phBlock));
+                }
                 phBlock = std::remainder(phBlock + wBlock, 2 * kPi);
             } else {
                 double m = 0;
@@ -588,11 +620,16 @@ struct KaalAmDemodulator::Impl {
     std::complex<double> diffAcc = 0, prev = 0, blk = 0;
     size_t coarseN = 0, blkN = 0;
     bool lockedF = false, stereoF = false, listen = true;
-    // the 1.8 block: moved to 0 Hz, low-passed to its own band (the AM part's lower edge is 3.7 kHz away), scaled back to the generator's level
+    // the block: each sideband moved back to its place around 0 Hz and filtered to its half (255 taps: the AM part is 1.3 kHz past the middle),
+    // the upper half turned by the phase between the sides (seen where both carry the block's middle), added, scaled to the generator's level
     bool blockOn = false;
     double phBlk = 0;
-    std::vector<double> hBlk = kaiserLowpass(kKaalAmBlockHalfHz + 380, kTaps, 8.0);
-    Line<std::complex<double>> lineBlk;
+    CFir lowF{complexBandN(-kKaalAmBlockHalfHz - 600, 720, 255)}, upF{complexBandN(-720, kKaalAmBlockHalfHz + 600, 255)};
+    CFir midLo{complexBandN(-300, 300, 255)}, midUp{complexBandN(-300, 300, 255)};   // the shared middle only, for the phase between the sides
+    std::complex<double> seamAcc = 0;
+    int seamN = 0;
+    bool seamSet = false;
+    double seamPh = 0, seamW = 0;
     std::vector<dect2::cf32> blkOut;
     double pilotDbV = -99;
     Smooth lockQ;
@@ -668,7 +705,8 @@ struct KaalAmDemodulator::Impl {
         reset();
     }
     void reset() {
-        line.clear(); lineSide.clear(); lineBlk.clear(); blkOut.clear(); phBlk = 0;
+        line.clear(); lineSide.clear(); lowF.clear(); upF.clear(); midLo.clear(); midUp.clear(); blkOut.clear(); phBlk = 0;
+        seamAcc = 0; seamN = 0; seamSet = false; seamPh = seamW = 0;
         ph = w = phSide = 0; car = pil = 0; prev = 0; diffAcc = 0; blk = 0; coarseN = 0; blkN = 0;
         carLp.set(0.004); amp.set(0.3); pilP.set(0.5); carP.set(0.3); lockQ.set(0.3);
         lockedF = stereoF = false; pilotDbV = -99;
@@ -707,10 +745,22 @@ struct KaalAmDemodulator::Impl {
             const std::complex<double> pu = std::abs(pil) > 1e-12 ? std::conj(pil) / std::abs(pil) : std::complex<double>(1, 0);
             const std::complex<double>* ws = lineSide.push(ys * pu);
             if (blockOn) {
-                const std::complex<double>* wb = lineBlk.push(y * std::polar(1.0, phBlk));
-                phBlk = std::remainder(phBlk - 2 * kPi * kKaalAmBlockHz / kFs, 2 * kPi);
-                std::complex<double> b = 0;
-                for (int k = 0; k < kTaps; k++) b += hBlk[(size_t)(kTaps - 1 - k)] * wb[k];
+                const std::complex<double> lo = lowF.run(y * std::polar(1.0, phBlk)), up = upF.run(y * std::polar(1.0, -phBlk));
+                phBlk = std::remainder(phBlk + 2 * kPi * kKaalAmSideShiftHz / kFs, 2 * kPi);
+                // the phase between the sides: constant but for the two clocks' difference (a slow turn), followed every 10 ms by a small loop
+                seamAcc += midUp.run(up) * std::conj(midLo.run(lo));
+                if (++seamN == 480) {
+                    if (std::abs(seamAcc) > 0) {
+                        if (!seamSet) { seamPh = std::arg(seamAcc); seamSet = true; }
+                        else {
+                            const double e = std::arg(seamAcc * std::polar(1.0, -seamPh));
+                            seamW += 0.001 * e;
+                            seamPh = std::remainder(seamPh + seamW + 0.04 * e, 2 * kPi);
+                        }
+                    }
+                    seamAcc = 0; seamN = 0;
+                }
+                std::complex<double> b = lo + up * std::polar(1.0, -seamPh);
                 b *= 0.283 / std::pow(10.0, kKaalAmBlockDb / 20) / A;
                 blkOut.emplace_back((float)b.real(), (float)b.imag());
             }
@@ -720,10 +770,10 @@ struct KaalAmDemodulator::Impl {
             stereoF = lockedF && pilotDbV > -42;
             if (!listen) continue;
             double env = 0;
-            std::complex<double> lp = 0, ext = 0;
-            for (int k = 0; k < kTaps; k++) { const size_t j = (size_t)(kTaps - 1 - k); lp += hM[j] * wy[k]; ext += hExt[j] * wy[k]; }
+            std::complex<double> lp = 0;
+            for (int k = 0; k < kTaps; k++) lp += hM[(size_t)(kTaps - 1 - k)] * wy[k];
             env = std::abs(lp);
-            const double M = (env / A - 1) + 2 * ext.real() / A;
+            const double M = env / A - 1;   // the AM part only: the sidebands above 8.4 kHz are digital
             // S: the pilot moved to 0 Hz and its phase taken out (it is the side's carrier), the band on the negative side, twice the real part of its conjugate
             std::complex<double> s = 0;
             for (int k = 0; k < kTaps; k++) s += hSide[(size_t)(kTaps - 1 - k)] * ws[k];
@@ -746,6 +796,7 @@ float KaalAmDemodulator::pilotDb() const { return (float)p_->pilotDbV; }
 void KaalAmDemodulator::setListen(bool on) { p_->listen = on; }
 void KaalAmDemodulator::setBlock(bool on) { p_->blockOn = on; if (!on) p_->blkOut.clear(); }
 void KaalAmDemodulator::takeBlock(std::vector<dect2::cf32>& out) { out.insert(out.end(), p_->blkOut.begin(), p_->blkOut.end()); p_->blkOut.clear(); }
+double KaalAmDemodulator::sidePhase() const { return p_->seamPh; }
 KaalAmText KaalAmDemodulator::text() const { std::lock_guard<std::mutex> l(p_->textMu); return p_->text; }
 uint64_t KaalAmDemodulator::textFrames() const { std::lock_guard<std::mutex> l(p_->textMu); return p_->frames; }
 

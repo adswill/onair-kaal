@@ -275,7 +275,7 @@ double linkRateNow(const AppState& s, Panel& P) {
     const KaalmTxSettings& k = P.set;
     const LinkConfig& l = s.settings.link;
     // KAAL-AM and USB are centred on the carrier, not on the band: the link has to hold twice the farther edge
-    const double w = k.kind == (int)TxKind::KaalAm ? 2 * std::max(-kKaalAmDigitalLowEdgeHz, kKaalAmHighEdgeHz)
+    const double w = k.kind == (int)TxKind::KaalAm ? 2 * kKaalAmDigitalHighEdgeHz
                    : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
@@ -477,6 +477,7 @@ void startMusic(AppState& s, Panel& P) {
     P.ctl.setBroadcastSound(k.broadcastSound);
     P.ctl.setAmLoudness(P.set.amLoudness);
     P.ctl.setUsbClean(P.set.usbClean);
+    P.ctl.setAmSidebands(P.set.amSides);
     P.ctl.setHfText(k.hfText);
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.pl[i]) P.pl[i]->setSent([&P, i] { return P.ctl.songSeconds(i); });   // the screen and the buttons go by what is sent, not by what is prepared
@@ -520,6 +521,7 @@ void applyLive(AppState& s, Panel& P) {
     const KaalmTxSettings& k = P.set;
     P.ctl.setAmLoudness(k.amLoudness);
     P.ctl.setUsbClean(k.usbClean);
+    P.ctl.setAmSidebands(k.amSides);
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.typed[i]) P.typed[i]->set(k.npText(i), k.npFile(i));
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.typedBio[i]) P.typedBio[i]->set(k.serviceBioSent(i));   // a service's own bio: on air at once
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.theme[i]) *P.theme[i] = k.serviceTheme[i];
@@ -846,10 +848,16 @@ void drawKaalmTx(AppState& s) {
         else if (k.kind == (int)TxKind::Kaan)
             ImGui::TextWrapped("Service 1 in mono with sound to 5 kHz, %.0f kHz wide around the frequency. Quiet passages come out much cleaner than "
                                "on USB. No names or pictures are sent.", kaan::kChannelHz / 1000);
-        else if (k.kind == (int)TxKind::KaalAm)
-            ImGui::TextWrapped("Service 1 as AM: any AM radio plays it in mono with sound to 7.3 kHz, and USB mode adds the top to 11.75 kHz. A small digital "
-                               "block below the carrier carries it in stereo, with the name, song and pictures, for this app. Occupies %.1f to +%.1f kHz around the carrier.",
-                               kKaalAmDigitalLowEdgeHz / 1000, kKaalAmHighEdgeHz / 1000);
+        else if (k.kind == (int)TxKind::KaalAm) {
+            if (ImGui::Checkbox("Digital sidebands", &k.amSides)) P.ctl.setAmSidebands(k.amSides);   // works while sending too
+            if (k.amSides)
+                ImGui::TextWrapped("Service 1 as AM: any AM radio plays it in mono with sound to 7.3 kHz. Two digital sidebands, one on each side of "
+                                   "the carrier, carry it in stereo at 32 kbit/s, with the name, song and pictures, for this app. Occupies -%.1f to +%.1f kHz "
+                                   "around the carrier.", kKaalAmDigitalHighEdgeHz / 1000, kKaalAmDigitalHighEdgeHz / 1000);
+            else
+                ImGui::TextWrapped("Plain AM: any AM radio plays it in mono with sound to 7.3 kHz. No digital sound, names or pictures. Occupies -%.1f to "
+                                   "+%.1f kHz around the carrier.", kKaalAmPlainWidthHz / 2000, kKaalAmPlainWidthHz / 2000);
+        }
         else
 {
             ImGui::TextWrapped("Service A as upper sideband, 45 Hz to 11.75 kHz, no carrier.\nListeners with SDR++: bandwidth 12000 (it starts at 2800, which sounds like a telephone) and its volume at half or less "

@@ -125,15 +125,15 @@ int main(int argc, char** argv) {
         for (int k = -N / 2; k < N / 2; k++) {
             const double hz = k * bin;
             const double db = 10 * std::log10(at(hz) / car + 1e-30);
-            if (hz > kKaalAmBlockHz - kKaalAmBlockHalfHz && hz < kKaalAmBlockHz + kKaalAmBlockHalfHz) inBlock = std::max(inBlock, db);
-            if ((hz < kKaalAmDigitalLowEdgeHz - 600 || hz > kKaalAmHighEdgeHz + 600) && db > worst) { worst = db; worstHz = hz; }
+            if (std::fabs(hz) > kKaalAmSideShiftHz - kKaalAmBlockHalfHz + 300 && std::fabs(hz) < kKaalAmDigitalHighEdgeHz) inBlock = std::max(inBlock, db);
+            if (std::fabs(hz) > kKaalAmDigitalHighEdgeHz + 600 && db > worst) { worst = db; worstHz = hz; }
         }
         const double pilot = 10 * std::log10(at(kKaalAmSideCarrierHz) / car + 1e-30), text = 10 * std::log10(at(kKaalAmDataHz) / car + 1e-30);
         printf("spectrum: width %.1f kHz (1.7: %.1f), block peak %.0f dB, worst outside %.0f dB at %.0f Hz, at the old pilot %.0f dB, old text %.0f dB\n",
                kKaalAmDigitalWidthHz / 1e3, kKaalAmWidthHz / 1e3, inBlock, worst, worstHz, pilot, text);
         CHECK(worst < -60, "something at %.0f Hz, %.0f dB", worstHz, worst);
         CHECK(text < -60, "the old text subcarrier is still there (%.0f dB)", text);
-        CHECK(kKaalAmDigitalWidthHz < kKaalAmWidthHz - 1500, "not narrower");
+        CHECK(kKaalAmDigitalWidthHz < kKaalAmWidthHz, "wider than 1.7's layout");
     }
 
     // noise: the block at about 24 dB over the noise in its own band
@@ -206,6 +206,37 @@ int main(int argc, char** argv) {
                amDelay / 48000.0, ca, digDelay / 48000.0, cd, (digDelay - amDelay) / 48000.0, kKaalAmLeadSec);
         CHECK(ca > 0.8 && cd > 0.8, "no clear match");
         CHECK(std::labs(digDelay - amDelay) < 48000 / 4, "the digital and AM sound are %.3f s apart", (digDelay - amDelay) / 48000.0);
+    }
+    // 5. a receiver whose clock is 100 ppm off: the sidebands drift apart (+-0.86 Hz), which the join must follow (a windowed-sinc resampler, as an ADC on
+    // another clock would give)
+    {
+        std::vector<cf32> r(iq.size(), cf32(0));
+        const int H = 32;
+        for (size_t i = 0; i < iq.size(); i++) {
+            const double t = (double)i * (1 + 100e-6), f = t - std::floor(t);
+            const long k = (long)t;
+            std::complex<double> s = 0;
+            for (int j = -H + 1; j <= H; j++) {
+                const long m = k + j;
+                if (m < 0 || m >= (long)iq.size()) continue;
+                const double x = j - f, w = 0.5 + 0.5 * std::cos(M_PI * x / H), sn = std::fabs(x) < 1e-9 ? 1 : std::sin(M_PI * x) / (M_PI * x);
+                s += std::complex<double>(iq[(size_t)m].real(), iq[(size_t)m].imag()) * (sn * w);
+            }
+            r[i] = cf32((float)s.real(), (float)s.imag());
+        }
+        KaalAmDemodulator d2;
+        d2.setBlock(true);
+        std::vector<float> am2;
+        std::vector<cf32> bb2;
+        for (size_t o = 0; o < r.size(); o += 4800) { d2.process(r.data() + o, std::min<size_t>(4800, r.size() - o), am2); d2.takeBlock(bb2); }
+        KaalmDecoder k2(pid);
+        k2.configure(48000);
+        for (size_t o = 0; o < bb2.size(); o += 4000) { k2.feed(bb2.data() + o, std::min<size_t>(4000, bb2.size() - o)); k2.takeAudio(); }
+        KaalDecoderStatus s2;
+        k2.status(s2);
+        printf("100 ppm off: %s, frames ok %llu, bad %llu\n", s2.summary.c_str(), (unsigned long long)s2.framesOk, (unsigned long long)s2.framesBad);
+        CHECK(s2.state == 2 && s2.framesBad <= 1 && s2.framesOk >= st.framesOk - 1, "100 ppm off: %llu ok, %llu bad", (unsigned long long)s2.framesOk,
+              (unsigned long long)s2.framesBad);
     }
     if (g_fail) { printf("%d FAILED\n", g_fail); return 1; }
     printf("OK\n");

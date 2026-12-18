@@ -6,6 +6,7 @@
 #include "kaal_am.h"
 #include "kaalm_tx.h"
 #include "dect2/kaalm/kaalm_decoder.h"
+#include "dect2/dsp/fftutil.h"
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -111,6 +112,48 @@ int main() {
         const double l400 = tone(0, 400), l1k = tone(0, 1000), r400 = tone(1, 400), r1k = tone(1, 1000);
         std::printf("digital stereo: left 400 %.3f / 1k %.3f, right 400 %.3f / 1k %.3f\n", l400, l1k, r400, r1k);
         CHECK(l400 > 5 * l1k && r1k > 5 * r400, "not stereo");
+    }
+
+    // plain AM (the sidebands switched off): only the AM part goes out, nothing past +-8 kHz, and the occupied width says so
+    {
+        const std::string p2 = (dir / "plain.wav").string();
+        std::filesystem::create_directories(dir);
+        KaalmTxConfig c2 = c;
+        c2.slot[0].source = std::make_shared<ToneSource>();
+        c2.wavPath = p2;
+        c2.seconds = 4.0;
+        KaalmTxController t2;
+        t2.setAmSidebands(false);
+        CHECK(t2.start(c2, err), "start (plain): %s", err.c_str());
+        for (int i = 0; i < 3000 && t2.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const double occ = t2.occupiedHz();
+        t2.stop();
+        std::ifstream f2(p2, std::ios::binary);
+        std::vector<char> b2((std::istreambuf_iterator<char>(f2)), std::istreambuf_iterator<char>());
+        f2.close();
+        std::filesystem::remove_all(dir, ec);
+        const size_t n2 = b2.size() > 44 ? (b2.size() - 44) / 4 : 0;
+        const int N = 4096;
+        dect2::Fft fft(N);
+        std::vector<dect2::cf32> buf(N);
+        std::vector<double> psd(N, 0.0);
+        for (size_t o = 48000; o + N < n2; o += N) {
+            for (int k = 0; k < N; k++) {
+                int16_t s[2];
+                std::memcpy(s, &b2[44 + 4 * (o + (size_t)k)], 4);
+                const double w = 0.5 - 0.5 * std::cos(2 * kPi * k / N);
+                buf[(size_t)k] = dect2::cf32((float)(s[0] / 32768.0 * w), (float)(s[1] / 32768.0 * w));
+            }
+            fft.forward(buf.data());
+            for (int k = 0; k < N; k++) psd[(size_t)k] += std::norm(buf[(size_t)k]);
+        }
+        double car = psd[0], outside = 0;
+        for (int k = 0; k < N; k++) { const double hz = (k < N / 2 ? k : k - N) * 48000.0 / N; if (std::fabs(hz) > 8000) outside = std::max(outside, psd[(size_t)k]); }
+        const double db = 10 * std::log10(outside / (car + 1e-30) + 1e-30);
+        std::printf("plain AM: %.1f s, strongest past 8 kHz %.0f dB under the carrier, occupied %.1f kHz\n", n2 / 48000.0, db, occ / 1000);
+        CHECK(n2 > 48000 * 3, "plain AM: no signal");
+        CHECK(db < -70, "plain AM: the sidebands are still there (%.0f dB)", db);
+        CHECK(std::fabs(occ - kKaalAmPlainWidthHz) < 1, "plain AM: occupied %.0f Hz", occ);
     }
     if (fails) { std::printf("%d FAILED\n", fails); return 1; }
     std::printf("OK\n");
