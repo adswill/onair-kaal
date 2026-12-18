@@ -5,7 +5,7 @@ pictures and data, the receiver, and the program itself. Every command answers w
 
 This guide describes the API of OnAir KAAL 2.4. Everything that worked since 1.4 still works.
 
-New in 2.5: `amsidebands` in `/api/set`. New in 2.4: `sharepool` and `slideseconds` in `/api/set`, and `slide` for each picture in `/api/listen`. New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
+New in 2.5: `amsidebands`, `alert` and `alerttext` in `/api/set`, and `alert` and `alertText` in `/api/listen`. New in 2.4: `sharepool` and `slideseconds` in `/api/set`, and `slide` for each picture in `/api/listen`. New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
 
 - answers that confirm: `/api/start` answers once the signal goes out, or with the reason why not; every change is answered with the new values;
 - the whole receiver (`/api/listen`), live inputs, the microphone, pictures, Spotify, the SimTX test, updates and the program's own settings;
@@ -309,6 +309,8 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `broadcastsound` | on / off: even out the volume | |
 | `loudness` | KAAL-AM and USB: 0 natural to 100 loud | |
 | `amsidebands` | on / off: KAAL-AM with its two digital sidebands (on), or plain AM only (off) (from 2.5) | |
+| `alert` | none, emergency, traffic, weather or announcement: the station's alert, on every listener's screen within seconds, until set to none. Set `alerttext` first (from 2.5) | |
+| `alerttext` | The alert's text, up to 200 bytes; while an alert is on air, changing it sends the new text (from 2.5) | |
 | `usbclean` | on / off: USB with the cleanest sound, for listeners who set AGC Attack and AGC Decay in SDR++ to 1 (from 2.3) | |
 | `picturesize` | 3 to 15: target size of the station's pictures in kB | |
 | `picturefit` | `crop` pictures to fill, or show them `whole` with bars | |
@@ -389,7 +391,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `myposition` | `latitude, longitude` | Where you are, for the distance to the transmitter |
 
 `/api/listen` answers with, among others: `state` (`off`, `connecting`, `searching`, `receiving`, `disconnecting`), `message`, `station`, `bio`,
-`info` (website, weather, schedule, ...), `nowPlaying`, `guide` (the song, how far it is, what comes next), `lyric` and `lyrics`, `services`,
+`info` (website, weather, schedule, ...), `nowPlaying`, `alert` and `alertText` (the station's alert: none, emergency, traffic, weather or announcement), `guide` (the song, how far it is, what comes next), `lyric` and `lyrics`, `services`,
 `snrDb` and `needDb` (the signal-to-noise there is and that it needs), `soundGaps` (how often the sound broke since it locked, from 2.3), `skip` (`possible` says whether `/api/listen/skip` works now), `pictures` (each with `for`, `bytes` and, from 2.4, `slide`), `file`,
 `hf` (messages received over KAAL-HF), `data`, `recording`, `recordFile` and `settings`.
 
@@ -460,7 +462,7 @@ This is a real answer of 2.2, with the long lists cut short (`...`):
   "protections": [[2, "Strong: 13.2 kHz, 18 dB SNR"], [4, "Weak: 25.4 kHz, 10 dB SNR"]],
   "values": {"stationname": "Radio Nova", "weather": "Sunny", "kind": "kaalm", "stations": "2", "bitrate": "24", "protection": "4", ...},
   "spotify": {"connected": false, "waiting": false, "message": ""},
-  "listen": {"state": "off", "message": "", "frequency": 144.8, "station": "", "callsign": "", "nowPlaying": "", "snrDb": 0}
+  "listen": {"state": "off", "message": "", "frequency": 144.8, "station": "", "callsign": "", "nowPlaying": "", "snrDb": 0, "alert": "none", "alertText": ""}
 }
 ```
 

@@ -153,7 +153,9 @@ struct Picture {
     uint8_t displaySeconds = 0; // display time (4 bits used)
     std::vector<uint8_t> data;  // JPEG bytes
     uint8_t owner = 0;          // 0 = the whole station, 1 .. = that service
+    bool often = false;         // not sent: its records go out after every kOftenEvery records of the others (small and wanted at once: an alert)
 };
+constexpr size_t kOftenEvery = 4;
 // Carousel records of all pictures in repeat order: per picture one info record then ceil(size / 256) data records.
 std::vector<std::array<uint8_t, kPictureRecordBytes>> pictureRecords(const std::vector<Picture>& pics);
 struct PictureRecord { uint16_t id = 0, index = 0, count = 0; std::array<uint8_t, kPictureChunkBytes> data{}; };

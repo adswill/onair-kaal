@@ -54,6 +54,7 @@ struct AutoView {
     Constellations points;              // the constellation of each station (empty while not locked)
     std::vector<KaalmPicture> pictures;
     StationInfo info;               // schedule, links, weather, transmitter position
+    Alert alert;                    // the station's alert (alert.h); kind None: none
     Lyrics lyrics[8];               // per service
     std::vector<Thumb> thumbs[8];   // per service, the small covers of the next songs
     KaalmFile file;                 // the newest document received

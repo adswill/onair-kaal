@@ -6,6 +6,7 @@
 // (dect2::makeNetTxSink: complex baseband, written at the pace of its sample rate) or a 16-bit WAV file of the real passband (48 kHz).
 // The sources loop: an end of file continues at its start.
 #pragma once
+#include "alert.h"
 #include "app_log.h"
 #include "audio_source.h"
 #include "send_file.h"
@@ -259,6 +260,10 @@ public:
     // A document sent along with the broadcast; empty data: none.
     void setFile(const KaalmFile& f);
     void setHfText(const std::string& t);              // KAAL-HF: the message, also while sending ("" none)
+    // The station's alert (alert.h), on air within seconds, also while sending; kind None ends the one on air. KAAL-M, the digital part of
+    // KAAL-AM and KAAL-FM, and KAAN stereo carry it.
+    void setAlert(const Alert& a);
+    Alert alert() const;
     double hfRounds() const { return hfRounds_; }      // KAAL-HF: times the whole message and file have gone out
     // Superframes of signal made since the run started: where the next segment continues the metadata and picture carousels.
     uint64_t carouselPosition() const { return carouselSf_.load(); }
@@ -307,6 +312,10 @@ private:
     std::atomic<double> hfRounds_{0};
     dect2::kaalm::Picture file_;   // id 0: none; guarded by mu_
     uint16_t fileSeq_ = 0;
+    Alert alert_;                       // what was asked for; guarded by mu_
+    dect2::kaalm::Picture alertRec_;    // its carousel record (id 0: none); after an end, the end record until alertEndAt_
+    uint16_t alertSeq_ = 0;
+    std::chrono::steady_clock::time_point alertEndAt_{};
     std::atomic<bool> sound_{false}, talking_{false};
     std::atomic<float> amLoud_{0.5f};
     std::atomic<bool> usbClean_{false};

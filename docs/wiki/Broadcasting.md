@@ -44,6 +44,10 @@ Pick **Web stream** under **Plays** on a service and type the address of an Icec
 
 Pick **Data** under **Plays** and the service carries your own bytes. Send them to UDP or TCP port 5000 on the broadcasting computer (first service), 5001 for the second, and so on. The listener receives them on port 5100, 5101 and so on.
 
+## Alerts
+
+Under Station, Alert sends an emergency, traffic or weather warning, or another announcement, to every listener: it shows on their screen within seconds, in red for an emergency and amber for traffic, until you press End alert. KAAL, KAAL-AM and KAAL-FM (their digital part) and KAAN stereo carry it; listeners need OnAir KAAL 2.5 or newer. The remote control sets it too (`alert` and `alerttext`).
+
 ## Talking over the music
 
 1. On the **Signal** tab, tick **Microphone** before you start.

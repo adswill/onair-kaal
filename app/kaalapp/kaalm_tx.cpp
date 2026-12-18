@@ -606,6 +606,26 @@ void KaalmTxController::setFile(const KaalmFile& f) {
     file_.data = f.data;
 }
 
+void KaalmTxController::setAlert(const Alert& want) {
+    Alert a = want;
+    a.text = alertText(a.text);
+    std::lock_guard<std::mutex> l(mu_);
+    if (a == alert_) return;
+    const bool was = alert_.active();
+    alert_ = a;
+    if (!a.active() && !was) return;   // only the text of an alert not sent yet
+    if (!alertSeq_) alertSeq_ = (uint16_t)(std::chrono::system_clock::now().time_since_epoch() / std::chrono::seconds(1));
+    alertRec_ = dect2::kaalm::Picture();
+    alertRec_.id = (uint16_t)(kAlertIdBit | (++alertSeq_ & 0x07FF));   // a new id: receivers take each record once
+    alertRec_.contentType = (uint8_t)kContentAlert;
+    const std::string s = packAlert(a);
+    alertRec_.data.assign(s.begin(), s.end());
+    if (!a.active()) alertEndAt_ = std::chrono::steady_clock::now() + std::chrono::seconds(kAlertEndSeconds);
+    logLine(a.active() ? std::string("alert on air: ") + alertKindName(a.kind) + ": " + a.text : std::string("alert ended"));
+}
+
+Alert KaalmTxController::alert() const { std::lock_guard<std::mutex> l(mu_); return alert_; }
+
 void KaalmTxController::setHfText(const std::string& t) {
     std::lock_guard<std::mutex> l(mu_);
     hfText_ = t;
@@ -618,14 +638,22 @@ std::vector<dect2::kaalm::Picture> KaalmTxController::carousel() const {
     for (const auto& t : thumbs_) if (t.id) all.push_back(t);
     all.insert(all.end(), pics_.begin(), pics_.end());
     if (file_.id) all.push_back(file_);
-    if (info_.empty()) return all;
-    dect2::kaalm::Picture card;
-    card.id = (uint16_t)(0x4000 | (infoId_ & 0x3FFF));
-    card.contentType = (uint8_t)kContentStationInfo;
-    card.data.assign(info_.begin(), info_.end());
-    std::vector<dect2::kaalm::Picture> out{card};   // small, so it is repeated after every picture and arrives quickly
-    for (const auto& p : all) { out.push_back(p); out.push_back(card); }
-    if (!all.empty()) out.pop_back();
+    if (alertRec_.id && (alert_.active() || std::chrono::steady_clock::now() < alertEndAt_)) {   // after every few records (often): within seconds
+        all.insert(all.begin(), alertRec_);
+        all.front().often = true;
+    }
+    std::vector<dect2::kaalm::Picture> small;   // small, so it is repeated after every picture and arrives quickly: the card
+    if (!info_.empty()) {
+        dect2::kaalm::Picture card;
+        card.id = (uint16_t)(0x4000 | (infoId_ & 0x3FFF));
+        card.contentType = (uint8_t)kContentStationInfo;
+        card.data.assign(info_.begin(), info_.end());
+        small.push_back(card);
+    }
+    if (small.empty()) return all;
+    std::vector<dect2::kaalm::Picture> out = small;
+    for (const auto& p : all) { out.push_back(p); out.insert(out.end(), small.begin(), small.end()); }
+    if (!all.empty()) out.resize(out.size() - small.size());
     return out;
 }
 
@@ -1216,6 +1244,7 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                     if (name.empty()) name = c.meta.stationName;
                     if (callsign.empty()) callsign = c.meta.callsign;
                     if (key != stereoPicKey) { stereoPicKey = key; stereoPic = kaanPicture(image); }
+                    { std::lock_guard<std::mutex> l(mu_); stereoData.setAlert(alert_); }
                     stereoData.set(name, callsign, c.slot[0].nowPlayingFn ? c.slot[0].nowPlayingFn() : c.nowPlayingFn ? c.nowPlayingFn() : c.meta.nowPlaying, key, stereoPic);
                     while (stereoMod->packetsWaiting() < 2) { const std::vector<uint8_t> pk = stereoData.next(); if (!stereoMod->sendPacket(pk.data(), pk.size())) break; }
                 }

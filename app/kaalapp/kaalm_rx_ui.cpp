@@ -531,6 +531,24 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         drawHfReceived(v.hf);
         return;
     }
+    if (v.alert.active()) {   // the station's alert, above everything: red for an emergency, amber for traffic, blue otherwise
+        const ImU32 bg = v.alert.kind == AlertKind::Emergency ? IM_COL32(190, 30, 30, 255) : v.alert.kind == AlertKind::Traffic ? IM_COL32(205, 130, 0, 255) : IM_COL32(40, 95, 185, 255);
+        const float w = ImGui::GetContentRegionAvail().x, pad = 10.f;
+        const std::string head = std::string(alertKindName(v.alert.kind)) + (v.alert.text.empty() ? "" : ":");
+        ImGui::PushFont(nullptr, 20.f);
+        const ImVec2 hs = ImGui::CalcTextSize(head.c_str());
+        ImGui::PopFont();
+        const ImVec2 ts = ImGui::CalcTextSize(v.alert.text.c_str(), nullptr, false, w - 2 * pad);
+        const ImVec2 p0 = ImGui::GetCursorScreenPos(), p1(p0.x + w, p0.y + hs.y + (v.alert.text.empty() ? 0 : ts.y + 4) + 2 * pad);
+        ImDrawList* bl = ImGui::GetWindowDrawList();
+        bl->AddRectFilled(p0, p1, bg, 6.f);
+        ImGui::PushFont(nullptr, 20.f);
+        bl->AddText(ImVec2(p0.x + pad, p0.y + pad), IM_COL32_WHITE, head.c_str());
+        ImGui::PopFont();
+        if (!v.alert.text.empty()) bl->AddText(nullptr, 0.f, ImVec2(p0.x + pad, p0.y + pad + hs.y + 4), IM_COL32_WHITE, v.alert.text.c_str(), nullptr, w - 2 * pad);
+        ImGui::Dummy(ImVec2(w, p1.y - p0.y));
+        ImGui::Spacing();
+    }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // what is playing: the carrier's now-playing text, else the title of the slot that is playing
     std::string now = v.nowPlaying;

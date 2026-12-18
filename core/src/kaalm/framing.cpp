@@ -269,12 +269,14 @@ void scheduleMetadata(const std::vector<MetaChunk>& all, uint32_t sf, ControlBlo
 }
 
 std::vector<std::array<uint8_t, kPictureRecordBytes>> pictureRecords(const std::vector<Picture>& pics) {
-    std::vector<std::array<uint8_t, kPictureRecordBytes>> out;
+    std::vector<std::array<uint8_t, kPictureRecordBytes>> out, often;
+    std::vector<std::array<uint8_t, kPictureRecordBytes>>* to = &out;
     auto finish = [&](std::array<uint8_t, kPictureRecordBytes>& r) {
         put16(&r[kPictureRecordBytes - 2], crc16(r.data(), kPictureRecordBytes - 2));
-        out.push_back(r);
+        to->push_back(r);
     };
     for (const auto& pic : pics) {
+        to = pic.often ? &often : &out;
         const size_t count = (pic.data.size() + kPictureChunkBytes - 1) / kPictureChunkBytes;
         if (count > 4096) continue;   // receivers drop more than 4096 chunks (1 MiB): it would only use airtime
         std::array<uint8_t, kPictureRecordBytes> r{};
@@ -294,7 +296,13 @@ std::vector<std::array<uint8_t, kPictureRecordBytes>> pictureRecords(const std::
             finish(d);
         }
     }
-    return out;
+    if (often.empty()) return out;
+    std::vector<std::array<uint8_t, kPictureRecordBytes>> mixed;   // the often ones, then kOftenEvery of the others, and so on
+    for (size_t i = 0; i < out.size() || i == 0; i += kOftenEvery) {
+        mixed.insert(mixed.end(), often.begin(), often.end());
+        mixed.insert(mixed.end(), out.begin() + (long)std::min(i, out.size()), out.begin() + (long)std::min(i + kOftenEvery, out.size()));
+    }
+    return mixed;
 }
 
 bool parsePictureRecord(const uint8_t* d, PictureRecord& o) {

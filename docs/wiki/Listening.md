@@ -34,6 +34,10 @@ Click a service to hear it. **Volume**, **Mute** and **Record** are at the botto
 - **Station info:** the station's description, schedule, weather, links (with QR codes you can scan with a phone), the distance to the transmitter, and any file the station sends.
 - **Signal:** spectrum, radio settings (gain, frequency correction, sample rate) and the constellation. Tight clusters mean a clean signal; a fuzzy cloud means noise.
 
+## Alerts
+
+When a station sends an alert (an emergency, traffic or weather warning, or another announcement), it shows across the top of the screen until the station ends it: red for an emergency, amber for traffic, blue for the others.
+
 ## KAAN stereo
 
 The receiver also plays KAAN stereo, an analog signal 38 kHz wide with stereo sound to 15 kHz. You can see its music on the waterfall, every beat as one wave across the whole signal, but other radios do not turn it into music. Tune near it and it plays within a second; there is nothing to choose, and it goes on playing while you tune around it. From 2.5 it shows the station's name, the song and a small picture as they arrive (the name within about 12 seconds, the picture within about a minute), and the hiss between songs and in quiet parts is much lower.

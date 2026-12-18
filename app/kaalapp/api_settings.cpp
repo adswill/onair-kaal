@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "api_settings.h"
+#include "alert.h"
 #include "playlist.h"
 #include <cctype>
 #include <cmath>
@@ -48,6 +49,8 @@ const std::vector<ApiSetting>& apiSettings() {
         {"broadcastsound", S::Station, T::OnOff, 0, 0, "", false, "tx:broadcastSound", "Even out the volume"},
         {"loudness", S::Station, T::Number, 0, 100, "", false, "tx:amLoudness", "KAAL-AM and USB: 0 natural to 100 loud"},
         {"amsidebands", S::Station, T::OnOff, 0, 0, "", false, "tx:amSides", "KAAL-AM: the two digital sidebands (off: plain AM only)"},
+        {"alert", S::Station, T::Choice, 0, 0, kApiAlertKinds, false, "", "The station's alert, on every listener's screen within seconds (none ends it); set alerttext first"},
+        {"alerttext", S::Station, T::Text, 0, 200, "", false, "", "The alert's text"},
         {"usbclean", S::Station, T::OnOff, 0, 0, "", false, "tx:usbClean", "USB: cleanest sound, for SDR++ with AGC Attack and AGC Decay at 1"},
         {"microphone", S::Station, T::OnOff, 0, 0, "", true, "", "Open the presenter's microphone, for /api/talk"},
         {"message", S::Station, T::Text, 0, 1000, "", false, "tx:hfText", "KAAL-HF: the message"},

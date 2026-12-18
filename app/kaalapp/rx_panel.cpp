@@ -695,7 +695,8 @@ std::string rxJson(AppState& a, bool whole) {
     const bool on = l == L::Connected, found = v.kind != AutoKind::Searching;
     std::string o = jsonText("state", r.reconnect || l == L::Connecting ? "connecting" : l == L::Disconnecting ? "disconnecting" : !on ? "off" : found ? "receiving" : "searching") +
                     jsonText("message", !r.msg.empty() ? r.msg : on ? (v.status.empty() ? r.st.message : v.status) : "") + jsonNumber("frequency", r.mhz) + jsonText("station", v.broadcastName.empty() ? v.stationName : v.broadcastName) +
-                    jsonText("callsign", v.callsign) + jsonText("nowPlaying", v.nowPlaying) + jsonNumber("snrDb", std::round((double)v.snrDb * 10) / 10);
+                    jsonText("callsign", v.callsign) + jsonText("nowPlaying", v.nowPlaying) + jsonNumber("snrDb", std::round((double)v.snrDb * 10) / 10) +
+                    jsonText("alert", alertKindKey(v.alert.kind)) + jsonText("alertText", v.alert.text);
     if (!whole) return object(o);
     o = jsonFlag("ok", true) + o;
     o += jsonText("hint", v.searchNote) + jsonNumber("signal", std::round((double)v.signal * 100) / 100) + jsonText("format", v.format) + jsonText("quality", v.quality) + jsonText("protection", v.levelName) + jsonText("sentWith", v.sentWith) +

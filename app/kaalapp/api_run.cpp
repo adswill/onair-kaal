@@ -172,6 +172,8 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "loudness") return number(std::round(k.amLoudness * 1000) / 10);
             if (n == "usbclean") return flag(k.usbClean);
             if (n == "amsidebands") return flag(k.amSides);
+            if (n == "alert") return std::string(alertKindKey(P.ctl.alert().kind));
+            if (n == "alerttext") return P.ctl.alert().text;
             if (n == "microphone") return flag(P.mic != nullptr);
             if (n == "message") return k.hfText;
             if (n == "hfspeed") return apiChoiceName(kApiHfSpeeds, k.hfSpeed);
@@ -325,6 +327,8 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "loudness") k.amLoudness = (float)(atof(v.c_str()) / 100);
     else if (n == "usbclean") { k.usbClean = on; P.ctl.setUsbClean(on); }
     else if (n == "amsidebands") { k.amSides = on; P.ctl.setAmSidebands(on); }
+    else if (n == "alert") { Alert a = P.ctl.alert(); a.kind = alertKindFromKey(v); P.ctl.setAlert(a); }
+    else if (n == "alerttext") { Alert a = P.ctl.alert(); a.text = v; P.ctl.setAlert(a); }
     else if (n == "microphone") {
         if (!on) { P.mic.reset(); P.wantMic = false; return true; }
         if (P.mic) return true;

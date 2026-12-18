@@ -37,9 +37,25 @@ void KaanDataSender::set(const std::string& name, const std::string& callsign, c
     }
 }
 
+void KaanDataSender::setAlert(const Alert& want) {
+    Alert a = want; a.text = alertText(a.text);
+    if (a == alert_) return;
+    if (!a.active() && !alert_.active()) { alert_ = a; return; }   // only the text of an alert not sent yet
+    alert_ = a; alertNew_ = true; alertSent_ = true;
+    if (!a.active()) alertEndAt_ = std::chrono::steady_clock::now() + std::chrono::seconds(kAlertEndSeconds);
+}
+
 std::vector<uint8_t> KaanDataSender::next() {
     std::vector<uint8_t> p;
     const auto text = [&p](uint8_t kind, const std::string& s) { p.push_back(kind); p.insert(p.end(), s.begin(), s.end()); };
+    const bool alertOn = alertSent_ && (alert_.active() || std::chrono::steady_clock::now() < alertEndAt_);
+    if (alertNew_ || (alertOn && ++alertTurn_ % 3 == 0)) {
+        alertNew_ = false;
+        p = {kKaanPacketAlert, (uint8_t)alert_.kind};
+        const std::string t = alert_.active() ? alert_.text : std::string();
+        p.insert(p.end(), t.begin(), t.end());
+        return p;
+    }
     if (songNew_) { songNew_ = false; text(kKaanPacketSong, song_); return p; }
     const int pieces = (int)((jpeg_.size() + kKaanPiece - 1) / kKaanPiece);
     const int turn = turn_++ % 6;   // 0 the station, 1 the song, 2..5 the picture
@@ -65,6 +81,12 @@ bool KaanDataReceiver::take(const std::vector<uint8_t>& p) {
         return true;
     }
     case kKaanPacketSong: song = s; return true;
+    case kKaanPacketAlert: {
+        if (p.size() < 2 || p[1] > (uint8_t)AlertKind::Announcement) return false;
+        alert.kind = (AlertKind)p[1];
+        alert.text = alert.active() ? alertText(std::string(p.begin() + 2, p.end())) : std::string();
+        return true;
+    }
     case kKaanPacketPicture: {
         if (p.size() < 6) return false;
         const uint16_t id = (uint16_t)(p[1] << 8 | p[2]);

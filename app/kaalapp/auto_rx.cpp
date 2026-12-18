@@ -559,7 +559,7 @@ struct AutoReceiver::Impl {
             v.quality = qualityText(kv);
             v.country = kv.country; v.language = kv.language;
             v.points = kv.points; v.snrDb = kv.snrDb; v.concealed = kv.groupsConcealed; v.soundGaps = kv.soundGaps; v.bandwidthHz = kv.bandwidthHz; v.needDb = kv.needDb; v.level = kv.level;
-            v.info = kv.info; v.file = kv.file;
+            v.info = kv.info; v.file = kv.file; v.alert = kv.alert;
             v.recording = kv.recording; v.recordPath = kv.recordPath;
             if (kv.selected >= 0 && kv.selected < (int)kv.slotInfo.size()) v.sentWith = kv.slotInfo[(size_t)kv.selected].sentWith;
             if (!sel.live) v.status = fmSeen[fmService - 1] ? "Signal lost" : "Locked, buffering...";
@@ -848,7 +848,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.stationName = !k.stationName.empty() ? k.stationName : !k.broadcastName.empty() ? k.broadcastName : std::string("KAAL-AM");
         v.broadcastName = !k.broadcastName.empty() ? k.broadcastName : v.stationName;
         v.callsign = k.callsign; v.nowPlaying = k.nowPlaying; v.bio = k.bio; v.serviceBio = k.serviceBio; v.theme = k.theme; v.country = k.country; v.language = k.language;
-        v.guide = k.guide; v.info = k.info; v.file = k.file;
+        v.guide = k.guide; v.info = k.info; v.file = k.file; v.alert = k.alert;
         for (int i = 0; i < 8; i++) { v.lyrics[i] = k.lyrics[i]; v.thumbs[i] = k.thumbs[i]; }
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + 999000000ull;
         m.amName = v.stationName; m.amCall = v.callsign;   // kept for the AM fallback
@@ -895,7 +895,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             v.snrDb = m.kw.snrDb; v.level = m.kw.level;
             const KaanDataReceiver& d = m.kw.data;
             if (!d.name.empty()) v.stationName = v.broadcastName = d.name;
-            v.callsign = d.callsign; v.nowPlaying = d.song;
+            v.callsign = d.callsign; v.nowPlaying = d.song; v.alert = d.alert;
             if (!d.picture.empty()) {
                 KaalmPicture p; p.id = d.pictureId; p.jpeg = d.picture;
                 v.pictures = {p}; v.pictureSeq = d.pictureSeq + 998000000ull;
@@ -928,7 +928,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         }
         v.guide = k.guide;
         v.skip = k.skip;
-        v.info = k.info;
+        v.info = k.info; v.alert = k.alert;
         v.file = k.file;
         for (int i = 0; i < 8; i++) { v.lyrics[i] = k.lyrics[i]; v.thumbs[i] = k.thumbs[i]; }
         v.pictures = k.pictures; v.pictureSeq = k.pictureSeq + (uint64_t)m.active * 1000000ull;

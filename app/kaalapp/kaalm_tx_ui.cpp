@@ -91,6 +91,37 @@ std::string clock(int sec) {
     return b;
 }
 
+// The station's alert: kind and text, sent at once, on every listener's screen until it is ended. Not kept: an alert is for now.
+static void drawAlert(Panel& P) {
+    static int kind = 1;
+    static std::string text;
+    static bool loaded = false;
+    const Alert on = P.ctl.alert();
+    if (!loaded) { loaded = true; if (on.active()) { kind = (int)on.kind; text = on.text; } }
+    ImGui::SeparatorText("Alert");
+    static const char* kinds[] = {"Emergency", "Traffic", "Weather warning", "Announcement"};
+    int k = kind - 1;
+    ImGui::SetNextItemWidth(170);
+    if (ImGui::Combo("##alertkind", &k, kinds, 4)) kind = k + 1;
+    ImGui::SameLine();
+    inputStr("##alerttext", text, kAlertTextMax, 380);
+    const Alert want{(AlertKind)kind, alertText(text)};
+    if (on.active()) {
+        ImGui::BeginDisabled(want == on);
+        if (ImGui::Button("Change alert")) P.ctl.setAlert(want);
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("End alert")) P.ctl.setAlert(Alert());
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.f, 0.45f, 0.35f, 1.f), "On air: %s", alertKindName(on.kind));
+    } else {
+        ImGui::BeginDisabled(text.empty());
+        if (ImGui::Button("Send alert")) P.ctl.setAlert(want);
+        ImGui::EndDisabled();
+    }
+    ImGui::TextDisabled("Shows on every listener's screen within seconds, until you end it. KAAL, KAAL-AM and KAAL-FM (their digital part) and KAAN stereo carry it.");
+}
+
 void drawSongSource(Panel& P) {
     KaalmTxSettings& k = P.set;
     ImGui::TextUnformatted("Song information of the first service from:");
@@ -785,6 +816,7 @@ void drawKaalmTx(AppState& s) {
             ImGui::EndDisabled();
             ImGui::TextDisabled("The now-playing text and file of each service are on its tab, under Services.");
             drawSongSource(P);
+            drawAlert(P);
         endTab();
     }
     if (!hfOnly && tab("Pictures and more###textras", 2, "Optional: pictures, links, weather, the show schedule and a file for listeners.")) {
@@ -844,7 +876,7 @@ void drawKaalmTx(AppState& s) {
         } else if (k.kind == (int)TxKind::KaanStereo)
             ImGui::TextWrapped("Service 1 in stereo with sound to 15 kHz, %.1f kHz wide around the frequency. Every beat shows as a wave across the signal on "
                                "a waterfall, but other radios do not turn it into music. Listeners need OnAir KAAL 2.3 or newer. The signal follows the "
-                               "sound by about 2 seconds. No names or pictures are sent.", kaan::kStereoChannelHz / 1000);
+                               "sound by about 2 seconds. The station's name, the song and a small picture go with it, in the same width (shown by 2.5 and newer).", kaan::kStereoChannelHz / 1000);
         else if (k.kind == (int)TxKind::Kaan)
             ImGui::TextWrapped("Service 1 in mono with sound to 5 kHz, %.0f kHz wide around the frequency. Quiet passages come out much cleaner than "
                                "on USB. No names or pictures are sent.", kaan::kChannelHz / 1000);

@@ -7,6 +7,7 @@
 #pragma once
 #include "thumbs.h"
 #include "station_info.h"
+#include "alert.h"
 #include "lyrics.h"
 #include "send_file.h"
 #include "dect2/kaal/kaal_decoder.h"
@@ -115,6 +116,7 @@ struct KaalmRxView {
     std::vector<KaalmPicture> pictures;
     uint64_t pictureSeq = 0;        // grows when the picture list changed
     StationInfo info;               // schedule, links, weather, transmitter position (empty when none is sent)
+    Alert alert;                    // the station's alert (alert.h); kind None: none
     Lyrics lyrics[8];               // per service, the newest received (empty when none is sent)
     std::vector<Thumb> thumbs[8];   // per service, the small covers of the next songs
     KaalmFile file;                 // the newest document received (empty when none is sent)
