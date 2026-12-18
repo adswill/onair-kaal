@@ -13,6 +13,6 @@ for t in "$B"/test_*; do
     Darwin) otool -L "$t" | awk '/\/(opt\/homebrew|usr\/local)\// {print $1}' ;;
     Linux)  ldd "$t" | awk '$2 == "=>" && $3 ~ /^\/(usr\/)?lib/ {print $3}' | grep -vE '/(libc|libm|libdl|librt|libpthread|libgcc_s|libstdc\+\+)\.so' ;;
     *)      ldd "$t" | awk 'tolower($3) ~ /^\/ucrt64\// {print $3}' ;;
-  esac
+  esac || true   # a test that needs nothing extra (grep finds nothing) or is not dynamic (ldd says so) is fine
 done | sort -u | while read -r f; do cp -L "$f" "$OUT/"; done
 ls "$OUT"
