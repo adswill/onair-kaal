@@ -1,11 +1,11 @@
-# OnAir KAAL API (version 2.3)
+# OnAir KAAL API (version 2.4)
 
 Control the whole of OnAir KAAL from a script, another program, a home-automation system or a browser: the broadcast, its services, songs,
 pictures and data, the receiver, and the program itself. Every command answers when it is done and says what happened, or why it did not.
 
-This guide describes the API of OnAir KAAL 2.3. Everything that worked since 1.4 still works.
+This guide describes the API of OnAir KAAL 2.4. Everything that worked since 1.4 still works.
 
-New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
+New in 2.4: `sharepool` and `slideseconds` in `/api/set`, and `slide` for each picture in `/api/listen`. New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
 
 - answers that confirm: `/api/start` answers once the signal goes out, or with the reason why not; every change is answered with the new values;
 - the whole receiver (`/api/listen`), live inputs, the microphone, pictures, Spotify, the SimTX test, updates and the program's own settings;

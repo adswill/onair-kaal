@@ -1,32 +1,28 @@
-# OnAir KAAL 2.3
+# OnAir KAAL 2.4
 
-2.3, 2.2, 2.1 and 2.0 work together: the KAAL-M signal is the same.
+2.4 receives every station of 2.0 to 2.3. Older versions still play most 2.4 stations, but not services that share their bytes, and they do not show the slideshow.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **KAAN stereo, a signal you can see.** Analog stereo sound to 15 kHz in 38 kHz. Its music shows on the waterfall, every beat as one wave across the whole signal, but other radios do not turn it into music. The receiver finds it by itself within a second and goes on playing while you tune around it. This version receives it; it does not broadcast it.
-- **Much better sound for plain USB radios.** Bass from 45 Hz, treble to 11.75 kHz, full strength, and far less pumping in SDR++. The new option **Cleanest sound** goes further for listeners who set AGC Attack and AGC Decay in SDR++ to 1.
-- **Web streams:** https and AAC streams on Linux, more HLS stations, links to playlists, and streams that change their format midway.
-
-## Fixed
-
-- Stations were not found, or were lost, in fading.
-- Sound that broke up now and then: the receiver keeps a small reserve and makes it larger when the connection needs it.
-- A station that plays only a web stream no longer needs a song list to start.
+- **A slideshow, like DAB.** Add up to 16 pictures: the logo shows next to the station name, and every other picture is a slide. Listeners see the slides in turn, after the song's cover, each for the time you choose (4 to 60 seconds). Dots under the picture show how many there are, and a click goes to the next one.
+- **Broadcast KAAN stereo.** 2.3 could only receive it. Choose **KAAN stereo** under Broadcast > Signal: analog stereo sound to 15 kHz in 38 kHz, with its music on the waterfall.
+- **Services share their bytes.** With 2 to 5 music services at 72 kbit/s, the signal is about 14 % narrower with the same sound: 3 services take 49.1 kHz instead of 57.4 kHz. A busy song gets more of the bytes and a quiet one fewer. It is on by default (**Share bytes between services**).
+- **One choice for what a service plays:** Songs, Web stream, Live input or Data, instead of three checkboxes. The service page and Settings have clear headings.
 
 ## Faster
 
-- Searching, listening and an open window use less of the processor.
+- The receiver needs almost half the computing it did, with exactly the same result.
+- Receiving needs about a quarter less memory, and receivers you are not listening to give their memory back.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-2.3-macos-arm64.zip` | macOS 15 or later, Apple silicon |
-| `onair-kaal-2.3-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-2.3-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-2.4-macos-arm64.zip` | macOS 15 or later, Apple silicon |
+| `onair-kaal-2.4-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.4-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 

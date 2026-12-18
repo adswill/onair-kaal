@@ -30,7 +30,7 @@ Click a service to hear it. **Volume**, **Mute** and **Record** are at the botto
 
 ## What you see
 
-- **Now playing:** album cover, song title, progress, the next song, and lyrics that follow the music.
+- **Now playing:** album cover, song title, progress, the next song, and lyrics that follow the music. When the station sends a slideshow, its pictures take turns with the cover; dots under the picture show how many there are, and a click goes to the next one.
 - **Station info:** the station's description, schedule, weather, links (with QR codes you can scan with a phone), the distance to the transmitter, and any file the station sends.
 - **Signal:** spectrum, radio settings (gain, frequency correction, sample rate) and the constellation. Tight clusters mean a clean signal; a fuzzy cloud means noise.
 
