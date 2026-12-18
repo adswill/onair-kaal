@@ -61,6 +61,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"reconnect", S::Station, T::OnOff, 0, 0, "", true, "tx:reconnect", "Connect again by itself when the link drops"},
         {"picturesize", S::Station, T::Number, 3, 15, "", false, "", "Target size of the station's pictures in kB"},
         {"picturefit", S::Station, T::Choice, 0, 0, kApiFits, false, "", "Crop pictures to fill, or show them whole with bars"},
+        {"slideseconds", S::Station, T::Whole, 4, 60, "", false, "", "How long listeners see each slide, in seconds (steps of 4)"},
         // ---- /api/service
         {"name", S::Service, T::Text, 0, (double)kServiceNameMax, "", false, "service:name", "The service's name"},
         {"callsign", S::Service, T::Text, 0, (double)kSlotCallsignMax, "", false, "service:callsign", "Its callsign"},

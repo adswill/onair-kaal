@@ -229,6 +229,8 @@ struct KaalmEarlyFit {
 // next lower one that does; an early copy that cannot be sent is left out, so it never keeps a broadcast from starting. Nothing asked for: c is not changed.
 KaalmEarlyFit kaalmFitEarlyCopies(KaalmTxConfig& c);
 
+struct PictureSet;   // picture_prep.h
+
 class KaalmTxController {
 public:
     ~KaalmTxController() { stop(); }
@@ -245,6 +247,8 @@ public:
     std::string status() const;
     // Forwarded to the generator's picture carousel (JPEG bytes, one entry per picture); takes effect at the next segment.
     void setPictures(const std::vector<std::vector<uint8_t>>& jpegs, const std::vector<int>& owners = {});   // owners: 0 station, 1.. service
+    // The station's own pictures: the logo, then the others as a slideshow with the set's display time.
+    void setPictures(const PictureSet& set);
     // New station names, callsigns and station texts; takes effect at the next segment.
     void setText(const KaalmLiveText& t);
     // A fixed song guide for a slot (a single file, or tests); used while the slot has no guideFn. Takes effect at the next segment.

@@ -14,6 +14,11 @@ constexpr int kContentNoCover = 2;        // this service's current song has no 
 constexpr int kContentLyrics = 3;         // the synced lyrics of a service's current song (lyrics.h)
 constexpr int kContentThumbs = 5;         // the small covers of a service's next songs (thumbs.h)
 constexpr int kContentFile = 4;           // a small document; its name is the record's title (send_file.h)
+constexpr int kContentSlide = 6;          // a slideshow picture (JPEG): receivers show the slides in turn, each for the record's display time
+// A slide's display time travels in 4 bits as steps of 4 seconds: 1 .. 15 is 4 .. 60 s, 0 is the default.
+constexpr int kSlideMinSeconds = 4, kSlideMaxSeconds = 60, kSlideDefaultSeconds = 12;
+inline int slideSecondsCode(int seconds) { const int c = (seconds + 2) / 4; return c < 1 ? 1 : c > 15 ? 15 : c; }
+inline int slideSecondsFrom(int code) { code &= 15; return code ? code * 4 : kSlideDefaultSeconds; }
 constexpr int kFileIdBit = 0x2000;        // picture ids 0x2000 .. 0x3FFF are files
 constexpr int kCoverIdBit = 0x8000;       // picture ids 0x8000 .. 0xBFFF are song covers: the newest one of a service counts
 constexpr int kLyricsIdBits = 0xC000;     // picture ids from 0xC000 are lyrics

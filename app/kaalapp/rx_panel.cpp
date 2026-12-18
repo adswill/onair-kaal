@@ -727,7 +727,7 @@ std::string rxJson(AppState& a, bool whole) {
     o += jsonRaw("info", object(jsonText("website", v.info.website) + jsonText("email", v.info.email) + jsonText("social", v.info.social) + jsonText("weather", v.info.weather) +
                                 jsonText("position", v.info.hasPosition ? shortNumber(v.info.lat) + ", " + shortNumber(v.info.lon) : "") + jsonTexts("schedule", shows)));
     std::string pics;
-    for (size_t i = 0; i < v.pictures.size(); i++) pics += (i ? "," : "") + object(jsonNumber("number", (double)i + 1) + jsonText("title", v.pictures[i].title) + jsonNumber("for", v.pictures[i].owner) + jsonNumber("bytes", (double)v.pictures[i].jpeg.size()));
+    for (size_t i = 0; i < v.pictures.size(); i++) pics += (i ? "," : "") + object(jsonNumber("number", (double)i + 1) + jsonText("title", v.pictures[i].title) + jsonNumber("for", v.pictures[i].owner) + jsonFlag("slide", v.pictures[i].slide) + jsonNumber("bytes", (double)v.pictures[i].jpeg.size()));
     o += jsonRaw("pictures", "[" + pics + "]");
     const KaalmFile& f = receivedFile(v);
     o += jsonRaw("file", f.data.empty() ? "null" : object(jsonText("name", f.name) + jsonNumber("bytes", (double)f.data.size())));

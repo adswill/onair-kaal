@@ -17,6 +17,7 @@ std::string pictureSetText(const PictureSet& s) {
     o << "target=" << s.targetBytes << "\n";
     o << "fit=" << (s.fit == FitMode::Letterbox ? "letterbox" : "crop") << "\n";
     o << "logo=" << s.logoIndex << "\n";
+    o << "slide=" << s.slideSeconds << "\n";
     for (auto& it : s.items) {
         o << "pic=" << it.source << "\n";
         if (it.owner) o << "for=" << it.owner << "\n";   // belongs to the picture above
@@ -38,6 +39,7 @@ PictureSet parsePictureSet(const std::string& text, std::vector<std::string>* mi
         std::string k = line.substr(0, eq), v = line.substr(eq + 1);
         if (k == "target") { char* e; long n = strtol(v.c_str(), &e, 10); if (e != v.c_str()) s.targetBytes = int(n); }
         else if (k == "fit") s.fit = v == "letterbox" ? FitMode::Letterbox : FitMode::Crop;
+        else if (k == "slide") { char* e; long n = strtol(v.c_str(), &e, 10); if (e != v.c_str()) s.slideSeconds = int(n); }
         else if (k == "logo") { char* e; long n = strtol(v.c_str(), &e, 10); if (e != v.c_str()) logo = int(n); }
         else if (k == "pic" && !v.empty()) { paths.push_back(v); owners.push_back(0); }
         else if (k == "for" && !owners.empty()) { const long n = strtol(v.c_str(), nullptr, 10); if (n >= 0 && n <= 8) owners.back() = int(n); }

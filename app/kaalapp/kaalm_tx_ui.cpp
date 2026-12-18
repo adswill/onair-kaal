@@ -470,7 +470,7 @@ void startMusic(AppState& s, Panel& P) {
     c.reconnect = k.reconnect;
     c.sampleRateHz = linkRateNow(s, P);
     debugPrint(c, signalSent(s, P), stations);
-    if (P.msg.empty()) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // before the first segment is made
+    if (P.msg.empty()) P.ctl.setPictures(P.pics);   // before the first segment is made
     P.ctl.setStationInfo(k.card().text());
     P.fileChecked.clear();
     updateSendFile(P);
@@ -786,9 +786,9 @@ void drawKaalmTx(AppState& s) {
         endTab();
     }
     if (!hfOnly && tab("Pictures and more###textras", 2, "Optional: pictures, links, weather, the show schedule and a file for listeners.")) {
-            ImGui::SeparatorText("Pictures");
+            ImGui::SeparatorText("Logo and slideshow");
             ImGui::TextDisabled("Album covers and .lrc lyrics next to your songs are sent by themselves.");
-            if (drawPictureEditor(P.pics, s.backend, 2000, k.stations)) P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());   // takes effect at the next segment, also while sending
+            if (drawPictureEditor(P.pics, s.backend, 2000, k.stations)) P.ctl.setPictures(P.pics);   // takes effect at the next segment, also while sending
             ImGui::SeparatorText("Schedule, links, weather and location");
         inputStr("Website", k.website, 100, 420);
         inputStr("Email", k.email, 100, 420);

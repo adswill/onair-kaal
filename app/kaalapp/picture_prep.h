@@ -13,7 +13,7 @@ namespace kaalapp {
 
 constexpr int kPicW = 320, kPicH = 240;
 constexpr int kPicChunk = 256, kPicChunkCrc = 2;   // payload bytes per chunk, CRC-16 bytes per chunk
-constexpr int kPicMaxItems = 8;
+constexpr int kPicMaxItems = 16;
 constexpr int kPicMinTarget = 3000, kPicMaxTarget = 15000, kPicDefaultTarget = 5000;   // bytes
 constexpr int kPicQMin = 20, kPicQMax = 90;
 
@@ -76,12 +76,13 @@ struct PreparedPicture {
 // Prepare one picture from an already decoded source.
 PreparedPicture preparePicture(const Bitmap& src, FitMode mode, int targetBytes);
 
-// The station's pictures: the logo (logoIndex, sent first in the carousel) and a small slideshow.
+// The station's pictures: the logo (logoIndex, sent first in the carousel) and the slideshow (all the others).
 struct PictureSet {
     std::vector<PreparedPicture> items;
     int logoIndex = 0;            // -1 = none
     int targetBytes = kPicDefaultTarget;
     FitMode fit = FitMode::Crop;
+    int slideSeconds = 12;        // how long receivers show each slide (kSlideMinSeconds .. kSlideMaxSeconds, steps of 4)
 
     void sanitize();
     // Add a picture from a file; false and err when it cannot be read or the list is full.
@@ -94,6 +95,7 @@ struct PictureSet {
     // The JPEGs for the KAAL-M carousel: the logo first, then the others in list order.
     const std::vector<std::vector<uint8_t>>& jpegs() const;
     std::vector<int> owners() const;                // who each of jpegs() is for, in the same order
+    bool hasLogo() const { return logoIndex >= 0 && logoIndex < int(items.size()); }   // jpegs()[0] is the logo
     double totalSeconds(double bitsPerSec) const;   // one full carousel turn
     size_t totalBytes() const;
 private:

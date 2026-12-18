@@ -537,7 +537,7 @@ struct KaalmRx::Impl {
                 if (p.contentType == kContentLyrics) { if (p.owner >= 1 && p.owner <= 8) v.lyrics[p.owner - 1] = unpackLyrics(std::string(p.data.begin(), p.data.end())); continue; }
                 if (p.contentType == kContentThumbs) { if (p.owner >= 1 && p.owner <= 8) v.thumbs[p.owner - 1] = unpackThumbs(p.data); continue; }
                 if (p.contentType == kContentStationInfo) { v.info = StationInfo::parse(std::string(p.data.begin(), p.data.end())); continue; }
-                KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; addPicture(v.pictures, k, p.contentType);
+                KaalmPicture k; k.id = p.id; k.title = p.title; k.jpeg = p.data; k.owner = p.owner; k.seconds = slideSecondsFrom(p.displaySeconds); addPicture(v.pictures, k, p.contentType);
             }
             if (song >= 0 && sel >= 0) {
                 if (sel < 8) v.lyrics[sel] = words;

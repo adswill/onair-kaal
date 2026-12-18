@@ -87,6 +87,9 @@ bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec
     fitChanged |= ImGui::RadioButton("Whole picture (bars)", &fit, 1);
     if (fitChanged) { set.fit = fit ? FitMode::Letterbox : FitMode::Crop; changed = true; }
     if (released || fitChanged) set.reprepare();
+    ImGui::SetNextItemWidth(220);
+    if (ImGui::SliderInt("Each slide shows for", &set.slideSeconds, 4, 60, "%d s")) { set.slideSeconds = (set.slideSeconds + 2) / 4 * 4; changed = true; }
+    ImGui::TextDisabled("The logo shows next to the station name. Every other picture is a slide: listeners see them in turn, beside the song's cover.");
 
     int del = -1, up = -1, down = -1, logo = -2;
     for (int i = 0; i < int(set.items.size()); i++) {
@@ -97,7 +100,7 @@ bool drawPictureEditor(PictureSet& set, gfx::Backend* backend, double bitsPerSec
         if (tex) ImGui::Image(tex, ImVec2(80, 60)); else ImGui::Dummy(ImVec2(80, 60));
         ImGui::SameLine();
         ImGui::BeginGroup();
-        ImGui::Text("%s%s", basename(p.source).c_str(), i == set.logoIndex ? "  (logo)" : "");
+        ImGui::Text("%s%s", basename(p.source).c_str(), i == set.logoIndex ? "  (logo)" : "  (slide)");
         ImGui::TextDisabled("%.1f kB, quality %d, %.0f s on air", p.jpeg.size() / 1000.0, p.quality, p.seconds(bitsPerSec));
         if (p.overTarget) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "Larger than the target even at the lowest quality.");
         const auto ownerName = [](int o) { return o == 0 ? std::string("Whole station") : "Service " + std::to_string(o); };

@@ -471,6 +471,25 @@ void KaalmTxController::setPictures(const std::vector<std::vector<uint8_t>>& jpe
     pics_ = std::move(p);
 }
 
+void KaalmTxController::setPictures(const PictureSet& set) {
+    const std::vector<std::vector<uint8_t>>& jpegs = set.jpegs();
+    const std::vector<int> owners = set.owners();
+    std::vector<dect2::kaalm::Picture> p;
+    for (size_t i = 0; i < jpegs.size() && i < 64; i++) {
+        dect2::kaalm::Picture pic;
+        pic.id = (uint16_t)(i + 1);
+        pic.data = jpegs[i];
+        pic.owner = i < owners.size() ? (uint8_t)owners[i] : 0;
+        if (i > 0 || !set.hasLogo()) {
+            pic.contentType = (uint8_t)kContentSlide;
+            pic.displaySeconds = (uint8_t)slideSecondsCode(set.slideSeconds);
+        }
+        p.push_back(std::move(pic));
+    }
+    std::lock_guard<std::mutex> l(mu_);
+    pics_ = std::move(p);
+}
+
 void KaalmTxController::setStationInfo(const std::string& text) {
     std::lock_guard<std::mutex> l(mu_);
     if (text == info_) return;

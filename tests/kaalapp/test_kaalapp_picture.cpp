@@ -141,7 +141,7 @@ int main() {
         size_t before = s.totalBytes();
         s.targetBytes = 4000; s.fit = FitMode::Letterbox; s.reprepare();
         CHECK(s.totalBytes() < before && s.items[0].jpeg.size() <= 4000);
-        for (int i = 0; i < 10; i++) s.add(a, err);
+        for (int i = 0; i < kPicMaxItems; i++) s.add(a, err);
         CHECK(s.items.size() == size_t(kPicMaxItems));
     }
     {   // settings file round trip
@@ -150,10 +150,11 @@ int main() {
         s.targetBytes = 7000; s.fit = FitMode::Letterbox;
         s.add(a, err); s.add(b, err); s.add(c, err);
         s.setLogo(1);
+        s.slideSeconds = 20;
         std::string t = pictureSetText(s);
         std::vector<std::string> missing;
         PictureSet r = parsePictureSet(t, &missing);
-        CHECK(missing.empty() && r.items.size() == 3 && r.targetBytes == 7000 && r.fit == FitMode::Letterbox && r.logoIndex == 1);
+        CHECK(missing.empty() && r.items.size() == 3 && r.targetBytes == 7000 && r.fit == FitMode::Letterbox && r.logoIndex == 1 && r.slideSeconds == 20);
         CHECK(r.items[0].source == a && r.items[2].source == c && r.items[1].jpeg == s.items[1].jpeg);
         // a vanished file is dropped and reported; the logo follows its picture
         fs::remove(a);

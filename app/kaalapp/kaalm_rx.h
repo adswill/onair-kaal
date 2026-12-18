@@ -44,6 +44,8 @@ struct KaalmPicture {
     std::string title;
     std::vector<uint8_t> jpeg;
     int owner = 0;   // 0 the whole station, 1.. that service
+    bool slide = false;   // one of the slideshow (kContentSlide), not the logo, a cover or a service's own picture
+    int seconds = 0;      // a slide's display time
 };
 
 // Adds a received picture to the list. A song cover goes first (so it is the one shown for its service) and replaces the one of the song
@@ -54,13 +56,25 @@ inline void addPicture(std::vector<KaalmPicture>& list, const KaalmPicture& k, i
             if ((list[i].id & kLyricsIdBits) == kCoverIdBit && list[i].owner == k.owner) list.erase(list.begin() + (long)i);
         if (contentType == kContentJpeg) list.insert(list.begin(), k);
     } else if (contentType == kContentJpeg) list.push_back(k);
+    else if (contentType == kContentSlide) { list.push_back(k); list.back().slide = true; }
 }
 
 // The picture to show for a service (0-based): its own, else the station's. -1: none.
 inline int pictureFor(const std::vector<KaalmPicture>& p, int service) {
-    for (size_t i = 0; i < p.size(); i++) if (p[i].owner == service + 1) return (int)i;
-    for (size_t i = 0; i < p.size(); i++) if (p[i].owner == 0) return (int)i;
+    for (size_t i = 0; i < p.size(); i++) if (!p[i].slide && p[i].owner == service + 1) return (int)i;
+    for (size_t i = 0; i < p.size(); i++) if (!p[i].slide && p[i].owner == 0) return (int)i;
     return -1;
+}
+
+// What the large picture of a service (0-based) shows in turn: its song cover or own picture first, then its own slides, then the
+// station's slides, in the order they arrived. Indexes into p.
+inline std::vector<int> slideshowFor(const std::vector<KaalmPicture>& p, int service) {
+    std::vector<int> s;
+    const int own = pictureFor(p, service);
+    if (own >= 0 && p[(size_t)own].owner != 0) s.push_back(own);
+    for (size_t i = 0; i < p.size(); i++) if (p[i].slide && p[i].owner == service + 1) s.push_back((int)i);
+    for (size_t i = 0; i < p.size(); i++) if (p[i].slide && p[i].owner == 0) s.push_back((int)i);
+    return s;
 }
 
 struct KaalmRxView {

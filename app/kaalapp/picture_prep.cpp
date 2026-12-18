@@ -217,10 +217,11 @@ void PictureSet::sanitize() {
     if (fit != FitMode::Letterbox) fit = FitMode::Crop;
     if (items.size() > size_t(kPicMaxItems)) items.resize(kPicMaxItems);
     if (logoIndex < -1 || logoIndex >= int(items.size())) logoIndex = items.empty() ? -1 : 0;
+    slideSeconds = std::clamp((slideSeconds + 2) / 4 * 4, 4, 60);
 }
 
 bool PictureSet::add(const std::string& path, std::string& err) {
-    if (items.size() >= size_t(kPicMaxItems)) { err = "Up to 8 pictures fit in the carousel."; return false; }
+    if (items.size() >= size_t(kPicMaxItems)) { err = "Up to " + std::to_string(kPicMaxItems) + " pictures fit in the carousel."; return false; }
     Bitmap b;
     logLine("picture: reading");
     if (!loadImage(path, b, err)) { logLine("picture: " + err); return false; }

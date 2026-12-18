@@ -53,7 +53,11 @@ struct Ui {
     std::vector<std::pair<int, std::unique_ptr<gfx::Image>>> thumbOld;   // dropped covers: freed two frames later (a draw list may still use them)
     int picW = 0, picH = 0;
     uint64_t picSeq = ~0ull;
-    int picIndex = -1;
+    int64_t picKey = -1;      // id + owner of the picture in the texture
+    // the slideshow: the picture shown (id + owner), since when, and where it is in the list
+    int64_t slideKey = -1, slideFirst = -1;
+    double slideSince = 0;
+    int slidePos = 0, slideCount = 0;
     std::unique_ptr<gfx::Image> stationPic;   // small, next to the station name, when the large one is a service's own
     int stationPicW = 0, stationPicH = 0;
     float volume = 0.8f;
@@ -185,6 +189,14 @@ std::unique_ptr<DemoSignal> startDemoSignal(dect2::kaalm::ProfileId prof, const 
             const std::string p = packLyrics(l);
             Picture words; words.id = 3; words.owner = 1; words.contentType = (uint8_t)kContentLyrics; words.data.assign(p.begin(), p.end());
             sent = {cover, words, pic};
+        }
+        for (int s = 0; s < 2; s++) {   // two slides of the station
+            Picture slide; slide.id = (uint16_t)(10 + s); slide.contentType = (uint8_t)kContentSlide; slide.displaySeconds = (uint8_t)slideSecondsCode(8);
+            std::vector<unsigned char> rgb(160 * 120 * 3);
+            for (int y = 0; y < 120; y++)
+                for (int x = 0; x < 160; x++) { unsigned char* q = &rgb[(size_t)(y * 160 + x) * 3]; q[0] = (unsigned char)(s ? 40 + y : 200 - x / 2); q[1] = (unsigned char)(s ? 90 + x / 2 : 60 + y); q[2] = (unsigned char)(s ? 200 : 70); }
+            stbi_write_jpg_to_func(jpegBytes, &slide.data, 160, 120, 3, rgb.data(), 85);
+            sent.push_back(slide);
         }
         g.setPictures(sent);
         const std::vector<dect2::cf32> iq = g.renderBaseband();
@@ -564,15 +576,39 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
     }
     // picture
     KAAL_PERF("rx on-air picture+text");
-    int shown = pictureFor(v.pictures, v.selected);
-    if (shown >= 0 && v.pictures[(size_t)shown].owner == 0) shown = -1;   // the station's logo is not a song or service picture: it has its own place
-    if (v.pictureSeq != u.picSeq || shown != u.picIndex) {
+    // the large picture: the song's cover or the service's own picture, then the slides, in turn (the station's logo has its own place)
+    const std::vector<int> show = slideshowFor(v.pictures, v.selected);
+    const auto keyOf = [&](int i) { return (int64_t)v.pictures[(size_t)i].id | (int64_t)v.pictures[(size_t)i].owner << 16; };
+    const double tNow = ImGui::GetTime();
+    {
+        const int n = (int)show.size();
+        int pos = -1;
+        for (int i = 0; i < n; i++) if (keyOf(show[(size_t)i]) == u.slideKey) pos = i;
+        const int64_t first = n ? keyOf(show[0]) : -1;
+        if (pos < 0 || (first != u.slideFirst && !v.pictures[(size_t)show[0]].slide)) { pos = 0; u.slideSince = tNow; }   // a new song's cover comes at once
+        u.slideFirst = first;
+        if (n > 1) {
+            const KaalmPicture& cur = v.pictures[(size_t)show[(size_t)pos]];
+            int secs = cur.slide ? cur.seconds : 0;
+            for (size_t i = 1; !secs && i < show.size(); i++) secs = v.pictures[(size_t)show[i]].seconds;   // a cover stays as long as a slide
+            if (tNow - u.slideSince >= std::max(secs, kSlideMinSeconds)) { pos = (pos + 1) % n; u.slideSince = tNow; }
+        }
+        u.slidePos = n ? pos : 0;
+        u.slideCount = n;
+        u.slideKey = n ? keyOf(show[(size_t)pos]) : -1;
+    }
+    const int shown = show.empty() ? -1 : show[(size_t)u.slidePos];
+    const int64_t shownKey = shown >= 0 ? keyOf(shown) : -1;
+    if (v.pictureSeq != u.picSeq || shownKey != u.picKey) {
+        const bool listChanged = v.pictureSeq != u.picSeq;
         u.picSeq = v.pictureSeq;
-        u.picIndex = shown;
+        u.picKey = shownKey;
         if (shown >= 0) uploadPicture(v.pictures[(size_t)shown]); else setPicture(nullptr, 0, 0);
-        u.stationPic.reset();
-        for (const KaalmPicture& k : v.pictures)
-            if (k.owner == 0) { uploadStationPicture(k); break; }
+        if (listChanged) {
+            u.stationPic.reset();
+            for (const KaalmPicture& k : v.pictures)
+                if (k.owner == 0 && !k.slide) { uploadStationPicture(k); break; }
+        }
     }
     const float avail = ImGui::GetContentRegionAvail().x;
     const float side = std::max(120.f, std::min(std::min(240.f, avail * 0.38f), ImGui::GetContentRegionAvail().y - 130.f));
@@ -589,7 +625,30 @@ void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out) {
         const ImVec2 ts = ImGui::CalcTextSize(t);
         dl->AddText(ImVec2(p.x + (side - ts.x) * 0.5f, p.y + (side - ts.y) * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled), t);
     }
-    ImGui::Dummy(ImVec2(side, side));
+    if (u.slideCount > 1) {   // a slideshow: a dot for each picture; a click shows the next one (on the left third, the one before)
+        ImGui::InvisibleButton("##slides", ImVec2(side, side));
+        if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("Picture %d of %d. Click for the next one.", u.slidePos + 1, u.slideCount); }
+        if (ImGui::IsItemClicked()) {
+            const bool back = ImGui::GetIO().MousePos.x < p.x + side / 3;
+            const int to = (u.slidePos + (back ? u.slideCount - 1 : 1)) % u.slideCount;
+            u.slideKey = keyOf(show[(size_t)to]);
+            u.slideSince = tNow;
+        }
+        const float gap = 11.f, w = gap * (float)(u.slideCount - 1), cy = p.y + side - 10.f;
+        if (w < side - 24.f) {
+            for (int i = 0; i < u.slideCount; i++) {
+                const ImVec2 c(p.x + side * 0.5f - w * 0.5f + gap * (float)i, cy);
+                dl->AddCircleFilled(c, 4.5f, IM_COL32(0, 0, 0, 110));
+                dl->AddCircleFilled(c, 3.f, i == u.slidePos ? IM_COL32(255, 255, 255, 235) : IM_COL32(255, 255, 255, 95));
+            }
+        } else {
+            char t[16];
+            std::snprintf(t, sizeof t, "%d / %d", u.slidePos + 1, u.slideCount);
+            const ImVec2 ts = ImGui::CalcTextSize(t), at(p.x + side - ts.x - 12.f, p.y + side - ts.y - 8.f);
+            dl->AddRectFilled(ImVec2(at.x - 5, at.y - 2), ImVec2(at.x + ts.x + 5, at.y + ts.y + 2), IM_COL32(0, 0, 0, 140), 6.f);
+            dl->AddText(at, IM_COL32(255, 255, 255, 230), t);
+        }
+    } else ImGui::Dummy(ImVec2(side, side));
     ImGui::SameLine(0, 20);
     ImGui::BeginGroup();
     const std::string name = !v.stationName.empty() ? v.stationName : !v.callsign.empty() ? v.callsign : "On air";

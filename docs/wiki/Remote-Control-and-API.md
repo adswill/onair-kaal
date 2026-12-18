@@ -319,6 +319,7 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `usbclean` | on / off: USB with the cleanest sound, for listeners who set AGC Attack and AGC Decay in SDR++ to 1 (from 2.3) | |
 | `picturesize` | 3 to 15: target size of the station's pictures in kB | |
 | `picturefit` | `crop` pictures to fill, or show them `whole` with bars | |
+| `slideseconds` | 4 to 60: how long listeners see each slide, in steps of 4 seconds (from 2.4) | |
 | `spotifyclientid` | Client ID of your own Spotify app | 64 |
 
 #### Signal and broadcast
@@ -396,7 +397,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 
 `/api/listen` answers with, among others: `state` (`off`, `connecting`, `searching`, `receiving`, `disconnecting`), `message`, `station`, `bio`,
 `info` (website, weather, schedule, ...), `nowPlaying`, `guide` (the song, how far it is, what comes next), `lyric` and `lyrics`, `services`,
-`snrDb` and `needDb` (the signal-to-noise there is and that it needs), `soundGaps` (how often the sound broke since it locked, from 2.3), `skip` (`possible` says whether `/api/listen/skip` works now), `pictures`, `file`,
+`snrDb` and `needDb` (the signal-to-noise there is and that it needs), `soundGaps` (how often the sound broke since it locked, from 2.3), `skip` (`possible` says whether `/api/listen/skip` works now), `pictures` (each with `for`, `bytes` and, from 2.4, `slide`), `file`,
 `hf` (messages received over KAAL-HF), `data`, `recording`, `recordFile` and `settings`.
 
 ### The program: /api/app

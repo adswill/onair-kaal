@@ -42,7 +42,11 @@ The website, email and social fields appear to listeners with a **QR code** butt
 
 ## Pictures
 
-Press **Add picture...** to send your own pictures, for the whole station or for one service. Smaller pictures arrive faster; the app shows how long each takes.
+Press **Add picture...** to send your own pictures, up to 16, for the whole station or for one service. Smaller pictures arrive faster; the app shows how long each takes.
+
+- The **logo** shows small next to the station name.
+- Every other picture is a **slide**. Listeners see the slides in turn in the large picture, after the cover of the song that is playing. A service shows its own slides first, then the station's.
+- **Each slide shows for** sets how long each one stays, from 4 to 60 seconds. Listeners can also click the picture to go to the next one, or click its left third to go back.
 
 ## Sending a file
 

@@ -184,6 +184,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "reconnect") return flag(k.reconnect);
             if (n == "picturesize") return number(P.pics.targetBytes / 1000.0);
             if (n == "picturefit") return apiChoiceName(kApiFits, P.pics.fit == FitMode::Letterbox ? 1 : 0);
+            if (n == "slideseconds") return std::to_string(P.pics.slideSeconds);
             break;
         case ApiScope::Service:
             if (n == "name") return sc.serviceName;
@@ -353,8 +354,9 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "picturesize" || n == "picturefit") {
         if (n == "picturesize") P.pics.targetBytes = (int)std::lround(atof(v.c_str()) * 1000); else P.pics.fit = v == "whole" ? FitMode::Letterbox : FitMode::Crop;
         P.pics.reprepare();
-        P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());
+        P.ctl.setPictures(P.pics);
     }
+    else if (n == "slideseconds") { P.pics.slideSeconds = num; P.pics.sanitize(); P.ctl.setPictures(P.pics); }
     else return r.refuse(400, "bad_request", "unknown setting '" + n + "'");
     return true;
 }
@@ -509,7 +511,7 @@ bool runPicture(AppState& s, Panel& P, const RemoteCommand& c, ApiOutcome& r) {
             r.say(name + " is picture " + std::to_string(to + 1));
         }
     }
-    P.ctl.setPictures(set.jpegs(), set.owners());
+    P.ctl.setPictures(set);
     std::vector<std::string> names;
     for (const auto& p : set.items) names.push_back(fileName(p.source));
     r.fields += jsonTexts("pictures", names);
@@ -798,7 +800,7 @@ ApiOutcome runRequest(AppState& s, Panel& P, const RemoteRequest& q) {
         P.plan = hadPlan;
         if (hadPics && pictureSetText(*hadPics) != pictureSetText(P.pics)) {
             P.pics = *hadPics;
-            P.ctl.setPictures(P.pics.jpegs(), P.pics.owners());
+            P.ctl.setPictures(P.pics);
         }
         r.done.clear();
         return r;
