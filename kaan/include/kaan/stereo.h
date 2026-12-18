@@ -42,8 +42,8 @@ private:
 };
 
 // The sender: stereo sound in at kStereoFs, the signal out at kStereoFs as complex baseband centred on the channel, RMS about kStereoTxLevel times 2.
-// Works in pieces of 0.64 s: process() hands over whatever is finished. The signal follows the sound by latencySeconds() (each band waits up to
-// kSpreadSec more, by design; the receiver undoes that).
+// Works in pieces of 0.64 s: process() hands over whatever is finished. The signal follows the sound by latencySeconds(); the receiver
+// undoes that delay.
 constexpr float kStereoTxLevel = 0.05f;
 class StereoModulator {
 public:
