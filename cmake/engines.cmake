@@ -18,4 +18,7 @@ foreach(e kaalm kaalhf)
   endif()
 endforeach()
 target_link_libraries(kaalm PUBLIC kava)
+if(MINGW)   # the GCC runtime inside each program, as the app has it: test machines have no MSYS2, and a missing DLL stops a test at an error box until its timeout
+  target_link_options(kaalm PUBLIC -static-libgcc -static-libstdc++)
+endif()
 target_link_libraries(kaalhf PUBLIC kaalm)

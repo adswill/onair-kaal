@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 #
-# Copies the installed libraries the tests of a build load (GLFW and what it needs) into <folder>, so that the machines that only run tests need not install anything.
+# Copies the installed libraries the tests of a build load (GLFW, and whatever any test program needs) into <folder>, so that the machines that only run tests need not install anything.
 #   tools/ci_testlibs.sh <build folder> <folder>
 set -euo pipefail
 B="$1"; OUT="$2"
 mkdir -p "$OUT"
-for t in "$B"/test_kaalapp_api* "$B"/test_kaalapp_ui_ids* "$B"/test_kaalapp_live*; do
+for t in "$B"/test_*; do
   [ -f "$t" ] || continue
   case "$(uname -s)" in
     Darwin) otool -L "$t" | awk '/\/(opt\/homebrew|usr\/local)\// {print $1}' ;;

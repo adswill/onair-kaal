@@ -59,8 +59,8 @@ jobs:
     with:
       runner: macos-15
       shell: bash
-      shards: '[1, 2, 3]'
-      count: 3
+      shards: '[1, 2, 3, 4]'
+      count: 4
 
   linux:
     name: Linux x86_64
