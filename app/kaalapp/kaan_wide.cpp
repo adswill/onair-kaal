@@ -49,5 +49,6 @@ void KaanWideDemodulator::process(const std::complex<float>* iq, size_t n, std::
     for (size_t i = 0; i < m.out.size(); i++) { lr[o + 2 * i] = m.out[i].real(); lr[o + 2 * i + 1] = m.out[i].imag(); }
 }
 KaanWideStatus KaanWideDemodulator::status() const { return p_->dem.status(); }
+bool KaanWideDemodulator::takePacket(std::vector<uint8_t>& p) { return p_->dem.takePacket(p); }
 
 }  // namespace kaalapp

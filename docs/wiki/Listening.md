@@ -36,7 +36,7 @@ Click a service to hear it. **Volume**, **Mute** and **Record** are at the botto
 
 ## KAAN stereo
 
-The receiver also plays KAAN stereo, an analog signal 38 kHz wide with stereo sound to 15 kHz. You can see its music on the waterfall, every beat as one wave across the whole signal, but other radios do not turn it into music. Tune near it and it plays within a second; there is nothing to choose, and it goes on playing while you tune around it.
+The receiver also plays KAAN stereo, an analog signal 38 kHz wide with stereo sound to 15 kHz. You can see its music on the waterfall, every beat as one wave across the whole signal, but other radios do not turn it into music. Tune near it and it plays within a second; there is nothing to choose, and it goes on playing while you tune around it. From 2.5 it shows the station's name, the song and a small picture as they arrive (the name within about 12 seconds, the picture within about a minute), and the hiss between songs and in quiet parts is much lower.
 
 ## Things arrive at different speeds
 

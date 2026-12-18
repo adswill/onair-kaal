@@ -12,6 +12,7 @@
 #include "dect2/dsp/resampler.h"
 #include "width_detect.h"
 #include "kaan_wide.h"
+#include "kaan_data.h"
 #include <kaan/kaan.h>
 #include <atomic>
 #include <algorithm>
@@ -325,6 +326,8 @@ constexpr double kKaanWideTakeAfter = 0.1, kKaanWideLoseAfter = 2.0;
 struct KaanWideLane {
     std::mutex mx;   // the feeding thread and configure() / view building
     KaanWideDemodulator dem;
+    KaanDataReceiver data;   // the station's name, the song and a small picture, next to the sound
+    std::vector<uint8_t> packet;
     std::vector<float> lr, tmp;
     std::unique_ptr<dect2::AudioOut> out;
     double heardFor = 0, lostFor = 0;
@@ -333,13 +336,14 @@ struct KaanWideLane {
     void configure(double r) {
         std::lock_guard<std::mutex> l(mx);
         dem.configure(r); dem.setListen(false);
-        heardFor = lostFor = 0; active = false; level = 0; snrDb = 0; lr.clear();
+        heardFor = lostFor = 0; active = false; level = 0; snrDb = 0; lr.clear(); data.reset();
         if (out) out->flush();
     }
     bool feed(const dect2::cf32* iq, size_t n, double dt) {
         std::lock_guard<std::mutex> l(mx);
         lr.clear();
         dem.process(iq, n, lr);
+        while (dem.takePacket(packet)) data.take(packet);
         const KaanWideStatus st = dem.status();
         snrDb = (float)st.snrDb;
         heardFor = st.locked ? heardFor + dt : 0;
@@ -347,7 +351,7 @@ struct KaanWideLane {
         return st.locked;
     }
     void retuned(double d) { std::lock_guard<std::mutex> l(mx); dem.retuned(d); }
-    void setActive(bool a) { std::lock_guard<std::mutex> l(mx); active = a; dem.setListen(a); heardFor = lostFor = 0; if (!a && out) out->flush(); }
+    void setActive(bool a) { std::lock_guard<std::mutex> l(mx); active = a; dem.setListen(a); heardFor = lostFor = 0; if (!a) data.reset(); if (!a && out) out->flush(); }
     void play(float volume, bool muted, bool silent, const std::function<void(const int16_t*, size_t)>& tap) {
         std::lock_guard<std::mutex> l(mx);
         if (lr.empty()) return;
@@ -886,7 +890,17 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.format = "KAAN analog stereo, sound to 15 kHz";
         v.profileText = "KAAN";
         v.bandwidthHz = kaan::kStereoChannelHz;
-        { std::lock_guard<std::mutex> l(m.kw.mx); v.snrDb = m.kw.snrDb; v.level = m.kw.level; }
+        {
+            std::lock_guard<std::mutex> l(m.kw.mx);
+            v.snrDb = m.kw.snrDb; v.level = m.kw.level;
+            const KaanDataReceiver& d = m.kw.data;
+            if (!d.name.empty()) v.stationName = v.broadcastName = d.name;
+            v.callsign = d.callsign; v.nowPlaying = d.song;
+            if (!d.picture.empty()) {
+                KaalmPicture p; p.id = d.pictureId; p.jpeg = d.picture;
+                v.pictures = {p}; v.pictureSeq = d.pictureSeq + 998000000ull;
+            }
+        }
     } else if (m.active > 0 && m.lostFor <= kHoldLost) {
         const KaalmRxView k = m.music[(size_t)m.active - 1].rx->view();
         locked = lockedStatus(k);

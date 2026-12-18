@@ -3,6 +3,7 @@
 #pragma once
 #include <complex>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct StereoStatus {
     double snrDb = 0;
     double moving = 0;      // 0 a steady signal, 1 a fading one
     double delayMs = 0, clockPpm = 0;
+    uint64_t packets = 0;   // data packets received whole
 };
 
 class StereoDemodulator {
@@ -36,6 +38,8 @@ public:
     const std::complex<float>* sound() const;
     void clearSound();
     StereoStatus status() const;
+    // the data the sender put in (StereoModulator::sendPacket), whole packets only, oldest first; false: none waiting
+    bool takePacket(std::vector<uint8_t>& packet);
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;
@@ -51,6 +55,10 @@ public:
     ~StereoModulator();
     void reset();
     void process(const float* lr, size_t frames, std::vector<std::complex<float>>& out);   // lr: frames left/right pairs in [-1, 1]; appends to out
+    // Data next to the sound: packets of up to 255 bytes, sent in order at about 48 bytes a second (with none waiting, empty ones keep the
+    // channel going). false: too long, or 64 are waiting already. Any thread.
+    bool sendPacket(const uint8_t* p, size_t n);
+    size_t packetsWaiting() const;
     static double latencySeconds();
 private:
     struct Impl;

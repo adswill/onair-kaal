@@ -31,7 +31,7 @@ check_cxx_compiler_flag(-fcx-limited-range KL_PLAIN_COMPLEX)   # complex product
 if(KL_PLAIN_COMPLEX)
   target_compile_options(kaal_lean PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fcx-limited-range>)
 endif()
-target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/width_detect.cpp ${KL}/app/kaalapp/overview.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp ${KL}/app/kaalapp/update_check.cpp ${KL}/app/kaalapp/updater.cpp ${KL}/app/kaalapp/aac_mf.cpp ${KL}/app/kaalapp/now_playing.cpp ${KL}/app/kaalapp/remote.cpp ${KL}/app/kaalapp/api_settings.cpp ${KL}/app/kaalapp/app_log.cpp ${KL}/app/kaalapp/data_link.cpp ${KL}/app/kaalapp/web_source.cpp ${KL}/app/kaalapp/kaal_am.cpp ${KL}/app/kaalapp/kaal_fm.cpp ${KL}/app/kaalapp/kaan_wide.cpp)
+target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/width_detect.cpp ${KL}/app/kaalapp/overview.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp ${KL}/app/kaalapp/update_check.cpp ${KL}/app/kaalapp/updater.cpp ${KL}/app/kaalapp/aac_mf.cpp ${KL}/app/kaalapp/now_playing.cpp ${KL}/app/kaalapp/remote.cpp ${KL}/app/kaalapp/api_settings.cpp ${KL}/app/kaalapp/app_log.cpp ${KL}/app/kaalapp/data_link.cpp ${KL}/app/kaalapp/web_source.cpp ${KL}/app/kaalapp/kaal_am.cpp ${KL}/app/kaalapp/kaal_fm.cpp ${KL}/app/kaalapp/kaan_wide.cpp ${KL}/app/kaalapp/kaan_data.cpp)
 target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp)
 target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/third_party/stb)
 if(APPLE)
@@ -58,7 +58,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx pool slides kaan_rx kaan_wide kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
+foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx pool slides kaan_rx kaan_wide kaan_data kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)

@@ -4,6 +4,7 @@
 // receive lane (KaanWideDemodulator, the one the app listens with) must lock and give each tone back on its own side, at its level, the other side
 // clean; the signal must keep inside its 37.85 kHz channel.
 #include "kaalm_tx.h"
+#include "kaan_data.h"
 #include "kaan_wide.h"
 #include <chrono>
 #include <cmath>
@@ -54,6 +55,9 @@ int main() {
     c.toWav = true;
     c.wavPath = path;
     c.seconds = sec;
+    c.slot[0].name = "Stereo Test";
+    c.slot[0].callsign = "LY3ST";
+    c.nowPlayingFn = [] { return std::string("Two - Tones"); };
     KaalmTxController tx;
     std::string err;
     CHECK(tx.start(c, err), "start: %s", err.c_str());
@@ -94,8 +98,12 @@ int main() {
     CHECK(dem.configure(48000), "receive lane at 48 kHz");
     dem.setListen(true);
     std::vector<float> lr;
-    for (size_t o = 0; o < iq.size(); o += 4800) dem.process(iq.data() + o, std::min<size_t>(4800, iq.size() - o), lr);
+    KaanDataReceiver text;   // the station's name and the song, sent next to the sound
+    std::vector<uint8_t> pk;
+    for (size_t o = 0; o < iq.size(); o += 4800) { dem.process(iq.data() + o, std::min<size_t>(4800, iq.size() - o), lr); while (dem.takePacket(pk)) text.take(pk); }
     const KaanWideStatus st = dem.status();
+    std::printf("data: '%s' '%s' '%s'\n", text.name.c_str(), text.callsign.c_str(), text.song.c_str());
+    CHECK(text.name == "Stereo Test" && text.callsign == "LY3ST" && text.song == "Two - Tones", "the station's text did not arrive");
     std::printf("receiver: locked %d, SNR %.1f dB, %.2f s of sound\n", st.locked, st.snrDb, lr.size() / 2 / 48000.0);
     CHECK(st.locked, "the receiver locks");
     const size_t n = 48000, from = lr.size() / 2 > 2 * n ? lr.size() / 2 - 2 * n : 0;   // the last two seconds but one

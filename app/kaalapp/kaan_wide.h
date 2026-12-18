@@ -24,6 +24,7 @@ public:
     // Appends 48 kHz stereo sound (left, right, ...) to lr.
     void process(const std::complex<float>* iq, size_t n, std::vector<float>& lr);
     KaanWideStatus status() const;
+    bool takePacket(std::vector<uint8_t>& packet);   // what the sender put next to the sound (kaan_data.h); false: none waiting
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

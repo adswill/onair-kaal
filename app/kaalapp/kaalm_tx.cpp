@@ -6,6 +6,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "../../third_party/stb/stb_image_write.h"
 #include "kaalm_tx.h"
+#include "kaan_data.h"
 #include "playlist_source.h"
 #include "music4_feed.h"
 #include "music4_pool_feed.h"
@@ -1102,6 +1103,9 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
         std::vector<dect2::cf32> stereoLr, stereoSig, stereoQueue;
         std::vector<float> stereoPcm;
         bool stereoPrimed = false;
+        KaanDataSender stereoData;   // the station's name, the song and a small picture, next to the sound
+        uint64_t stereoPicKey = ~0ull;
+        std::vector<uint8_t> stereoPic;
         if (stereoKind) {
             stereoMod = std::make_unique<kaan::StereoModulator>(dect2::fftSplit);
             if (!stereoIn.configure((double)kKaalAmRate, kaan::kStereoFs) || !stereoOut.configure(kaan::kStereoFs, (double)kKaalAmRate)) {
@@ -1199,6 +1203,22 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                 stereoIn.process(stereoLr.data(), frames, kaanAudio);
                 stereoPcm.resize(2 * kaanAudio.size());
                 for (size_t i = 0; i < kaanAudio.size(); i++) { stereoPcm[2 * i] = kaanAudio[i].real(); stereoPcm[2 * i + 1] = kaanAudio[i].imag(); }
+                {
+                    std::string name = c.slot[0].nameFn ? c.slot[0].nameFn() : c.slot[0].name, callsign = c.slot[0].callsign;
+                    uint64_t key = 0;
+                    std::vector<uint8_t> image;
+                    {
+                        std::lock_guard<std::mutex> l(mu_);
+                        if (haveText_) { if (name.empty()) name = text_.name[0]; if (callsign.empty()) callsign = text_.callsign[0]; }
+                        if (art_[0].id && art_[0].contentType == (uint8_t)kContentJpeg) { key = art_[0].id; if (key != stereoPicKey) image = art_[0].data; }   // the song's cover, else the station's first picture
+                        else for (const auto& p : pics_) if (p.contentType == (uint8_t)kContentJpeg && p.owner == 0) { key = 0x10000ull | p.id; if (key != stereoPicKey) image = p.data; break; }
+                    }
+                    if (name.empty()) name = c.meta.stationName;
+                    if (callsign.empty()) callsign = c.meta.callsign;
+                    if (key != stereoPicKey) { stereoPicKey = key; stereoPic = kaanPicture(image); }
+                    stereoData.set(name, callsign, c.slot[0].nowPlayingFn ? c.slot[0].nowPlayingFn() : c.nowPlayingFn ? c.nowPlayingFn() : c.meta.nowPlaying, key, stereoPic);
+                    while (stereoMod->packetsWaiting() < 2) { const std::vector<uint8_t> pk = stereoData.next(); if (!stereoMod->sendPacket(pk.data(), pk.size())) break; }
+                }
                 stereoMod->process(stereoPcm.data(), kaanAudio.size(), stereoQueue);
                 const size_t need = kaanAudio.size(), piece = (size_t)std::lround(0.64 * kaan::kStereoFs);
                 if (!stereoPrimed && stereoQueue.size() >= piece + need) stereoPrimed = true;

@@ -64,7 +64,7 @@ On the **Signal** tab:
 - **USB**: upper sideband, 45 Hz to 11.75 kHz, for any USB radio. In SDR++, listeners set the bandwidth to 12000 and the volume to half or less. With **Cleanest sound** on, they also set AGC Attack and AGC Decay to 1.
 - **KAAL-FM**: an FM stereo station with RDS that any FM radio plays, plus two small digital stations beside it.
 - **KAAN**: analog, 12 kHz wide, mono sound to 5 kHz. Other radios hear only noise; this app turns it back into clean sound, with quiet passages much cleaner than USB. No names or pictures.
-- **KAAN stereo**: analog, 37.85 kHz wide, stereo sound to 15 kHz. Every beat shows as a wave across the signal on a waterfall, but other radios do not turn it into music; OnAir KAAL 2.3 and newer play it. The signal follows the sound by about 2 seconds. No names or pictures.
+- **KAAN stereo**: analog, 37.85 kHz wide, stereo sound to 15 kHz. Every beat shows as a wave across the signal on a waterfall, but other radios do not turn it into music; OnAir KAAL 2.3 and newer play it. The signal follows the sound by about 2 seconds. From 2.5 it also carries the station's name and call sign, the song playing and a small picture (the song's cover, else the station's first picture), in the same width: the name and song arrive within about 12 seconds, the picture within about a minute. OnAir KAAL 2.5 and newer show them.
 - **KAAL-HF**: a message (up to 1000 characters) and a file (up to 48 KB) over short wave, again and again, in one voice channel (2.7 kHz). No sound. Four speeds, from *Very weak*, which gets through at -11 dB, to *Fast* for a strong signal. The app shows how long a listener needs.
 
 KAAL-AM, USB, KAAN and KAAN stereo send the first service only.
