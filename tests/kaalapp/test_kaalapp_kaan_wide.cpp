@@ -16,7 +16,27 @@ static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); fails++; } } while (0)
 constexpr double k2Pi = 6.283185307179586;
 
-static void noise(std::vector<cf>& z, double rms, unsigned seed) { std::mt19937 g(seed); std::normal_distribution<float> d(0.f, (float)(rms / std::sqrt(2))); for (cf& v : z) v += cf(d(g), d(g)); }
+// normal draws that are the same on every system (the polar method, as libstdc++ does it): Normal differs between
+// standard libraries, so the fading and the noise here would otherwise be another channel on macOS than on Linux and Windows
+template <class T> struct Normal {
+    T mean, sd; bool have = false; T saved = 0;
+    explicit Normal(T m = 0, T s = 1) : mean(m), sd(s) {}
+    static T canon(std::mt19937& g) {
+        T r;
+        if constexpr (sizeof(T) == 4) r = (T)g() / (T)4294967296.0;
+        else { long double s = (long double)g(); s += (long double)g() * 4294967296.0L; r = (T)(s / 18446744073709551616.0L); }
+        return r >= 1 ? std::nextafter(T(1), T(0)) : r;
+    }
+    T operator()(std::mt19937& g) {
+        if (have) { have = false; return saved * sd + mean; }
+        T x, y, r2;
+        do { x = 2 * canon(g) - 1; y = 2 * canon(g) - 1; r2 = x * x + y * y; } while (r2 > 1 || r2 == 0);
+        const T k = std::sqrt(-2 * std::log(r2) / r2);
+        saved = x * k; have = true;
+        return y * k * sd + mean;
+    }
+};
+static void noise(std::vector<cf>& z, double rms, unsigned seed) { std::mt19937 g(seed); Normal<float> d(0.f, (float)(rms / std::sqrt(2))); for (cf& v : z) v += cf(d(g), d(g)); }
 static void move(std::vector<cf>& z, double hz, double rate) { for (size_t i = 0; i < z.size(); i++) z[i] *= cf(std::polar(1.0, k2Pi * std::fmod(hz * (double)i / rate, 1.0))); }
 static double rms(const std::vector<cf>& z) { double p = 0; for (const cf& v : z) p += std::norm(v); return std::sqrt(p / (double)z.size()); }
 // the power at hz and the whole power of one side of the sound from a to b seconds (a Hann window)
@@ -94,7 +114,7 @@ int main() {
         CHECK(std::fabs(db - 14) < 1.5, "the beat is %.1f dB deep, sent 14", db);
     }
     {   // 4. two equally strong paths 1 ms apart, each fading by itself: holds, and the tones stay the sound
-        std::mt19937 g(5); std::normal_distribution<double> nd;
+        std::mt19937 g(5); Normal<double> nd;
         std::vector<cf> z(clean.size());
         for (int path = 0; path < 2; path++) {
             std::complex<double> a[9]; double f[9], p = 0;
@@ -113,7 +133,7 @@ int main() {
     {   // 4b. HF at its worst (ITU poor): two equally strong paths 2 ms apart, each fading at 1 Hz, 20 dB of noise. The guide lines repeat every
         // 600 Hz, so an echo 2 ms away looks much like the copies every echo draws 1.67 ms off; the receiver must keep the real one, and in a
         // deep fade the band goes quiet rather than screech: the tones stay the sound on both sides, treble included.
-        std::mt19937 g(9); std::normal_distribution<double> nd;
+        std::mt19937 g(9); Normal<double> nd;
         std::vector<cf> z(clean.size());
         for (int path = 0; path < 2; path++) {
             std::complex<double> a[9]; double f[9], p = 0;
