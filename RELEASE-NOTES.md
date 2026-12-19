@@ -1,28 +1,27 @@
-# OnAir KAAL 2.4
+# OnAir KAAL 2.5
 
-2.4 receives every station of 2.0 to 2.3. Older versions still play most 2.4 stations, but not services that share their bytes, and they do not show the slideshow.
+Listeners need 2.5 for the new KAAL-AM sidebands, the KAAN station info and the alerts. Everything else plays as before.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **A slideshow, like DAB.** Add up to 16 pictures: the logo shows next to the station name, and every other picture is a slide. Listeners see the slides in turn, after the song's cover, each for the time you choose (4 to 60 seconds). Dots under the picture show how many there are, and a click goes to the next one.
-- **Broadcast KAAN stereo.** 2.3 could only receive it. Choose **KAAN stereo** under Broadcast > Signal: analog stereo sound to 15 kHz in 38 kHz, with its music on the waterfall.
-- **Services share their bytes.** With 2 to 5 music services at 72 kbit/s, the signal is about 14 % narrower with the same sound: 3 services take 49.1 kHz instead of 57.4 kHz. A busy song gets more of the bytes and a quiet one fewer. It is on by default (**Share bytes between services**).
-- **One choice for what a service plays:** Songs, Web stream, Live input or Data, instead of three checkboxes. The service page and Settings have clear headings.
+- **KAAL-AM with two digital sidebands, like HD AM.** Next to the AM sound (now to 7.3 kHz), a 32 kbit/s stereo KAAL service rides in two halves, one on each side of the carrier. The receiver puts both halves back together. Turn **Digital sidebands** off to send plain AM only, 15.4 kHz wide.
+- **KAAN stereo shows the station name, the song and a picture.** They come inside the same 38 kHz signal: the name and the song within about 12 seconds, a small picture (the song's cover, or else the station's first picture) within about a minute.
+- **Alerts.** Send an emergency, traffic or weather warning, or another announcement, from Station > Alert or the remote control. Every listener sees a coloured banner within seconds, until the station ends it. Works on KAAL-M, KAAL-AM, KAAL-FM and KAAN stereo.
 
-## Faster
+## Better
 
-- The receiver needs almost half the computing it did, with exactly the same result.
-- Receiving needs about a quarter less memory, and receivers you are not listening to give their memory back.
+- **KAAN stereo on poor shortwave.** Far away, with echoes and fading, it no longer screeches: the music comes through, and a deep fade goes quiet for a moment instead. This is in the receiver, so it also helps with stations still on 2.4.
+- **Less hiss on KAAN stereo**, most of all in quiet parts and pauses between songs.
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-2.4-macos-arm64.zip` | macOS 15 or later, Apple silicon |
-| `onair-kaal-2.4-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-2.4-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-2.5-macos-arm64.zip` | macOS 15 or later, Apple silicon |
+| `onair-kaal-2.5-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.5-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 

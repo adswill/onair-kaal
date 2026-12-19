@@ -11,7 +11,7 @@ Use it only on your own network: the connection is not encrypted.
 Control the whole of OnAir KAAL from a script, another program, a home-automation system or a browser: the broadcast, its services, songs,
 pictures and data, the receiver, and the program itself. Every command answers when it is done and says what happened, or why it did not.
 
-This guide describes the API of OnAir KAAL 2.4. Everything that worked since 1.4 still works.
+This guide describes the API of OnAir KAAL 2.5. Everything that worked since 1.4 still works.
 
 New in 2.5: `amsidebands`, `alert` and `alerttext` in `/api/set`, and `alert` and `alertText` in `/api/listen`. New in 2.4: `sharepool` and `slideseconds` in `/api/set`, and `slide` for each picture in `/api/listen`. New in 2.3: `usbclean` in `/api/set`, and `soundGaps` in `/api/listen`. New in 2.2:
 
