@@ -14,6 +14,8 @@ Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 - **KAAN stereo on poor shortwave.** Far away, with echoes and fading, it no longer screeches: the music comes through, and a deep fade goes quiet for a moment instead. This is in the receiver, so it also helps with stations still on 2.4.
 - **Less hiss on KAAN stereo**, most of all in quiet parts and pauses between songs.
+- **KAAN stereo stays tuned through deep fades.** It used to drop out and search again for a moment.
+- **Remote control uploads on Windows.** With no music folder chosen, the caller now hears why instead of a broken connection.
 
 ## Packages
 
