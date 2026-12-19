@@ -698,13 +698,26 @@ struct RemoteServer::Impl {
             else if (k == "service") onward = "&service=" + urlEncode(v);
         }
         if (add) plain = false;
+        // a refused upload: the answer, then the rest of the file is read and thrown away (for 5 s at most). Closed with it unread, Windows
+        // resets the connection and the caller never sees why.
+        const auto refuse = [&](const RemoteAnswer& a, bool asPlain) {
+            reply(c, a, asPlain);
+            unsigned long long got = std::min<unsigned long long>(have.size(), length);
+            char b[65536];
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (got < length && !quit && std::chrono::steady_clock::now() < until && dect2::sockWait(c, false, 200) > 0) {
+                const long long k = dect2::sockRecv(c, b, sizeof b);
+                if (k <= 0) break;
+                got += (unsigned long long)k;
+            }
+        };
         std::vector<RemoteCommand> then;
         std::string error;
-        if (add && !parseApiRequest("add", "file=" + urlEncode(name) + onward, then, error)) return reply(c, remoteError(400, "bad_request", error));
+        if (add && !parseApiRequest("add", "file=" + urlEncode(name) + onward, then, error)) return refuse(remoteError(400, "bad_request", error), false);
         { std::lock_guard<std::mutex> l(mu); dir = folder; }
-        if (dir.empty()) return reply(c, remoteError(409, "no_folder", "Choose a music folder in the program's Settings first."), plain);
-        if (name.empty()) return reply(c, remoteError(400, "bad_request", "Only songs, pictures, lyrics and documents can be uploaded."), plain);
-        if (length == 0 || length > (500ull << 20)) return reply(c, remoteError(413, "too_large", "The file is empty or larger than 500 MB."), plain);
+        if (dir.empty()) return refuse(remoteError(409, "no_folder", "Choose a music folder in the program's Settings first."), plain);
+        if (name.empty()) return refuse(remoteError(400, "bad_request", "Only songs, pictures, lyrics and documents can be uploaded."), plain);
+        if (length == 0 || length > (500ull << 20)) return refuse(remoteError(413, "too_large", "The file is empty or larger than 500 MB."), plain);
         const std::filesystem::path base = dect2::u8file(dir);
         std::filesystem::path to = base / dect2::u8file(name);
         std::error_code ec;

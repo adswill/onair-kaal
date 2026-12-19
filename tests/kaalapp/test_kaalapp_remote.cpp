@@ -212,7 +212,11 @@ int main() {
     std::filesystem::create_directories(dir);
     const std::string data(100000, 'x');
     const std::string up = "POST /api/upload?name=..%2Fsong.mp3 HTTP/1.1\r\nContent-Length: " + std::to_string(data.size()) + "\r\n";
-    CHECK(ask(p, up + "X-Key: " + pw + "\r\n\r\n" + data).find("409") != std::string::npos);   // no folder chosen yet
+    {   // no folder chosen yet: the caller hears that even while a large file is still on its way (closed with it unread, Windows reset the connection)
+        const std::string big(4u << 20, 'x');
+        CHECK(ask(p, "POST /api/upload?name=big.mp3 HTTP/1.1\r\nContent-Length: " + std::to_string(big.size()) + "\r\nX-Key: " + pw + "\r\n\r\n" + big).find("409") != std::string::npos);
+    }
+    CHECK(ask(p, up + "X-Key: " + pw + "\r\n\r\n" + data).find("409") != std::string::npos);
     srv.setFolder(dir.string());
     CHECK(ask(p, up + "X-Key: " + pw + "\r\n\r\n" + data).find("200 OK") != std::string::npos);
     CHECK(std::filesystem::file_size(dir / "song.mp3") == data.size());
