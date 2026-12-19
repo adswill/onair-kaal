@@ -38,14 +38,20 @@ static double shoulderDbc(const std::vector<cf>& z, const OfdmLayout& L) {
         for (int i = 0; i < Lw; i++) psd[i] += std::norm(a[i]);
     }
     const double c0 = L.firstBin() + (K - 1) / 2.0;   // centre, in carrier spacings
-    auto at = [&](double c) { return psd[(size_t)std::lround((c0 + c) * 2)]; };
+    // the lower shoulder of a signal this close to 0 Hz reaches below it: only bins inside the spectrum count (reading before its start gave
+    // whatever lay in memory there, 34 dBc on Linux, 43 on macOS, now and then a crash)
+    auto idx = [&](double c) { return (long)std::lround((c0 + c) * 2); };
+    auto at = [&](double c) { return psd[(size_t)idx(c)]; };
     double inb = 0; int ni = 0;
     for (double c = -K / 2.0 + 2; c <= K / 2.0 - 3; c += 0.5) { inb += at(c); ni++; }
     inb /= ni;
     const double a0 = std::max(4.0, 0.03 * K), a1 = std::max(8.0, 0.06 * K);
-    double up = 0, lo = 0; int nb = 0;
-    for (double c = a0; c <= a1; c += 0.5) { up += at(K / 2.0 - 0.5 + c); lo += at(-K / 2.0 - 0.5 - c); nb++; }
-    return 10 * std::log10(inb / (std::max(up, lo) / nb));
+    double up = 0, lo = 0; int nu = 0, nl = 0;
+    for (double c = a0; c <= a1; c += 0.5) {
+        up += at(K / 2.0 - 0.5 + c); nu++;
+        if (idx(-K / 2.0 - 0.5 - c) >= 0) { lo += at(-K / 2.0 - 0.5 - c); nl++; }
+    }
+    return 10 * std::log10(inb / std::max(up / nu, nl ? lo / nl : 0.0));
 }
 
 int main() {
