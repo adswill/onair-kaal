@@ -3,6 +3,7 @@
 
 // onair-kaal settings model: defaults, clamping, the settings file round trip and the request for the KAAL generator. Pure logic.
 #include "settings.h"
+#include "kaalm_tx_settings.h"
 #include "dect2/kaal/kaal_txgen.h"
 #include <cstdio>
 #include <cstdlib>
@@ -61,6 +62,12 @@ int main() {
         CHECK(Settings::parse("servicethemes=9\n").serviceThemes == 0 && Settings::parse("uiscale=100\n").serviceThemes == 0);
         Settings w; w.rx.directSampling = 7; w.rx.upconverterMhz = -3; w.sanitize();
         CHECK(w.rx.directSampling == 2 && w.rx.upconverterMhz == 0);
+        Settings k; k.rx.kamsOffsetHz = -750; CHECK(Settings::parse(k.text()).rx.kamsOffsetHz == -750);   // KAMS: where the receiver looks
+        k.rx.kamsOffsetHz = 99999; k.sanitize(); CHECK(k.rx.kamsOffsetHz == 20000);
+        KaalmTxSettings t; t.kind = 8; t.kamsProfile = 2; t.kamsOffsetHz = 1500; t.kamsCall = "LY1KA";
+        const KaalmTxSettings tb = KaalmTxSettings::parse(t.text());
+        CHECK(tb.kind == 8 && tb.kamsProfile == 2 && tb.kamsOffsetHz == 1500 && tb.kamsCall == "LY1KA");
+        t.kind = 99; t.kamsProfile = 9; CHECK(KaalmTxSettings::parse("kind=99\nkamsProfile=9\nkamsOffsetHz=-9e9\n").kind == 8);
     }
     {   // the request the generator takes
         Settings s;

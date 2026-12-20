@@ -187,6 +187,8 @@ A request with several settings (`/api/set?weather=Sunny&website=...`) is done w
 | `/api/restart` | `wait` | Stops and starts again; starts when stopped. |
 | `/api/testlink` | `wait` | Checks that SimTX can be reached, while not on air. |
 | `/api/widen` | none | Picks the narrowest signal that holds the bit rates the services ask for (restarts). |
+| `/api/kams/send` | `text`, `speed` | KAMS (kind `kams`, from 2.7): queue a text message, up to 400 bytes. `speed` (`ultra`, `balanced`, `fast`) must match the running speed; change it with `/api/set?kamsprofile=`. |
+| `/api/kams/messages` | none | KAMS: the messages the receiver has heard (mode `kams`): `call`, `text`, `speed`, `snr`, `offset`, `heard`. |
 | `/api/talk` | `on`, `for` | `on=1` lets the microphone be heard over the music until `on=0`, or for `for=` seconds. Needs `/api/set?microphone=on` first. |
 
 ### Songs
@@ -323,7 +325,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo` or `kaantv` | The kind of signal (`kaantv` from 2.6) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv` or `kams` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, from 2.7) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvshape` | `video`, `landscape` or `portrait` | KAAN-TV: the picture's shape; `video` follows the video (from 2.6) |
@@ -338,6 +340,9 @@ These **restart** a running broadcast.
 | `guide` | on / off | Send the song guide (what is playing and what comes next) |
 | `songinfo` | `songs`, `computer` or `spotify` | Where service 1 gets its song information: its own songs, the player of this computer, or Spotify |
 | `microphone` | on / off | Open the presenter's microphone, for `/api/talk` |
+| `kamsprofile` | `ultra`, `balanced` or `fast` | KAMS: speed, ultra gets through the weakest signals, fast needs a strong one |
+| `kamsoffset` | a number from -20000 to 20000 | KAMS: where in the 48 kHz band the message goes, Hz from the middle |
+| `kamscall` | text, up to 12 characters | KAMS: your callsign, put in front of every message |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
@@ -386,7 +391,8 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `ppm` | -1000 to 1000 | Frequency error of the radio |
 | `samplerate` | 48000 to 20000000 | Sample rate of the radio (connects again) |
 | `directsampling` | `off`, `i` or `q` | Direct sampling for short wave |
-| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv` or `kaalhf` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
+| `kamslisten` | a number from -20000 to 20000 | KAMS: where the receiver looks, Hz from the middle of the band |
+| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv`, `kaalhf` or `kams` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
 | `converter` | 0 to 1700 | Offset of an upconverter in MHz |
 | `volume` | 0 to 100 | Volume |
 | `mute` | on / off | Mute |

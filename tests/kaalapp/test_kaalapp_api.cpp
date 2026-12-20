@@ -328,6 +328,9 @@ int main() {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         keptFromLastTime(base.string(), music);
         everySettingReadsBack();
+        CHECK(is(ask("/api/kams/send?text=hi"), 409), "KAMS send while off the air");
+        CHECK(is(ask("/api/kams/send?text=hi&speed=slow"), 400), "bad speed");
+        CHECK(is(ask("/api/kams/messages"), 409) || has(ask("/api/kams/messages"), "messages"), "messages");
         commands(sim, simPort, music);
         done = true;
     });

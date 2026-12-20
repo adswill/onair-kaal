@@ -53,3 +53,6 @@ test_kaalm_decoder
 kaalapp_kaalm_tx_wav
 kaalapp_levels_smoke
 kaalapp_rig
+test_narrow_fading
+test_narrow_modem
+test_narrow_textpack

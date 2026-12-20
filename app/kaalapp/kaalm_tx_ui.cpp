@@ -313,6 +313,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
                    : k.kind == (int)TxKind::KaanTv ? kaan::kTvChannelHz           // centred, -235 .. +235 kHz
                    : k.kind == (int)TxKind::KaalHf ? 2 * kKaalHfHiHz
+                   : k.kind == (int)TxKind::Kams ? 48000.0   // the 48 kHz band the message can sit anywhere in
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : signalSent(s, P).widthHz();
     return w;
@@ -474,7 +475,7 @@ void startMusic(AppState& s, Panel& P) {
     c.protection = k.protection;
     c.backupSound = k.backupSound;
     c.sharePool = k.sharePool;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kams ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -553,6 +554,7 @@ void startMusic(AppState& s, Panel& P) {
         const auto old = c.slot[0].songFn;
         c.slot[0].songFn = [f, old] { const std::string p = f->coverSong(); return !p.empty() ? p : old ? old() : std::string(); };
     }
+    if (c.kind == TxKind::Kams) { c.kamsProfile = k.kamsProfile; c.kamsOffsetHz = k.kamsOffsetHz; c.kamsCall = k.kamsCall; }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
     if (hfKind || tvKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; }
     c.slotB = stations > 1;
@@ -960,6 +962,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::RadioButton("KAAN stereo (analog stereo to 15 kHz, the music shows on the waterfall, this app plays it)", &k.kind, (int)TxKind::KaanStereo);
         ImGui::RadioButton("KAAN-TV (analog television with sound, 470 kHz wide, this app shows it)", &k.kind, (int)TxKind::KaanTv);
         ImGui::RadioButton("KAAL-HF (messages and files over short wave, no sound)", &k.kind, (int)TxKind::KaalHf);
+        ImGui::RadioButton("KAMS (text chat, 2.5 kHz wide, no sound)", &k.kind, (int)TxKind::Kams);
         ImGui::EndDisabled();
     }
     const bool analogKind = k.kind != (int)TxKind::KaalM;
@@ -1057,7 +1060,7 @@ void drawKaalmTx(AppState& s) {
 
     }   // KAAL-M only
     // B. Occupied width, Start / Stop and the status
-    if (analogKind || hfOnly) {   // what to type into SimTX: the one number a user needs for every kind of signal
+    if (analogKind || hfOnly || k.kind == (int)TxKind::Kams) {   // what to type into SimTX: the one number a user needs for every kind of signal
         const double need = linkRateNeeded(s, P), now = linkRateNow(s, P);
         ImGui::Text("SimTX sample rate for this signal: %.0f kS/s (%.0f Hz)", need / 1e3, need);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Set SimTX's Bandwidth / sample rate to this number.%s", s.settings.link.matchSignal ? "\nThe link already follows the signal." : "");

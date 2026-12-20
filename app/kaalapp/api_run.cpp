@@ -98,7 +98,7 @@ std::string broadcastState(Panel& P) {
 // How many services this kind of signal carries; KAAL-HF has none
 int sentServices(const KaalmTxSettings& k) {
     const TxKind kind = (TxKind)k.kind;
-    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf ? 0 : 1;
+    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams ? 0 : 1;
 }
 
 std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
@@ -115,6 +115,7 @@ std::string startKey(AppState& s, Panel& P) {
     else { add(l.host); num(l.port); num(l.matchSignal); num(l.matchSignal ? 0 : l.sampleRateHz); num(k.reconnect); }
     if ((TxKind)k.kind == TxKind::KaalM) { num(k.stations); num(k.profile); num(k.oldSignal); num(k.protection); num(k.backupSound); }
     if ((TxKind)k.kind == TxKind::KaalHf) num(k.hfSpeed);
+    if ((TxKind)k.kind == TxKind::Kams) { num(k.kamsProfile); num(k.kamsOffsetHz); add(k.kamsCall); }
     for (int i = 0; i < sentServices(k); i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
         const std::string from = sourceOf(P, sc, i);
@@ -181,6 +182,9 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "microphone") return flag(P.mic != nullptr);
             if (n == "message") return k.hfText;
             if (n == "hfspeed") return apiChoiceName(kApiHfSpeeds, k.hfSpeed);
+            if (n == "kamsprofile") return apiChoiceName("ultra|balanced|fast", k.kamsProfile);
+            if (n == "kamsoffset") return number(k.kamsOffsetHz);
+            if (n == "kamscall") return k.kamsCall;
             if (n == "output") return apiChoiceName(kApiOutputs, k.toRig ? 2 : k.toWav ? 1 : 0);
             if (n == "wavfile") return fileName(k.wavPath);
             if (n == "wavseconds") return std::to_string(k.wavSeconds);
@@ -356,6 +360,9 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     }
     else if (n == "message") { k.hfText = v; P.ctl.setHfText(v); }
     else if (n == "hfspeed") k.hfSpeed = apiChoice(kApiHfSpeeds, v);
+    else if (n == "kamsprofile") k.kamsProfile = apiChoice("ultra|balanced|fast", v);
+    else if (n == "kamsoffset") k.kamsOffsetHz = atof(v.c_str());
+    else if (n == "kamscall") k.kamsCall = v;
     else if (n == "output") { k.toWav = v == "wav"; k.toRig = v == "rig"; }
     else if (n == "wavfile") {
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
@@ -692,6 +699,13 @@ bool runOne(AppState& s, Panel& P, const RemoteCommand& c, ApiOutcome& r) {
         if (!pk->push((const uint8_t*)c.value.data(), c.value.size())) return r.refuse(503, "busy", "Too much is waiting to be sent already: try again in a moment.");
         r.fields += jsonNumber("bytes", (double)c.value.size()) + jsonNumber("waiting", (double)pk->queuedBytes());
         return r.say("On its way: " + std::to_string(c.value.size()) + " bytes");
+    }
+    if (a == "kamssend") {
+        if (!P.ctl.running() || (TxKind)k.kind != TxKind::Kams) return r.refuse(409, "not_on_air", "KAMS is not on air: set kind=kams and use /api/start first.");
+        if (!c.key.empty() && apiChoice("ultra|balanced|fast", c.key) != k.kamsProfile) return r.refuse(409, "not_possible", "The speed is set when KAMS starts: use /api/set?kamsprofile=" + c.key + " (it restarts the broadcast), then send.");
+        if (!P.ctl.sendKams(c.value)) return r.refuse(400, "bad_request", "text= must be 1 to 400 bytes.");
+        r.fields += jsonNumber("waiting", P.ctl.kamsQueued());
+        return r.say("Queued: it goes out when the ones before it are done");
     }
     if (a == "talk") {
         const bool on = c.value == "1";

@@ -8,6 +8,7 @@
 #include "file_dialog.h"
 #include "rx_panel.h"
 #include "rig_ui.h"
+#include "kams_ui.h"
 #include "slot_ui.h"
 #include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
@@ -151,7 +152,7 @@ void drawUi(AppState& s) {
     ImGui::Begin("onair-kaal", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
     if (s.tx.running()) s.live = true;
     remoteTick(s);
-    // --tab: 0 Broadcast, 1 Broadcast on its radio settings, 2 Listen, 3 Settings, 4 Radio
+    // --tab: 0 Broadcast, 1 Broadcast on its radio settings, 2 Listen, 3 Settings, 4 Radio, 5 Chat
     auto sel = [&](bool on) { return on ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None; };
     if (const std::string v = newerRelease(); !v.empty()) {
         const update::Status u = update::status();
@@ -183,6 +184,7 @@ void drawUi(AppState& s) {
         if (ImGui::BeginTabItem("Listen", nullptr, sel(s.startTab == 2))) { drawRxPanel(s); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Broadcast", nullptr, sel(s.startTab == 0 || s.startTab == 1))) { drawKaalmTx(s); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Radio", nullptr, sel(s.startTab == 4))) { drawRigTab(s); ImGui::EndTabItem(); }
+        if (ImGui::BeginTabItem("Chat", nullptr, sel(s.startTab == 5))) { drawKams(s); ImGui::EndTabItem(); }
         if (ImGui::BeginTabItem("Settings", nullptr, sel(s.startTab == 3))) { settingsTab(s); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
