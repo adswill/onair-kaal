@@ -23,13 +23,14 @@ struct Xs {
     uint32_t next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
 };
 
-// Fibonacci LFSR, taps (a, b) of an n-bit register: one bit per call
+// Fibonacci LFSR of n bits, one bit per call: s[t+n] = xor of s[t+i] for the bits i set in mask (the polynomial x^n + sum x^i, primitive)
 struct Lfsr {
     uint32_t r;
-    int n, a, b;
+    int n;
+    uint32_t mask;
     int next() {
         const int out = (int)(r & 1);
-        const uint32_t fb = ((r >> (a - 1)) ^ (r >> (b - 1))) & 1;
+        const uint32_t fb = (uint32_t)__builtin_parity(r & mask);
         r = (r >> 1) | (fb << (n - 1));
         return out;
     }
@@ -88,7 +89,7 @@ uint16_t crc16(const uint8_t* p, size_t n) {
 }
 uint8_t whiten(int i) {
     static const std::vector<uint8_t> w = [] {
-        Lfsr l{0xACE1u, 16, 16, 14};   // taps 16 and 14 (with the 13th and 11th folded into the seed's period; any fixed sequence will do)
+        Lfsr l{0xACE1u, 16, 0xA011u};   // x^16 + x^15 + x^13 + x^4 + 1
         std::vector<uint8_t> v(8192);
         for (auto& b : v) b = (uint8_t)l.next();
         return v;
@@ -97,7 +98,7 @@ uint8_t whiten(int i) {
 }
 float pilotSign(int j) {
     static const std::vector<float> w = [] {
-        Lfsr l{0x1D2Bu, 15, 15, 14};
+        Lfsr l{0x1D2Bu, 15, 0x4001u};   // x^15 + x^14 + 1
         std::vector<float> v(2048);
         for (auto& b : v) b = l.next() ? -1.f : 1.f;
         return v;
@@ -115,7 +116,7 @@ const std::vector<int>& interleaver(Profile p) {
     return v[idx(p)];
 }
 std::vector<float> preambleSymbols(Profile p) {
-    Lfsr l = p == Profile::Ultra ? Lfsr{1, 7, 7, 6} : p == Profile::Balanced ? Lfsr{1, 7, 7, 4} : Lfsr{1, 8, 8, 6};
+    Lfsr l = p == Profile::Ultra ? Lfsr{1, 7, 0x41u} : p == Profile::Balanced ? Lfsr{1, 7, 0x09u} : Lfsr{1, 8, 0x1Du};   // x^7+x^6+1, x^7+x^3+1, x^8+x^4+x^3+x^2+1
     const int period = p == Profile::Fast ? 255 : 127;
     std::vector<float> m(period);
     for (auto& b : m) b = l.next() ? -1.f : 1.f;
@@ -327,13 +328,12 @@ struct Prx {
     // finds a preamble in the data so far; true with the burst start (fractional x index) and carrier offset
     bool detect(double& tauOut, double& fOut) {
         for (;;) {
-            if (cand.valid && nextPos > cand.tau + 12) break;
+            if (cand.valid && nextPos > cand.tau + L + 12) break;
             if (nextPos + L + 3 > avail()) { trim(); return false; }
             const long tau = nextPos;
             prepare(tau);
             double best = 0; int bi = 0;
             for (int i = 0; i < nF; i++) { const double T = scoreRot(rot[(size_t)i].data()); if (T > best) { best = T; bi = i; } }
-            if (getenv("NDBG") && best > thr * 0.5) fprintf(stderr, "p%d tau %ld T %.1f thr %.1f\n", (int)pr, tau, best, thr);
             if (best > thr && (!cand.valid || best > cand.T)) { cand.valid = true; cand.tau = tau; cand.fi = bi; cand.T = best; }
             nextPos += 2;
         }
@@ -496,7 +496,6 @@ struct Receiver::Impl {
             for (int i = 0; i < code.k(); i++) info[(size_t)i / 8] |= (uint8_t)((hard[(size_t)i] ^ whiten(i)) << (7 - i % 8));
             const uint16_t c = crc16(info.data(), (size_t)ib - 2);
             const bool good = c == (uint16_t)((info[(size_t)ib - 2] << 8) | info[(size_t)ib - 1]) && (info[0] & 0x7F) == b.frame;
-            if (getenv("NDBG")) fprintf(stderr, "frame %d crc %d sig %.3g s2 %.3g\n", b.frame, (int)good, sig, sigma2);
             if (!good) return true;   // a lost frame loses the message
             b.sumEs += sig; b.sumN0 += sigma2; b.nObs++;
             b.data.insert(b.data.end(), info.begin() + 1, info.begin() + ib - 2);
@@ -531,8 +530,8 @@ void Receiver::push(const cf* in, size_t n) {
     const long end = m.total + (long)n;
     for (int i = 0; i < kProfiles; i++) {
         Prx& r = *m.prx[i];
-        if (m.active >= 0 && m.active != i) continue;
         r.dec.process(in, n, r.x);
+        if (m.active >= 0 && m.active != i && r.x.size() > 400000) r.skipTo(end);   // a long burst of another profile: do not buffer for ever
     }
     m.total = end;
     for (int guard = 0; guard < 8; guard++) {
@@ -544,8 +543,6 @@ void Receiver::push(const cf* in, size_t n) {
                 m.active = i;
                 m.b = Burst();
                 m.b.on = true; m.b.tau = tau; m.b.f0 = f;
-                // the others skip what is being received
-                for (int j = 0; j < kProfiles; j++) if (j != i) m.prx[j]->skipTo(end);
             }
             if (m.active < 0) return;
         }
@@ -554,11 +551,13 @@ void Receiver::push(const cf* in, size_t n) {
         // burst over: everybody resumes after the burst (its last frame's end), the active one keeps the samples it has
         const double endX = m.b.tau + kSps * (double)(r.P->preamble + (long)std::max(m.b.frame, 1) * layout(r.pr).N);
         const int a = m.active;
+        const bool gave = m.b.frame > 0;
         m.b = Burst();
         m.active = -1;
         r.nextPos = std::max(r.nextPos, (long)std::ceil(endX));
         r.cand = Prx::Cand();
-        for (int j = 0; j < kProfiles; j++) if (j != a) m.prx[j]->skipTo(end);
+        // a burst that gave frames is over for the others too; a false alarm (nothing decoded) leaves their search where it was
+        if (gave) for (int j = 0; j < kProfiles; j++) if (j != a) m.prx[j]->skipTo(end);
     }
 }
 
