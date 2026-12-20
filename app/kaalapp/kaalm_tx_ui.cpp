@@ -47,6 +47,9 @@
 #include <string>
 #include <vector>
 
+// the highest audio frequency a KASI size uses (2k: 2.5 kHz, 4k: 4.4 kHz, 8k: 8.4 kHz)
+static double kasiTopHz(int size) { const kasi::Mode& m = kasi::kModes[std::max(0, std::min(2, size))]; return (m.kLo + m.nc) * kasi::DF; }
+
 namespace kaalapp {
 
 void drawKaalmTx(AppState& s);
@@ -314,7 +317,8 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
                    : k.kind == (int)TxKind::KaanTv ? kaan::kTvChannelHz           // centred, -235 .. +235 kHz
-                   : k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::KaalLite || k.kind == (int)TxKind::Kacw || k.kind == (int)TxKind::Kasi ? 2 * kKaalHfHiHz
+                   : k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::KaalLite || k.kind == (int)TxKind::Kacw ? 2 * kKaalHfHiHz
+                   : k.kind == (int)TxKind::Kasi ? 2 * std::max((double)kKaalHfHiHz, kasiTopHz(k.kasiSize))   // 4k and 8k reach about 4.4 and 8.4 kHz
                    : k.kind == (int)TxKind::Kams ? 48000.0   // the 48 kHz band the message can sit anywhere in
                    : k.kind == (int)TxKind::Kasa ? kKasaWidthHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
@@ -399,9 +403,9 @@ void drawKasaSettings(Panel& P, KaalmTxSettings& k, bool run) {
     if (changed) { const std::string e = kasaPush(P.ctl, k); if (!e.empty()) ImGui::TextColored(kWarn, "%s", e.c_str()); }
 }
 
-// KASI: one picture in one voice channel; the bigger the size, the sharper and the longer
+// KASI: one picture; 2k fits one voice channel, 4k and 8k are wider and sharper
 void drawKasiSettings(Panel& P, KaalmTxSettings& k, bool run) {
-    ImGui::TextWrapped("Sends a picture in one voice channel (2.7 kHz): sharp when the signal is good, still readable at 0 dB. "
+    ImGui::TextWrapped("Sends a picture: sharp when the signal is good, still readable at 0 dB. 2k fits one voice channel (an ordinary SSB radio); 4k and 8k are about 4 and 8 kHz wide. "
                        "Set an ordinary radio to USB on this frequency. Listeners choose the KASI mode. Your callsign goes with the picture.");
     (void)P;
     ImGui::BeginDisabled(run);
@@ -411,11 +415,12 @@ void drawKasiSettings(Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::SeparatorText("Size");
     for (int i = 0; i < 3; i++) {
         char l[64];
-        snprintf(l, sizeof l, "%s, takes %d s##kasisize", kasi::kModes[i].name, (int)std::lround(kasi::kModes[i].seconds));
+        snprintf(l, sizeof l, "%s, %.1f kHz wide, %d s##kasisize", kasi::kModes[i].name, kasiTopHz(i) / 1000.0, (int)std::lround(kasi::kModes[i].seconds));
         if (i) ImGui::SameLine();
         ImGui::RadioButton(l, &k.kasiSize, i);
     }
     ImGui::Checkbox("Send again and again", &k.kasiRepeat);
+    if (k.kasiSize > 0 && k.toRig) ImGui::TextColored(ImVec4(1.f, .7f, .3f, 1.f), "A radio's SSB filter passes about 2.7 kHz: use 2k with a radio, or the wider sizes with SimTX or an SDR.");
     ImGui::EndDisabled();
 }
 
