@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The 1.8 codec (KAVA version 3) on the air: stereo services of 128, 192 and 256 kbit/s announce it in the control block, the receiver follows, and wide stereo
 // comes back with M and S about equally noisy (version 2 left S several dB noisier). A mono service of such a station and the lower rates stay version 2.

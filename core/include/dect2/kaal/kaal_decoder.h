@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The receiver behind the onair-kaal app: a small interface so another KAAL receiver (the OFDM two-slot music one, KAAL-M) plugs in beside the
 // KAAL v3 / v4 voice receiver without the app changing. feed() is called from one thread, status() / slots() and the setters from another.

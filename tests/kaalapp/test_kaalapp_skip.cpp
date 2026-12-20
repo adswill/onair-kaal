@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal early copy: a second source plays the same list ahead of the main one, so that a listener can skip. Here: the play order, the lead,
 // the song numbers and the place of the songs in the packets. Then the whole way: the real sender's signal, the receiver and Skip. Generated tones,

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Two receiver impairments the channel estimate alone does not follow:
 //  - oscillator phase noise: the phase of the whole symbol wanders at random from one symbol to the next (a cheap tuner's or transmitter's

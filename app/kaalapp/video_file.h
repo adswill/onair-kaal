@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // onair-kaal: the pictures of a video file for KAAN-TV, decoded by the system: AVFoundation on macOS, Media Foundation on Windows, and on
 // Linux the ffmpeg program the user has installed. OnAir KAAL ships no video decoder (docs/CODECS.md).
 #pragma once

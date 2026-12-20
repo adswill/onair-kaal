@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL physical layer constants and helpers (port of the Python prototype kaal_phy.py): 16-QAM, interleaver, sweep, RRC.
 #pragma once

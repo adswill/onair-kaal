@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A picture larger than the GPU takes (the 8192-wide waterfall on the Raspberry Pi 4/5's 4096-texel V3D, #284) is kept at the largest
 // size it takes: each update of the picture is shrunk onto the smaller texture. Of the pixels that fall on one texel the brightest is kept,

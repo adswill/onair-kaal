@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Audio cleanup for listening: noise reduction, automatic and manual notch, leveller with soft limiter, squelch-aware silence muting,
 // voice emphasis and de-esser. One chain per AudioOut (audioout.cpp), all of them follow one shared AudioCleanupConfig, which the UI sets.

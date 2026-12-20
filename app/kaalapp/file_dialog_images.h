@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the native "open picture" panel (png, jpg, jpeg, bmp, gif), next to pickAudioFile() in file_dialog.h.
 #pragma once

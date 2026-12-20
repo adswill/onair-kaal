@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M code families. First family: codewords, slot bits and decoder decisions are pinned to hashes made with the code before the strong family
 // existed (07cc175). Strong family: codewords pinned (they are part of the signal format), zero syndrome against a matrix check of this file's own,

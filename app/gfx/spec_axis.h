@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The frequency axis maths the spectrum and the waterfall share, as pure functions (no ImGui): where a bin and a waterfall column sit,
 // the columns a zoomed view shows, how far a retune moves the history, the band-edge drag and the frame pacing. Tested in

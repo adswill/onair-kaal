@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 //
 // Known bits: a piece that does not decode is tried again with the bytes the receiver can tell beforehand set as known. Those are the control block (the last good
 // one moved on) and the picture records (the ones received before; the carousel repeats them). They are worth most where MultilevelMapper puts them.

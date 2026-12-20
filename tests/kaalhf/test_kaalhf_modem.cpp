@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-HF data loopback through the receiver: fixed points (frame success >= 90 % over >= 30 frames) in AWGN and ITU moderate
 // fading, with +-50 Hz offset and 50 ppm clock error; the receiver's real-time factor. KAALHF_SWEEP=1 adds the 90 % threshold

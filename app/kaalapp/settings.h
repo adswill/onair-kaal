@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the settings model (pure logic, no GUI). Every KAAL transmit option of the main app's KAAL panel (app/kaal/kaal_ui.cpp, tx.kaal.* keys),
 // the audio source, and the link to SimTX. text() / parse() keep them in one small "key=value" file; sanitize() clamps them the way the panel does;

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // onair-kaal: KAAL-AM, an AM broadcast that any AM receiver plays (mono, 7.3 kHz of audio in a 15 kHz AM filter) and that carries more for those who
 // look for it. Complex baseband at 48 kHz, the carrier at 0 Hz:
 //   -7.3 .. +7.3 kHz   double-sided AM of M = (L + R) / 2, after broadcast processing (warm sound, multiband compression, asymmetric limiter

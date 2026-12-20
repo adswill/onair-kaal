@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A live input on air: a fake device delivers audio in real time, the sender takes it in real time. Nothing may be dropped, and no silence
 // may be inserted. (The transmitter once asked a live input for a whole 29 s segment at once: silence went out and the input overflowed.)

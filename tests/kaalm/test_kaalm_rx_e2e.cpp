@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M end to end, 2x24 profile: Generator -> Watterson test channel (hf_channel.h) -> KaalmReceiver -> audio + metadata + pictures.
 // Audio quality is the SNR against the receiver's own decode of the clean transmit signal (same codec delay, so channel losses only).

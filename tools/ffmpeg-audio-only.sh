@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # Build the FFmpeg libraries the release packages ship: LGPL only, audio only, shared libraries (so users can relink them), built from the
 # official release tarball with a pinned SHA-256. No GPL parts, no non-free parts, no video, and none of the patent-encumbered codecs

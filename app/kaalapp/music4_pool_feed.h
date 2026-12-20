@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the packets of a shared pool (dect2::kaalm::Music4Pool, ProtectionLevel::StrongPool) for all services of a broadcast, in a thread of
 // its own, as Music4Feed does for one. Window n of every service gives set n: one packet per service, together within the pool. A set that is

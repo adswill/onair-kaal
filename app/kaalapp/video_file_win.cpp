@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // Windows: the video's pictures through Media Foundation's source reader (the system's own decoders), as 32-bit RGB.
 #include "video_file.h"
 #ifdef _WIN32

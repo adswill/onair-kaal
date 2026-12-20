@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAN-TV in the app: KaalmTxController sends a made-up video (moving colour bars) with 1 kHz on the left and 3 kHz on the right to a WAV
 // file at 512 kHz. Read back through AutoReceiver (the receiver the Listen page uses), the TV lane must take over, name the station, show the
 // bars (frames through TvFrames) and play both tones. Also: a picture fitted into the TV picture (turned, with bars) and the data blocks.

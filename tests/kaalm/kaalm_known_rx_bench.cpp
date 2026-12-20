@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 //
 // Known bits through the real receiver: the part of the pieces lost without them and with them, and the receiver's time.
 //   kaalm_known_rx_bench strong|medium|weak|m2|m2medium|m2weak|strong32|m2strong32 fading(0/1) pictures(0/1) runs from to step     C/N in the signal's own width

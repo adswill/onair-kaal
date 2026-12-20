@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M stronger code study (measurement only: nothing here changes what the sender sends or the receiver decodes).
 // 1. Always (fast): a replica of the LdpcLong construction gives the same codewords as LdpcLong; a generic QC code with a different

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M continuous OFDM receiver (OfdmStream): a stream of LDPC-coded frames through AWGN / a Watterson channel with carrier offset,
 // sample clock drift, a late join and a dropout. Prints how many of the sent frames decode and the tracker's estimates.

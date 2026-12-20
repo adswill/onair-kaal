@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: a LIVE audio input for the KAAL-M transmitter (IAudioSource). A capture thread (the app's AudioIn: microphone, line-in, USB audio
 // interface, a virtual loopback device) pushes frames into a lock-free ring; the generator thread reads them resampled to 48 kHz stereo through

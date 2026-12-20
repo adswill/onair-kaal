@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // When to open a sound output again. Android can stop a stream for good (a headset or Bluetooth change whose reroute fails, another app
 // taking the output): the data callback is then never called again and the receiver plays into nothing until the app is restarted.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The receiver averages its channel estimate over as wide an area as the channel allows (OfdmReceiver::smoothEstimate). In plain noise that
 // is worth about 1 dB: the weak-signal variants, which needed 10 dB of band SNR, decode at 9 dB. Without the averaging they fail here.

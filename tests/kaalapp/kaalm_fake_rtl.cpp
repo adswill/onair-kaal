@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer tool: a fake rtl_tcp server (250 kHz) that plays one row of the KAAL-M rate list the way a tuner would deliver it (profile rate -> optional link rate -> 250 kHz with
 // 30 ppm, a carrier offset, noise, 8 bit), in a loop, so the app's Receive tab can be run and photographed headless:

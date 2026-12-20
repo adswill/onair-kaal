@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M narrow mono audio ladder (Audio1x12 .. Audio1x2): every profile must (1) fit control + three audio layers + metadata, (2) round
 // trip a clean channel with the metadata, (3) decode its base level in AWGN and in moderate fading (2 ms delay spread) at a band SNR

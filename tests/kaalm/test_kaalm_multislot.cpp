@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Adjustable many-station KAAL-M: N = 1, 2, 4, 8 stations at the speech and narrow classes, clean channel and 12 dB AWGN. The auto
 // receiver is told nothing: it must find N and the class, every station's name must appear, and the selected station's base audio

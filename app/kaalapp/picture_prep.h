@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: station picture preparation for KAAL-M (pure logic, no GUI). Any common image (PNG / JPEG / BMP / GIF) is cropped or letterboxed to 320x240,
 // resized with an area-style filter and re-encoded as a BASELINE JPEG whose size is searched (quality 20..90) to meet a target, because the broadcast

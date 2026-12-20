@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: carrying out what the API asks for, on the window thread (docs/API.md). api_run.cpp does the broadcast and the program, rx_panel.cpp the receiver.
 #pragma once

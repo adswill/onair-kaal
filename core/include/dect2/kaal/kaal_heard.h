@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL heard-beacon list: one row per station (callsign) with the first and last time it was heard, the number of beacon frames,
 // the latest grid and position, and the best SNR. Pure logic, no GUI, so it is tested on its own (tests/kaal/test_kaal_heard.cpp).

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // onair-kaal: KAAN stereo, an analog stereo signal with sound to 15 kHz. The KAAN library (kaan/stereo.h, LICENSE-KAAN) does the demodulation at its
 // own sample rate; this brings the radio's samples there and the sound to 48 kHz.
 #pragma once

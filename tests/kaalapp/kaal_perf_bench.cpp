@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer tool: how heavy is the receive path of the onair-kaal app while it decodes, and does it get in the way of the window?
 //   kaal_perf_bench PROFILE_ID [SECONDS=20] [RATE_HZ=250000]

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // test_kaalapp_samesound: the packets of its music at 4 and 8 kbit/s, made on macOS arm64 with the KAVA of KAAL 2.0.
 #pragma once

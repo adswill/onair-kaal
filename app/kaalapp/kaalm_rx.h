@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M music receive for the onair-kaal app: a KaalDecoder that KaalRtlInput can host (setDecoder). It brings the rtl_tcp IQ to 48 kHz baseband, runs the
 // KAAL-M receiver (behind the small Engine adapter in kaalm_rx.cpp, so the receiver can be swapped), plays the selected slot, records it to a WAV file and

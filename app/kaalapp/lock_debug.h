@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL_LOCK_DEBUG=1 prints one line per step of the lock sequence (wall milliseconds since the first line and the stream time in seconds), so a
 // slow start can be located: first IQ, signal found, first good superframe, first audio.

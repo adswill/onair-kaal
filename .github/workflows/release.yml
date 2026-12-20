@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # Release packages of OnAir KAAL for macOS (arm64), Linux (x86_64) and Windows (x86_64).
 #   - push of a tag vX.Y: build the three packages, then create a DRAFT release (nothing is public until you publish it)

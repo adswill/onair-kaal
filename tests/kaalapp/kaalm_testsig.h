@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Test signals of the KAAL-M receive chain: a row of the rate list made at the profile rate (Generator) or through the real transmit path (KaalmTxController at a link
 // rate), then taken to the 250 kHz tuner rate with a clock error, a carrier offset, noise and an 8-bit quantiser (shared by test_kaalapp_rowsweep and kaalm_fake_rtl).

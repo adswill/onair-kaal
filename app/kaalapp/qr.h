@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A small QR code maker (ISO/IEC 18004): bytes, error correction level L, versions 1 to 10 (up to 271 bytes). Enough for a station's links.
 #pragma once

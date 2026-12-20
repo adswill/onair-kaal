@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // perThread<T, Tag>(): one T for every thread and Tag, made on first use and destroyed when the thread ends. Use it instead of `thread_local T` for
 // a T with a destructor (vector, map): with MinGW such an object is destroyed after its memory has been freed, and the program crashes when the

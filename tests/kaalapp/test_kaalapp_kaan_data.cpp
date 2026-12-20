@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAN stereo's data (app/kaalapp/kaan_data.cpp): the station's name, the song and a small picture are cut into packets and put back
 // together, a new song goes out first, and over the air (with noise and off tune) all of it arrives next to the sound.
 #include "auto_rx.h"

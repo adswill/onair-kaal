@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // The app's receiver (AutoReceiver) finds KAAL-FM by itself in a 1 MHz IQ stream with noise: three stations (the FM programme named by RDS,
 // blocks C and D by their KAAL-M names), service 1 plays first, then 2 and 3 play their own sound when picked. A plain FM stereo station
 // (no blocks) is never taken, and a 250 kHz input (too narrow for the blocks) neither crashes nor takes it.

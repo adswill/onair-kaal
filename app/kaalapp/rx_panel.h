@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The receive panel of the onair-kaal app: rtl_tcp connection, tuning, spectrum and waterfall, lock readout, heard stations, decoded text, audio.
 // English only (the app has no translations).

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Fixed-width integer packing helpers: big-endian (network order) and little-endian writers and readers,
 // for byte buffers and for std::vector<uint8_t>. Replaces the dozens of per-file put16/put32/be32/le32 copies.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // macOS: the video's pictures through AVFoundation (the system's own decoders), as BGRA.
 #include "video_file.h"
 #import <AVFoundation/AVFoundation.h>

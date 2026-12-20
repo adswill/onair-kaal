@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // What the OpenGL back end (app/gfx/gfx_gl.cpp, Linux and Windows) takes from the rest of the OnAir program, as no-ops for onair-kaal: the Wayland
 // flag (OnAir's main window sets it; here the swap interval stays at 1) and the frame statistics of render_caps.cpp (DECT2_FRAMETIME, software

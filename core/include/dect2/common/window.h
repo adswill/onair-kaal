@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Window-design helpers shared by the filter builders: the modified Bessel function I0 used by Kaiser
 // windows and the normalised sinc. Different modes truncated the I0 power series at different term counts

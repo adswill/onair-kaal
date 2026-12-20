@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Two more places a transmission can go instead of a radio (no radio is opened or claimed, no radio-only prompt applies):
 //  - the network: the IQ as OnAir IQ-stream packets (docs/IQ-STREAM.md) over UDP or TCP, with the sample rate and the centre frequency in every packet,

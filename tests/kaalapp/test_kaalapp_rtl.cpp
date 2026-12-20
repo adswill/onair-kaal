@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The rtl_tcp input of the onair-kaal app (KaalRtlInput) against a fake rtl_tcp server: the RTL0 greeting (R820T, 29 gains), the five-byte commands
 // the client sends (frequency, rate, gain, ppm, live changes), and 8-bit IQ of a KAAL v4 transmission (240 kHz, a 1500 Hz carrier offset) that the
@@ -20,83 +20,110 @@ using namespace dect2;
 
 namespace {
 
-struct FakeServer {
-    sock_t ls = kBadSock;
+// A fake rtl_tcp server on an ephemeral loopback port. It sends the RTL0 greeting, records every five-byte command it receives, and streams
+// the bytes in `iq` over and over, 48000 bytes every 20 ms (24000 samples: five times real time at 240 kHz).
+class FakeServer {
+public:
     int port = 0;
-    std::thread th;
-    std::atomic<bool> run{true};
-    std::mutex mu;
-    std::vector<std::pair<int, uint32_t>> cmds;
-    std::vector<unsigned char> iq;   // the stream, sent round and round
-    unsigned char hdr[12] = {'R', 'T', 'L', '0', 0, 0, 0, 5, 0, 0, 0, 29};
+    std::vector<unsigned char> iq;   // filled by the test before start()
 
     bool start() {
         netInit();
-        ls = socket(AF_INET, SOCK_STREAM, 0);
-        if (ls == kBadSock) return false;
-        int one = 1;
-        setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof one);
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        a.sin_port = 0;
-        if (bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 2) != 0) return false;
-        socklen_t len = sizeof a;
-        getsockname(ls, (sockaddr*)&a, &len);
-        port = ntohs(a.sin_port);
-        th = std::thread([this] { loop(); });
+        listener_ = socket(AF_INET, SOCK_STREAM, 0);
+        if (listener_ == kBadSock) return false;
+        const int yes = 1;
+        setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof yes);
+        sockaddr_in where{};
+        where.sin_family = AF_INET;
+        where.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        where.sin_port = 0;
+        if (bind(listener_, (sockaddr*)&where, sizeof where) != 0 || listen(listener_, 2) != 0) return false;
+        socklen_t size = sizeof where;
+        getsockname(listener_, (sockaddr*)&where, &size);
+        port = ntohs(where.sin_port);
+        worker_ = std::thread([this] { serve(); });
         return true;
     }
-    bool has(int cmd, uint32_t v) {
-        std::lock_guard<std::mutex> lk(mu);
-        for (auto& c : cmds) if (c.first == cmd && c.second == v) return true;
+    // has the client sent this command (code byte) with this value?
+    bool received(int code, uint32_t value) {
+        std::lock_guard<std::mutex> guard(lock_);
+        for (const Command& c : log_) if (c.code == code && c.value == value) return true;
         return false;
     }
-    bool hasCmd(int cmd) {
-        std::lock_guard<std::mutex> lk(mu);
-        for (auto& c : cmds) if (c.first == cmd) return true;
+    // has the client sent this command with any value?
+    bool receivedAny(int code) {
+        std::lock_guard<std::mutex> guard(lock_);
+        for (const Command& c : log_) if (c.code == code) return true;
         return false;
     }
-    bool waitFor(int cmd, uint32_t v, int ms = 4000) {
-        for (int i = 0; i < ms / 10; i++) { if (has(cmd, v)) return true; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    bool waitFor(int code, uint32_t value, int timeoutMs = 4000) {
+        for (int waited = 0; waited < timeoutMs; waited += 10) {
+            if (received(code, value)) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
         return false;
     }
-    void loop() {
-        while (run) {
-            fd_set rd; FD_ZERO(&rd); FD_SET(ls, &rd);
-            timeval tv{0, 100000};
-            if (select((int)ls + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
-            sock_t c = accept(ls, nullptr, nullptr);
-            if (c == kBadSock) continue;
-            sockSendAll(c, hdr, sizeof hdr);
-            std::vector<unsigned char> pend;
-            size_t pos = 0;
-            const size_t chunk = 48000;   // 24000 samples every 20 ms: five times real time at 240 kHz
-            while (run) {
-                fd_set r2; FD_ZERO(&r2); FD_SET(c, &r2);
-                timeval t0{0, 0};
-                if (select((int)c + 1, &r2, nullptr, nullptr, &t0) > 0) {
-                    unsigned char b[256];
-                    const long long k = sockRecv(c, b, sizeof b);
-                    if (k <= 0) break;
-                    pend.insert(pend.end(), b, b + k);
-                    while (pend.size() >= 5) {
-                        const uint32_t v = (uint32_t)pend[1] << 24 | (uint32_t)pend[2] << 16 | (uint32_t)pend[3] << 8 | pend[4];
-                        { std::lock_guard<std::mutex> lk(mu); cmds.push_back({pend[0], v}); }
-                        pend.erase(pend.begin(), pend.begin() + 5);
-                    }
-                }
-                if (iq.empty()) break;
-                if (pos + chunk > iq.size()) pos = 0;
-                if (!sockSendAll(c, iq.data() + pos, chunk)) break;
-                pos += chunk;
+    void halt() {
+        running_ = false;
+        if (worker_.joinable()) worker_.join();
+        if (listener_ != kBadSock) sockClose(listener_);
+    }
+
+private:
+    struct Command { int code; uint32_t value; };
+
+    // pulls whatever commands the client has sent into the log; false when the client has gone
+    bool readCommands(sock_t client, std::vector<unsigned char>& partial) {
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(client, &readable);
+        timeval now{0, 0};
+        if (select((int)client + 1, &readable, nullptr, nullptr, &now) <= 0) return true;
+        unsigned char buf[256];
+        const long long got = sockRecv(client, buf, sizeof buf);
+        if (got <= 0) return false;
+        partial.insert(partial.end(), buf, buf + got);
+        size_t used = 0;
+        for (; partial.size() - used >= 5; used += 5) {
+            const unsigned char* p = partial.data() + used;
+            const uint32_t value = ((uint32_t)p[1] << 24) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 8) | (uint32_t)p[4];
+            std::lock_guard<std::mutex> guard(lock_);
+            log_.push_back({p[0], value});
+        }
+        partial.erase(partial.begin(), partial.begin() + used);
+        return true;
+    }
+    void serve() {
+        constexpr size_t kBlock = 48000;
+        while (running_) {
+            fd_set readable;
+            FD_ZERO(&readable);
+            FD_SET(listener_, &readable);
+            timeval wait{0, 100000};
+            if (select((int)listener_ + 1, &readable, nullptr, nullptr, &wait) <= 0) continue;
+            const sock_t client = accept(listener_, nullptr, nullptr);
+            if (client == kBadSock) continue;
+            sockSendAll(client, kGreeting, sizeof kGreeting);
+            std::vector<unsigned char> partial;
+            size_t at = 0;
+            while (running_ && !iq.empty()) {
+                if (!readCommands(client, partial)) break;
+                if (at + kBlock > iq.size()) at = 0;
+                if (!sockSendAll(client, iq.data() + at, kBlock)) break;
+                at += kBlock;
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            sockShutdown(c);
-            sockClose(c);
+            sockShutdown(client);
+            sockClose(client);
         }
     }
-    void stop() { run = false; if (th.joinable()) th.join(); if (ls != kBadSock) sockClose(ls); }
+
+    static constexpr unsigned char kGreeting[12] = {'R', 'T', 'L', '0', 0, 0, 0, 5, 0, 0, 0, 29};   // R820T tuner, 29 gain steps
+    sock_t listener_ = kBadSock;
+    std::atomic<bool> running_{true};
+    std::thread worker_;
+    std::mutex lock_;
+    std::vector<Command> log_;
 };
 
 }  // namespace
@@ -162,8 +189,8 @@ int main() {
     CHECK(srv.waitFor(0x09, 2), "direct sampling command (Q branch)");
     CHECK(srv.waitFor(0x02, 240000), "sample rate command");
     CHECK(srv.waitFor(0x05, 12), "ppm command");
-    for (int i = 0; i < 300 && !srv.hasCmd(0x04); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    CHECK(srv.hasCmd(0x04), "gain command");
+    for (int i = 0; i < 300 && !srv.receivedAny(0x04); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(srv.receivedAny(0x04), "gain command");
 
     CHECK(in.setDirectSampling(0, err), "direct sampling off: %s", err.c_str());
     CHECK(srv.waitFor(0x09, 0), "direct sampling off command");
@@ -198,6 +225,6 @@ int main() {
 
     in.disconnect();
     CHECK(!in.connected(), "disconnected");
-    srv.stop();
+    srv.halt();
     return testSummary("kaalapp_rtl");
 }

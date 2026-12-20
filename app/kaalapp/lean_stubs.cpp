@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The few symbols of the full TX session (core/src/tx/tx.cpp, tx_params.cpp) that the shared TX code refers to, so onair-kaal does not link the
 // whole OnAir core. Not compiled into the main app. Same behaviour for KAAL: it has no tuning offset (txModeTuneOffsetHz is 0 for "kaal").

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The cheap first stage of the automatic music receiver: it looks at the incoming IQ and names the width-variant profiles that could be on air, so
 // only those get a full receiver (instead of one receiver for each of the ~26 variants).

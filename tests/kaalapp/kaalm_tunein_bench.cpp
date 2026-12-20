@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer tool: how long a KAAL-M listener waits after tuning in at a random moment, and where that time goes.
 //   kaalm_tunein_bench [trials=24] [apptrials=6] [pics=1] [ids=0,12,233,7,15,18]

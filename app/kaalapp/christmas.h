@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the look of a service with the Christmas theme (dect2::kaalm::ServiceTheme) on the Listen page. A string of lights on top, snow falling
 // behind the text, a snow bank at the bottom, red, green and gold accents. Everything is drawn in code with ImGui draw lists and nothing takes a click.

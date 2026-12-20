@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the transmit loop. The KAAL generator of the main app (dect2::makeKaalTxGenerator) fed from the audio input (dect2::AudioIn: microphone,
 // WAV / MP3 file, tone or silence), written to SimTX through the main app's network sink (dect2::makeNetTxSink, toListener).

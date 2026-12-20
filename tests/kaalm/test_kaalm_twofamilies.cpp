@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Both KAAL-M code families (profile.h: CodeFamily) on the air: the sender sends either, the receiver finds out which by itself.
 //  - a strong signal decodes end to end, and a receiver that only looks for the first family's seed never locks on it

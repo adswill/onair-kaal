@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The station's information card: links, transmitter position, show schedule and weather. It is sent as a small text object in the picture
 // carousel (content type kContentStationInfo): one "key=value" line each, unknown keys ignored, so more can be added later.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL_FAKE_PROFILE=N (a kaalm ProfileId: 0 = 2x24, 2 = 1x72 ...) plays one music broadcast of that profile instead (use RATE_HZ 250000, the rate of the
 // app's single receiver): the load test of the window, KAAL_PERF=1 onair-kaal prints its frame times.

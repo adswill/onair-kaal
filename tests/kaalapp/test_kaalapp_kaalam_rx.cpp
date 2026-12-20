@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The app's automatic receiver and KAAL-AM 1.8 (KaalAmMode::Digital: the AM part plus a KAAL-M block below the carrier, no pilot, no text):
 //  1. it finds the signal by itself, shows the block's station (name, now playing, picture), says digital, and plays it;

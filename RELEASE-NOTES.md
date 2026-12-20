@@ -25,8 +25,8 @@ The macOS app is not notarised: the first time, right-click it, choose Open, the
 
 ## Licence
 
-GNU GPL v3 or later with the additional attribution term of ADDITIONAL-TERMS.md. The packages include the FFmpeg libraries as an audio-only, LGPL-2.1-or-later build as shared libraries; the exact build recipe is `tools/ffmpeg-audio-only.sh`, and the FFmpeg source is on https://ffmpeg.org/releases/. Credits: THIRD_PARTY.md and the About screen.
+KAAL Source Licence 1.0 (LICENSE), from version 2.7: source-available, not open source. Versions up to 2.6 stay under GPL v3 or later. The packages include the FFmpeg libraries as an audio-only, LGPL-2.1-or-later build as shared libraries; the exact build recipe is `tools/ffmpeg-audio-only.sh`, and the FFmpeg source is on https://ffmpeg.org/releases/. Credits: THIRD_PARTY.md and the About screen.
 
-The KAVA audio codec library and the KAAN analog mode library are closed-source and not covered by the GPL (LICENSE-KAVA, LICENSE-KAAN). They are bundled under the linking permission of KAAL-EXCEPTION.md.
+The KAVA audio codec library and the KAAN analog mode library are closed-source and not covered by the KAAL Source Licence (LICENSE-KAVA, LICENSE-KAAN).
 
 Based on OnAir by Kristijonas Adomaitis - https://on-air.dev

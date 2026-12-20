@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // The transmitter's KAAN: KaalmTxController sends a 1 kHz tone to a WAV file (I and Q at 48 kHz); the I/Q read back is brought to 24 kHz and goes
 // through kaan::Demodulator, which must lock and play the 1 kHz tone well above other frequencies. The signal must stay inside +-6.5 kHz.
 #include "kaalm_tx.h"

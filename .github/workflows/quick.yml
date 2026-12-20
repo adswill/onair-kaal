@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # The fast lane: every push to a branch. One Linux machine builds what changed (ccache keeps the rest) and runs the tests labelled quick
 # (app/kaalapp/kaalapp.cmake) side by side: about a minute from push to result, most of it the runner starting up. The full run on all

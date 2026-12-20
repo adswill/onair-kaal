@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // The shared pool in the app: three services of 72 kbit/s that play music in stereo go out in one pool of bytes (Share bytes between services),
 // at least 10 % narrower; the app's receiver of the id finds it by itself and plays each service, a tone of its own, clean. A data or mono service,
 // the old signal, the weak signal or the setting off: the plain signal. The setting is on by default and kept.

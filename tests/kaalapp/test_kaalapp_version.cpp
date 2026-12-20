@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The sender's version in the app's receive status: a station sent by this build shows "sent with KAAL x.y" in its signal info, and a
 // station from a newer sender that this build cannot play replaces "Locked, buffering..." with "This signal needs OnAir KAAL 9.9 or newer

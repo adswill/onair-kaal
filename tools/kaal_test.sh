@@ -1,6 +1,6 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 # Builds and tests the KAAL app on this machine.
 #   tools/kaal_test.sh          the fast tier (label fast, tests/fast.txt): every test about 2 s or less, a few seconds in all (same as the check target)
 #   tools/kaal_test.sh --all    every test except the real-time soak tests (about a minute and a half)

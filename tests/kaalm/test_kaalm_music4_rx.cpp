@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Receiving KAVA music version 4: the sound is that of Music4Decoder, sample for sample, at every bitrate, for one service and for several, from the middle of a
 // song, across lost superframes and changes of service, bitrate, level and codec; what belongs to the sound waits for it. A sound this build does not know is silent

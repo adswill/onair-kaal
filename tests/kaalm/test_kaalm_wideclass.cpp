@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M wide OFDM sample rate classes (profile.h: variantSampleRate): 48 / 96 / 192 / 384 / 768 / 1536 kHz keep the subcarrier spacing
 // (23.4375 Hz), the 48 ms symbols and the 2.4 s superframe, the FFT size and the cyclic prefix scale with the rate.

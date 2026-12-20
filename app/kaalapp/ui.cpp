@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the panels. Plain English texts, no translations (this program is not part of the main app's catalogues). The KAAL transmit
 // choices are the ones of the main app's KAAL panel (app/kaal/kaal_ui.cpp).

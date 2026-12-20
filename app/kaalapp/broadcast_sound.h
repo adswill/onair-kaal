@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The sound processing of a radio station, at 48 kHz: BroadcastSound evens out the loudness (slow gain, three band compressor, peak limiter);
 // TalkOver mixes the presenter's microphone in and dips the music under it.

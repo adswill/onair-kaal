@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAL-AM and plain USB: the broadcast processing, the modulator and the KAAL receiver's demodulator (layout in kaal_am.h).
 #include "kaal_am.h"
 #include "dect2/dsp/fftutil.h"

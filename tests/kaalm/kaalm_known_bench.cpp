@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Measurement tool, run by hand: not a test and not built by CMake. How much less signal a 16 kbit/s superframe needs when the receiver knows some of its
 // bytes already (their soft bits are set to certain before the code is decoded). Three threads.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the native file panels. The formats are those AudioIn (FFmpeg) reads: wav, flac, mp3, ogg, opus, mka, aiff, and m4a and aac through the system's decoder.
 #pragma once

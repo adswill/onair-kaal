@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Bitstream passthrough devices for Windows (WASAPI exclusive) and Linux (ALSA); macOS is in bitstream_out_coreaudio.mm. See bitstream_out.h.
 // EXPERIMENTAL: not tested on real hardware.

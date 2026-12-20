@@ -71,8 +71,8 @@ Self-check without a window or sound: `ONAIR_KAAL_CONFIG_DIR=/tmp/kaal-try build
 
 ## Licence and credits
 
-GNU GPL v3 or later ([LICENSE](LICENSE)) with the additional attribution term of [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md). Credits and licences of the included libraries (Dear ImGui, RNNoise, miniaudio, stb, GLFW, FFmpeg, fonts): [THIRD_PARTY.md](THIRD_PARTY.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
+KAAL Source Licence 1.0 ([LICENSE](LICENSE)), from version 2.7: source-available, not open source. You may read the code, build it, run it for yourself and send pull requests; you may not redistribute it, copy it into other projects, port it or train models on it. Versions up to 2.6 stay under GPL v3 or later for everyone who has them. Credits and licences of the included libraries (Dear ImGui, RNNoise, miniaudio, stb, GLFW, FFmpeg, fonts): [THIRD_PARTY.md](THIRD_PARTY.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). The KA Link specification and library are CC0.
 
 > Based on OnAir by Kristijonas Adomaitis - https://on-air.dev
 
-The KAVA audio codec library ([kava/](kava/)) is closed-source and not under the GPL: all rights reserved, it may be distributed as part of KAAL ([LICENSE-KAVA](LICENSE-KAVA)). [KAAL-EXCEPTION.md](KAAL-EXCEPTION.md) gives permission to link this program with it.
+The KAVA audio codec library ([kava/](kava/)) and the KAAN libraries ([kaan/](kaan/)) are closed-source and not under the KAAL Source Licence: all rights reserved, they may be distributed as part of KAAL ([LICENSE-KAVA](LICENSE-KAVA), [LICENSE-KAAN](LICENSE-KAAN)).

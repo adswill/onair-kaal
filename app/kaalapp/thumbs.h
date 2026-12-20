@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the small covers of the songs in "Up next". One record per service in the picture carousel: [count], then for every song
 // [title length][title][JPEG length, 2 bytes][JPEG]. Receivers before 1.5 skip it.

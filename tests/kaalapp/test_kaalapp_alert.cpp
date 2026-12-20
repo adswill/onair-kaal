@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // The station's alert (alert.h): the record round trip, KAAL-M over the air (it arrives within seconds, ahead of a picture, and its end
 // arrives too), and KAAN stereo's alert packets.
 #undef NDEBUG

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // kaalm_gen_cli: WAV file(s) + text arguments -> 48 kHz WAV of a KAAL-M broadcast.
 //   kaalm_gen_cli --profile 2x24 --slot0 a.wav --slot1 b.wav --name0 "Radio One" --call0 ABC123 --station "Group" --now "Artist - Title"

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Test stand-in for SimTX's "GNU Radio IQ" input: a TCP server on 127.0.0.1 that takes bare float32 IQ, the way a radio's sink takes it.
 //   paced = true:  hardware-like. After `prefillSec` of signal arrived it takes samples at exactly the sample rate by the wall clock (a radio's DAC).

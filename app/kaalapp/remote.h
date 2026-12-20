@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal remote control: a small web page and the API (docs/API.md), protected by a password. The server's threads never touch the program's state:
 // the window thread publishes a snapshot, takes the requests, carries them out and gives each one its answer, which says what really happened.

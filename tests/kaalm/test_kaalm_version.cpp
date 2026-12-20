@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The sender's app version in the control block (bytes 82-83, from 1.9): a receiver shows it, a signal with the version set decodes exactly like
 // one without it (what 1.8 and older send), and a signal from a newer sender that this build cannot play says which version it needs.

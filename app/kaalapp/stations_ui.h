@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the decode boxes drawn on the spectrum and the pure station-list logic (the strip of cards is gone: the Receive page lists services instead). stations_logic.cpp holds the pure parts (card order, ellipsis, box hit-testing); stations_ui.cpp draws.
 #pragma once

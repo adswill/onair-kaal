@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The reserve between a digital receiver and the speaker (sound_reserve.h), against a model of both: bursts of 2.4 s of sound that come late by
 // changing amounts, and a sound card whose clock is not the sender's. Played the moment it came, the sound broke up for as long as a station

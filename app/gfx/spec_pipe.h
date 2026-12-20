@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The spectrum-to-picture pipeline's pure steps, shared by the app and the offscreen render harness (tools/spec_render.cpp):
 //  - the noise floor of a spectrum (the median of its lowest fifth of bins) and a tracker that follows it with a time constant,

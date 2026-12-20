@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The self-updater's parts that do not need the network: SHA-256, the SHA256SUMS and release-answer readers, the package name, and (POSIX)
 // the install script, run for real on a pretend installed copy.

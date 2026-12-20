@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Measurement tool for the protection levels of docs/KAALM-LEVELS.md, run by hand: not a test and not built by CMake.
 // Times 16 kbit/s payload layouts that are not profiles yet. Two threads.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M width variants (profile.h: widthProfileId, 72 .. 1 kbit/s, strong / weak signal, 1..8 stations).
 // 1. Always: the table (ids, widths, cap, sample rates) and a noiseless loopback decode of one variant per OFDM sample rate

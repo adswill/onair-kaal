@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The KAAL-M receive controller of the onair-kaal app (KaalmRx): a synthetic 2x24 broadcast from the generator (two tones, metadata) is fed as baseband
 // IQ at 48 kHz and at 250 kHz (the rtl_tcp rate): it locks, reports the profile, decodes the metadata, records audio correlated with the source, and

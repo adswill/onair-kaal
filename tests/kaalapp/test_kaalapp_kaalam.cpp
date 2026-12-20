@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAL-AM (app/kaalapp/kaal_am.h): where every part of the signal sits, what a plain AM receiver (15 kHz filter, envelope) and a plain USB receiver
 // (12 kHz) hear, that neither hears the stereo side, that the KAAL demodulator gives back left and right (also off tune), and the plain USB mode.
 #include "kaal_am.h"

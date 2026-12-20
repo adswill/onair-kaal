@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAN stereo (app/kaalapp/kaan_wide.cpp) alone and in the app's automatic receiver: left and right come out apart, off tune, joined in the middle, in
 // fading with echoes, with a transmitter whose clock runs differently and while the radio is retuned; noise and the old KAAN are never taken for it.
 #include "auto_rx.h"

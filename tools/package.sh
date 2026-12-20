@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # Make the release package of this platform in dist-kaal/ from an existing build (build-kaal/). Needs the audio-only LGPL FFmpeg from
 # tools/ffmpeg-audio-only.sh (KAAL_FFMPEG_PREFIX): a package is never made with a system FFmpeg, which may carry GPL or patented codecs.
@@ -33,10 +33,9 @@ libs_of() {
 # licences and notices that travel with every package
 notices() {   # notices DIR
   mkdir -p "$1/licenses/ffmpeg"
-  cp "$HERE/LICENSE" "$HERE/ADDITIONAL-TERMS.md" "$HERE/THIRD_PARTY.md" "$HERE/README.md" "$HERE/RELEASE-NOTES.md" "$1/"
+  cp "$HERE/LICENSE" "$HERE/NOTICE" "$HERE/THIRD_PARTY.md" "$HERE/README.md" "$HERE/RELEASE-NOTES.md" "$1/"
   cp "$HERE/LICENSE-KAVA" "$1/LICENSE-KAVA"
   cp "$HERE/LICENSE-KAAN" "$1/LICENSE-KAAN"
-  cp "$HERE/KAAL-EXCEPTION.md" "$1/KAAL-EXCEPTION.md"
   cp -R "$HERE/LICENSES/." "$1/licenses/"
   cp "$FF"/share/onair-kaal-ffmpeg/* "$1/licenses/ffmpeg/"
 }

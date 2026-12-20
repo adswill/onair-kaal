@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: a plain text log (kaal.log in the settings folder) for finding out why the program froze or crashed on someone's computer.
 // It records what the program was doing, and a watching thread writes a line when the window stops being redrawn. It never leaves the computer.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The signal layer of KAAL-M2 (docs/KAALM-M2.md): two constellations in one frame, the full part spread over several frames, the backup part whole.
 //  G1 the budget, and where the cells and the spread bits sit

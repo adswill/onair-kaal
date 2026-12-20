@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: every setting the API reads and writes, in one table (docs/API.md). The request parser, /api/help, /api/settings and the test that looks for
 // settings the API forgot all go by it. Pure logic; the window's side (api_run.cpp, rx_panel.cpp) gets and sets the values.

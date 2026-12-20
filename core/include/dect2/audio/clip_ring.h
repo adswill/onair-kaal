@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // "Radio clips": a rolling memory of the last seconds of the sound you hear (mono, 16-bit, at the output's rate), so a clip can be made after the
 // interesting thing happened. AudioOut::write() offers every block; the audio thread only copies samples into a pre-allocated ring (no lock, no

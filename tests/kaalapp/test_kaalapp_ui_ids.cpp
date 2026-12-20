@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: draws every tab headless for a few frames (every collapsed section open) and fails on any Dear ImGui ID conflict or error.
 // This file is built with its own ImGui copy compiled with IMGUI_DEBUG_HIGHLIGHT_ALL_ID_CONFLICTS, which records every ID used twice in a frame

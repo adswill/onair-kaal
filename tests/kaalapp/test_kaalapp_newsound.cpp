@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the sender with the new KAVA sound. The WAV file is, sample for sample, the signal with the packets one lasting encoder makes of
 // the same sound; the sound comes out as late as the guide and the names are moved; a slow encoder, Stop, a live input and a switch to mono.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // What tools/ffmpeg-audio-only.sh links FFmpeg's libcurl protocol to in place of libcurl: each function finds the system's own libcurl when the
 // first web stream needs it. So a package neither ships libcurl nor refuses to start on a system without one, and https uses the system's own TLS and

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Diagnostic codes (docs/DIAGNOSTICS.md). Every failure or notable condition carries a unique six-digit code next to a specific message, shown
 // as "[E482917] message", so a user can quote it and a developer finds the exact line with one search.

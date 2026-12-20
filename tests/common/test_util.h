@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Shared boilerplate for the stand-alone test programs: a failure counter and a CHECK macro that prints the
 // failing line and a printf-style message. Include it once per test (it defines a file-local `fails`),

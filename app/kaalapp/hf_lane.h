@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-HF in the app's receiver: messages and files in one USB voice channel (dect2/kaalhf/kaalhf.h, carousel.h). Two receivers listen side by
 // side: the radio tuned as for USB (the channel starts at the dial), and tuned to the middle of the signal, as a click on the waterfall does.

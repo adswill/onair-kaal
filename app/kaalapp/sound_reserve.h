@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Between a digital receiver and the speaker. The sound comes in bursts (a superframe of 2.4 s at once); playing each burst the moment it comes
 // leaves nothing for one that is late, and a sound card that runs a little faster than the sender runs dry again and again. So a reserve is kept:

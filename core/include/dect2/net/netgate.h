@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The one gate for network use in incognito mode. Off (the default): everything passes, nothing changes.
 // On: only this computer and private LAN addresses (radios) are reachable, and TCP servers listen on this computer only.

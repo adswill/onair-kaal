@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Per-programme encoding settings of the TV transmit multiplex (#458): picture size, video codec, video and audio bit rate.
 // Pure helpers (no FFmpeg): the bit-rate split between the programmes and the overflow check.

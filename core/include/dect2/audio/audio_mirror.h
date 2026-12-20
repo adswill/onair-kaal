@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // "Also send to": a copy of the sound every mode plays goes to a second output device, for example a virtual audio cable that fldigi, WSJT-X or
 // DSD reads. The copy is taken from the mode's own sound before the speaker chain (squelch, tone, AGC) and before the volume slider, so a

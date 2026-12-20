@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A web stream on air: a small web server on this computer sends a tone in real time (like an Icecast station), the transmitter takes it in
 // real time. No silence may be inserted and the output may have no gaps. (The web input once stopped downloading at 0.8 s ahead while the

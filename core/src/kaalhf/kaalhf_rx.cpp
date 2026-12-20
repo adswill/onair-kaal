@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-HF receiver: streaming decimation, burst start, speed, clock tracking, demodulation of all four speeds, LDPC, frames.
 #include "dect2/common/per_thread.h"

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Sending KAVA music version 4: the packets come out of the signal's audio space unchanged, for every bitrate, one and several services,
 // services of different rates, and a broadcast cut into segments. With a library that has no version 4 the packets are made-up bytes.

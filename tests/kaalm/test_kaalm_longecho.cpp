@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Echoes as long as the guard interval: two equal paths 2.4 ms apart that fade on their own cost hardly more sound than two 1 ms apart, with the sender's
 // clock right or 60 ppm off.

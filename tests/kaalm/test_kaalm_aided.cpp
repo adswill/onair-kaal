@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M data aided channel estimate (OfdmReceiver::demodulateFrameAided): frame error rate with the pilot-only estimate and with
 // decoded cells fed back as extra pilots (two iterations), over a moderate and a fast Watterson channel. Prints the SNR at which

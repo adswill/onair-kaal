@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Linux: AAC through the fdk-aac or the faad2 library, whichever the user has installed, found when the first AAC song or stream is opened. OnAir KAAL
 // neither ships nor links to them.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Every protection level of every rate that has them, through the receiver of the app (KaalmRx: resampler, channel filter, engine) from 250 kHz IQ: alone, with
 // an equal neighbour and with one 10 dB stronger, their edges 200 Hz apart. ARG "only=TEXT" runs the cases whose name holds TEXT.

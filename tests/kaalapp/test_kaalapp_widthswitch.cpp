@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A transmitter that changes its profile while the receiver runs (the owner's live case): wide (about 47 kHz) -> about 10 kHz -> about 3 kHz and the reverse, a
 // signal off-centre by +-1.5 kHz (negative offsets do not acquire even before this change: noted, not fixed here), and a stronger narrow neighbour 60 kHz away that is not ours to lock. The width detector looks over an 80 kHz window around the

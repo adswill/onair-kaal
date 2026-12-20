@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The KAVA voice codec 4 (KV4, in the prebuilt KAVA library) as the slot codec of the frame version 4 (kaal_slots.h): 16 kHz,
 // 40 ms frames, the type (speech / SID) in band, exactly payloadBits(profile) bits per payload. A silent talker (DTX) gives NoData:

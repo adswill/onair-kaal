@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M generation speed: seconds of broadcast produced per second of wall time, per profile, and the check that the default
 // profile generates faster than real time. KAALM_SPEED_SECONDS sets the audio length (default 4 s: every profile still has to beat real time).

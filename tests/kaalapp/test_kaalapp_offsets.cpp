@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The carrier offset of a real tuner runs both ways (a crystal error of +-30 ppm at VHF is +-4 kHz, and the transmitter's own drift adds to it): every row must lock at
 // offsets of either sign, with a clock error of either sign, through the AutoReceiver and through KaalmRx on the row's own profile. The signal is made with the

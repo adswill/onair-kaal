@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The strong code family's 64-QAM signals use uneven levels and their own order of the coded bits (profile.h: shaped64; ofdm.h: kShapedLevels).
 //  - which profiles do: the strong family's with one code of rate 17/24 up; not the layered ones, not the first family

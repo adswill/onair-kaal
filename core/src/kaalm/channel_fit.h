@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The channel of one KAAL-M frame from its reference tones: the most likely one for a given rate of change and spread of echoes. How fast the channel
 // changes, how far its echoes spread and how strong the noise is are taken from the reference tones themselves (the most likely of a set of values), so a

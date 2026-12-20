@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer tool: what the KAAL-FM transmitter's generator costs, stage by stage, on one thread (the way produceFm makes it).
 //   kaal_fm_bench [SECONDS=60] [LINK_RATE_HZ=0 (0: the 456 kHz output as it is)]

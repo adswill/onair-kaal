@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // "A file OnAir made is complete": the writers call done() after closing it. With nobody listening this is one atomic load.
 // kind: "audio", "iq", "log" (broadcast data) or "logbook". Not called for voice calls or for logs of message text.
