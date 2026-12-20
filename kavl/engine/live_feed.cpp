@@ -135,7 +135,33 @@ void listCaptureDevices(std::vector<CaptureDevice>& cameras, std::vector<Capture
 }
 
 bool LiveFeed::start(int camera, int mic, int width, int height, int fps, int videoKbps, const LiveEncode& enc, const std::string& overlay) {
+    return startAny(camera, mic, "", false, true, width, height, fps, videoKbps, enc, overlay);
+}
+
+bool LiveFeed::startFile(const std::string& file, bool loop, bool realtime, int width, int height, int fps, int videoKbps, const LiveEncode& enc, const std::string& overlay) {
+    return startAny(-1, -1, file, loop, realtime, width, height, fps, videoKbps, enc, overlay);
+}
+
+namespace {
+// does the file carry sound (ffprobe)? Assumes yes when it cannot ask.
+bool fileHasSound(const std::string& file) {
+    const std::string probe = findTool("ffprobe");
+    if (probe.empty()) return true;
+    const std::string cmd = "'" + probe + "' -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 '" + file + "' 2>/dev/null";
+    FILE* p = popen(cmd.c_str(), "r");
+    if (!p) return true;
+    char b[64] = {};
+    const bool any = std::fgets(b, sizeof(b), p) != nullptr && b[0] >= '0' && b[0] <= '9';
+    pclose(p);
+    return any;
+}
+}  // namespace
+
+bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop, bool realtime, int width, int height, int fps, int videoKbps, const LiveEncode& enc,
+                        const std::string& overlay) {
     stop();
+    fileMode_ = !file.empty();
+    readersLeft_ = 2;
     {
         std::lock_guard<std::mutex> lk(m_);
         err_.clear();
@@ -178,7 +204,11 @@ bool LiveFeed::start(int camera, int mic, int width, int height, int fps, int vi
     std::snprintf(vf, sizeof(vf), "scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,fps=%d,format=yuv420p", width,
                   height, width, height, fps);
     std::vector<std::string> args = {ff, "-hide_banner", "-loglevel", "error", "-nostdin"};
-    if (camera < 0) {   // test pattern and tone
+    if (fileMode_) {
+        if (realtime) args.push_back("-re");
+        if (loop) args.insert(args.end(), {"-stream_loop", "-1"});
+        args.insert(args.end(), {"-i", file});
+    } else if (camera < 0) {   // test pattern and tone
         args.insert(args.end(), {"-re", "-f", "lavfi", "-i", "testsrc2=size=" + std::to_string(width) + "x" + std::to_string(height) + ":rate=" + std::to_string(fps),
                                  "-re", "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000"});
     } else {
@@ -193,7 +223,7 @@ bool LiveFeed::start(int camera, int mic, int width, int height, int fps, int vi
     std::string vmap = "0:v";
     std::vector<std::string> vfilter = {"-vf", vf};
     if (!overlay.empty()) {
-        const int idx = camera < 0 ? 2 : 1;   // after the test pattern and its tone, or after the camera
+        const int idx = !fileMode_ && camera < 0 ? 2 : 1;   // after the test pattern and its tone, or after the camera
         args.insert(args.end(), {"-f", "rawvideo", "-pix_fmt", "rgba", "-video_size", std::to_string(width) + "x" + std::to_string(height), "-i", overlay});
         vfilter = {"-filter_complex", std::string("[0:v]") + vf + "[base];[base][" + std::to_string(idx) + ":v]overlay=0:0:format=auto,format=yuv420p[v]"};
         vmap = "[v]";
@@ -208,12 +238,13 @@ bool LiveFeed::start(int camera, int mic, int width, int height, int fps, int vi
                              // the key frame may take up to 10x a frame's share and the rate buffer is 1 s (the defaults capped a key frame at 3x: at 45 kbit/s
                              // a 360p key frame got 900 bytes and the picture crept up from a blur); measured +5..7 VMAF at the same bit rate
                              "lp=6:rtc=1:rc=2:max-intra-bitrate-pct=1000:buf-sz=1000:buf-initial-sz=500:buf-optimal-sz=700", "-bufsize", std::to_string(std::max(1, videoKbps)) + "k", "-flush_packets", "1", "-f", "ivf", "pipe:3"});
-    const bool sound = camera < 0 || mic >= 0;
+    const bool sound = fileMode_ ? fileHasSound(file) : (camera < 0 || mic >= 0);
+    const std::string amap = fileMode_ ? "0:a:0" : camera < 0 ? "1:a" : "0:a";
     if (sound && enc.kavaKbit > 0) {   // KAVA: the raw sound, the codec runs here
-        args.insert(args.end(), {"-map", camera < 0 ? "1:a" : "0:a", "-ac", "2", "-ar", "48000", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:4"});
+        args.insert(args.end(), {"-map", amap, "-ac", "2", "-ar", "48000", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:4"});
     } else if (sound) {
         // speech-grade sound (the narrow profiles) uses Opus's voice mode; one Ogg page per Opus frame so each packet comes as it is made
-        args.insert(args.end(), {"-map", camera < 0 ? "1:a" : "0:a", "-c:a", "libopus", "-b:a", std::to_string(enc.soundKbps) + "k", "-ac",
+        args.insert(args.end(), {"-map", amap, "-c:a", "libopus", "-b:a", std::to_string(enc.soundKbps) + "k", "-ac",
                                  std::to_string(enc.soundChannels), "-ar", "48000", "-application", enc.soundKbps <= 32 ? "voip" : "lowdelay", "-frame_duration",
                                  std::to_string(enc.soundFrameMs), "-page_duration", std::to_string(enc.soundFrameMs * 1000), "-flush_packets", "1", "-f",
                                  "ogg", "pipe:4"});
@@ -265,6 +296,7 @@ bool LiveFeed::start(int camera, int mic, int width, int height, int fps, int vi
         if (sound && kava > 0) readPcm(fd, kava);
         else if (sound) readAudio(fd);
         close(fd);
+        readersLeft_--;
     });
     return true;
 }
@@ -370,11 +402,12 @@ void LiveFeed::readVideo(int fd) {
         }
     }
     close(fd);
-    if (running_) {
+    if (running_ && !fileMode_) {
         std::lock_guard<std::mutex> lk(m_);
         if (err_.empty()) err_ = "The live encoder stopped (no camera access, or the camera is in use?)";
     }
     running_ = false;
+    readersLeft_--;
 }
 
 // KAVA: the sound counts from the first sample (the pipe starts with the camera); a packet every 1.36 s
@@ -488,6 +521,11 @@ void listCaptureDevices(std::vector<CaptureDevice>& cameras, std::vector<Capture
 bool LiveFeed::start(int, int, int, int, int, int, const LiveEncode&, const std::string&) {
     std::lock_guard<std::mutex> lk(m_);
     err_ = "Live capture is not supported on Windows yet";
+    return false;
+}
+bool LiveFeed::startFile(const std::string&, bool, bool, int, int, int, int, const LiveEncode&, const std::string&) {
+    std::lock_guard<std::mutex> lk(m_);
+    err_ = "Live file encoding is not supported on Windows yet";
     return false;
 }
 void LiveFeed::stop() { running_ = false; }

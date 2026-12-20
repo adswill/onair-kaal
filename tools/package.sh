@@ -60,6 +60,7 @@ macos)
 $ICON
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSCameraUsageDescription</key><string>OnAir KAAL sends your camera as KAVL video.</string>
 <key>NSMicrophoneUsageDescription</key><string>OnAir KAAL transmits speech from the microphone.</string>
 </dict></plist>
 PL

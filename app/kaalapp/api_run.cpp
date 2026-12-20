@@ -5,6 +5,7 @@
 // threads received, does it, and answers each request with what really happened. Every setting is in api_settings.cpp.
 #include "api_run.h"
 #include "api_settings.h"
+#include "kavl_tx.h"
 #include "rig_api.h"
 #include "app_log.h"
 #include "christmas.h"
@@ -119,7 +120,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
     if ((TxKind)k.kind == TxKind::KaalLite) num(k.liteSpeed);
     if ((TxKind)k.kind == TxKind::Kasi) { add(k.kasiPicture); num(k.kasiSize); num(k.kasiRepeat); }
-    if ((TxKind)k.kind == TxKind::Kavl) { num(k.kavlProfile); add(k.kavlFile); num(k.kavlLoop); }
+    if ((TxKind)k.kind == TxKind::Kavl) { num(k.kavlProfile); add(k.kavlFile); num(k.kavlLoop); num(k.kavlSource); num(k.kavlCamera); num(k.kavlMic); }
     if ((TxKind)k.kind == TxKind::Kacw) { num(k.kacwMode); num(k.kacwWpm); num(k.kacwPitch); num(k.kacwRepeat); }
     if ((TxKind)k.kind == TxKind::Kaps) { add(k.kapsCall); num(k.kapsLat); num(k.kapsLon); num(k.kapsIcon); num(k.kapsProfile); num(k.kapsChannel); num(k.kapsInterval); num(k.kapsMotion); num(k.kapsTelemetry);
         num(k.kapsAlt); num(k.kapsSpeed); num(k.kapsHeading); num(k.kapsBattery); num(k.kapsTemp); num(k.kapsUser[0]); num(k.kapsUser[1]); num(k.kapsUser[2]); add(k.kapsStatus); }
@@ -227,6 +228,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kavlprofile") return std::to_string(k.kavlProfile);
             if (n == "kavlfile") return fileName(k.kavlFile);
             if (n == "kavlloop") return flag(k.kavlLoop);
+            if (n == "kavlsource") return apiChoiceName("file|camera", k.kavlSource);
             if (n == "wavfile") return fileName(k.wavPath);
             if (n == "wavseconds") return std::to_string(k.wavSeconds);
             if (n == "host") return l.host;
@@ -438,6 +440,11 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kapsstatus") k.kapsStatus = v;
     else if (n == "kavlprofile") k.kavlProfile = std::max(0, std::min(17, (int)std::lround(std::atof(v.c_str()))));
     else if (n == "kavlloop") k.kavlLoop = on;
+    else if (n == "kavlsource") {
+        const int src = apiChoice("file|camera", v);
+        if (src == 1 && !KavlTx::cameraSupported()) return r.refuse(409, "not_possible", KavlTx::cameraWhyNot());
+        k.kavlSource = src;
+    }
     else if (n == "kavlfile") {
         if (v.empty()) { k.kavlFile.clear(); return true; }
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");

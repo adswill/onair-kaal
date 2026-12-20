@@ -186,18 +186,28 @@ void TxEngine::encodeJob(std::vector<std::string> paths, int profile, int fecIdx
 }
 
 bool TxEngine::startLive(const Dest& d, int profile, int fecIdx, int camera, int mic, int fps, const std::string& overlay) {
+    return startLiveFeed(d, profile, fecIdx, camera, mic, fps, overlay, "", false);
+}
+
+bool TxEngine::startLiveFile(const Dest& d, int profile, int fecIdx, const std::string& file, bool loop) {
+    return startLiveFeed(d, profile, fecIdx, -1, -1, 1000, "", file, loop);
+}
+
+bool TxEngine::startLiveFeed(const Dest& d, int profile, int fecIdx, int camera, int mic, int fps, const std::string& overlay, const std::string& file, bool loop) {
     stop();
     profile_ = profile;
     fec_ = fecIdx;
     const kavl::VideoProfile& vp = kavl::videoProfile(profile);
     // real-time AV1 is less efficient than the slow file encodes: the same budget, a softer picture
     LiveEncode enc;
-    enc.keySec = vp.height <= 360 ? 6 : 4;   // longer groups cost fewer key-frame bits: measured +3..4 VMAF at 720p30 (tune-in takes up to that long)
+    enc.keySec = d.lowDelay ? vp.keySec : vp.height <= 360 ? 6 : 4;   // longer groups cost fewer key-frame bits: measured +3..4 VMAF at 720p30 (tune-in takes up to that long)
     enc.soundKbps = vp.soundKbps;
     enc.soundChannels = vp.soundChannels;
     enc.soundFrameMs = vp.soundFrameMs;
     enc.kavaKbit = vp.kavaKbit;
-    if (!feed_.start(camera, mic, vp.width, vp.height, std::min(vp.fps, fps), kavl::videoKbps(vp, fecIdx), enc, overlay)) {
+    const bool fed = file.empty() ? feed_.start(camera, mic, vp.width, vp.height, std::min(vp.fps, fps), kavl::videoKbps(vp, fecIdx), enc, overlay)
+                                  : feed_.startFile(file, loop, true, vp.width, vp.height, vp.fps, kavl::videoKbps(vp, fecIdx), enc, overlay);
+    if (!fed) {
         std::lock_guard<std::mutex> sl(stMtx_);
         st_.message = feed_.error();
         return false;
@@ -329,6 +339,7 @@ void TxEngine::modulateLoop(Dest d) {
     int tailFrames = 0;
     std::deque<kavl::av::Packet> liveV, liveA;
     std::deque<int64_t> liveWall;   // when each live video unit left the encoder
+    bool feedDone = false;          // a video file that is not looped was encoded to its end and every packet of it went into a frame
     auto lastClock = std::chrono::steady_clock::now() - std::chrono::seconds(10);
     auto stationIdFor = [&](int s) {
         std::lock_guard<std::mutex> lk(idMtx_);
@@ -342,7 +353,9 @@ void TxEngine::modulateLoop(Dest d) {
         if (live_) {   // everything that arrived goes out at once, in time order; padding when nothing is waiting
             std::vector<kavl::av::Packet> v, a;
             std::vector<int64_t> wall;
+            const bool over = feed_.ended();   // asked before take(): everything the encoder made is then in what take() hands out
             feed_.take(v, a, opusHead_, &wall);
+            if (over) feedDone = true;
             for (auto& p : v) liveV.push_back(std::move(p));
             for (auto w : wall) liveWall.push_back(w);
             for (auto& p : a) liveA.push_back(std::move(p));
@@ -448,7 +461,8 @@ void TxEngine::modulateLoop(Dest d) {
                 quit_ = true;
             }
             sinkSamples += static_cast<long long>(out.size());
-            if (live_) std::this_thread::sleep_until(t0 + std::chrono::microseconds(static_cast<long long>(n * frameMs * 1000.0)));
+            if (live_) std::this_thread::sleep_until(t0 + std::chrono::microseconds(static_cast<long long>(std::max(0.0, n - (d.lowDelay ? 2.0 : 0.0)) * frameMs * 1000.0)));
+            if (live_ && once && feedDone && liveV.empty() && liveA.empty() && !mux.pending() && ++tailFrames > 2) quit_ = true;
             else if (sink->realtime()) std::this_thread::sleep_until(t0 + std::chrono::microseconds(static_cast<long long>(std::max(0.0, static_cast<double>(sinkSamples) / rate - 0.3) * 1e6)));
             if (!live_ && once && allSent() && !mux.pending() && ++tailFrames > 2) quit_ = true;
         }

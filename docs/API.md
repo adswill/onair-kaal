@@ -375,6 +375,7 @@ These **restart** a running broadcast.
 | `kasirepeat` | `on` or `off` | KASI: again and again, or once |
 | `kavlprofile` | 0 to 17 | KAVL (`kind` `kavl`): the video profile (size, frame rate and how wide the signal is); the default 7 is 720p30, 38 kHz wide |
 | `kavlfile` | a file name in the music folder | KAVL: the video |
+| `kavlsource` | `file` or `camera` | KAVL: send the video file (encoded as it is sent, the signal starts within a second or two) or the camera (macOS only; the camera and microphone are chosen in the program) |
 | `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |

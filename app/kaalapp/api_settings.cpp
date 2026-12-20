@@ -40,6 +40,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"tvcolour", S::Station, T::OnOff, 0, 0, "", true, "tx:tvColour", "KAAN-TV: colour (off: black and white)"},
         {"kavlprofile", S::Station, T::Whole, 0, 17, "", true, "tx:kavlProfile", "KAVL: the video profile, 0 to 17 (the list is in the program)"},
         {"kavlfile", S::Station, T::File, 0, 0, "", true, "tx:kavlFile", "KAVL: the video in the music folder"},
+        {"kavlsource", S::Station, T::Choice, 0, 0, "file|camera", true, "tx:kavlSource", "KAVL: send the video file or the camera (camera: macOS only)"},
         {"kavlloop", S::Station, T::OnOff, 0, 0, "", true, "tx:kavlLoop", "KAVL: send the video again and again (off: once)"},
         {"tvshape", S::Station, T::Choice, 0, 0, "video|landscape|portrait", true, "tx:tvShape", "KAAN-TV: the picture's shape; video follows the video"},
         {"stations", S::Station, T::Whole, 1, 8, "", true, "tx:stations", "Number of services (KAAL-M)"},
