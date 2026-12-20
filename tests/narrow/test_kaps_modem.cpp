@@ -30,7 +30,7 @@ int main() {
     kaps::Bank bank;
     for (size_t at = 0; at < mix.size(); at += 4096) bank.push(&mix[at], std::min<size_t>(4096, mix.size() - at));
     kaps::Book book;
-    for (const auto& h : bank.take()) book.add(h, h.timeSec);
+    for (const auto& h : bank.take(true)) book.add(h, h.timeSec);
     const auto list = book.list();
     CHECK(list.size() == 3, "%zu stations heard", list.size());
     for (const auto& s : list) {
@@ -44,6 +44,25 @@ int main() {
     for (auto& v : nz) v = narrow::cf(nd(g), nd(g));
     for (size_t at = 0; at < nz.size(); at += 4096) quiet.push(&nz[at], std::min<size_t>(4096, nz.size() - at));
     CHECK(quiet.take().empty(), "noise gave a beacon");
+    // A very strong beacon is also decoded by the receivers on the channels beside it: it must come out once, from its own channel, and a repeat of the
+    // same beacon seconds later must still count as a new one.
+    {
+        const kaps::Beacon s = make("LY1KA", 54.6872, 25.2797, true);
+        const auto one = kaps::modulate(narrow::Profile::Balanced, s, 1);
+        std::vector<narrow::cf> x(48000 + one.size() * 2 + 48000 * 6);
+        for (size_t i = 0; i < one.size(); i++) { x[24000 + i] += 20.f * one[i]; x[24000 + 48000 * 3 + one.size() + i] += 20.f * one[i]; }
+        std::normal_distribution<float> n2(0.f, 0.02f);
+        for (auto& v : x) v += narrow::cf(n2(g), n2(g));
+        kaps::Bank strong;
+        std::vector<kaps::Heard> got;
+        for (size_t at = 0; at < x.size(); at += 4096) {
+            strong.push(&x[at], std::min<size_t>(4096, x.size() - at));
+            for (auto& h : strong.take()) got.push_back(h);   // as the app does: no flush, the bank holds a beacon back a moment
+        }
+        for (const auto& h : got) std::printf("strong: channel %+d snr %.1f at %.2f s\n", h.channel, h.snrDb, h.timeSec);
+        CHECK(got.size() == 2, "a strong beacon and its repeat gave %zu beacons", got.size());
+        for (const auto& h : got) CHECK(h.channel == 1 && h.beacon.call == "LY1KA", "heard on channel %d as %s", h.channel, h.beacon.call.c_str());
+    }
     if (fails) { std::printf("%d FAILED\n", fails); return 1; }
     std::printf("all good\n");
     return 0;

@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
     std::fclose(f);
     kaps::Bank bank;
     for (size_t at = 0; at < total; at += 4096) bank.push(&q[at], std::min<size_t>(4096, total - at));
-    const auto heard = bank.take();
+    const auto heard = bank.take(true);
     for (const auto& h : heard) std::printf("%6.1f s  %-8s channel %+d  %-8s %.4f %.4f  %s\n", h.timeSec, h.beacon.call.c_str(), h.channel, narrow::params(h.profile).name, h.beacon.lat, h.beacon.lon, h.beacon.status.c_str());
     std::printf("wrote %s (%.0f s), %d beacons sent, %zu heard\n", argv[1], total / 48000.0, sent, heard.size());
     return heard.size() == (size_t)sent ? 0 : 1;

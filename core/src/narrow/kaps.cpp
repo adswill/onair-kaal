@@ -174,7 +174,13 @@ struct Bank::Impl {
     std::vector<Chan> ch;
     std::vector<cf> tmp;
     int lo = -kChannelMax, hi = kChannelMax;
+    // A strong beacon is also decoded by the receivers on the channels beside it. Beacons wait here a moment, and of those that are the same (same callsign
+    // and bytes, started within kSameSec) only the one with the best SNR leaves.
+    struct Pending { Heard h; std::vector<uint8_t> bytes; double arrivedSec; };
+    std::vector<Pending> pending;
+    double pushedSec = 0;
     void build() {
+        pending.clear();
         ch.clear();
         for (int c = lo; c <= hi; c++) { Chan x; x.channel = c; x.rx = std::make_unique<narrow::Receiver>(); ch.push_back(std::move(x)); }
     }
@@ -188,6 +194,7 @@ void Bank::setChannels(int lo, int hi) {
 }
 void Bank::push(const cf* x, size_t n) {
     Impl& m = *p_;
+    m.pushedSec += (double)n / narrow::kFsAir;
     m.tmp.resize(n);
     for (auto& c : m.ch) {
         if (c.channel == 0) { c.rx->push(x, n); continue; }
@@ -199,15 +206,39 @@ void Bank::push(const cf* x, size_t n) {
         c.rx->push(m.tmp.data(), n);
     }
 }
-std::vector<Heard> Bank::take() {
-    std::vector<Heard> out;
-    for (auto& c : p_->ch)
-        for (auto& m : c.rx->take()) {
-            Heard h;
-            if (!unpack(m.data, h.beacon)) continue;
-            h.profile = m.profile; h.channel = c.channel; h.snrDb = m.snrDb; h.offsetHz = m.offsetHz; h.timeSec = m.startSec;
-            out.push_back(std::move(h));
+std::vector<Heard> Bank::take(bool flush) {
+    constexpr double kSameSec = 1.5, kHoldSec = 0.5;
+    Impl& m = *p_;
+    for (auto& c : m.ch)
+        for (auto& r : c.rx->take()) {
+            Impl::Pending q;
+            if (!unpack(r.data, q.h.beacon)) continue;
+            q.h.profile = r.profile; q.h.channel = c.channel; q.h.snrDb = r.snrDb; q.h.offsetHz = r.offsetHz; q.h.timeSec = r.startSec;
+            q.bytes = r.data; q.arrivedSec = m.pushedSec;
+            m.pending.push_back(std::move(q));
         }
+    std::stable_sort(m.pending.begin(), m.pending.end(), [](const Impl::Pending& a, const Impl::Pending& b) { return a.h.timeSec < b.h.timeSec; });
+    std::vector<Heard> out;
+    std::vector<Impl::Pending> keep;
+    std::vector<bool> used(m.pending.size(), false);
+    for (size_t i = 0; i < m.pending.size(); i++) {
+        if (used[i]) continue;
+        size_t best = i;
+        double last = m.pending[i].arrivedSec;
+        std::vector<size_t> group{i};
+        for (size_t j = i + 1; j < m.pending.size(); j++) {
+            if (used[j] || m.pending[j].h.timeSec - m.pending[i].h.timeSec > kSameSec) continue;
+            if (m.pending[j].h.beacon.call != m.pending[i].h.beacon.call || m.pending[j].bytes != m.pending[i].bytes) continue;
+            used[j] = true;
+            group.push_back(j);
+            last = std::max(last, m.pending[j].arrivedSec);
+            if (m.pending[j].h.snrDb > m.pending[best].h.snrDb) best = j;
+        }
+        used[i] = true;
+        if (flush || m.pushedSec - last >= kHoldSec) out.push_back(m.pending[best].h);
+        else for (size_t j : group) keep.push_back(m.pending[j]);   // the others of its group may still come
+    }
+    m.pending = std::move(keep);
     std::sort(out.begin(), out.end(), [](const Heard& a, const Heard& b) { return a.timeSec < b.timeSec; });
     return out;
 }

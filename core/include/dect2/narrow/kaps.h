@@ -66,7 +66,9 @@ public:
     Bank();
     ~Bank();
     void push(const narrow::cf* x, size_t n);   // 48 kHz complex, any block size
-    std::vector<Heard> take();                  // only whole, CRC-checked, well-formed beacons
+    // Only whole, CRC-checked, well-formed beacons. A beacon heard on several channels at once (a strong one spills onto its neighbours) comes out
+    // once, from the channel with the best SNR; it is held back half a second of input for that, unless flush is true (the end of a recording).
+    std::vector<Heard> take(bool flush = false);
     void setChannels(int lo, int hi);           // listen on these channels only (default all: -5 .. +5)
 private:
     struct Impl;

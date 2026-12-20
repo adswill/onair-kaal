@@ -19,7 +19,7 @@ static double lossAt(narrow::Profile p, double snr, int trials, unsigned seed) {
         std::vector<narrow::cf> z(y);   // the channel's offset: nt::channel only added the carrier offset on top of the channel
         kaps::Bank bank;
         for (size_t at = 0; at < z.size(); at += 4096) bank.push(&z[at], std::min<size_t>(4096, z.size() - at));
-        const auto h = bank.take();
+        const auto h = bank.take(true);
         if (!(h.size() == 1 && h[0].channel == ch && h[0].beacon.call == b.call && h[0].beacon.status == b.status)) bad++;
     }
     return (double)bad / trials;

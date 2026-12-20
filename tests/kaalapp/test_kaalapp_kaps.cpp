@@ -52,7 +52,7 @@ int main() {
         for (size_t at = 0; at < x.size(); at += 4096) bank.push(&x[at], std::min<size_t>(4096, x.size() - at));
         const std::vector<dect2::cf32> z(96000);
         bank.push(z.data(), z.size());
-        const auto got = bank.take();
+        const auto got = bank.take(true);
         std::printf("profile %d channel %d: %zu beacons in %.0f s\n", profile, channel, got.size(), x.size() / 48000.0);
         int onChannel = 0;
         for (const auto& h : got) onChannel += h.channel == channel;   // a strong beacon is also heard a little on the channels beside it
