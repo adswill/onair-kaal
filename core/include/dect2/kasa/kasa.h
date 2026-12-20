@@ -163,6 +163,7 @@ public:
     void clear();                                        // forgets everything received
     View view() const;
     int pictureRev() const;
+    int packets() const;                                 // good packets so far (cheap: no picture is rendered)
     // the tracker alone, for tests and tools: the Doppler of the tone now
     bool locked() const;
     double offsetHz() const;

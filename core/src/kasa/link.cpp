@@ -145,6 +145,7 @@ void Receiver::clear() { std::lock_guard<std::mutex> g(p_->mu); p_->stopTrack();
 bool Receiver::locked() const { std::lock_guard<std::mutex> g(p_->mu); return p_->track; }
 double Receiver::offsetHz() const { std::lock_guard<std::mutex> g(p_->mu); return p_->w / (2 * kPi); }
 double Receiver::driftHzPerSec() const { std::lock_guard<std::mutex> g(p_->mu); return p_->r / (2 * kPi); }
+int Receiver::packets() const { std::lock_guard<std::mutex> g(p_->mu); return p_->v.packets; }
 int Receiver::pictureRev() const { std::lock_guard<std::mutex> g(p_->mu); return p_->rev; }
 View Receiver::view() const {
     std::lock_guard<std::mutex> g(p_->mu);
