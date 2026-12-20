@@ -19,6 +19,7 @@ public:
     virtual double readySeconds() const { return 1e9; }   // audio that read() can deliver now
     virtual void beginLive() {}                           // a broadcast starts: forget what was buffered before it
     virtual void endLive() {}                             // it ended: nobody reads any more
+    virtual void setLowLatency(bool) {}                   // push to talk: keep as little as possible in the input's buffer (the sender keeps pace itself)
 };
 
 }  // namespace kaalapp

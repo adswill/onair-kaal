@@ -37,6 +37,14 @@ public:
     int sampleRate() const override { return 48000; }
     int channels() const override { return 1; }
 };
+// like the app's microphone: live, and silent until a broadcast starts it with beginLive()
+class FakeLiveMic : public FakeMic {
+public:
+    bool on = false;
+    size_t read(float* x, size_t frames) override { if (!on) { for (size_t i = 0; i < frames; i++) x[i] = 0; return frames; } return FakeMic::read(x, frames); }
+    bool isLive() const override { return true; }
+    void beginLive() override { on = true; }
+};
 
 int main() {
     LiteTx tx(true);
@@ -67,13 +75,13 @@ int main() {
     CHECK(allZero(all, all.size() - 48000, all.size()), "not zeros after the end marker");
     double pk = 0; size_t nz = 0;
     for (size_t i = idleEnd; i < all.size(); i++) { pk = std::max(pk, (double)std::abs(all[i])); if (all[i] != std::complex<float>(0, 0)) nz++; }
-    {   // the first block carries 0.5 s of slack: once the signal has started it never pauses before the over ends
+    {   // low delay: the preamble goes out at once when PTT goes down, and once the signal has started it never pauses before the over ends
         size_t first = idleEnd; while (first < all.size() && all[first] == std::complex<float>(0, 0)) first++;
         size_t run = 0, longest = 0;
         for (size_t i = first; i < held; i++) { if (all[i] == std::complex<float>(0, 0)) { run++; longest = std::max(longest, run); } else run = 0; }
         std::printf("signal starts %.2f s after PTT, longest pause inside it %.3f s\n", (double)(first - idleEnd) / 48000, longest / 48000.0);
         CHECK(longest < 4800, "the signal pauses for %.3f s inside the over", longest / 48000.0);
-        CHECK((first - idleEnd) >= (size_t)(2.4 * 48000) && (first - idleEnd) <= 3 * 48000, "the signal starts %.2f s after PTT, not about 2.6 s (no slack before the first block)", (double)(first - idleEnd) / 48000);
+        CHECK((first - idleEnd) <= (size_t)(0.025 * 48000), "the signal starts %.3f s after PTT, not at once", (double)(first - idleEnd) / 48000);
     }
     std::printf("peak %.3f, signal %.1f s\n", pk, nz / 48000.0);
     CHECK(pk > 0.05 && pk < 1.0, "peak %.3f", pk);
@@ -119,12 +127,13 @@ int main() {
         c.liteFar = true;
         c.slot[0].callsign = "KAAL3";
         c.slot[0].name = "Lite";
-        c.mic = std::make_shared<FakeMic>();
+        c.mic = std::make_shared<FakeLiveMic>();
         c.toWav = true;
         c.wavPath = (dir / "out.wav").string();
         c.seconds = 16;
         KaalmTxController ctl;
-        c.beforeSegment = [&ctl](double t) { ctl.setTalking(t >= 2 && t < 8); };
+        float micPeak = 0;
+        c.beforeSegment = [&ctl, &micPeak](double t) { ctl.setTalking(t >= 2 && t < 8); micPeak = std::max(micPeak, ctl.liteMicLevel()); };
         std::string err;
         const bool started = ctl.start(c, err);
         CHECK(started, "start: %s", err.c_str());
@@ -138,6 +147,7 @@ int main() {
         CHECK(x.size() >= 15 * 48000, "wav of %zu samples", x.size());
         CHECK(allZero(x, 0, 2 * 48000), "not silent before the button");
         CHECK(!allZero(x, 3 * 48000, 8 * 48000), "nothing sent while talking");
+        CHECK(micPeak > 0.1f, "the microphone gave nothing (peak %.3f): a live input must be started", micPeak);
         LiteLane l3;
         l3.configure(48000);
         l3.keepVoice(true);

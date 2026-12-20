@@ -31,6 +31,7 @@
 #include "slot_ui.h"
 #include "kaalm_tx_settings.h"
 #include "live_audio_source.h"
+#include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
 #include "api_song.h"
 #include "now_playing.h"
@@ -465,24 +466,50 @@ void drawHfSettings(Panel& P, KaalmTxSettings& k, bool run) {
     if (run && P.ctl.hfRounds() > 0) ImGui::Text("Sent in full %.1f times so far.", P.ctl.hfRounds());
 }
 
+// the microphone the broadcast uses: empty = the system's default input
+static std::string gMicId;
+static void drawMicPicker(Panel& P, bool run) {
+    static std::vector<dect2::AudioInputDevice> devs;
+    std::string shown = "Default input";
+    for (const auto& d : devs) if (d.id == gMicId) shown = d.name;
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::BeginCombo("Microphone##micpick", shown.c_str())) {
+        if (ImGui::IsWindowAppearing() || devs.empty()) devs = dect2::listAudioInputs();   // plugged-in devices show up the next time it opens
+        for (const auto& d : devs) {
+            if (ImGui::Selectable(d.name.c_str(), d.id == gMicId) && d.id != gMicId) {
+                gMicId = d.id;
+                P.mic.reset();   // the next start opens the chosen one
+                P.msg = run ? "Stop and start the broadcast to use this microphone." : "Microphone: " + d.name;
+            }
+        }
+        ImGui::EndCombo();
+    }
+}
+
 // KAAL-Lite: push to talk, the text that goes with the voice, and the speed
 void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::TextWrapped("Hold the button and speak: your voice goes out in one voice channel (2.4 kHz), about 2.5 seconds later. "
                        "Set an ordinary radio to USB on this frequency; this app receives it by itself. Use headphones.");
     ImGui::SeparatorText("Talk");
     const int st = run ? P.ctl.liteState() : 0;
-    ImGui::BeginDisabled(!run);
-    ImGui::Button("Hold to talk", ImVec2(260, 80));
-    bool held = ImGui::IsItemActive();
-    ImGui::EndDisabled();
+    // off air the button still works: the first press opens the microphone, so macOS asks for access before going on air
+    const bool pressed = ImGui::Button("Hold to talk", ImVec2(260, 80));
+    bool held = run && ImGui::IsItemActive();
+    if (!run && (pressed || ImGui::IsItemActivated()) && !P.mic) {
+        auto mic = std::make_shared<LiveAudioSource>();
+        std::string err;
+        if (mic->startCapture(gMicId, err)) { P.mic = mic; P.wantMic = true; P.msg = "Microphone ready. Press Start broadcasting, then hold to talk."; }
+        else P.msg = "Microphone: " + err;
+    }
     if (run && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyDown(ImGuiKey_Space)) held = true;   // the space bar does the same
     P.talkHeld = held;
     ImGui::SameLine();
     ImGui::BeginGroup();
-    ImGui::TextUnformatted(!run ? "Off air: press Start broadcasting" : st == 1 ? "Talking" : st == 2 ? "Finishing" : "Idle");
+    ImGui::TextUnformatted(!run ? (P.mic ? "Microphone ready. Off air: press Start broadcasting" : "Off air: press Start broadcasting") : st == 1 ? "Talking" : st == 2 ? "Finishing" : "Idle");
     ImGui::TextDisabled("Or hold the space bar.");
     ImGui::ProgressBar(run ? std::min(1.f, P.ctl.liteMicLevel()) : 0.f, ImVec2(220, 14), "");
     ImGui::TextDisabled("Microphone level");
+    drawMicPicker(P, run);
     ImGui::EndGroup();
     ImGui::SeparatorText("Text");
     ImGui::TextUnformatted("Callsign");
@@ -569,7 +596,7 @@ void startMusic(AppState& s, Panel& P) {
     c.protection = k.protection;
     c.backupSound = k.backupSound;
     c.sharePool = k.sharePool;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa || c.kind == TxKind::KaalLite ? 0 : 1;   // KAAL-Lite: the microphone only, no songs. KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -656,7 +683,7 @@ void startMusic(AppState& s, Panel& P) {
     if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself
         auto mic = std::make_shared<LiveAudioSource>();
         std::string err;
-        if (mic->startCapture("", err)) { P.mic = mic; P.wantMic = true; } else { P.msg = "Microphone: " + err; return; }
+        if (mic->startCapture(gMicId, err)) { P.mic = mic; P.wantMic = true; } else { P.msg = "Microphone: " + err; return; }
     }
     c.mic = P.mic;
     kaalmFitEarlyCopies(c);   // as planNow() shows it: an early copy that does not fit is left out; Start makes room for the others
@@ -1197,7 +1224,7 @@ void drawKaalmTx(AppState& s) {
         if (P.wantMic) {
             auto mic = std::make_shared<LiveAudioSource>();
             std::string err;
-            if (mic->startCapture("", err)) P.mic = mic; else { P.wantMic = false; P.msg = "Microphone: " + err; }
+            if (mic->startCapture(gMicId, err)) P.mic = mic; else { P.wantMic = false; P.msg = "Microphone: " + err; }
         } else P.mic.reset();   // a run in progress keeps its own reference
         if (P.ctl.running()) P.msg = "Stop and start the broadcast to use the microphone change.";
     }
