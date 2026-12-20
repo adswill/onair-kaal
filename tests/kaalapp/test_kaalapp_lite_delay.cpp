@@ -142,7 +142,7 @@ int main() {
     size_t total = 0;
     for (const auto& p : pl) total += p.n;
     CHECK(pcm.size() == pl.size() * 1280, "%zu voice samples for %zu frames", pcm.size(), pl.size());
-    std::vector<double> delays, toFirst;
+    std::vector<double> delays, toFirst, sSender, sPre, sRx;   // the split: said -> sender's step, -> preamble on the air, -> first frame decoded, -> heard
     int over = -1;
     size_t frameAt = 0;
     for (size_t f = 0; f < pl.size(); f++) {
@@ -172,11 +172,14 @@ int main() {
                 double st = -1;
                 { std::lock_guard<std::mutex> l(sm); for (double s : stepAt) if (s >= said[(size_t)over] - 0.02) { st = (s - said[(size_t)over]) * 1000; break; } }
                 std::printf("  sender made the step %.0f ms after it was said; preamble on the air %.0f ms after it was said; first frame heard by the receiver %.0f ms; plays %.0f ms\n", st, pre, (pl[f].arrived - said[(size_t)over]) * 1000, delays.back());
+                sSender.push_back(st); sPre.push_back(pre); sRx.push_back((pl[f].arrived - said[(size_t)over]) * 1000);
                 toFirst.push_back((pl[f].at - pressed[(size_t)over]) * 1000);
                 std::printf("over %d: key %.0f ms before it was said; heard %.0f ms after it was said (the first frame is due %.0f ms after the key)\n", over, (said[(size_t)over] - pressed[(size_t)over]) * 1000, delays.back(), toFirst.back());
             }
         }
     }
+    auto med = [](std::vector<double> v) { if (v.empty()) return 0.0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
+    std::printf("split (medians, ms after it was said): sender step %.0f, preamble on the air %.0f, first frame decoded by the receiver %.0f (%.0f of it after the preamble), heard %.0f (%.0f after the decode: the jitter buffer)\n", med(sSender), med(sPre), med(sRx), med(sRx) - med(sPre), med(delays), med(delays) - med(sRx));
     std::printf("underruns %llu\n", (unsigned long long)ctl.underruns());
     CHECK(over + 1 == kOvers, "%d overs heard, expected %d", over + 1, kOvers);
     CHECK(delays.size() == (size_t)kOvers, "%zu delays measured", delays.size());

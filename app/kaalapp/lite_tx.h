@@ -34,6 +34,7 @@ public:
     float micLevel() const;                   // peak of the last step, 0 .. 1
     struct Impl;
 private:
+    void warm();                              // one throwaway over and text burst at construction, so the first key is as quick as the others
     std::unique_ptr<Impl> p_;
 };
 

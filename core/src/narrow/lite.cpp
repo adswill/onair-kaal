@@ -8,6 +8,7 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <mutex>
 
 namespace dect2::narrow::lite {
 namespace {
@@ -396,7 +397,6 @@ struct Receiver::Impl {
     double sigma2 = 1;                          // noise power per carrier in the DFT output
     static constexpr int PDPN = 45, PDPLO = -8;
     bool pdpInit = false; double pdp[PDPN] = {};   // the power-delay profile, averaged over the frames (apparent delays PDPLO ..)
-    std::map<int, std::pair<std::vector<Obs>, std::vector<cf>>> w2;
     bool syncDone = false;
     std::vector<Event> ev;
 
@@ -489,7 +489,12 @@ struct Receiver::Impl {
         ctxKind = 1;
     }
     // observations used for symbol t, and the matrix that turns them into H on all carriers
-    const std::pair<std::vector<Obs>, std::vector<cf>>& entry(int t, int gi) {
+    // shared by every receiver (one set of matrices for the process): built once, by Receiver::warm() at the latest before the first over
+    const std::pair<std::vector<Obs>, std::vector<cf>>& entry(int t, int gi) { return entryFor(ctxKind, t, gi); }
+    static const std::pair<std::vector<Obs>, std::vector<cf>>& entryFor(int ctxKind, int t, int gi) {
+        static std::mutex mtx;
+        static std::map<int, std::pair<std::vector<Obs>, std::vector<cf>>> w2;
+        std::lock_guard<std::mutex> lk(mtx);
         const int key = (ctxKind * FS + t) * NG + gi;
         auto it = w2.find(key);
         if (it != w2.end()) return it->second;
@@ -696,6 +701,7 @@ struct Receiver::Impl {
 
 Receiver::Receiver() : p_(std::make_unique<Impl>()) { tables(); }
 Receiver::~Receiver() = default;
+void Receiver::warm() { for (int kind = 0; kind < 2; kind++) for (int t = 0; t < FS; t++) for (int gi = 0; gi < NG; gi++) Impl::entryFor(kind, t, gi); }
 void Receiver::push(const cf* x, size_t n) {
     Impl& m = *p_;
     for (size_t i = 0; i < n; i++) m.pushSample(x[i]);

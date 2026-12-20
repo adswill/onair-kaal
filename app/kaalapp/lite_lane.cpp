@@ -60,6 +60,17 @@ struct LiteLane::Impl {
 
     Impl() { fresh(); }
     ~Impl() { for (auto* d : dec) if (d) kava_voice_decoder_destroy(d); }
+    // both voice decoders made and run once now: the first frame of the first over then needs no set-up (a cold decoder cost about 50 ms)
+    void warmDecoders() {
+        lite::Receiver::warm();   // the channel-estimate matrices: the first frame of the first over would build them (about 40 ms)
+        std::lock_guard<std::mutex> l(work);
+        std::vector<int16_t> pcm(320);
+        for (int far = 0; far < 2; far++)
+            if (kava_voice_decoder* d = decoder(far == 0)) {
+                for (int i = 0; i < 4; i++) kava_voice_decode(d, KAVA_VOICE_SPEECH, nullptr, 0, pcm.data(), 0);
+                kava_voice_decoder_reset(d);
+            }
+    }
     void fresh() { std::lock_guard<std::mutex> l(work); rx = std::make_unique<lite::Receiver>(); resetOver(); playEnd = -1e9; }
     void resetOver() { side.reset(); chunks.clear(); lastIdx = -1; firstFrame = true; }
     double clockNow() const {
@@ -197,6 +208,7 @@ void LiteLane::configure(double r) {
     m.usable = r >= 8000 && m.rs.configure(r, 48000);
     m.rs.reset();
     m.fresh();
+    m.warmDecoders();
 }
 void LiteLane::clear() { std::lock_guard<std::mutex> g(p_->mu); p_->v = LiteView(); p_->heardAt = -1e9; }
 void LiteLane::setAsync(bool on) {

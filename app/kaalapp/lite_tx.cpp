@@ -136,7 +136,28 @@ struct LiteTx::Impl {
     }
 };
 
-LiteTx::LiteTx(bool far) : p_(new Impl(far)) {}
+// Everything the first key would otherwise set up on the spot (the modulator's tables, the voice encoder's first frame, the decimator, the
+// buffers) is used once here, at Start, on a throwaway over and a throwaway text burst: the first press is as quick as the others.
+void LiteTx::warm() {
+    Impl& m = *p_;
+    std::vector<float> noise(960);
+    uint32_t s = 12345;
+    for (float& v : noise) { s = s * 1664525u + 1013904223u; v = 0.2f * ((float)(s >> 8) / 8388608.f - 1.f); }
+    m.ptt = true;
+    for (int i = 0; i < 12; i++) step(noise.size(), noise.data());   // 240 ms: the preamble and one whole modem frame
+    m.ptt = false;
+    step(noise.size(), nullptr);                                       // the end of the over
+    m.textBurst("warm");
+    m.out.clear();
+    m.over = false; m.burstOut = false;
+    m.ptt = false; m.haveQueued = false; m.level = 0;
+    m.seq = 0; m.msgId = 0;
+    m.pcm.clear(); m.frames.clear();
+    m.dec = Decimator();
+    kava_voice_encoder_reset(m.enc);
+    m.mod.reset();
+}
+LiteTx::LiteTx(bool far) : p_(new Impl(far)) { warm(); }
 LiteTx::~LiteTx() = default;
 void LiteTx::setPtt(bool on) { p_->ptt = on; }
 void LiteTx::setCallsign(const std::string& c) { std::lock_guard<std::mutex> l(p_->mu); p_->callsign = c.substr(0, 12); }

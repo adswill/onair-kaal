@@ -104,6 +104,7 @@ public:
     void push(const cf* x, size_t n);
     std::vector<Event> take();
     bool locked() const;                    // inside an over
+    static void warm();                     // builds the channel-estimate matrices every receiver shares (otherwise the first frames of the process make them)
     struct Impl;
 private:
     std::unique_ptr<Impl> p_;
