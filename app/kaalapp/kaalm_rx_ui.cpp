@@ -483,6 +483,20 @@ static void drawFile(const KaalmFile& file) {
     if (!saved.empty() && savedName == file.name) ImGui::TextDisabled("%s", saved.c_str());
 }
 
+void drawKacwReceived(const KacwView& k) {
+    ImGui::PushTextWrapPos(0);
+    if (!k.on && k.morse.empty() && k.ear.empty() && k.machine.empty()) ImGui::TextDisabled("Listening for Morse, Ear and Machine text...");
+    else if (k.tones) ImGui::TextDisabled("Tone at %.0f Hz, about %.0f words a minute", k.pitchHz, k.wpm);
+    ImGui::SeparatorText("Morse");
+    ImGui::TextUnformatted(k.morse.empty() ? "-" : k.morse.c_str());
+    ImGui::SeparatorText("Ear");
+    ImGui::TextUnformatted(k.ear.empty() ? "-" : k.ear.c_str());
+    ImGui::SeparatorText("Machine");
+    if (k.machine.empty()) ImGui::TextUnformatted("-");
+    for (const std::string& m : k.machine) ImGui::TextUnformatted(m.c_str());
+    ImGui::PopTextWrapPos();
+}
+
 void drawHfReceived(const KaalHfView& h) {
     if (h.texts.empty() && h.file.data.empty() && h.need == 0) return;
     ImGui::PushTextWrapPos(0);

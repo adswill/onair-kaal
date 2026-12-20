@@ -8,6 +8,7 @@
 #include "lyrics.h"
 #include "send_file.h"
 #include "hf_lane.h"
+#include "kacw_lane.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
 #include <memory>
@@ -61,6 +62,7 @@ struct AutoView {
     std::vector<Thumb> thumbs[8];   // per service, the small covers of the next songs
     KaalmFile file;                 // the newest document received
     KaalHfView hf;                  // KAAL-HF: what was received stays here after the signal is gone
+    KacwView kacw;                  // KACW (Listen mode KACW only): the text heard in each way
     uint64_t pictureSeq = 0;
     bool tv = false, tvPortrait = false, tvColour = true;   // KAAN-TV: the pictures come through AutoReceiver::tvFrames()
     bool recording = false;

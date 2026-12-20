@@ -65,7 +65,8 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7 };   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kacw = 8 };   // Kacw: Morse, Ear or Machine text (dect2/kacw/kacw.h), sends setHfText(); renumbered at merge
+//    // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
@@ -80,6 +81,10 @@ struct KaalmTxConfig {
     bool tvColour = true;                    // KaanTv: false sends black and white
     int tvShape = 0;                         // KaanTv: 0 follows the video (taller than wide: portrait), 1 landscape, 2 portrait
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
+    int kacwMode = 0;                        // Kacw: 0 Morse, 1 Ear, 2 Machine
+    int kacwWpm = 20;                        // Kacw: 5 .. 40
+    int kacwPitch = 700;                     // Kacw: the (lower) tone in Hz, 300 .. 2400
+    bool kacwRepeat = true;                  // Kacw: again and again; off: once, then the run ends
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;
@@ -296,6 +301,7 @@ private:
     int earlyOf_[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // set by start()
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void produceHf(KaalmTxConfig c);
+    void produceKacw(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
     void consume(KaalmTxConfig c);

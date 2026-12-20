@@ -97,7 +97,7 @@ std::string broadcastState(Panel& P) {
 // How many services this kind of signal carries; KAAL-HF has none
 int sentServices(const KaalmTxSettings& k) {
     const TxKind kind = (TxKind)k.kind;
-    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf ? 0 : 1;
+    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kacw ? 0 : 1;
 }
 
 std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
@@ -114,6 +114,7 @@ std::string startKey(AppState& s, Panel& P) {
     else { add(l.host); num(l.port); num(l.matchSignal); num(l.matchSignal ? 0 : l.sampleRateHz); num(k.reconnect); }
     if ((TxKind)k.kind == TxKind::KaalM) { num(k.stations); num(k.profile); num(k.oldSignal); num(k.protection); num(k.backupSound); }
     if ((TxKind)k.kind == TxKind::KaalHf) num(k.hfSpeed);
+    if ((TxKind)k.kind == TxKind::Kacw) { num(k.kacwMode); num(k.kacwWpm); num(k.kacwPitch); num(k.kacwRepeat); }
     for (int i = 0; i < sentServices(k); i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
         const std::string from = sourceOf(P, sc, i);
@@ -180,6 +181,10 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "microphone") return flag(P.mic != nullptr);
             if (n == "message") return k.hfText;
             if (n == "hfspeed") return apiChoiceName(kApiHfSpeeds, k.hfSpeed);
+            if (n == "kacwmode") return apiChoiceName(kApiKacwModes, k.kacwMode);
+            if (n == "kacwwpm") return std::to_string(k.kacwWpm);
+            if (n == "kacwpitch") return std::to_string(k.kacwPitch);
+            if (n == "kacwrepeat") return flag(k.kacwRepeat);
             if (n == "output") return apiChoiceName(kApiOutputs, k.toWav ? 1 : 0);
             if (n == "wavfile") return fileName(k.wavPath);
             if (n == "wavseconds") return std::to_string(k.wavSeconds);
@@ -353,6 +358,10 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     }
     else if (n == "message") { k.hfText = v; P.ctl.setHfText(v); }
     else if (n == "hfspeed") k.hfSpeed = apiChoice(kApiHfSpeeds, v);
+    else if (n == "kacwmode") k.kacwMode = apiChoice(kApiKacwModes, v);
+    else if (n == "kacwwpm") k.kacwWpm = (int)std::lround(std::atof(v.c_str()));
+    else if (n == "kacwpitch") k.kacwPitch = (int)std::lround(std::atof(v.c_str()));
+    else if (n == "kacwrepeat") k.kacwRepeat = on;
     else if (n == "output") k.toWav = v == "wav";
     else if (n == "wavfile") {
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
