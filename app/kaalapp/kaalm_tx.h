@@ -268,6 +268,7 @@ public:
     void setFile(const KaalmFile& f);
     void setLiteText(const std::string& t);            // KAAL-Lite: the text that goes with the voice, also while sending
     void sendLiteText(const std::string& t);           // KAAL-Lite: one burst without the microphone (when not talking)
+    int liteState() const { return liteState_.load(); }      // KAAL-Lite: 0 idle, 1 talking, 2 finishing (the end of the over is still going out)
     float liteMicLevel() const { return liteMic_.load(); }   // KAAL-Lite: microphone peak 0 .. 1
     void setHfText(const std::string& t);              // KAAL-HF: the message, also while sending ("" none)
     // The station's alert (alert.h), on air within seconds, also while sending; kind None ends the one on air. KAAL-M, the digital part of
@@ -325,6 +326,7 @@ private:
     std::string liteText_, liteSend_;   // guarded by mu_
     bool liteTextNew_ = false, liteSendNew_ = false;
     std::atomic<float> liteMic_{0};
+    std::atomic<int> liteState_{0};
     dect2::kaalm::Picture file_;   // id 0: none; guarded by mu_
     uint16_t fileSeq_ = 0;
     Alert alert_;                       // what was asked for; guarded by mu_

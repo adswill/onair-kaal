@@ -1577,6 +1577,7 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
             if (talk) voice = pull(*mic, frames, 1);
             const std::vector<dect2::narrow::cf> air = lite.step(frames, talk ? voice.data() : nullptr);
             liteMic_ = lite.micLevel();
+            liteState_ = talk ? 1 : lite.inOver() ? 2 : 0;
             iq.assign(air.begin(), air.end());
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall : wall;

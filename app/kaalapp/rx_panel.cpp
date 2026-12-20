@@ -196,6 +196,18 @@ void pollSpectrum(Rx& r) {
     }
 }
 
+// KAAL-Lite: who is talking, whether the voice is on, the speed and the newest texts
+void drawLiteBox(const kaalapp::LiteView& l) {
+    ImGui::SeparatorText("KAAL-Lite");
+    ImGui::Text("Callsign: %s", l.callsign.empty() ? "(none)" : l.callsign.c_str());
+    ImGui::Text("Voice: %s", l.receiving ? "on" : "off");
+    ImGui::SameLine(0, 24);
+    ImGui::Text("Speed: %s", l.speed.c_str());
+    if (l.receiving) ImGui::ProgressBar(std::min(1.f, l.level), ImVec2(200, 12), "");
+    for (const std::string& t : l.texts) ImGui::TextWrapped("%s", t.c_str());
+    ImGui::Separator();
+}
+
 }  // namespace
 
 void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; kaalapp::kaalmRxSetBackend(b); }
@@ -384,6 +396,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     const bool wide = pageW >= 1000.f;
     ImGui::BeginChild("##rxmain", ImVec2(wide ? ImGui::GetContentRegionAvail().x * 0.60f : 0.f, bodyH), false);
     {
+            if (on && r.view.lite.on) drawLiteBox(r.view.lite);
             if (searching) {   // nothing locked yet: say what to do and show where the signals are
                 ImGui::PushFont(nullptr, 22.f);
                 ImGui::TextWrapped("%s", !on ? "Press Connect to start listening" : r.view.status.empty() ? "Searching..." : r.view.status.c_str());
@@ -460,10 +473,10 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         newSampleRate(r, a, want);
         {   // automatic, or one kind of signal only
-            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF"};
+            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAAL-Lite"};
             ImGui::SetNextItemWidth(150);
             int mode = rs.mode;
-            if (ImGui::Combo("Mode", &mode, kModes, 8) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
+            if (ImGui::Combo("Mode", &mode, kModes, 9) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Automatic finds the kind of signal by itself.\nPick one to listen for only that kind (it also uses less processor).");
         }
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
@@ -769,6 +782,7 @@ std::string rxJson(AppState& a, bool whole) {
     o += jsonRaw("pictures", "[" + pics + "]");
     const KaalmFile& f = receivedFile(v);
     o += jsonRaw("file", f.data.empty() ? "null" : object(jsonText("name", f.name) + jsonNumber("bytes", (double)f.data.size())));
+    o += jsonRaw("lite", object(jsonFlag("on", v.lite.on) + jsonFlag("voice", v.lite.receiving) + jsonText("speed", v.lite.speed) + jsonText("callsign", v.lite.callsign) + jsonTexts("messages", v.lite.texts)));
     o += jsonRaw("hf", object(jsonTexts("messages", v.hf.texts) + jsonText("speed", v.hf.speed) + jsonNumber("pieces", v.hf.have) + jsonNumber("ofPieces", v.hf.need)));
     o += jsonTexts("data", on ? r.data->lines() : std::vector<std::string>()) + jsonFlag("recording", v.recording) + jsonText("recordFile", v.recordPath);
     std::string set;

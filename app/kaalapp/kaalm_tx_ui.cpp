@@ -11,6 +11,7 @@
 #include "video_file.h"
 #include "dect2/kaalhf/carousel.h"
 #include "hf_lane.h"
+#include "lite_tx.h"
 #include "web_source.h"
 #include "data_link.h"
 #include "app_state.h"
@@ -313,7 +314,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
                    : k.kind == (int)TxKind::KaanTv ? kaan::kTvChannelHz           // centred, -235 .. +235 kHz
-                   : k.kind == (int)TxKind::KaalHf ? 2 * kKaalHfHiHz
+                   : k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::KaalLite ? 2 * kKaalHfHiHz   // Lite: one voice channel, tuned as for USB
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : signalSent(s, P).widthHz();
     return w;
@@ -396,6 +397,43 @@ void drawHfSettings(Panel& P, KaalmTxSettings& k, bool run) {
     }
     ImGui::EndDisabled();
     if (run && P.ctl.hfRounds() > 0) ImGui::Text("Sent in full %.1f times so far.", P.ctl.hfRounds());
+}
+
+// KAAL-Lite: push to talk, the text that goes with the voice, and the speed
+void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
+    ImGui::TextWrapped("Hold the button and speak: your voice goes out in one voice channel (2.4 kHz), about 2.5 seconds later. "
+                       "Set an ordinary radio to USB on this frequency; this app receives it by itself. Use headphones.");
+    ImGui::SeparatorText("Talk");
+    const int st = run ? P.ctl.liteState() : 0;
+    ImGui::BeginDisabled(!run);
+    ImGui::Button("Hold to talk", ImVec2(260, 80));
+    bool held = ImGui::IsItemActive();
+    ImGui::EndDisabled();
+    if (run && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyDown(ImGuiKey_Space)) held = true;   // the space bar does the same
+    P.talkHeld = held;
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    ImGui::TextUnformatted(!run ? "Off air: press Start broadcasting" : st == 1 ? "Talking" : st == 2 ? "Finishing" : "Idle");
+    ImGui::TextDisabled("Or hold the space bar.");
+    ImGui::ProgressBar(run ? std::min(1.f, P.ctl.liteMicLevel()) : 0.f, ImVec2(220, 14), "");
+    ImGui::TextDisabled("Microphone level");
+    ImGui::EndGroup();
+    ImGui::SeparatorText("Text");
+    ImGui::TextUnformatted("Callsign");
+    ImGui::SameLine(110);
+    inputStr("##litecall", s.settings.kaalmSlots[0].callsign, 12, 140);
+    ImGui::TextUnformatted("Text");
+    ImGui::SameLine(110);
+    if (inputStr("##litetext", k.hfText, kLiteMaxText, 420)) P.ctl.setLiteText(k.hfText);   // goes along with the voice
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!run || st != 0 || k.hfText.empty());
+    if (ImGui::Button("Send text")) P.ctl.sendLiteText(k.hfText);
+    ImGui::EndDisabled();
+    ImGui::SeparatorText("Speed");
+    ImGui::BeginDisabled(run);
+    ImGui::RadioButton("Far (weak or fading signals)##lite", &k.liteSpeed, 0);
+    ImGui::RadioButton("Clear (good signals, better sound)##lite", &k.liteSpeed, 1);
+    ImGui::EndDisabled();
 }
 
 // KAAN-TV: the video, the picture's shape and colour, and the station's name and callsign (its picture is on the Pictures and more page)
@@ -547,6 +585,11 @@ void startMusic(AppState& s, Panel& P) {
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
     if (hfKind || tvKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; }
     c.slotB = stations > 1;
+    if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself
+        auto mic = std::make_shared<LiveAudioSource>();
+        std::string err;
+        if (mic->startCapture("", err)) { P.mic = mic; P.wantMic = true; } else { P.msg = "Microphone: " + err; return; }
+    }
     c.mic = P.mic;
     kaalmFitEarlyCopies(c);   // as planNow() shows it: an early copy that does not fit is left out; Start makes room for the others
     for (int i = 0; i < stations; i++) if (!c.slot[i].earlyKbps) c.slot[i].mono = s.settings.kaalmSlots[i].mono;
@@ -577,6 +620,7 @@ void startMusic(AppState& s, Panel& P) {
     P.ctl.setUsbClean(P.set.usbClean);
     P.ctl.setAmSidebands(P.set.amSides);
     P.ctl.setHfText(k.hfText);
+    P.ctl.setLiteText(k.hfText);
     if (!P.msg.empty() || !P.ctl.start(c, P.msg)) for (auto& p : P.pl) p.reset();
     for (int i = 0; i < kKaalmStationSlots; i++) if (P.pl[i]) P.pl[i]->setSent([&P, i] { return P.ctl.songSeconds(i); });   // the screen and the buttons go by what is sent, not by what is prepared
 }
@@ -684,7 +728,7 @@ void drawKaalmTx(AppState& s) {
     {
         const int n = k.kind == (int)TxKind::KaalFm ? 3 : k.kind == (int)TxKind::KaalM ? k.stations : 1;
         snprintf(musicLabel, sizeof musicLabel, n > 1 ? "Music (%d services)###tmusic" : "Music###tmusic", n);
-        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
+        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::KaalLite ? "KAAL-Lite" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
         snprintf(signalLabel, sizeof signalLabel, "Signal: %s%s###tsignal", kind, linkOk ? "" : " (!)");
     }
     ImGui::BeginTabBar("##txtabs");
@@ -692,7 +736,9 @@ void drawKaalmTx(AppState& s) {
     if (hfOnly && tab("Message and file###thf", 0, "What is sent, and how fast.")) { drawHfSettings(P, k, run); endTab(); }
     const bool tvOnly = k.kind == (int)TxKind::KaanTv;   // a video with its own sound: no song lists
     if (tvOnly && tab("Video###ttv", 0, "The video, its picture and the station's name.")) { drawTvSettings(s, k, run); endTab(); }
-    if (!hfOnly && !tvOnly && tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
+    const bool liteOnly = k.kind == (int)TxKind::KaalLite;   // push to talk and a text: no songs, services or pictures
+    if (liteOnly && tab("Talk###tlite", 0, "Hold to talk, the text and the speed.")) { drawLiteSettings(s, P, k, run); endTab(); }
+    if (!hfOnly && !tvOnly && !liteOnly && tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
             ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
         const bool fmKind = k.kind == (int)TxKind::KaalFm;
@@ -888,7 +934,7 @@ void drawKaalmTx(AppState& s) {
             drawAlert(P);
         endTab();
     }
-    if (!hfOnly && tab("Pictures and more###textras", 2, "Optional: pictures, links, weather, the show schedule and a file for listeners.")) {
+    if (!hfOnly && !liteOnly && tab("Pictures and more###textras", 2, "Optional: pictures, links, weather, the show schedule and a file for listeners.")) {
             ImGui::SeparatorText("Logo and slideshow");
             ImGui::TextDisabled("Album covers and .lrc lyrics next to your songs are sent by themselves.");
             if (drawPictureEditor(P.pics, s.backend, 2000, k.stations)) P.ctl.setPictures(P.pics);   // takes effect at the next segment, also while sending
@@ -932,10 +978,12 @@ void drawKaalmTx(AppState& s) {
         ImGui::RadioButton("KAAN stereo (analog stereo to 15 kHz, the music shows on the waterfall, this app plays it)", &k.kind, (int)TxKind::KaanStereo);
         ImGui::RadioButton("KAAN-TV (analog television with sound, 470 kHz wide, this app shows it)", &k.kind, (int)TxKind::KaanTv);
         ImGui::RadioButton("KAAL-HF (messages and files over short wave, no sound)", &k.kind, (int)TxKind::KaalHf);
+        ImGui::RadioButton("KAAL-Lite (voice and text in one SSB channel)", &k.kind, (int)TxKind::KaalLite);
         ImGui::EndDisabled();
     }
     const bool analogKind = k.kind != (int)TxKind::KaalM;
     if (hfOnly) ImGui::TextDisabled("What is sent and how fast: on the Message and file page.");
+    else if (liteOnly) ImGui::TextDisabled("Your voice and text go out in one voice channel (2.4 kHz). Hold to talk: on the Talk page.");
     else if (analogKind) {
         if (k.kind == (int)TxKind::KaalFm) {
             const bool sides = fmServiceOn(s, P, 1) || fmServiceOn(s, P, 2);
@@ -1098,7 +1146,7 @@ void drawKaalmTx(AppState& s) {
     } else if (ImGui::Button(!k.toWav && P.ctl.status().rfind("sending", 0) != 0 && P.ctl.status().rfind("connection lost", 0) != 0 ? "Cancel###txstop" : "Stop###txstop", ImVec2(220, 46))) P.ctl.stopAsync();   // never waits: the window stays alive however the link to the transmitter program behaves
     ImGui::PopStyleColor(2);
     ImGui::SameLine();
-    if (P.mic) {
+    if (P.mic && !liteOnly) {
         ImGui::Button("Hold to talk", ImVec2(150, 46));
         P.talkHeld = ImGui::IsItemActive();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Your voice goes out a few seconds after you speak. Use headphones.");

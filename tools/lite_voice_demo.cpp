@@ -40,7 +40,6 @@ int main(int argc, char** argv) {
     std::mt19937 g(argc > 6 ? std::atoi(argv[6]) : 1);
     std::vector<int16_t> in;
     if (!readWav(argv[1], in)) { std::fprintf(stderr, "cannot read %s\n", argv[1]); return 2; }
-    if (kava_abi_version() != KAVA_ABI_VERSION) { std::fprintf(stderr, "KAVA ABI mismatch\n"); return 2; }
     kava_voice_config vc; kava_voice_config_init(&vc);
     vc.sample_rate = 8000; vc.frame_ms = 40; vc.profile = far ? KAVA_VOICE_K1_2 : KAVA_VOICE_K2_4; vc.dtx = 0;
     kava_voice_info vi; if (kava_voice_get_info(&vc, &vi) != KAVA_OK) { std::fprintf(stderr, "kava config rejected\n"); return 2; }

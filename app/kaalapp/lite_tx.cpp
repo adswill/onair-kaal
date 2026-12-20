@@ -64,7 +64,6 @@ struct LiteTx::Impl {
     float level = 0;
 
     explicit Impl(bool f) : far(f), fb(f ? 6 : lite::kVoiceBytes) {
-        if (kava_abi_version() != KAVA_ABI_VERSION) throw std::runtime_error("KAVA: wrong library version");
         kava_voice_config_init(&vc);
         vc.sample_rate = 8000; vc.frame_ms = 40; vc.profile = far ? KAVA_VOICE_K1_2 : KAVA_VOICE_K2_4; vc.dtx = 0;
         kava_voice_info vi;
