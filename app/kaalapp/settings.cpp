@@ -85,7 +85,7 @@ std::string Settings::text() const {
       << "\npower=" << t.powerDbm << "\nbeacon=" << (int)t.beacon << "\nframe=" << t.frame << "\nbitrate=" << t.bitrate << "\nv4profile=" << t.v4Profile
       << "\nv4voice=" << t.v4Voice << "\nv4robust=" << (int)t.v4Robust << "\nsweepmode=" << t.sweepMode << "\naudiosrc=" << t.audioSrc << "\naudiodevice=" << flat(t.audioDevice)
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
-      << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nmatchrate=" << (int)link.matchSignal <<"\nuiscale=" << uiScalePercent << "\nservicethemes=" << serviceThemes << "\nupdates=" << (int)checkUpdates << "\nremote=" << (int)remoteOn << "\nremoteport=" << remotePort << "\nremotekey=" << flat(remoteKey) << "\nremotefolder=" << flat(remoteFolder)
+      << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nmatchrate=" << (int)link.matchSignal <<"\nuiscale=" << uiScalePercent << "\nservicethemes=" << serviceThemes << "\nupdates=" << (int)checkUpdates << "\nkalink=" << (int)kaLink << "\nremote=" << (int)remoteOn << "\nremoteport=" << remotePort << "\nremotekey=" << flat(remoteKey) << "\nremotefolder=" << flat(remoteFolder)
       << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\nrxrate=" << (long long)rx.sampleRateHz << "\nrxhost=" << flat(rx.host) << "\nrxport=" << rx.port << "\nrxmode=" << rx.mode << "\n";
     for (int g = 0; g < 2; g++) for (int i = 0; i < (g ? kKaalmStationSlots : kSlotCount); i++) {
         const SlotConfig& sc = (g ? kaalmSlots : slots)[i];
@@ -129,6 +129,7 @@ Settings Settings::parse(const std::string& src) {
     d = t.level; num("level", d); t.level = (float)d;
     str("host", s.link.host); whole("port", s.link.port); num("rate", s.link.sampleRateHz); whole("uiscale", s.uiScalePercent); whole("servicethemes", s.serviceThemes);
     flag("updates", s.checkUpdates);
+    flag("kalink", s.kaLink);
     flag("remote", s.remoteOn); whole("remoteport", s.remotePort); str("remotekey", s.remoteKey); str("remotefolder", s.remoteFolder);
     s.link.matchSignal = kv.find("rate") == kv.end();   // a file that names a rate keeps it (SimTX is set to that number) until 'Match to signal' is ticked
     flag("matchrate", s.link.matchSignal);

@@ -63,6 +63,7 @@ struct Settings {
     int remotePort = 8073;
     std::string remoteKey, remoteFolder;   // its password; the folder songs and pictures are added from and uploaded to
     bool checkUpdates = true;   // ask GitHub at the start whether a newer version is out
+    bool kaLink = true;         // KA Link: OnAir can receive and send this app's kinds of signal (kaal_link.h)
     void sanitize();
     std::string text() const;
     static Settings parse(const std::string& text);   // unknown keys are ignored, bad values keep the default

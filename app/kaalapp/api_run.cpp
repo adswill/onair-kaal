@@ -224,6 +224,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "textsize") return std::to_string(s.settings.uiScalePercent);
             if (n == "themes") return apiChoiceName(kApiThemeLooks, (int)christmas::motionOf(s.settings.serviceThemes));
             if (n == "updatecheck") return flag(s.settings.checkUpdates);
+            if (n == "kalink") return flag(s.settings.kaLink);
             if (n == "apiport") return std::to_string(s.settings.remotePort);
             break;   // password: not told
     }
@@ -449,6 +450,7 @@ bool setApp(AppState& s, const RemoteCommand& c, ApiOutcome& r) {
     if (c.key == "textsize") g.uiScalePercent = atoi(c.value.c_str());
     else if (c.key == "themes") g.serviceThemes = apiChoice(kApiThemeLooks, c.value) + 1;
     else if (c.key == "updatecheck") g.checkUpdates = c.value == "1";
+    else if (c.key == "kalink") g.kaLink = c.value == "1";
     else if (c.key == "apiport") {
         const int port = atoi(c.value.c_str());
         if (port == g.remotePort) return true;

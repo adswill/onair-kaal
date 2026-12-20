@@ -112,6 +112,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"textsize", S::App, T::Whole, 75, 200, "", false, "app:uiscale", "Text size in percent"},
         {"themes", S::App, T::Choice, 0, 0, kApiThemeLooks, false, "app:servicethemes", "Show the look a service asks for"},
         {"updatecheck", S::App, T::OnOff, 0, 0, "", false, "app:updates", "Tell when a new version is out"},
+        {"kalink", S::App, T::OnOff, 0, 0, "", false, "app:kalink", "Let OnAir use this app's modes"},
         {"apiport", S::App, T::Whole, 1024, 65535, "", false, "app:remoteport", "Port of this API"},
         {"password", S::App, T::Text, 0, 64, "", false, "app:remotekey", "Password of this API, 8 to 64 letters and digits"},
     };
