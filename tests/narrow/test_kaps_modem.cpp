@@ -4,6 +4,7 @@
 // kept apart in the book; noise alone gives nothing.
 #include "narrow_test_channel.h"
 #include "dect2/narrow/kaps.h"
+#include <algorithm>
 #include <cstdio>
 using namespace dect2;
 static int fails = 0;
