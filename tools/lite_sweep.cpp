@@ -22,7 +22,10 @@ int main(int argc, char** argv) {
     if (snrs.empty()) snrs = {0, 3, 6, 9, 12};
     const int frames = 40;
     double delay = 0, spread = 0;
-    if (!std::strcmp(mode, "f1")) { delay = 1; spread = 1; } else if (!std::strcmp(mode, "f2")) { delay = 2; spread = 1; } else if (!std::strcmp(mode, "f22")) { delay = 2; spread = 2; }
+    const bool stat = !std::strncmp(mode, "s", 1) && std::strcmp(mode, "static") != 0 && mode[1] >= '0' && mode[1] <= '9';   // s<ms>: static two equal paths, no fading
+    if (stat) delay = std::atof(mode + 1);
+    if (mode[0] == 'F') std::sscanf(mode + 1, "%lf,%lf", &delay, &spread);   // F<ms>,<Hz>
+    else if (!std::strcmp(mode, "f1")) { delay = 1; spread = 1; } else if (!std::strcmp(mode, "f2")) { delay = 2; spread = 1; } else if (!std::strcmp(mode, "f22")) { delay = 2; spread = 2; }
     int bad = 0;
     for (double snr : snrs) {
         int sent = 0, good = 0, starts = 0; double snrSum = 0; int snrN = 0;
@@ -40,6 +43,9 @@ int main(int argc, char** argv) {
             double e = 0; for (auto& v : x) e += std::norm(v);
             const double pw = e / x.size();
             std::vector<cf> y = spread > 0 ? nt::watterson(x, delay, spread, g) : x;
+            if (stat) { const size_t d = (size_t)std::lround(delay * 48.0); const double ph = 2 * 3.14159265358979 * (double)(g() % 1000) / 1000.0; const float ga = std::getenv("LITE_A") ? (float)std::atof(std::getenv("LITE_A")) : 0.7071f, gb = std::getenv("LITE_B") ? (float)std::atof(std::getenv("LITE_B")) : 0.7071f;
+                const cf c((float)std::cos(ph) * gb, (float)std::sin(ph) * gb);
+                for (size_t i = x.size(); i-- > 0;) y[i] = x[i] * ga + (i >= d ? c * x[i - d] : cf(0, 0)); }
             std::vector<cf> z(6000 + y.size() + 12000);
             const double off = ((double)(g() % 2001) - 1000.0) / 1000.0 * (std::getenv("LITE_OFF") ? std::atof(std::getenv("LITE_OFF")) : 60.0);
             for (size_t i = 0; i < y.size(); i++) { const double ph = 2 * 3.14159265358979 * off * (double)(6000 + i) / 48000.0; z[6000 + i] = y[i] * cf((float)std::cos(ph), (float)std::sin(ph)); }

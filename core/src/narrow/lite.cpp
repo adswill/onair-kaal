@@ -13,18 +13,19 @@ namespace dect2::narrow::lite {
 namespace detail { int fecKind = 0; }
 namespace {
 
-constexpr int PSP = 8;                                             // pilot spacing in carriers
-constexpr int N = 96, CP = 19, SYM = 115, NC = 39, NP = 5, ND = NC - NP, DEC = 8;
+constexpr int PSP = 4;                                             // pilot spacing in carriers (on the two pilot symbols of a frame)
+constexpr int N = 90, CP = 25, SYM = 115, NC = 37, NPL = (NC - 1) / PSP + 1, DEC = 8;
 constexpr int FS = kFrameSymbols;                                  // symbols per frame
-constexpr int NBITS = 2 * ND * FS;                                 // coded bits of a frame: 544
+constexpr int kPilotSym[2] = {3, 7};                               // the symbols of a frame that carry pilots
+constexpr int NBITS = 2 * (NC * FS - 2 * NPL);                     // coded bits of a frame: 552
 constexpr int FAR_BITS = 224, CLEAR_BITS = 416;                    // info bits (28 and 52 bytes)
 constexpr int PERIOD = 24, PREREP = 15, PRE = PERIOD * PREREP;     // preamble: 360 samples at 6 kHz
 constexpr int W0 = CP - 3;                                         // the DFT window starts this far into the cyclic prefix
-constexpr int NT = 14, TAU0 = -14, TAUSTEP = 2;                    // channel taps at -14, -12 .. +12 samples
+constexpr double kTauC = 12.5, kTauW = 22;                         // the channel is modelled as delays in 12.5 +- 11 samples (apparent delay in the DFT window)
+constexpr int NG = 7;                                              // Wiener matrices for 7 noise levels
+constexpr double kGam[NG] = {0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0};   // noise over signal per carrier
 constexpr int NTAPS_FIR = 129;
 constexpr double PI = 3.14159265358979323846;
-constexpr int HW = 8;                                              // channel smoothing: triangle over +-HW symbols (not into the future of the frame)
-constexpr double kLambda = 5;
 constexpr double kSigmaFudge = 1.9, kSnrCal = 0.0;
 
 struct Rng {
@@ -109,27 +110,70 @@ struct LdpcFec {
     }
 };
 
+// Wiener interpolation: the channel H(k) is modelled as delays uniform in kTauC +- kTauW/2 samples, so H(k+d) H*(k) has the correlation R(d). From the pilots
+// (every 4th carrier) or a symbol with all carriers known, one matrix per noise level gives H on all carriers.
+struct Wiener {
+    std::vector<cf> A[NG];             // NC x NPL, from the pilot carriers
+    std::vector<cf> B[NG];             // NC x NC, from all carriers
+    double cA[NG], cB[NG];             // residual power at the observed carriers over the noise power, when the model is right
+};
+inline cd priorR(int d) {
+    const double x = PI * d * kTauW / N;
+    const double s = d == 0 ? 1.0 : std::sin(x) / x;
+    const double ph = -2 * PI * d * kTauC / N;
+    return cd(std::cos(ph), std::sin(ph)) * s;
+}
+// y (m x m) is inverted in place (Gauss-Jordan, partial pivoting)
+void invert(std::vector<cd>& m, int n) {
+    std::vector<cd> g((size_t)n * 2 * n, 0.0);
+    for (int i = 0; i < n; i++) { for (int j = 0; j < n; j++) g[(size_t)i * 2 * n + j] = m[(size_t)i * n + j]; g[(size_t)i * 2 * n + n + i] = 1.0; }
+    for (int c = 0; c < n; c++) {
+        int pv = c; for (int r = c + 1; r < n; r++) if (std::abs(g[(size_t)r * 2 * n + c]) > std::abs(g[(size_t)pv * 2 * n + c])) pv = r;
+        for (int k = 0; k < 2 * n; k++) std::swap(g[(size_t)c * 2 * n + k], g[(size_t)pv * 2 * n + k]);
+        const cd d = g[(size_t)c * 2 * n + c];
+        for (int k = 0; k < 2 * n; k++) g[(size_t)c * 2 * n + k] /= d;
+        for (int r = 0; r < n; r++) if (r != c) { const cd f = g[(size_t)r * 2 * n + c]; if (f != cd(0)) for (int k = 0; k < 2 * n; k++) g[(size_t)r * 2 * n + k] -= f * g[(size_t)c * 2 * n + k]; }
+    }
+    for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) m[(size_t)i * n + j] = g[(size_t)i * 2 * n + n + j];
+}
+// obs: carriers observed (m of them); fills M (NC x m) = Rkp (Rpp + gam I)^-1 and the residual factor
+void wienerFor(const std::vector<int>& obs, double gam, std::vector<cf>& M, double& cres) {
+    const int m = (int)obs.size();
+    std::vector<cd> Rpp((size_t)m * m), Inv;
+    for (int i = 0; i < m; i++) for (int j = 0; j < m; j++) Rpp[(size_t)i * m + j] = priorR(obs[(size_t)i] - obs[(size_t)j]) + (i == j ? gam : 0.0);
+    Inv = Rpp; invert(Inv, m);
+    M.assign((size_t)NC * m, cf(0, 0));
+    for (int k = 0; k < NC; k++) for (int j = 0; j < m; j++) {
+        cd s = 0; for (int i = 0; i < m; i++) s += priorR(k - obs[(size_t)i]) * Inv[(size_t)i * m + j];
+        M[(size_t)k * m + j] = cf((float)s.real(), (float)s.imag());
+    }
+    // S (m x m) = the rows of M at the observed carriers; the residual (I - S)(h + n): trace of (I-S)(Rpp + gam I)(I-S)^H / m / gam
+    std::vector<cd> IS((size_t)m * m);
+    for (int i = 0; i < m; i++) for (int j = 0; j < m; j++) IS[(size_t)i * m + j] = (i == j ? 1.0 : 0.0) - cd(M[(size_t)obs[(size_t)i] * m + j].real(), M[(size_t)obs[(size_t)i] * m + j].imag());
+    double tr = 0;
+    for (int i = 0; i < m; i++) for (int a = 0; a < m; a++) for (int b = 0; b < m; b++) tr += (IS[(size_t)i * m + a] * Rpp[(size_t)a * m + b] * std::conj(IS[(size_t)i * m + b])).real();
+    cres = tr / m / gam;
+}
+
 struct Tables {
     std::vector<cf> pre;               // one period of the preamble, unit power
     std::vector<cf> train[2];          // the training symbols with prefix (0 Far, 1 Clear), SYM samples
     std::vector<float> trainX[2];
     std::vector<int> perm;
     std::vector<uint8_t> white;
-    uint8_t pilotSign[FS][NP];
+    uint8_t pilotSign[2][NPL];
     std::vector<cf> tw;                // e^{-j 2 pi k n / N}, [carrier kk][n]
     std::vector<float> fir;
-    cf W[2][NT][2 * NP];               // LS channel taps from the pilots of this symbol (cur set s) and the previous one, per s
-    cf B[NC][NT];
+    Wiener wn;
     ConvCode convF{FAR_BITS, 3}, convC{CLEAR_BITS, 2};
     LdpcFec ldpcF{FAR_BITS, 10}, ldpcC{CLEAR_BITS, 18};
     float symAmp;
 };
 
-inline int setOf(int t) { return ((t % 2) + 2) % 2; }
-inline int pilotOffset(int set) { return set ? 6 : 2; }
-inline int pilotCarrier(int j, int set) { return pilotOffset(set) + PSP * j; }
-inline bool isPilot(int kk, int t) { return kk % PSP == pilotOffset(setOf(t)); }
-inline double kOf(int kk) { return kk - 19; }
+inline bool isPilotSym(int t) { return t == kPilotSym[0] || t == kPilotSym[1]; }
+inline bool isPilot(int kk, int t) { return isPilotSym(t) && kk % PSP == 0; }
+inline int pilotIdx(int t) { return t == kPilotSym[0] ? 0 : 1; }
+inline double kOf(int kk) { return kk - 18; }
 
 void symbolTime(float amp, const float* X, const cf* Xc, std::vector<cf>& out) {
     std::vector<cf> z((size_t)N);
@@ -176,7 +220,7 @@ const Tables& tables() {
         Rng rw(0x5eed1234u);
         for (auto& b : t.white) b = (uint8_t)((rw.next() >> 9) & 1);
         Rng rs(0xa5a5u);
-        for (int s = 0; s < FS; s++) for (int j = 0; j < NP; j++) t.pilotSign[s][j] = (uint8_t)((rs.next() >> 11) & 1);
+        for (int s = 0; s < 2; s++) for (int j = 0; j < NPL; j++) t.pilotSign[s][j] = (uint8_t)((rs.next() >> 11) & 1);
         t.tw.resize((size_t)NC * N);
         for (int kk = 0; kk < NC; kk++) for (int n = 0; n < N; n++) { const double ph = -2 * PI * kOf(kk) * n / N; t.tw[(size_t)kk * N + n] = cf((float)std::cos(ph), (float)std::sin(ph)); }
         t.fir.resize((size_t)NTAPS_FIR);
@@ -188,31 +232,10 @@ const Tables& tables() {
             t.fir[(size_t)j] = (float)(s * w); sum += s * w;
         }
         for (auto& v : t.fir) v = (float)(v / sum);
-        for (int set = 0; set < 2; set++) {
-            cd A[2 * NP][NT];
-            for (int j = 0; j < 2 * NP; j++) for (int m = 0; m < NT; m++) {
-                const int car = j < NP ? pilotCarrier(j, set) : pilotCarrier(j - NP, 1 - set);
-                const double ph = -2 * PI * kOf(car) * (TAU0 + TAUSTEP * m) / N;
-                A[j][m] = cd(std::cos(ph), std::sin(ph));
-            }
-            cd G[NT][2 * NT];
-            for (int a = 0; a < NT; a++) for (int b = 0; b < NT; b++) {
-                cd s = 0; for (int j = 0; j < 2 * NP; j++) s += std::conj(A[j][a]) * A[j][b];
-                G[a][b] = s + (a == b ? kLambda : 0.0); G[a][NT + b] = a == b ? 1.0 : 0.0;
-            }
-            for (int c = 0; c < NT; c++) {
-                int pv = c; for (int r2 = c + 1; r2 < NT; r2++) if (std::abs(G[r2][c]) > std::abs(G[pv][c])) pv = r2;
-                for (int k = 0; k < 2 * NT; k++) std::swap(G[c][k], G[pv][k]);
-                const cd d = G[c][c];
-                for (int k = 0; k < 2 * NT; k++) G[c][k] /= d;
-                for (int r2 = 0; r2 < NT; r2++) if (r2 != c) { const cd f = G[r2][c]; for (int k = 0; k < 2 * NT; k++) G[r2][k] -= f * G[c][k]; }
-            }
-            for (int m = 0; m < NT; m++) for (int j = 0; j < 2 * NP; j++) {
-                cd s = 0; for (int a = 0; a < NT; a++) s += G[m][NT + a] * std::conj(A[j][a]);
-                t.W[set][m][j] = cf((float)s.real(), (float)s.imag());
-            }
-        }
-        for (int kk = 0; kk < NC; kk++) for (int m = 0; m < NT; m++) { const double ph = -2 * PI * kOf(kk) * (TAU0 + TAUSTEP * m) / N; t.B[kk][m] = cf((float)std::cos(ph), (float)std::sin(ph)); }
+        std::vector<int> pc, all;
+        for (int j = 0; j < NPL; j++) pc.push_back(j * PSP);
+        for (int k = 0; k < NC; k++) all.push_back(k);
+        for (int gi = 0; gi < NG; gi++) { wienerFor(pc, kGam[gi], t.wn.A[gi], t.wn.cA[gi]); wienerFor(all, kGam[gi], t.wn.B[gi], t.wn.cB[gi]); }
         return t;
     }();
     return T;
@@ -339,13 +362,13 @@ std::vector<cf> Modulator::frame(const Frame& fin) {
     }
     p_->frames++;
     const float r2 = 0.70710678f;
+    int bitAt = 0;
     for (int t = 0; t < FS; t++) {
         cf X[NC];
-        int d = 0;
         for (int kk = 0; kk < NC; kk++) {
-            if (isPilot(kk, t)) X[kk] = cf(T.pilotSign[t][kk / PSP] ? 1.f : -1.f, 0);
+            if (isPilot(kk, t)) X[kk] = cf(T.pilotSign[pilotIdx(t)][kk / PSP] ? 1.f : -1.f, 0);
             else {
-                const size_t b = (size_t)(t * ND + d) * 2; d++;
+                const size_t b = (size_t)(bitAt) * 2; bitAt++;
                 X[kk] = cf((1.f - 2.f * tx[b]) * r2, (1.f - 2.f * tx[b + 1]) * r2);
             }
         }
@@ -356,10 +379,6 @@ std::vector<cf> Modulator::frame(const Frame& fin) {
 }
 
 // ---------------------------------------------------------------- receiver
-namespace {
-struct Entry { cf v[NP]; cf alt[NP]; bool hasAlt = false; };   // pilot carriers of a symbol times their known signs; alt: the other set (training symbol)
-}
-
 struct Receiver::Impl {
     std::vector<cf> ring = std::vector<cf>((size_t)NTAPS_FIR, cf(0, 0));
     size_t rp = 0; uint64_t n48 = 0;
@@ -374,12 +393,11 @@ struct Receiver::Impl {
     long eEst = 0; double fEst = 0; bool longPre = false;
     // tracking
     // dft phase = fPh0 + 2 pi freq (n - fWs0) / 6000: continuous when freq is corrected
-    long symStart = 0; double freq = 0; long fWs0 = 0; double fPh0 = 0;   int bad = 0; double tauAvg = 0, tauRef = 0; bool tauInit = false;
+    long symStart = 0; double freq = 0; long fWs0 = 0; double fPh0 = 0;   int bad = 0; double tauAvg = kTauC; bool tauInit = false;
     bool far = true; int frameNo = 0;
     std::vector<std::array<cf, NC>> Y;
-    std::vector<Entry> cur;
-    std::deque<Entry> hist;
-    uint64_t lastSnrDummy = 0;
+    std::array<cf, NC> Hprev{};                 // the channel at the symbol before the frame (training symbol, or the last pilot symbol of the frame before)
+    bool syncDone = false;
     std::vector<Event> ev;
 
     void pushSample(cf x) {
@@ -426,7 +444,7 @@ struct Receiver::Impl {
         }
         trim(tpos - 600);
     }
-    void restartSearch(long from) { st = Search; t0 = from; tpos = from; resetDet(); Y.clear(); cur.clear(); hist.clear(); }
+    void restartSearch(long from) { st = Search; t0 = from; tpos = from; resetDet(); Y.clear(); }
 
     // DFT of the symbol that starts at s (prefix included), derotated by f
     void dft(long s, double f, std::array<cf, NC>& y) const {
@@ -437,11 +455,46 @@ struct Receiver::Impl {
         for (int n = 0; n < N; n++) { const cf v = at(ws + n); z[(size_t)n] = cf((float)(v.real() * rot.real() - v.imag() * rot.imag()), (float)(v.real() * rot.imag() + v.imag() * rot.real())); rot *= step; }
         for (int kk = 0; kk < NC; kk++) { cf a(0, 0); const cf* w = &T.tw[(size_t)kk * N]; for (int n = 0; n < N; n++) a += z[(size_t)n] * w[n]; y[(size_t)kk] = a; }
     }
-    Entry trainEntry(const std::array<cf, NC>& y, int which) const {
+
+    // Wiener estimate of the channel on all carriers. q: observations (NPL pilots, or NC with all known); returns the noise power per carrier
+    static double smooth(const std::vector<cf>& q, bool full, std::array<cf, NC>& H) {
         const Tables& T = tables();
-        Entry e; e.hasAlt = true;
-        for (int j = 0; j < NP; j++) { e.v[j] = y[(size_t)pilotCarrier(j, 1)] * T.trainX[which][(size_t)pilotCarrier(j, 1)]; e.alt[j] = y[(size_t)pilotCarrier(j, 0)] * T.trainX[which][(size_t)pilotCarrier(j, 0)]; }
-        return e;
+        const int m = full ? NC : NPL;
+        double sig = 0; for (const cf& v : q) sig += std::norm(v);
+        sig /= m;
+        int gi = 3; double s2 = sig * kGam[gi];
+        for (int pass = 0; pass < 2; pass++) {
+            const std::vector<cf>& M = full ? T.wn.B[gi] : T.wn.A[gi];
+            for (int k = 0; k < NC; k++) { cf a(0, 0); for (int j = 0; j < m; j++) a += M[(size_t)k * m + j] * q[(size_t)j]; H[(size_t)k] = a; }
+            double res = 0;
+            for (int j = 0; j < m; j++) res += std::norm(q[(size_t)j] - H[(size_t)(full ? j : j * PSP)]);
+            res /= m;
+            s2 = res / (full ? T.wn.cB[gi] : T.wn.cA[gi]);
+            const double g = s2 / std::max(1e-12, sig - s2);       // noise over signal per carrier
+            int ng = 0; while (ng < NG - 1 && kGam[ng] < g * 0.9) ng++;
+            if (ng == gi) break;
+            gi = ng;
+        }
+        return std::max(s2, 1e-12);
+    }
+    void trainChannel(const std::array<cf, NC>& yt, int which, std::array<cf, NC>& H, double* s2 = nullptr) const {
+        const Tables& T = tables();
+        std::vector<cf> q((size_t)NC);
+        for (int k = 0; k < NC; k++) q[(size_t)k] = yt[(size_t)k] * T.trainX[which][(size_t)k];
+        const double v = smooth(q, true, H);
+        if (s2) *s2 = v;
+    }
+    // power-delay profile from observations (carriers kk[j], values q[j]); middle of the span above 15 % of the peak
+    static double profileMid(const cf* q, const int* kk, int m, int lo, int hi) {
+        std::vector<double> p((size_t)(hi - lo + 1));
+        double pm = 0;
+        for (int tau = lo; tau <= hi; tau++) {
+            cd a = 0; for (int j = 0; j < m; j++) { const double ph = 2 * PI * kOf(kk[j]) * tau / N; a += cd(q[j].real(), q[j].imag()) * cd(std::cos(ph), std::sin(ph)); }
+            p[(size_t)(tau - lo)] = std::norm(a); pm = std::max(pm, p[(size_t)(tau - lo)]);
+        }
+        int first = -1, last = -1;
+        for (int tau = lo; tau <= hi; tau++) if (p[(size_t)(tau - lo)] > 0.15 * pm) { if (first < 0) first = tau; last = tau; }
+        return first < 0 ? kTauC : 0.5 * (first + last);
     }
 
     void fine() {
@@ -460,6 +513,7 @@ struct Receiver::Impl {
                 if (C > bestC) { bestC = C; bestS = s; which = w; }
             }
         }
+        if (getenv("DBGF")) fprintf(stderr, "fine: bestC %.3f bestS-s0 %ld which %d longPre %d f0 %.1f\n", bestC, bestS - s0, which, (int)longPre, f0);
         if (bestC < 0.17) { restartSearch(tpos); return; }
         if (longPre) {
             const long pre0 = bestS - PRE;
@@ -467,27 +521,19 @@ struct Receiver::Impl {
             for (long u = pre0 + 150; u < pre0 + PRE - 8; u++) { const cf a = derot(u, f0), b = derot(u - 120, f0); q += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
             f0 += std::atan2(q.imag(), q.real()) / (2 * PI * 120 / 6000.0);
         }
-        // centre the window on the delay profile of the training symbol (all carriers known)
-        long shift = 0;
+        fWs0 = 0; fPh0 = 0;
+        // put the middle of the delay profile of the training symbol (all carriers known) in the middle of the guard
         {
             std::array<cf, NC> yk; dft(bestS, f0, yk);
-            std::array<cd, NC> Hk{};
-            for (int kk = 0; kk < NC; kk++) Hk[(size_t)kk] = cd(yk[(size_t)kk].real(), yk[(size_t)kk].imag()) * (double)T.trainX[which][(size_t)kk];
-            double sw = 0, sc = 0, pmax = 0; std::array<double, 33> pw{};
-            for (int tau = -16; tau <= 16; tau++) {
-                cd a = 0; for (int kk = 0; kk < NC; kk++) { const double ph = 2 * PI * kOf(kk) * tau / N; a += Hk[(size_t)kk] * cd(std::cos(ph), std::sin(ph)); }
-                pw[(size_t)(tau + 16)] = std::norm(a); pmax = std::max(pmax, pw[(size_t)(tau + 16)]);
-            }
-            for (int tau = -16; tau <= 16; tau++) if (pw[(size_t)(tau + 16)] > 0.15 * pmax) { sw += pw[(size_t)(tau + 16)]; sc += pw[(size_t)(tau + 16)] * tau; }
-            if (sw > 0) shift = std::lround(sc / sw - (TAU0 + TAUSTEP * (NT - 1) / 2.0));
-            shift = std::clamp<long>(shift, -12, 12);
+            cf q[NC]; int kk[NC];
+            for (int k = 0; k < NC; k++) { q[k] = yk[(size_t)k] * T.trainX[which][(size_t)k]; kk[k] = k; }
+            const double mid = profileMid(q, kk, NC, -30, 60);
+            bestS += std::clamp<long>(std::lround(mid - kTauC), -16, 16);
         }
-        bestS += shift;
-        fWs0 = 0; fPh0 = 0;
         std::array<cf, NC> yt; dft(bestS, f0, yt);
         far = which == 0;
-        hist.clear(); hist.push_back(trainEntry(yt, which));
-        freq = f0; symStart = bestS + SYM; bad = 0; frameNo = 0; tauInit = false; tauAvg = 0; Y.clear(); cur.clear();
+        trainChannel(yt, which, Hprev);
+        freq = f0; symStart = bestS + SYM; bad = 0; frameNo = 0; tauInit = false; tauAvg = kTauC; Y.clear(); syncDone = false;
         Event e; e.kind = Event::Start; e.far = far; e.offsetHz = freq; e.sample = n48; ev.push_back(e);
         st = Track;
     }
@@ -496,10 +542,10 @@ struct Receiver::Impl {
     bool symbol() {
         const Tables& T = tables();
         if (Y.empty() && frameNo > 0 && frameNo % kFramesPerSync == 0 && !syncDone) {
-            // the sync pair: skip the periodic symbol, take the training symbol as a channel sample
+            // the sync pair: skip the periodic symbol, take the training symbol as the channel before the frame
             if (avail() < symStart + 2 * SYM + W0 + N + 4) return false;
             std::array<cf, NC> yt; dft(symStart + SYM, freq, yt);
-            hist.clear(); hist.push_back(trainEntry(yt, far ? 0 : 1));
+            trainChannel(yt, far ? 0 : 1, Hprev);
             symStart += 2 * SYM; syncDone = true;
         }
         const int t = (int)Y.size();
@@ -507,73 +553,54 @@ struct Receiver::Impl {
         if (avail() < s + W0 + N + 2) return false;
         std::array<cf, NC> y; dft(s, freq, y);
         Y.push_back(y);
-        Entry e;
-        for (int j = 0; j < NP; j++) e.v[j] = y[(size_t)pilotCarrier(j, setOf(t))] * (T.pilotSign[t][j] ? 1.f : -1.f);
-        cur.push_back(e);
         return true;
     }
-    bool syncDone = false;
 
     void decodeFrame() {
         const Tables& T = tables();
-        const int h = (int)hist.size();
-        std::vector<const Entry*> E;
-        for (auto& e : hist) E.push_back(&e);
-        for (auto& e : cur) E.push_back(&e);
-        const int total = (int)E.size();
-        auto lt = [&](int i) { return i - h; };
-        cd acc = 0;
-        for (int i = 2; i < total; i++) for (int j = 0; j < NP; j++) { const cf a = E[(size_t)i]->v[j], b = E[(size_t)i - 2]->v[j]; acc += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
-        const double theta = std::abs(acc) > 1e-9 ? std::atan2(acc.imag(), acc.real()) / 2 : 0.0;
-        // taps per entry (valid from the second, or the first when it carries both sets)
-        std::vector<std::array<cf, NT>> c((size_t)total);
-        std::vector<bool> ok((size_t)total, false);
-        for (int i = 0; i < total; i++) {
-            const Entry& e = *E[(size_t)i];
-            cf vv[2 * NP];
-            const cf rot = cis(-theta * lt(i));
-            for (int j = 0; j < NP; j++) vv[j] = e.v[j] * rot;
-            if (e.hasAlt) for (int j = 0; j < NP; j++) vv[NP + j] = e.alt[j] * rot;
-            else if (i > 0) { const cf rp2 = cis(-theta * lt(i - 1)); for (int j = 0; j < NP; j++) vv[NP + j] = E[(size_t)i - 1]->v[j] * rp2; }
-            else continue;
-            const int set = setOf(lt(i));
-            for (int m = 0; m < NT; m++) { cf a(0, 0); for (int j = 0; j < 2 * NP; j++) a += T.W[set][m][j] * vv[j]; c[(size_t)i][(size_t)m] = a; }
-            ok[(size_t)i] = true;
+        // channel at the two pilot symbols
+        std::array<cf, NC> Hp[2];
+        double s2sum = 0;
+        for (int i = 0; i < 2; i++) {
+            std::vector<cf> q((size_t)NPL);
+            for (int j = 0; j < NPL; j++) q[(size_t)j] = Y[(size_t)kPilotSym[i]][(size_t)(j * PSP)] * (T.pilotSign[i][j] ? 1.f : -1.f);
+            s2sum += smooth(q, false, Hp[i]);
         }
-        double res = 0, sig = 0, cen = 0, cenw = 0;
-        std::vector<std::array<cf, NC>> H((size_t)FS);
-        for (int t = 0; t < FS; t++) {
-            std::array<cf, NT> cs{};
-            float ws = 0;
-            for (int u = -HW; u <= HW; u++) {
-                const int q = h + t + u;
-                if (q < 0 || q > h + FS - 1 || !ok[(size_t)q]) continue;
-                const float w = (float)(HW + 1 - std::abs(u));
-                for (int m = 0; m < NT; m++) cs[(size_t)m] += c[(size_t)q][(size_t)m] * w;
-                ws += w;
-            }
-            if (ws > 0) for (auto& v : cs) v /= ws;
-            for (int kk = 0; kk < NC; kk++) { cf a(0, 0); for (int m = 0; m < NT; m++) a += T.B[kk][m] * cs[(size_t)m]; H[(size_t)t][(size_t)kk] = a; sig += std::norm(a); }
-            const cf rot = cis(-theta * t);
-            for (int j = 0; j < NP; j++) res += std::norm(cur[(size_t)t].v[j] * rot - H[(size_t)t][(size_t)pilotCarrier(j, setOf(t))]);
-            for (int m = 0; m < NT; m++) { const double e = std::norm(cs[(size_t)m]); cen += e * (TAU0 + TAUSTEP * m); cenw += e; }
-        }
-        const double sigma2 = res / (FS * NP) * kSigmaFudge + 1e-9;
-        const double sigPow = sig / (FS * NC);
-        const double snrDb = 10 * std::log10(std::max(1e-9, sigPow / sigma2)) + kSnrCal;
+        const double sigma2 = s2sum / 2 * kSigmaFudge + 1e-9;
+        // phase change per symbol between the three channel samples (carrier offset left, and the drift of the fade)
+        auto turn = [&](const std::array<cf, NC>& a, const std::array<cf, NC>& b) { cd acc = 0; for (int k = 0; k < NC; k++) acc += cd(b[(size_t)k].real(), b[(size_t)k].imag()) * std::conj(cd(a[(size_t)k].real(), a[(size_t)k].imag())); return acc; };
+        const cd c0 = turn(Hprev, Hp[0]), c1 = turn(Hp[0], Hp[1]);
+        const double th0 = std::atan2(c0.imag(), c0.real()) / (kPilotSym[0] + 1), th1 = std::atan2(c1.imag(), c1.real()) / (kPilotSym[1] - kPilotSym[0]);
+        const cd cm = c0 / (std::abs(c0) + 1e-12) + c1 / (std::abs(c1) + 1e-12);
+        const double thAvg = std::atan2(cm.imag(), cm.real()) / 4.0;
+        double sig = 0;
         std::vector<float> llr((size_t)NBITS);
+        int bitAt = 0;
         for (int t = 0; t < FS; t++) {
-            int d = 0;
-            const cf rot = cis(-theta * t);
+            std::array<cf, NC> H;
+            if (isPilotSym(t)) H = Hp[pilotIdx(t)];
+            else {
+                const bool first = t < kPilotSym[0];
+                const std::array<cf, NC>& A = first ? Hprev : Hp[0];
+                const std::array<cf, NC>& B = first ? Hp[0] : Hp[1];
+                const int ta = first ? -1 : kPilotSym[0], tb = first ? kPilotSym[0] : kPilotSym[1];
+                const double th = getenv("NOTH") ? 0.0 : first ? th0 : th1, w = (double)(t - ta) / (tb - ta);
+                const cf ra = cis(th * (t - ta)), rb = cis(-th * (tb - t));
+                for (int k = 0; k < NC; k++) H[(size_t)k] = (1.f - (float)w) * A[(size_t)k] * ra + (float)w * B[(size_t)k] * rb;
+            }
             for (int kk = 0; kk < NC; kk++) {
+                sig += std::norm(H[(size_t)kk]);
                 if (isPilot(kk, t)) continue;
-                const cf p = Y[(size_t)t][(size_t)kk] * rot * std::conj(H[(size_t)t][(size_t)kk]);
+                const cf p = Y[(size_t)t][(size_t)kk] * std::conj(H[(size_t)kk]);
                 const double k = 2.8284271 / sigma2;
-                const size_t b = (size_t)(t * ND + d) * 2; d++;
+                const size_t b = (size_t)bitAt * 2; bitAt++;
                 llr[b] = (float)std::clamp(k * p.real(), -30.0, 30.0);
                 llr[b + 1] = (float)std::clamp(k * p.imag(), -30.0, 30.0);
             }
         }
+        const double snrDb = 10 * std::log10(std::max(1e-9, sig / (FS * NC) / sigma2)) + kSnrCal;
+        if (getenv("DBGD")) { double p0 = 0, p1 = 0; for (int k = 0; k < NC; k++) { p0 += std::norm(Hp[0][(size_t)k]); p1 += std::norm(Hp[1][(size_t)k]); }
+            fprintf(stderr, "fr %d s2 %.4g P0 %.3g P1 %.3g th0 %.2f th1 %.2f", frameNo, sigma2, p0 / NC, p1 / NC, th0, th1); }
         std::vector<float> sentL((size_t)NBITS);
         for (int i = 0; i < NBITS; i++) sentL[(size_t)T.perm[(size_t)i]] = llr[(size_t)i];
         const int L = far ? FAR_BITS : CLEAR_BITS;
@@ -584,19 +611,26 @@ struct Receiver::Impl {
         Event e; e.kind = Event::Frame; e.far = far; e.snrDb = (float)snrDb; e.offsetHz = freq; e.sample = n48;
         e.ok = unpackFrame(info, e.f);
         if (e.ok) e.f.far = far;
-        // follow the carrier and the clock, also when this frame was lost
-        const double dTheta = e.ok ? 0.6 * theta : 0.0;   // a lost frame (a fade) gives no trustworthy estimate
-        const double centroid = cenw > 0 ? cen / cenw : 0.0;
-        if (!e.ok) {} else if (!tauInit) { tauAvg = tauRef = centroid; tauInit = true; } else tauAvg = 0.6 * tauAvg + 0.4 * centroid;
+        // follow the carrier and the clock (a lost frame, a fade, gives no trustworthy estimate)
+        if (getenv("DBGD")) fprintf(stderr, " ok %d freq %.2f tau %.1f\n", (int)e.ok, freq, tauAvg);
+        const double dTheta = getenv("NOFREQ") ? 0.0 : e.ok ? 0.5 * thAvg : 0.0;
         long next = symStart + (long)FS * SYM;
-        if (tauAvg - tauRef > 1.5) { next++; tauAvg -= 1; } else if (tauAvg - tauRef < -1.5) { next--; tauAvg += 1; }
+        int shiftNow = 0;
+        if (e.ok) {
+            cf q[NPL]; int kk[NPL];
+            for (int j = 0; j < NPL; j++) { q[j] = Y[(size_t)kPilotSym[1]][(size_t)(j * PSP)] * (T.pilotSign[1][j] ? 1.f : -1.f); kk[j] = j * PSP; }
+            const double mid = profileMid(q, kk, NPL, 2, 24);
+            if (!tauInit) { tauAvg = mid; tauInit = true; } else tauAvg += 0.08 * (mid - tauAvg);
+            if (getenv("NOTAU")) {} else if (tauAvg - kTauC > 3.0) { shiftNow = 1; tauAvg -= 1; } else if (tauAvg - kTauC < -3.0) { shiftNow = -1; tauAvg += 1; }
+        }
+        next += shiftNow;
         fPh0 += 2 * PI * freq * (double)(next - fWs0) / 6000.0; fWs0 = next;
         freq += dTheta / (2 * PI * SYM / 6000.0);
-        for (int i = 0; i < total; i++) { const cf r2 = cis(dTheta * (FS - lt(i))); Entry& en = i < h ? hist[(size_t)i] : cur[(size_t)(i - h)]; for (int j = 0; j < NP; j++) { en.v[j] *= r2; en.alt[j] *= r2; } }
+        // the channel after this frame, as seen from the next window position (a window later by d turns every delay down by d)
+        Hprev = Hp[1];
+        if (shiftNow) for (int k = 0; k < NC; k++) Hprev[(size_t)k] *= cis(2 * PI * kOf(k) * shiftNow / N);
         symStart = next;
-        for (auto& x : cur) hist.push_back(x);
-        while ((int)hist.size() > HW + 1) hist.pop_front();
-        cur.clear(); Y.clear();
+        Y.clear();
         frameNo++; syncDone = false;
         ev.push_back(e);
         if (e.ok) {
