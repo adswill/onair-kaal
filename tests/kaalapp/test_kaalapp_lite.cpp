@@ -75,13 +75,13 @@ int main() {
     CHECK(allZero(all, all.size() - 48000, all.size()), "not zeros after the end marker");
     double pk = 0; size_t nz = 0;
     for (size_t i = idleEnd; i < all.size(); i++) { pk = std::max(pk, (double)std::abs(all[i])); if (all[i] != std::complex<float>(0, 0)) nz++; }
-    {   // the first block carries 0.5 s of slack: once the signal has started it never pauses before the over ends
+    {   // low delay: the preamble goes out at once when PTT goes down, and once the signal has started it never pauses before the over ends
         size_t first = idleEnd; while (first < all.size() && all[first] == std::complex<float>(0, 0)) first++;
         size_t run = 0, longest = 0;
         for (size_t i = first; i < held; i++) { if (all[i] == std::complex<float>(0, 0)) { run++; longest = std::max(longest, run); } else run = 0; }
         std::printf("signal starts %.2f s after PTT, longest pause inside it %.3f s\n", (double)(first - idleEnd) / 48000, longest / 48000.0);
         CHECK(longest < 4800, "the signal pauses for %.3f s inside the over", longest / 48000.0);
-        CHECK((first - idleEnd) >= (size_t)(2.4 * 48000) && (first - idleEnd) <= 3 * 48000, "the signal starts %.2f s after PTT, not about 2.6 s (no slack before the first block)", (double)(first - idleEnd) / 48000);
+        CHECK((first - idleEnd) <= (size_t)(0.025 * 48000), "the signal starts %.3f s after PTT, not at once", (double)(first - idleEnd) / 48000);
     }
     std::printf("peak %.3f, signal %.1f s\n", pk, nz / 48000.0);
     CHECK(pk > 0.05 && pk < 1.0, "peak %.3f", pk);
