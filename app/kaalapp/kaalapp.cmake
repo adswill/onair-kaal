@@ -67,7 +67,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kamslane kamstx kasa_lane kasa_tx lite kacw kaalam_rx kaalfm kaalfmauto nowplaying version kalink rig rigrx)
+foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kamslane kamstx kasa_lane kasa_tx lite lite_tx kacw kaalam_rx kaalfm kaalfmauto nowplaying version kalink rig rigrx)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)

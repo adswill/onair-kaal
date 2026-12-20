@@ -1850,8 +1850,11 @@ void KaalmTxController::produceKasa(KaalmTxConfig c) {
 void KaalmTxController::setLiteText(const std::string& t) { std::lock_guard<std::mutex> l(mu_); liteText_ = t; liteTextNew_ = true; }
 void KaalmTxController::sendLiteText(const std::string& t) { std::lock_guard<std::mutex> l(mu_); liteSend_ = t; liteSendNew_ = true; }
 
-// KAAL-Lite: push to talk (lite_tx.h). Not talking: zero samples, the link stays up. Talking: the microphone (c.mic, pulled in whole seconds) goes out as
-// voice, 300 to 2700 Hz above the carrier as USB.
+// KAAL-Lite: push to talk (lite_tx.h). Not talking: zero samples, the link stays up. Talking: the microphone (c.mic) goes out as voice, 300 to 2700 Hz
+// above the carrier as USB. Low delay: 20 ms steps. Each step waits for 20 ms of microphone (a live input), so the first sample of the over leaves
+// within one step of the key going down. The queue to the link holds 3 steps (the link takes 2 before it starts); the sender is paced by the link:
+// when the microphone runs ahead by more than 100 ms (a sound card a little fast, or the link stalled) 20 ms of microphone are dropped, and when it
+// is short while the link is about to run dry its missing part is silence: the air is never empty in the middle of an over.
 void KaalmTxController::produceLite(KaalmTxConfig c) {
     raiseThreadPriority();
     try {
@@ -1865,16 +1868,26 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
         LiteTx lite(c.liteFar);
         std::vector<dect2::cf32> iq, resampled;
         double elapsed = 0;
-        const size_t frames = 48000;
+        const size_t frames = 960;   // 20 ms
+        const double want = (double)frames / 48000.0, dt = want;
         std::shared_ptr<IAudioSource> mic = c.mic;
-        std::vector<IAudioSource*> lives;
-        if (mic) lives.push_back(mic.get());
-        for (IAudioSource* a : lives) a->beginLive();   // a live input buffers nothing until the broadcast starts it
+        const bool live = mic && mic->isLive();
+        if (mic) mic->setLowLatency(true);
+        if (mic) mic->beginLive();   // a live input buffers nothing until the broadcast starts it
+        float held = 0;
         while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
             {
                 std::unique_lock<std::mutex> l(mu_);
-                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 3; });
                 if (stopReq_) break;
+            }
+            if (live) {   // the next 20 ms of the microphone; a link that is about to run dry gets silence instead of a wait
+                while (!stopReq_ && mic->readySeconds() < want) {
+                    if (onAir_.load()) { std::lock_guard<std::mutex> l(mu_); if (queue_.empty()) break; }
+                    std::this_thread::sleep_for(std::chrono::microseconds(500));
+                }
+                if (stopReq_) break;
+                if (mic->readySeconds() > want + 0.1) pull(*mic, frames, 1);   // ahead of the link: the oldest 20 ms are dropped
             }
             if (c.beforeSegment) c.beforeSegment(elapsed);
             const auto t0 = std::chrono::steady_clock::now();
@@ -1891,15 +1904,16 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
             const bool talk = talking_.load() && mic;
             lite.setPtt(talk);
             std::vector<float> voice;
-            if (mic) voice = pull(*mic, frames, 1);   // read every second, talking or not: the meter moves and the next over starts with fresh sound
+            if (mic) voice = pull(*mic, frames, 1);   // read every step, talking or not: the meter moves and the next over starts with fresh sound
             float pk = 0;
             for (float v : voice) pk = std::max(pk, std::fabs(v));
             const std::vector<dect2::narrow::cf> air = lite.step(frames, talk ? voice.data() : nullptr);
-            liteMic_ = pk;
+            held = std::max(pk, held * 0.9f);   // a step is 20 ms: the meter holds the peak a little
+            liteMic_ = held;
             liteState_ = talk ? 1 : lite.inOver() ? 2 : 0;
             iq.assign(air.begin(), air.end());
-            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall : wall;
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / dt;
+            cpu_ = cpu_.load() > 0 ? 0.98 * cpu_.load() + 0.02 * wall : wall;
             Segment seg;
             if (c.toWav) {
                 seg.real.resize(2 * iq.size());
@@ -1912,7 +1926,7 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
                     x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
                 }
             }
-            elapsed += 1.0;
+            elapsed += dt;
             produced_ = elapsed;
             { std::lock_guard<std::mutex> l(mu_); queue_.push_back(std::move(seg)); }
             cv_.notify_all();
@@ -1920,7 +1934,7 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
     } catch (const std::exception& e) {
         fail(std::string("the KAAL-Lite sender stopped: ") + e.what());
     }
-    if (c.mic) c.mic->endLive();
+    if (c.mic) { c.mic->endLive(); c.mic->setLowLatency(false); }
     prodDone_ = true;
     prodAlive_ = false;
     cv_.notify_all();
@@ -2097,7 +2111,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     const size_t limit = c.seconds > 0 ? (size_t)std::llround(length * rate) : (size_t)-1;
     size_t sent = 0;
     std::vector<dect2::cf32> block;
-    const size_t B = 4096;
+    const size_t B = c.kind == TxKind::KaalLite ? 960 : 4096;   // Lite works in 20 ms steps: a late step costs 20 ms of silence, not 85
     if (realtime) {   // do not send the first sample before the buffer is full (two finished segments): a late start costs nothing, a gap on the air does
         setStatus("buffering");
         std::unique_lock<std::mutex> l(mu_);

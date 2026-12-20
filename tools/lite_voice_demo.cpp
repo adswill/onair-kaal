@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
     kava_voice_config vc; kava_voice_config_init(&vc);
     vc.sample_rate = 8000; vc.frame_ms = 40; vc.profile = far ? KAVA_VOICE_K1_2 : KAVA_VOICE_K2_4; vc.dtx = 0;
     kava_voice_info vi; if (kava_voice_get_info(&vc, &vi) != KAVA_OK) { std::fprintf(stderr, "kava config rejected\n"); return 2; }
-    const int fs = vi.frame_samples, fb = far ? 6 : lite::kVoiceBytes, perSuper = lite::kVoiceFrames, perBlock = perSuper * lite::kSupersPerBlock;
+    const int fs = vi.frame_samples, fb = far ? lite::kFarBytes : lite::kClearBytes, perFrame = lite::kVoicePerFrame, perBlock = perFrame;
     if (vi.payload_bytes != fb) { std::fprintf(stderr, "payload %d bytes, expected %d\n", vi.payload_bytes, fb); return 2; }
     const size_t nFrames = (in.size() + fs - 1) / fs, nBlocks = (nFrames + perBlock - 1) / perBlock, total = nBlocks * perBlock;
     in.resize(total * fs, 0);
@@ -57,16 +57,12 @@ int main(int argc, char** argv) {
     kava_voice_encoder_destroy(enc);
 
     lite::Modulator mod;
-    auto x = mod.start();
+    auto x = mod.start(far);
     for (size_t b = 0; b < nBlocks; b++) {
-        std::vector<lite::Super> sv((size_t)lite::kSupersPerBlock);
-        for (size_t k = 0; k < sv.size(); k++) {
-            auto& sf = sv[k];
-            sf.far = far; sf.seq = (uint8_t)(b * sv.size() + k); sf.end = b == nBlocks - 1 && k + 1 == sv.size();
-            for (int f = 0; f < perSuper; f++) { const auto& fr = frames[(b * sv.size() + k) * perSuper + f]; sf.area.insert(sf.area.end(), fr.begin(), fr.end()); }
-            sf.area.resize(far ? lite::kFarAreaBytes : lite::kAreaBytes);
-        }
-        const auto y = mod.block(sv); x.insert(x.end(), y.begin(), y.end());
+        lite::Frame sf;
+        sf.far = far; sf.seq = (uint8_t)(b & 63); sf.end = b == nBlocks - 1;
+        for (int f = 0; f < perFrame; f++) { const auto& fr = frames[b * perFrame + f]; sf.data.insert(sf.data.end(), fr.begin(), fr.end()); }
+        const auto y = mod.frame(sf); x.insert(x.end(), y.begin(), y.end());
     }
     const auto t = mod.finish(); x.insert(x.end(), t.begin(), t.end());
     double e = 0; for (auto& v : x) e += std::norm(v);
@@ -81,14 +77,14 @@ int main(int argc, char** argv) {
     lite::Receiver rx;
     for (size_t at = 0; at < z.size(); at += 4096) rx.push(&z[at], std::min<size_t>(4096, z.size() - at));
     std::vector<std::vector<uint8_t>> got(total); std::vector<char> have(total, 0);
-    size_t superIdx = 0; int goodSupers = 0;
+    size_t slot = 0; int goodSupers = 0;
     for (const auto& ev : rx.take()) {
         if (ev.kind != lite::Event::Frame) continue;
-        const size_t s0 = superIdx++;
-        if (!ev.ok || s0 * perSuper >= total) continue;
+        const size_t s0 = slot++;
+        if (!ev.ok || s0 * perFrame >= total) continue;
         goodSupers++;
-        const auto& a = ev.s.area;
-        for (int f = 0; f < perSuper && (size_t)(f + 1) * fb <= a.size(); f++) { const size_t i = s0 * perSuper + f; got[i].assign(a.begin() + f * fb, a.begin() + (f + 1) * fb); have[i] = 1; }
+        const auto& a = ev.f.data;
+        for (int f = 0; f < perFrame && (size_t)(f + 1) * fb <= a.size(); f++) { const size_t i = s0 * perFrame + f; got[i].assign(a.begin() + f * fb, a.begin() + (f + 1) * fb); have[i] = 1; }
     }
     kava_voice_decoder* dec = kava_voice_decoder_create(&vc);
     std::vector<int16_t> outPcm(total * fs);
@@ -99,6 +95,6 @@ int main(int argc, char** argv) {
     }
     kava_voice_decoder_destroy(dec);
     writeWav(argv[2], outPcm);
-    std::printf("%s %s %s %.1f dB: voice frames decoded %zu / %zu (%.0f %%), superframes ok %d / %zu\n", argv[2], far ? "far" : "clear", fade ? "fade" : "awgn", snr, ok, total, 100.0 * ok / total, goodSupers, total / perSuper);
+    std::printf("%s %s %s %.1f dB: voice frames decoded %zu / %zu (%.0f %%), frames ok %d / %zu\n", argv[2], far ? "far" : "clear", fade ? "fade" : "awgn", snr, ok, total, 100.0 * ok / total, goodSupers, total / perFrame);
     return 0;
 }
