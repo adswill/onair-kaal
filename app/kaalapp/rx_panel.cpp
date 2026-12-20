@@ -431,6 +431,10 @@ void drawRxPanel(kaalapp::AppState& a) {
                 if (on && r.view.kasa.v.packets > 0) { ImGui::SeparatorText("Received over KASA"); kaalapp::drawKasaReceived(r.view.kasa); ImGui::Separator(); }
                 KAAL_PERF("rx spectrum+waterfall");
                 spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 8.f));
+            } else if (rs.mode == 14 && !r.view.kavl.rgb.empty()) {   // KAVL: the moving picture, as large as the column allows (the sound plays by itself)
+                KAAL_PERF("rx kavl");
+                const ImVec2 room = ImGui::GetContentRegionAvail();
+                kaalapp::drawKavlReceived(r.view.kavl, room.x, room.y - 4.f);
             } else if (r.view.tv && r.autoRx) {   // KAAN-TV: the picture, as large as the column allows
                 KAAL_PERF("rx tv");
                 kaalapp::TvScreenIn ti;

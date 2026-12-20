@@ -549,7 +549,7 @@ void drawKasiReceived(const KasiView& k) {
     }
 }
 
-void drawKavlReceived(const KavlView& k) {
+void drawKavlReceived(const KavlView& k, float maxW, float maxH) {
     Ui& u = U();
     if (!k.on && k.rgb.empty()) { ImGui::TextDisabled("Listening for KAVL video..."); return; }
     ImGui::Text("%s%s%s", k.station.empty() ? "KAVL" : k.station.c_str(), k.callsign.empty() ? "" : "   ", k.callsign.c_str());
@@ -564,7 +564,8 @@ void drawKavlReceived(const KavlView& k) {
             img->update(0, 0, k.w, k.h, px.data());
             irev = k.pictureRev;
         }
-        const float maxW = std::min(ImGui::GetContentRegionAvail().x, 640.f), s = std::min(maxW / (float)k.w, 1.f);
+        const float roomH = maxH - ImGui::GetCursorPosY() + ImGui::GetCursorStartPos().y;   // what the lines above left of the given height
+        const float s = std::max(0.05f, std::min({std::min(ImGui::GetContentRegionAvail().x, maxW) / (float)k.w, std::max(60.f, roomH) / (float)k.h, maxW > 640.f ? 4.f : 1.f}));
         if (img) ImGui::Image((ImTextureID)img->texture(), ImVec2((float)k.w * s, (float)k.h * s));
     }
 }
