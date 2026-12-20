@@ -25,7 +25,7 @@ if(APPLE)
 else()
   list(APPEND KL_CORE_SRC ${KL}/core/src/tx/tx_activity_other.cpp ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
-add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL}/app/kaalapp/hf_lane.cpp ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/aac_linux.cpp ${KL}/app/kaalapp/live_audio_source.cpp ${KL}/app/kaalapp/rig_control.cpp ${KL}/app/kaalapp/rig_tx.cpp)
+add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL}/app/kaalapp/hf_lane.cpp ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/aac_linux.cpp ${KL}/app/kaalapp/live_audio_source.cpp ${KL}/app/kaalapp/rig_control.cpp ${KL}/app/kaalapp/rig_tx.cpp ${KL}/app/kaalapp/rig_settings.cpp)
 include(CheckCXXCompilerFlag)
 check_cxx_compiler_flag(-fcx-limited-range KL_PLAIN_COMPLEX)   # complex products and quotients without the special handling of infinities: no library call for each
 if(KL_PLAIN_COMPLEX)

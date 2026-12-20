@@ -58,7 +58,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"microphone", S::Station, T::OnOff, 0, 0, "", true, "", "Open the presenter's microphone, for /api/talk"},
         {"message", S::Station, T::Text, 0, 1000, "", false, "tx:hfText", "KAAL-HF: the message"},
         {"hfspeed", S::Station, T::Choice, 0, 0, kApiHfSpeeds, true, "tx:hfSpeed", "KAAL-HF: how fast, from very weak signals to strong ones"},
-        {"output", S::Station, T::Choice, 0, 0, kApiOutputs, true, "tx:toWav", "Send to SimTX, or write a WAV file"},
+        {"output", S::Station, T::Choice, 0, 0, kApiOutputs, true, "tx:toWav tx:toRig", "Send to SimTX, write a WAV file, or send the sound to a radio (rig)"},
         {"wavfile", S::Station, T::Text, 0, 180, "", true, "tx:wavPath", "Name of the WAV file to write in the music folder"},
         {"wavseconds", S::Station, T::Whole, 1, 3600, "", true, "tx:wavSeconds", "Length of the WAV file"},
         {"host", S::Station, T::Text, 0, 120, "", true, "app:host", "Address of SimTX"},

@@ -79,6 +79,8 @@ static void everythingIsCovered() {
         // the voice transmitter of before KAAL-M, which the window no longer has
         "app:callsign", "app:grid", "app:text", "app:lat", "app:lon", "app:power", "app:beacon", "app:frame", "app:bitrate", "app:v4profile", "app:v4voice", "app:v4robust", "app:sweepmode", "app:audiosrc",
         "app:audiodevice", "app:audiofile", "app:tone", "app:micgain", "app:level",
+        "app:rigkind", "app:righost", "app:rigport", "app:rigserial", "app:rigaudio", "app:riglead", "app:rigtail", "app:rigwatchdog", "app:riglevel",   // the radio: its panel in Settings; /api/rig comes next
+        "app:rigtonehz", "app:rigtonelevel", "app:rigtoneseconds", "app:rigpresets",
         "service:seed", "service:count", "service:t",   // the shuffle's starting number; the songs: /api/add, /api/remove, /api/move
     };
     std::set<std::string> known = notByApi;

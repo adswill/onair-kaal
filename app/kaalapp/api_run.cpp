@@ -109,7 +109,7 @@ std::string startKey(AppState& s, Panel& P) {
     std::string o;
     auto add = [&](const std::string& v) { o += v + '\n'; };
     auto num = [&](double v) { add(number(v)); };
-    num(k.kind); num(k.level); num(k.toWav); num(k.sendGuide); num(k.titlesAsNowPlaying); num(k.songInfo); add(k.imprint); num(P.mic != nullptr);
+    num(k.kind); num(k.level); num(k.toWav); num(k.toRig); num(k.sendGuide); num(k.titlesAsNowPlaying); num(k.songInfo); add(k.imprint); num(P.mic != nullptr);
     if (k.toWav) { add(k.wavPath); num(k.wavSeconds); }
     else { add(l.host); num(l.port); num(l.matchSignal); num(l.matchSignal ? 0 : l.sampleRateHz); num(k.reconnect); }
     if ((TxKind)k.kind == TxKind::KaalM) { num(k.stations); num(k.profile); num(k.oldSignal); num(k.protection); num(k.backupSound); }
@@ -180,7 +180,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "microphone") return flag(P.mic != nullptr);
             if (n == "message") return k.hfText;
             if (n == "hfspeed") return apiChoiceName(kApiHfSpeeds, k.hfSpeed);
-            if (n == "output") return apiChoiceName(kApiOutputs, k.toWav ? 1 : 0);
+            if (n == "output") return apiChoiceName(kApiOutputs, k.toRig ? 2 : k.toWav ? 1 : 0);
             if (n == "wavfile") return fileName(k.wavPath);
             if (n == "wavseconds") return std::to_string(k.wavSeconds);
             if (n == "host") return l.host;
@@ -353,7 +353,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     }
     else if (n == "message") { k.hfText = v; P.ctl.setHfText(v); }
     else if (n == "hfspeed") k.hfSpeed = apiChoice(kApiHfSpeeds, v);
-    else if (n == "output") k.toWav = v == "wav";
+    else if (n == "output") { k.toWav = v == "wav"; k.toRig = v == "rig"; }
     else if (n == "wavfile") {
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
         if (safeUploadName(v) != v || ending(v) != "wav") return r.refuse(400, "bad_request", "wavfile is a name that ends in .wav, without a path");

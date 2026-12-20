@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// onair-kaal: the radio settings (pure logic): how the transceiver is controlled, the PTT lead, tail and watchdog, the tune tone and the band presets.
+// Saved with the other settings (settings.txt, keys "rig.*") by Settings::text() / parse().
+#pragma once
+#include "rig_tx.h"
+#include <string>
+#include <vector>
+
+namespace kaalapp {
+
+struct RigPreset { std::string name; double hz = 0; };
+
+struct RigSettings {
+    int kind = 0;                 // RigKind as a number (0 vox, 1 rigctld, 2 flrig, 3 rts, 4 dtr)
+    std::string host = "127.0.0.1";
+    int port = 0;                 // 0: the usual port of the kind
+    std::string serialPort;
+    std::string audioDevice;      // the sound card that goes to the radio's audio input; "" the system's
+    double leadSec = 0.15, tailSec = 0.15, watchdogSec = 600;   // PTT before the sound, after it, and the longest time keyed
+    float level = 0.5f;           // the sound card's level, 0.05 .. 1
+    double tuneHz = 1500;         // the tune tone: pitch, level and length
+    float tuneLevel = 0.25f;
+    double tuneSeconds = 10;
+    std::vector<RigPreset> presets = defaultPresets();
+    static std::vector<RigPreset> defaultPresets();
+    void sanitize();
+    RigConfig config() const;     // for the RigService
+    RigTxConfig tx() const;       // for RigTxSink and TuneRunner
+    std::string text() const;     // "rig.key=value" lines
+};
+
+// The warning for a signal that does not fit a radio's voice filter (about 3 kHz); "" when it fits. Transmitting is never refused.
+std::string rigWidthMessage(double widthHz);
+
+}  // namespace kaalapp

@@ -3,6 +3,8 @@
 
 // The rig control against a fake rigctld and a fake flrig, and the transmit around PTT (lead, tail, release on stop / error / watchdog), and the tune tone.
 #include "rig_tx.h"
+#include "settings.h"
+#include "kaalm_tx_settings.h"
 #include "net/tcp_client.h"
 #include <cmath>
 #include <cstdio>
@@ -277,6 +279,26 @@ static void vox() {
     std::string err; CHECK(r->setPtt(true, err)); CHECK(r->setPtt(false, err));
 }
 
+static void settingsRoundTrip() {
+    Settings s;
+    s.rig.kind = 1; s.rig.host = "radio.local"; s.rig.port = 4540; s.rig.leadSec = 0.3; s.rig.tailSec = 0.2; s.rig.watchdogSec = 120; s.rig.level = 0.4f;
+    s.rig.tuneHz = 1200; s.rig.tuneLevel = 0.3f; s.rig.tuneSeconds = 5; s.rig.audioDevice = "USB Audio";
+    s.rig.presets = {{"40 m", 7.1e6}, {"FT8", 7.074e6}};
+    const Settings b = Settings::parse(s.text());
+    CHECK(b.rig.kind == 1 && b.rig.host == "radio.local" && b.rig.port == 4540);
+    CHECK(b.rig.leadSec == 0.3 && b.rig.tailSec == 0.2 && b.rig.watchdogSec == 120 && b.rig.audioDevice == "USB Audio");
+    CHECK(std::fabs(b.rig.level - 0.4f) < 1e-6 && b.rig.tuneHz == 1200 && std::fabs(b.rig.tuneLevel - 0.3f) < 1e-6 && b.rig.tuneSeconds == 5);
+    CHECK(b.rig.presets.size() == 2 && b.rig.presets[1].name == "FT8" && b.rig.presets[1].hz == 7.074e6);
+    CHECK(b.rig.config().port == 4540 && b.rig.config().kind == RigKind::Rigctld);
+    CHECK(Settings().rig.config().port == rigDefaultPort(RigKind::Vox) && !Settings().rig.presets.empty());   // defaults when absent
+    Settings bad = Settings::parse("rigkind=99\nriglevel=7\nriglead=-3\nrigtonehz=nan\nrigwatchdog=1e9\n");
+    CHECK(bad.rig.kind == 4 && bad.rig.level == 1.f && bad.rig.leadSec == 0 && bad.rig.watchdogSec == 7200 && bad.rig.tuneHz == 1500);
+    KaalmTxSettings k; k.toRig = true;
+    CHECK(KaalmTxSettings::parse(k.text()).toRig);
+    CHECK(!KaalmTxSettings::parse(KaalmTxSettings().text()).toRig);
+    CHECK(rigWidthMessage(2700).empty() && !rigWidthMessage(3400).empty());   // a warning, never a refusal
+}
+
 int main() {
     auto run = [](const char* n, auto f) { if (getenv("RIG_TEST_VERBOSE")) fprintf(stderr, "%s\n", n); f(); };
     run("freq rigctld", [] { freqAndMode(RigKind::Rigctld); });
@@ -288,6 +310,7 @@ int main() {
     run("refused", refusedPtt);
     run("tune", tuneTone);
     run("vox", vox);
+    run("settings", settingsRoundTrip);
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     return fails ? 1 : 0;
 }

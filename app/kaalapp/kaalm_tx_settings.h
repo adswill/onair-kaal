@@ -64,6 +64,7 @@ struct KaalmTxSettings {
     bool liveInput[8] = {};      // the service sends its live input instead of songs (keys liveInput1..8, only where it is on)
     std::string country, language;   // 2 letters each
     bool toWav = false;     // false: SimTX (the link of the SimTX link tab), true: a WAV file
+    bool toRig = false;     // true: the sound card into a transceiver (Settings::rig); wins over toWav
     std::string wavPath;
     int wavSeconds = 30;    // length of the WAV file, 1 .. 3600
     float level = 0.8f;     // 0.05 .. 1, times the signal (headroom against clipping)
