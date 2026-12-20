@@ -59,6 +59,13 @@ int main() {
         const auto r = run(kacwtest::awgn(z, 0, 41), p);
         CHECK(r.empty(), "noise gave %zu frames", r.size());
     }
+    // false syncs in noise: each costs a decode attempt
+    {
+        std::vector<cf> z(48000 * 60, cf(0, 0));
+        int locks = 0;
+        run(kacwtest::awgn(z, 0, 42), p, &locks);
+        CHECK(locks <= 3, "false syncs: %d in 60 s", locks);
+    }
     // a corrupted frame is refused, not shown
     {
         auto x = kacwtest::awgn(modulateMachine("LY1KA", msg, p), 30, 51);

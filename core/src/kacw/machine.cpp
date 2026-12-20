@@ -198,13 +198,17 @@ struct MachineRx::Impl {
     std::vector<float> frac;           // ring rows: nb * 4
     long nextRow = 0;
     static constexpr int kRowRing = 512;
+    static constexpr double kSyncMargin = 0.03;
     std::vector<int> kb;               // tone bin for base b, tone k
     long bestRow = -1; double bestM = 0; int bestBin = 0, bestCls = 0; int since = 0;
     long lastLockRow = -100000; int lastLockBin = 0;
     std::deque<Lock> pending;
     std::vector<MachineFrame> done;
     int nlocks = 0;
-    double thr = 0.36;
+    double thr = 0.36;                 // sync threshold: never below this, raised to follow the noise statistic
+    double thrAdapt = 0.55; long nSeen = 0;   // until 100 scores are in, a fixed high threshold
+    static constexpr long kScoreRing = 6400;   // rows of sync scores kept: about 16 s
+    std::vector<float> scores = std::vector<float>(kScoreRing, 0.f);
     std::vector<cf> work;
 
     explicit Impl(const MachineParams& p) : P(p), T(machineTiming(p.wpm, p.symbolsPerUnit)) {
@@ -348,7 +352,19 @@ struct MachineRx::Impl {
             }
         }
         if (std::abs(r0 - lastLockRow) <= 3 * rowsPerSym && std::abs(mb - lastLockBin) <= 3) m = 0;   // the same peak again
-        if (m > thr && m > bestM) { bestM = m; bestRow = r0; bestBin = mb; bestCls = mc; since = 0; }
+        // the best score of noise alone depends on the band and on the speed: take the threshold from the last 16 s of scores, just above their top 0.1 %
+        // (a frame is only a few of those rows, so it does not lift it)
+        if (m > 0) {
+            scores[nSeen % kScoreRing] = (float)m; nSeen++;
+            if (nSeen >= 100 && nSeen % 16 == 0) {
+                std::vector<float> v(scores.begin(), scores.begin() + std::min<long>(nSeen, kScoreRing));
+                const size_t k = (size_t)(0.999 * (v.size() - 1));
+                std::nth_element(v.begin(), v.begin() + k, v.end());
+                thrAdapt = v[k] + kSyncMargin + 0.6 / std::sqrt((double)v.size());   // fewer scores: a wider margin
+            }
+        }
+        const double thrNow = std::max(thr, thrAdapt);
+        if (m > thrNow && m > bestM) { bestM = m; bestRow = r0; bestBin = mb; bestCls = mc; since = 0; }
         else if (bestRow >= 0 && ++since >= rowsPerSym + 2) {
             Lock L;
             L.start = bestRow * hop;
@@ -356,8 +372,7 @@ struct MachineRx::Impl {
             L.cls = bestCls;
             L.endNeeded = L.start + (long)std::ceil((kSyncSymbols + payloadSymbols(bestCls)) * tsF) + 2 * hop + 2;
             pending.push_back(L);
-            nlocks++;
-            lastLockRow = bestRow; lastLockBin = bestBin;
+            nlocks++;            lastLockRow = bestRow; lastLockBin = bestBin;
             bestRow = -1; bestM = 0;
         }
     }
