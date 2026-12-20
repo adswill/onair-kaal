@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAAL-Lite 2 in the app's receiver (dect2/narrow/lite.h): one single-sideband channel, the radio tuned as for USB. Each over is a separate
-// transmission: every frame (160 ms of voice) is decoded the moment it arrives, the KAVA voice goes to the speaker at once (a 40 ms jitter buffer at the
+// transmission: every frame (160 ms of voice) is decoded the moment it arrives, the KAVA voice goes to the speaker at once (a 20 ms jitter buffer at the
 // start of an over, none after), a bad frame is concealed, the callsign and the text are shown. Runs on its own thread in async mode; the radio
 // samples are handled in 480-sample (10 ms) pieces.
 #pragma once

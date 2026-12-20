@@ -104,17 +104,17 @@ int main() {
         {
             const Run r = feedOver(o.x, 0);
             CHECK(r.at.size() == (size_t)kFrames, "%s: %zu frames scheduled, expected %d", nm, r.at.size(), kFrames);
-            // The jitter buffer is 40 ms for the first frame. A frame holds 160 ms of voice but takes 153.3 ms on air (the sync pair every 6th frame
-            // gives the 38 ms back), so the sound's lead over the arrival grows by 6.7 ms per frame up to 40 ms more: later frames are due up to 40 + 33 + 40 ms.
+            // The jitter buffer is 20 ms for the first frame. A frame holds 160 ms of voice but takes 153.3 ms on air (the sync pair every 6th frame
+            // gives the 38 ms back), so the sound's lead over the arrival grows by 6.7 ms per frame up to 40 ms more: later frames are due up to 20 + 33 + 40 ms, never earlier than the first.
             double worst = 0;
             for (size_t i = 0; i < r.at.size() && i < end.size(); i++) {
                 const double d = r.at[i] - (double)end[i] / 48000.0;
                 worst = std::max(worst, d);
-                CHECK(r.at[i] - r.arrive[i] >= 0, "%s: frame %zu scheduled in the past", nm, i);
+                CHECK(r.at[i] - r.arrive[i] >= 0.0199, "%s: frame %zu is due only %.1f ms after it was heard (the jitter buffer is 20 ms)", nm, i, (r.at[i] - r.arrive[i]) * 1000);
                 if (i + 1 < r.at.size()) CHECK(std::fabs(r.at[i + 1] - (r.at[i] + 0.160)) < 1e-6 || r.at[i + 1] > r.at[i] + 0.160, "%s: frame %zu starts %.1f ms after the one before ended (gap or overlap)", nm, i + 1, (r.at[i + 1] - r.at[i] - 0.160) * 1000);
             }
             std::printf("%s: worst play-at delay after the last sample %.1f ms, first frame %.1f ms\n", nm, worst * 1000, r.at.empty() ? 0 : (r.at[0] - (double)end[0] / 48000.0) * 1000);
-            CHECK(r.at[0] - r.arrive[0] <= 0.0451 && r.at[0] - r.arrive[0] >= 0.0399, "%s: first frame due %.1f ms after it was heard", nm, (r.at[0] - r.arrive[0]) * 1000);
+            CHECK(r.at[0] - r.arrive[0] <= 0.0251 && r.at[0] - r.arrive[0] >= 0.0199, "%s: first frame due %.1f ms after it was heard", nm, (r.at[0] - r.arrive[0]) * 1000);
             CHECK(worst <= 0.090, "%s: a frame was scheduled %.1f ms after its last sample", nm, worst * 1000);
             CHECK(r.view.overs == 1, "%s: overs %d", nm, r.view.overs);
             CHECK(r.view.callsign == "KAAL1", "%s: callsign '%s'", nm, r.view.callsign.c_str());
@@ -144,7 +144,7 @@ int main() {
             CHECK(r.view.overs == 1, "%s: late join: overs %d", nm, r.view.overs);
             CHECK(!r.at.empty(), "%s: late join: never locked", nm);
             if (!r.at.empty()) {
-                const double lockedAt = r.at[0] - 0.040;          // the first frame is scheduled at arrival + 40 ms
+                const double lockedAt = r.at[0] - 0.020;          // the first frame is scheduled at arrival + 20 ms
                 const double syncAt = (double)(o.begin[6] - from + 9600) / 48000.0;   // where the pair before frame 6 starts (about)
                 std::printf("%s: late join: first sound %.0f ms after the pair before frame 6 began\n", nm, (lockedAt - syncAt) * 1000);
                 CHECK(lockedAt - syncAt < 1.0, "%s: late join took %.0f ms", nm, (lockedAt - syncAt) * 1000);

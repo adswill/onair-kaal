@@ -66,7 +66,7 @@ private:
 
 int main() {
     constexpr int kOvers = 5;
-    constexpr double kLimitMs = 600;         // before the trims 480 to 520 ms were measured
+    constexpr double kLimitMs = 520;         // 480 to 505 measured on a busy machine (the 20 ms jitter buffer); the 160 ms frame + 153 ms on air + the queue are the rest
     constexpr double kBurst = 1.0;           // seconds of voice per over
     LiteLane lane;
     lane.configure(48000);
@@ -88,6 +88,8 @@ int main() {
     std::vector<double> overStart;
     DacSink* sink = new DacSink(&lane, &overStart);
     c.sinkFactory = [sink] { return std::unique_ptr<dect2::TxSink>(sink); };
+    std::vector<double> stepAt; std::mutex sm;   // when each 20 ms step began (its microphone was complete)
+    c.beforeSegment = [&](double) { std::lock_guard<std::mutex> l(sm); stepAt.push_back(secs(Clock::now())); };
     KaalmTxController ctl;
     std::string err;
     CHECK(ctl.start(c, err), "start: %s", err.c_str());
@@ -165,14 +167,17 @@ int main() {
             const double heard = pl[fr].at + (double)(sampleIdx % 1280) / 8000;
             if ((size_t)over < said.size()) {
                 delays.push_back((heard - said[(size_t)over]) * 1000);
-                const double pre = (size_t)over < overStart.size() ? (overStart[(size_t)over] - said[(size_t)over]) * 1000 : -1;
-                std::printf("  split: preamble on the air %.0f ms after it was said; first frame heard by the receiver %.0f ms; plays %.0f ms\n", pre, (pl[f].arrived - said[(size_t)over]) * 1000, delays.back());
+                double pre = -1;
+                for (double s : overStart) if (s >= said[(size_t)over] - 0.02) { pre = (s - said[(size_t)over]) * 1000; break; }
+                double st = -1;
+                { std::lock_guard<std::mutex> l(sm); for (double s : stepAt) if (s >= said[(size_t)over] - 0.02) { st = (s - said[(size_t)over]) * 1000; break; } }
+                std::printf("  sender made the step %.0f ms after it was said; preamble on the air %.0f ms after it was said; first frame heard by the receiver %.0f ms; plays %.0f ms\n", st, pre, (pl[f].arrived - said[(size_t)over]) * 1000, delays.back());
                 toFirst.push_back((pl[f].at - pressed[(size_t)over]) * 1000);
                 std::printf("over %d: key %.0f ms before it was said; heard %.0f ms after it was said (the first frame is due %.0f ms after the key)\n", over, (said[(size_t)over] - pressed[(size_t)over]) * 1000, delays.back(), toFirst.back());
             }
         }
     }
-    std::printf("overs seen by the sink: %zu\n", overStart.size());
+    std::printf("underruns %llu\n", (unsigned long long)ctl.underruns());
     CHECK(over + 1 == kOvers, "%d overs heard, expected %d", over + 1, kOvers);
     CHECK(delays.size() == (size_t)kOvers, "%zu delays measured", delays.size());
     if (!delays.empty()) {
