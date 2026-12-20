@@ -33,6 +33,7 @@ struct FakeServer {
     std::atomic<double> freq{7074000};
     std::string mode = "USB";
     std::atomic<bool> refusePtt{false};
+    std::atomic<int> pttOffDelayMs{0};   // a slow radio: PTT off takes this long to answer
     bool flrig = false;
     void start(bool fl) {
         flrig = fl;
@@ -63,7 +64,7 @@ struct FakeServer {
             else if (l == "m") send(c, mode + "\n2400\n");
             else if (l.rfind("F ", 0) == 0) { freq = atof(l.c_str() + 2); ev("F " + l.substr(2)); send(c, "RPRT 0\n"); }
             else if (l.rfind("M ", 0) == 0) { mode = l.substr(2, l.find(' ', 2) - 2); ev(l); send(c, "RPRT 0\n"); }
-            else if (l.rfind("T ", 0) == 0) { ev("ptt" + l.substr(2)); send(c, refusePtt && l == "T 1" ? "RPRT -1\n" : "RPRT 0\n"); }
+            else if (l.rfind("T ", 0) == 0) { if (l == "T 0" && pttOffDelayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(pttOffDelayMs.load())); ev("ptt" + l.substr(2)); send(c, refusePtt && l == "T 1" ? "RPRT -1\n" : "RPRT 0\n"); }
             else if (l == "l SWR") send(c, "1.8\n");
             else send(c, "RPRT -11\n");
         }
@@ -211,7 +212,7 @@ static void releaseOnDestroy() {
 
 static void watchdog() {
     clearEvents();
-    FakeServer s; s.start(false);
+    FakeServer s; s.start(false); s.pttOffDelayMs = 60;   // the write loop runs while the watchdog is still releasing
     auto r = rigFor(s, RigKind::Rigctld);
     auto rec = std::make_shared<Rec>();
     rec->paceMs = 5;

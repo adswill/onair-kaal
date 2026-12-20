@@ -17,8 +17,18 @@ bool RigTxSink::silence(double sec, std::string& err) {
 }
 
 bool RigTxSink::write(const dect2::cf32* x, size_t n, std::string& err) {
-    if (tripped_) { err = "the radio was released: it had been transmitting for longer than the time limit"; return false; }
-    if (!keyed_) {
+    bool needKey, trip;
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        trip = tripped_;
+        needKey = !keyed_;
+    }
+    if (trip) {
+        release();   // joins the watchdog thread: its PTT-off has finished before this returns
+        err = "the radio was released: it had been transmitting for longer than the time limit";
+        return false;
+    }
+    if (needKey) {
         if (!rig_->setPtt(true, err)) { err = "could not key the radio: " + err; return false; }
         {
             std::lock_guard<std::mutex> l(mu_);
@@ -64,10 +74,10 @@ void RigTxSink::watch() {
     std::unique_lock<std::mutex> l(mu_);
     if (cv_.wait_for(l, std::chrono::duration<double>(cfg_.watchdogSec), [&] { return dogStop_; })) return;
     keyed_ = false;
+    tripped_ = true;   // under the lock, with keyed_: a write never sees "not keyed" without "tripped" and keys again
     l.unlock();
     std::string e;
     rig_->setPtt(false, e);
-    tripped_ = true;   // after the release: a write that sees it knows the radio is already off
 }
 
 bool TuneRunner::start(std::shared_ptr<RigService> rig, std::function<std::unique_ptr<dect2::TxSink>()> makeSink, const RigTxConfig& c, double toneHz, float level, double seconds, std::string& err) {
