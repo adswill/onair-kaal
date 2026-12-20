@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
 // Copyright (C) 2026 Kristijonas Adomaitis
 // KA-NARROW Lite 2: frames lost against SNR (in 2500 Hz).
-// Usage: lite_sweep far|clear awgn|f1|f2|f22 [overs] [snr ...] [--need P] [--fec 0|1]   (f1: 1 ms / 1 Hz, f2: 2 ms / 1 Hz, f22: 2 ms / 2 Hz, two paths)
+// Usage: lite_sweep far|clear awgn|f1|f2|f22 [overs] [snr ...] [--need P]   (f1: 1 ms / 1 Hz, f2: 2 ms / 1 Hz, f22: 2 ms / 2 Hz, two paths)
 #include "../tests/narrow/narrow_test_channel.h"
 #include "dect2/narrow/lite.h"
 #include <cstdio>
@@ -16,7 +16,6 @@ int main(int argc, char** argv) {
     double need = 0;
     for (int i = 4; i < argc; i++) {
         if (!std::strcmp(argv[i], "--need") && i + 1 < argc) { need = std::atof(argv[++i]); continue; }
-        if (!std::strcmp(argv[i], "--fec") && i + 1 < argc) { lite::detail::fecKind = std::atoi(argv[++i]); continue; }
         snrs.push_back(std::atof(argv[i]));
     }
     if (snrs.empty()) snrs = {0, 3, 6, 9, 12};

@@ -4,19 +4,24 @@
 // KA-NARROW Lite 2: the modem of KAAL-Lite, built for push to talk with almost no delay. Voice, a callsign and a short text in ONE single-sideband
 // channel, audio 300 to 2700 Hz, centred on 1500 Hz, 48 kHz complex air rate (the real part is the audio an SSB rig takes).
 //
-// OFDM at an internal 6 kHz (the air signal is filtered up by 8): 96-sample FFT (62.5 Hz spacing), 19-sample cyclic prefix (3.2 ms), symbol 115 samples =
-// 19.17 ms, 39 carriers (312.5 .. 2687.5 Hz), QPSK. Pilots on every 8th carrier (5 per symbol, 34 data carriers); the pilot carriers move by half a spacing
-// every 2nd symbol, so two symbols sample the channel every 4th carrier.
-// One frame = 8 symbols = 4 KAVA voice frames (160 ms) = 544 coded bits, ALL interleaved over the frame (every carrier and symbol): a frame is decoded
+// OFDM at an internal 6 kHz (the air signal is filtered up by 8): 90-sample FFT (66.7 Hz spacing), 25-sample cyclic prefix (4.2 ms), symbol 115 samples =
+// 19.17 ms, 37 carriers (300 .. 2700 Hz), QPSK. Scattered pilots in EVERY symbol: every 6th carrier, the pattern moves by 2 carriers each symbol, so 3 symbols
+// sample every 2nd carrier (51 pilots of 296 carrier slots in a frame).
+// One frame = 8 symbols = 4 KAVA voice frames (160 ms) = 490 coded bits, ALL interleaved over the frame (every carrier and symbol): a frame is decoded
 // the moment its last symbol has arrived, nothing waits for later frames. Two speeds (the training symbol says which): Far (K1_2 voice, 4 x 6 bytes):
-// info = [flags/seq][side][24 voice bytes][CRC-16] = 224 bits, rate 0.41; Clear (K2_4, 4 x 12 bytes): 416 bits, rate 0.76. Info bits are whitened.
+// info = [flags/seq][side][24 voice bytes][CRC-16] = 224 bits, rate 0.46; Clear (K2_4, 4 x 12 bytes): 416 bits, rate 0.85. Info bits are whitened. The code
+// is a tail-biting convolutional code, K 7, rate 1/3 (Far) or 1/2 (Clear), punctured evenly, soft Viterbi around the circle (it matched a short LDPC code in
+// measurements and is far cheaper).
 // An over starts with a preamble (15 repeats of a 24-sample sequence, 60 ms: timing and carrier offset up to +-100 Hz) and one training symbol
 // (all carriers known; its pattern is the speed), sent the moment the key goes down; the first frame follows. Every 6th frame a sync pair (a periodic
 // symbol + the training symbol, 38 ms) comes before it, so a receiver that joins late, or lost the signal in a fade, locks again within a second. 6 frames
 // plus the pair take 958 ms, a little less than the 960 ms of the 24 voice frames inside, so the sender never falls behind. The last frame has the end flag.
-// Receiver: finds the preamble (Schmidl-Cox at lag 24, a long and a short window), times the training symbol, then per symbol a DFT of the 39 carriers,
-// a least squares channel model (14 taps) from the pilots of two symbols, smoothed over the frame and its past, soft QPSK, FEC, CRC. It follows a
-// carrier offset and the sample clock, and gives up after kBadLimit bad frames in a row.
+// Receiver: finds the preamble (Schmidl-Cox at lag 24, a long and a short window), times the training symbol, then per symbol a DFT of the 37 carriers.
+// The channel at each symbol is a 2-D Wiener estimate (delays 12.5 +- 15 samples in frequency, Doppler up to 2 Hz in time) from the pilots of the 4 symbols
+// before and after it, and of the frame before (or the training symbol). The noise power is tracked in absolute terms: from the training symbols, and from
+// every frame that passes its CRC (the sent symbols are then known); a lost frame can only raise it. Window timing follows the average power-delay profile
+// (not the strongest path of the moment, which in a fade jumps between the paths), the carrier offset the pilot phase turn. Soft QPSK, FEC, CRC; a frame
+// that fails is the caller's to conceal. The receiver gives up after kBadLimit bad frames in a row.
 #pragma once
 #include "dect2/narrow/narrow.h"
 #include <cstdint>
@@ -101,7 +106,5 @@ public:
 private:
     std::unique_ptr<Impl> p_;
 };
-
-namespace detail { extern int fecKind; }    // measurement only: 0 convolutional, 1 LDPC
 
 }  // namespace dect2::narrow::lite

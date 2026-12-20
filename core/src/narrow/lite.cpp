@@ -3,17 +3,13 @@
 
 // KA-NARROW Lite 2 (KAAL-Lite). See lite.h for the design.
 #include "dect2/narrow/lite.h"
-#include "dect2/kaalm/ldpc_long.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <deque>
 #include <map>
 
 namespace dect2::narrow::lite {
-namespace detail { int fecKind = 0; }
 namespace {
 
 constexpr int PSP = 6, PSH = 2, NPH = PSP / PSH;                   // pilot spacing in carriers; the pattern moves by 2 carriers every symbol (period NPH symbols)
@@ -33,10 +29,7 @@ constexpr int kWin = 4;                                            // the channe
 constexpr double kFd = 2.0;                                        // the fade is modelled with a Doppler spread up to 2 Hz
 constexpr int NTAPS_FIR = 129;
 constexpr double PI = 3.14159265358979323846;
-constexpr double kSnrCal = 0.0;
-double tun(const char* n, double d) { const char* e = std::getenv(n); return e ? std::atof(e) : d; }
-const double kInitFudge = tun("IF", 1.0), kLlrFudge = tun("LF", 1.0), kDdFudge = tun("DF", 1.0);
-const bool kNoTh = tun("NOTH", 0) != 0, kNoTau = tun("NOTAU", 0) != 0, kDbg = tun("DBGD", 0) != 0;
+constexpr double kSnrCp = 1.06, kSnrFloor = 0.007;               // the SNR counts the cyclic prefix power too (10 log 115/90); the channel estimate leaves 0.7 % of the signal in the residual
 
 struct Rng {
     uint32_t s;
@@ -98,28 +91,6 @@ struct ConvCode {
         return true;
     }
 };
-// 1: short LDPC (Z 24, n 576): info shortened with known zeros, the last 16 parity bits punctured, 544 sent
-struct LdpcFec {
-    int L, kb, K;
-    std::shared_ptr<const kaalm::LdpcLong> code;
-    LdpcFec(int l, int b) : L(l), kb(b), K(b * 24), code(std::make_shared<kaalm::LdpcLong>(b, 24, 1u)) {}
-    void encode(const uint8_t* u, uint8_t* sent) const {
-        std::vector<uint8_t> in((size_t)K, 0), cw((size_t)code->n());
-        for (int i = 0; i < L; i++) in[(size_t)i] = u[i];
-        code->encode(in.data(), cw.data());
-        for (int i = 0; i < NBITS; i++) sent[i] = cw[(size_t)(i < L ? i : i - L + K)];
-    }
-    bool decode(const float* llr, uint8_t* u) const {
-        std::vector<float> dl((size_t)code->n(), 0.f);
-        for (int i = 0; i < NBITS; i++) dl[(size_t)(i < L ? i : i - L + K)] = llr[i];
-        for (int i = L; i < K; i++) dl[(size_t)i] = 60.f;
-        std::vector<uint8_t> hard((size_t)code->n());
-        const auto r = code->decodeFast(dl.data(), nullptr, hard.data(), 50);
-        for (int i = 0; i < L; i++) u[i] = hard[(size_t)i];
-        return r.converged;
-    }
-};
-
 // Wiener interpolation: the channel H(k) is modelled as delays uniform in kTauC +- kTauW/2 samples, so H(k+d) H*(k) has the correlation R(d). From a symbol
 // with all carriers known (the training symbol) one matrix per noise level gives H on all carriers; the pilots of a frame use wiener2d() below.
 struct Wiener {
@@ -193,7 +164,6 @@ struct Tables {
     std::vector<float> fir;
     Wiener wn;
     ConvCode convF{FAR_BITS, 3}, convC{CLEAR_BITS, 2};
-    LdpcFec ldpcF{FAR_BITS, 10}, ldpcC{CLEAR_BITS, 18};
     float symAmp;
 };
 
@@ -269,11 +239,11 @@ inline cf cis(double ph) { return cf((float)std::cos(ph), (float)std::sin(ph)); 
 
 void fecEncode(bool far, const uint8_t* u, uint8_t* sent) {
     const Tables& T = tables();
-    if (detail::fecKind == 1) (far ? T.ldpcF : T.ldpcC).encode(u, sent); else (far ? T.convF : T.convC).encode(u, sent);
+    (far ? T.convF : T.convC).encode(u, sent);
 }
 bool fecDecode(bool far, const float* llr, uint8_t* u) {
     const Tables& T = tables();
-    return detail::fecKind == 1 ? (far ? T.ldpcF : T.ldpcC).decode(llr, u) : (far ? T.convF : T.convC).decode(llr, u);
+    return (far ? T.convF : T.convC).decode(llr, u);
 }
 
 }  // namespace
@@ -511,7 +481,7 @@ struct Receiver::Impl {
         std::vector<cf> q((size_t)NC);
         for (int k = 0; k < NC; k++) q[(size_t)k] = yt[(size_t)k] * T.trainX[which][(size_t)k];
         std::array<cf, NC> H;
-        const double v = smoothFull(q, H) * kInitFudge;
+        const double v = smoothFull(q, H);
         sigma2 = first ? v : 0.5 * (sigma2 + v);
         ctxZ = {};
         for (int k = 0; k < NC; k++) ctxZ[2][(size_t)k] = q[(size_t)k];
@@ -612,7 +582,7 @@ struct Receiver::Impl {
             if (t + NPH < FS) acc += cd(Z[(size_t)(t + NPH)][(size_t)kk].real(), Z[(size_t)(t + NPH)][(size_t)kk].imag()) * std::conj(cd(Z[(size_t)t][(size_t)kk].real(), Z[(size_t)t][(size_t)kk].imag()));
         }
         pw /= np;
-        const double th = kNoTh ? 0.0 : std::atan2(acc.imag(), acc.real()) / NPH;
+        const double th = std::atan2(acc.imag(), acc.real()) / NPH;
         const double g = sigma2 / std::max(pw - sigma2, 0.03 * sigma2);
         int gi = 0; for (int i = 1; i < NG; i++) if (std::fabs(std::log(kGam[i] / g)) < std::fabs(std::log(kGam[gi] / g))) gi = i;
         std::vector<std::array<cf, NC>> H((size_t)FS);
@@ -625,7 +595,7 @@ struct Receiver::Impl {
         }
         double sig = 0;
         std::vector<float> llr((size_t)NBITS);
-        const double kl = 2.8284271 / (sigma2 * kLlrFudge);
+        const double kl = 2.8284271 / sigma2;
         int bitAt = 0;
         for (int t = 0; t < FS; t++) for (int kk = 0; kk < NC; kk++) {
             sig += std::norm(H[(size_t)t][(size_t)kk]);
@@ -661,11 +631,11 @@ struct Receiver::Impl {
                 const cf Xh((p.real() >= 0 ? 1.f : -1.f) * r2, (p.imag() >= 0 ? 1.f : -1.f) * r2);
                 errOk += std::norm(Yv - Hh * X); errHd += std::norm(Yv - Hh * Xh); cnt++;
             }
-            if (e.ok) sigma2 = 0.6 * sigma2 + 0.4 * (errOk / cnt) * kDdFudge;
+            if (e.ok) sigma2 = 0.6 * sigma2 + 0.4 * (errOk / cnt);
             else if (errHd / cnt > sigma2) sigma2 = 0.7 * sigma2 + 0.3 * (errHd / cnt);
         }
-        e.snrDb = (float)(10 * std::log10(std::max(1e-9, sig / (FS * NC) / sigma2)) + kSnrCal);
-        if (kDbg) fprintf(stderr, "fr %d s2 %.4g P %.3g th %.3f g %.3g gi %d ok %d freq %.2f\n", frameNo, sigma2, sig / (FS * NC), th, g, gi, (int)e.ok, freq);
+        { const double pm = sig / (FS * NC);
+          e.snrDb = (float)(10 * std::log10(std::max(1e-9, pm / std::max(sigma2 - kSnrFloor * pm, 0.1 * sigma2))) + kSnrCp); }
         // follow the carrier and the clock (a lost frame, a fade, gives no trustworthy estimate)
         const double dTheta = e.ok ? 0.5 * th : 0.0;
         long next = symStart + (long)FS * SYM;
@@ -688,7 +658,7 @@ struct Receiver::Impl {
             int first = -1, last = -1;
             for (int i = 0; i < PDPN; i++) if (pdp[i] > 0.12 * pm) { if (first < 0) first = i; last = i; }
             const double mid = PDPLO + 0.5 * (first + last);
-            if (kNoTau) {} else if (mid - kTauC > 3.0) { shiftNow = 1; for (int i = 0; i + 1 < PDPN; i++) pdp[i] = pdp[i + 1]; pdp[PDPN - 1] = 0; }
+            if (mid - kTauC > 3.0) { shiftNow = 1; for (int i = 0; i + 1 < PDPN; i++) pdp[i] = pdp[i + 1]; pdp[PDPN - 1] = 0; }
             else if (mid - kTauC < -3.0) { shiftNow = -1; for (int i = PDPN - 1; i > 0; i--) pdp[i] = pdp[i - 1]; pdp[0] = 0; }
         }
         next += shiftNow;
