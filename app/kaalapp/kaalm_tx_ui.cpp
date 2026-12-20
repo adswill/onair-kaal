@@ -566,6 +566,7 @@ void startMusic(AppState& s, Panel& P) {
     c.net = s.settings.link.net();
     c.reconnect = k.reconnect;
     c.sampleRateHz = linkRateNow(s, P);
+    if (P.sinkOverride) { c.sinkFactory = P.sinkOverride; c.sampleRateHz = P.sinkRate; c.toWav = false; c.seconds = 0; }   // KA Link
     debugPrint(c, signalSent(s, P), stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics);   // before the first segment is made
     P.ctl.setStationInfo(k.card().text());

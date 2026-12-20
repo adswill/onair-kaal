@@ -30,10 +30,37 @@ double linkKindRateHz(TxKind k);    // the SimTX rate the kind needs: what 'SimT
 using LinkTxStarter = std::function<bool(TxKind kind, double rateHz, std::function<std::unique_ptr<dect2::TxSink>()> sink, std::string& err)>;
 using LinkTxStopper = std::function<void()>;
 
+// The link's threads cannot touch the window's state (Panel is window-thread only): they post work here and wait; the window takes it in remoteTick.
+struct LinkWork {
+    bool start = true;          // false: stop
+    TxKind kind = TxKind::KaalM;
+    double rate = 0;
+    std::function<std::unique_ptr<dect2::TxSink>()> sink;
+    bool ok = false, done = false;
+    std::string err;
+};
+class LinkBridge {
+public:
+    bool post(const std::shared_ptr<LinkWork>& w, int waitMs);   // false when it was not done in time (the window is not there, or the app is closing)
+    void take(std::vector<std::shared_ptr<LinkWork>>& out);
+    void finish(const std::shared_ptr<LinkWork>& w, bool ok, const std::string& err);
+    void shutdown();            // everything waiting ends at once
+    void wake(std::function<void()> f) { wake_ = std::move(f); }
+private:
+    struct Impl;
+    std::shared_ptr<Impl> impl();
+    std::function<void()> wake_;
+};
+LinkBridge& linkBridge();
+LinkTxStarter bridgeStarter();
+LinkTxStopper bridgeStopper();
+void setLinkKaalmWidth(double hz);   // the width of the signal the user chose for KAAL-M (0: the default)
+
 struct KaLink;
 // Starts the server (writes the manifest); nullptr and err when it cannot. manifestDir empty: the system's folder.
 std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err);
 int kaLinkPort(const KaLink&);
 void stopKaLink(std::shared_ptr<KaLink>& k);
+void kaLinkRefreshModes(KaLink& k);   // the list again (the KAAL-M width changed)
 
 }  // namespace kaalapp

@@ -997,12 +997,14 @@ void (*gWake)() = nullptr;
 }  // namespace
 
 void setRemoteWake(void (*fn)()) { gWake = fn; }
+void remoteWakeNow() { if (gWake) gWake(); }
 
 void remoteTick(AppState& s) {
     Panel& P = panel(s);
     // every frame, whichever tab is open: a web stream of a run that ended stops downloading (it went on until the next start)
     if (!P.ctl.running() && !P.restart) for (auto& w : P.web) if (w) w->requestStop();
     rxTick(s);
+    linkTick(s);
     if (P.msg.empty()) P.msg = P.ctl.lastError();
     if (P.talkRemote && (!P.mic || !P.ctl.running() || (P.talkUntil != Clock::time_point() && Clock::now() >= P.talkUntil))) P.talkRemote = false;
     P.ctl.setTalking(P.mic && (P.talkHeld || P.talkRemote));

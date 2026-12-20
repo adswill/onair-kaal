@@ -12,6 +12,7 @@
 #include "kaal_fm.h"
 #include "hf_lane.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -36,6 +37,9 @@ const std::vector<LinkKind>& linkKinds() {
 }
 const char* const kUsbNote = "USB is a plain voice signal and has no link mode.";
 
+static std::atomic<double> gKaalmWidth{0};
+void setLinkKaalmWidth(double hz) { gKaalmWidth = hz; }
+
 double linkKindWidthHz(TxKind k) {   // the same numbers as linkWidthFor in kaalm_tx_ui.cpp
     switch (k) {
         case TxKind::KaalAm: return 2 * kKaalAmDigitalHighEdgeHz;
@@ -45,7 +49,7 @@ double linkKindWidthHz(TxKind k) {   // the same numbers as linkWidthFor in kaal
         case TxKind::KaanTv: return kaan::kTvChannelHz;
         case TxKind::KaalHf: return 2 * kKaalHfHiHz;
         case TxKind::KaalFm: return 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2);
-        default: return kaalmSignal(dect2::kaalm::ProfileId::Layered2x24, true, 0).widthHz();
+        default: { const double w = gKaalmWidth; return w > 0 ? w : kaalmSignal(dect2::kaalm::ProfileId::Layered2x24, true, 0).widthHz(); }
     }
 }
 double linkKindRateHz(TxKind k) { return kaalmMatchRateHz(linkKindWidthHz(k)); }
@@ -164,10 +168,45 @@ void rxWorker(RxState* s) {
 
 }  // namespace
 
+struct LinkBridge::Impl {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::vector<std::shared_ptr<LinkWork>> q;
+    bool down = false;
+};
+std::shared_ptr<LinkBridge::Impl> LinkBridge::impl() { static std::shared_ptr<Impl> i = std::make_shared<Impl>(); return i; }
+bool LinkBridge::post(const std::shared_ptr<LinkWork>& w, int waitMs) {
+    auto i = impl();
+    std::unique_lock<std::mutex> l(i->mu);
+    if (i->down) { w->err = "The app is closing."; return false; }
+    i->q.push_back(w);
+    if (wake_) wake_();
+    const bool ok = i->cv.wait_for(l, std::chrono::milliseconds(waitMs), [&] { return w->done || i->down; }) && w->done;
+    if (!ok) { i->q.erase(std::remove(i->q.begin(), i->q.end(), w), i->q.end()); if (w->err.empty()) w->err = "The app's window did not answer."; }
+    return ok;
+}
+void LinkBridge::take(std::vector<std::shared_ptr<LinkWork>>& out) { auto i = impl(); std::lock_guard<std::mutex> l(i->mu); out.swap(i->q); i->q.clear(); }
+void LinkBridge::finish(const std::shared_ptr<LinkWork>& w, bool ok, const std::string& err) { auto i = impl(); { std::lock_guard<std::mutex> l(i->mu); w->ok = ok; w->err = err; w->done = true; } i->cv.notify_all(); }
+void LinkBridge::shutdown() { auto i = impl(); { std::lock_guard<std::mutex> l(i->mu); i->down = true; } i->cv.notify_all(); }
+LinkBridge& linkBridge() { static LinkBridge b; return b; }
+LinkTxStarter bridgeStarter() {
+    return [](TxKind kind, double rate, std::function<std::unique_ptr<dect2::TxSink>()> sink, std::string& err) {
+        auto w = std::make_shared<LinkWork>();
+        w->kind = kind; w->rate = rate; w->sink = std::move(sink);
+        const bool ok = linkBridge().post(w, 8000);
+        if (!ok || !w->ok) { err = w->err; return false; }
+        return true;
+    };
+}
+LinkTxStopper bridgeStopper() {
+    return [] { auto w = std::make_shared<LinkWork>(); w->start = false; linkBridge().post(w, 3000); };
+}
+
 struct KaLink {
     std::unique_ptr<kalink::Server> server;
     LinkTxStarter startTx;
     LinkTxStopper stopTx;
+    std::function<void()> refresh;
 };
 
 std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err) {
@@ -181,6 +220,7 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
     cfg.manifest_dir = manifestDir;
     k->server = std::make_unique<kalink::Server>(cfg);
     KaLink* kp = k.get();
+    auto addKinds = [kp] {
     for (const LinkKind& kind : linkKinds()) {
         const LinkKind* kd = &kind;
         const double rate = linkKindRateHz(kind.tx);
@@ -260,11 +300,15 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
             auto t = std::static_pointer_cast<TxState>(ch.user);
             return t ? t->sink->pull(out, n) : 0;
         };
-        k->server->add_mode(m, std::move(h));
+        kp->server->add_mode(m, std::move(h));
     }
+    };
+    addKinds();
+    k->refresh = [addKinds] { addKinds(); };
     if (!k->server->start(&err)) return nullptr;
     return k;
 }
+void kaLinkRefreshModes(KaLink& k) { if (k.refresh) k.refresh(); }
 int kaLinkPort(const KaLink& k) { return k.server->port(); }
 void stopKaLink(std::shared_ptr<KaLink>& k) { if (k) { k->server->stop(); k.reset(); } }
 

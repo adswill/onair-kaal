@@ -168,7 +168,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   # the window's code, compiled once for the program and the two tests that draw it
   add_library(kaal_ui OBJECT
     ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp
-    ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp
+    ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/link_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp
     ${KL}/app/kaalapp/christmas.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/stations_ui.cpp
     ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/picture_ui.cpp ${KL}/app/kaalapp/tv_screen.cpp
     ${KL_GFX_SRC})
@@ -208,6 +208,12 @@ if(NOT ONAIR_KAAL_NO_GUI)
   target_include_directories(test_kaalapp_api PRIVATE ${KL}/third_party/stb ${KL}/app ${KL}/app/kaalapp)
   target_link_libraries(test_kaalapp_api PRIVATE kaal_lean kaal_imgui)
   add_test(NAME kaalapp_api COMMAND test_kaalapp_api)
+  # KA Link in the real program (hidden): the manifest is written and removed
+  add_executable(test_kaalapp_linkapp ${KL}/tests/kaalapp/test_kaalapp_linkapp.cpp)
+  target_compile_definitions(test_kaalapp_linkapp PRIVATE KAAL_APP_BIN="$<TARGET_FILE:onair-kaal>")
+  target_link_libraries(test_kaalapp_linkapp PRIVATE kaal_lean)
+  add_dependencies(test_kaalapp_linkapp onair-kaal)
+  add_test(NAME kaalapp_linkapp COMMAND test_kaalapp_linkapp)
 endif()
 # developer tool: a fake rtl_tcp server with several synthetic KAAL stations (tests/kaalapp/kaal_fake_rtl.cpp)
 add_executable(kaal_fake_rtl ${KL}/tests/kaalapp/kaal_fake_rtl.cpp)
