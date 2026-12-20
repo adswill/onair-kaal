@@ -45,17 +45,24 @@ struct Params {
 };
 const Params& params(Profile p);
 double widthHz(Profile p);                  // occupied width: rs (1 + alpha)
-int frameInfoBytes(Profile p);              // k / 8
-int framePayloadBytes(Profile p);           // k / 8 - 3
-int frameSymbols(Profile p);                // symbols of one frame, pilots included
-int framesFor(Profile p, size_t dataBytes);
-double burstSeconds(Profile p, size_t dataBytes);   // air time including lead and tail
+// Frame length classes: a frame is one LDPC codeword of 24 Z bits (k = 8 Z). The classes of a profile are the Z values in classes(p), ascending;
+// the last is the full class (Z = params.ldpcZ), which carries multi-frame messages. A message that fits a shorter class goes in one frame of it:
+// [data, zero padded][CRC-16] (so a short message may not end in a zero byte; one that does uses the full class). The receiver tries the
+// classes shortest first. Z = 0 below means the full class.
+const std::vector<int>& classes(Profile p);
+bool isShortClass(Profile p, int Z);
+int classFor(Profile p, const std::vector<uint8_t>& data);   // the Z this message is sent with
+int frameInfoBytes(Profile p, int Z = 0);   // k / 8
+int framePayloadBytes(Profile p, int Z = 0);   // short class: k / 8 - 2, full: k / 8 - 3
+int frameSymbols(Profile p, int Z = 0);     // symbols of one frame, pilots included
+int framesFor(Profile p, const std::vector<uint8_t>& data);
+double burstSeconds(Profile p, const std::vector<uint8_t>& data);   // air time including lead and tail
 
 // shared pseudo-random structure
 uint16_t crc16(const uint8_t* p, size_t n);
 uint8_t whiten(int i);
 float pilotSign(int j);
-const std::vector<int>& interleaver(Profile p);
+const std::vector<int>& interleaver(Profile p, int Z = 0);
 std::vector<float> preambleSymbols(Profile p);
 
 // root-raised-cosine impulse response at t symbols (unit energy per symbol)

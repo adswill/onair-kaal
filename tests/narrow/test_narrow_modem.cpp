@@ -3,6 +3,7 @@
 // KA-NARROW: every profile sends a message through AWGN with a carrier offset and is found without being told which profile it is; noise alone
 // gives nothing; the pulse has unit energy. Fixed seeds, fixed SNR.
 #include "narrow_test_channel.h"
+#include "dect2/narrow/textpack.h"
 #include <cstdio>
 using namespace dect2::narrow;
 static int fails = 0;
@@ -39,6 +40,20 @@ int main() {
         const auto m = hear(nt::channel(sig, 24000, 24000, c.off, c.snr, g));
         CHECK(m.size() == 1 && m[0].data == bytes(c.msg) && m[0].profile == c.p, "%s: %zu messages", params(c.p).name, m.size());
         if (m.size() == 1) std::printf("%s: snr %.1f (set %.1f), offset %.2f (set %.1f)\n", params(c.p).name, m[0].snrDb, c.snr, m[0].offsetHz, c.off);
+    }
+    {   // short frames: a packed 13-character call is a short burst (it was 24 s as a full frame) and still comes back, with a carrier offset
+        const std::vector<uint8_t> d = packText("CQ DE LY2ZZ K");
+        CHECK(d.size() <= 6 && isShortClass(Profile::Ultra, classFor(Profile::Ultra, d)), "packed call is %zu bytes", d.size());
+        CHECK(burstSeconds(Profile::Ultra, d) < 8.0, "short burst takes %.1f s", burstSeconds(Profile::Ultra, d));
+        const auto m = hear(nt::channel(modulate(Profile::Ultra, d), 12000, 12000, -23, -12, g));
+        std::string back;
+        CHECK(m.size() == 1 && m[0].data == d && unpackText(m[0].data, back) && back == "CQ DE LY2ZZ K", "short frame: %zu messages", m.size());
+        // every class carries its own length: a message of each size comes back
+        for (size_t n : {1, 7, 9, 13, 18, 25, 31}) {
+            const std::vector<uint8_t> e(n, 'a' + 1);
+            const auto r = hear(nt::channel(modulate(Profile::Balanced, e), 3000, 3000, 5, 10, g));
+            CHECK(r.size() == 1 && r[0].data == e, "%zu bytes through Balanced: %zu messages", n, r.size());
+        }
     }
     {   // two frames, and noise alone
         const std::vector<uint8_t> big(100, 'x');

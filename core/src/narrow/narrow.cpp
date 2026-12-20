@@ -6,13 +6,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <mutex>
 
 namespace dect2::narrow {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 
 const Params kParams[kProfiles] = {
-    {"Ultra weak", 50, 0.5, 1, 5, 128, 16, 8, 36, 40, 2},
+    {"Ultra weak", 50, 0.5, 1, 8, 64, 16, 8, 36, 40, 2},
     {"Balanced", 300, 0.5, 1, 6, 128, 16, 8, 32, 150, 2},
     {"Fast", 2000, 0.25, 2, 8, 256, 8, 8, 96, 300, 2},
 };
@@ -40,43 +42,64 @@ struct Layout {
     int N = 0;
     std::vector<int> pilotAt, dataAt;
 };
-const Layout& layout(Profile p) {
-    static const Layout L[kProfiles] = {[] {
-        Layout l; const Params& q = kParams[0];
-        const int nd = 24 * q.ldpcZ / q.bps;
+std::mutex gMu;
+int fullZ(Profile p) { return kParams[idx(p)].ldpcZ; }
+int realZ(Profile p, int Z) { return Z <= 0 ? fullZ(p) : Z; }
+const Layout& layout(Profile p, int Z = 0) {
+    Z = realZ(p, Z);
+    static std::map<std::pair<int, int>, std::unique_ptr<Layout>> cache;
+    std::lock_guard<std::mutex> lk(gMu);
+    auto& slot = cache[{idx(p), Z}];
+    if (!slot) {
+        slot = std::make_unique<Layout>();
+        Layout& l = *slot;
+        const Params& q = kParams[idx(p)];
+        const int nd = 24 * Z / q.bps;
         l.pilotAt.push_back(0); int k = 1;
         for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
-        l.N = k; return l; }(), [] {
-        Layout l; const Params& q = kParams[1];
-        const int nd = 24 * q.ldpcZ / q.bps;
-        l.pilotAt.push_back(0); int k = 1;
-        for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
-        l.N = k; return l; }(), [] {
-        Layout l; const Params& q = kParams[2];
-        const int nd = 24 * q.ldpcZ / q.bps;
-        l.pilotAt.push_back(0); int k = 1;
-        for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
-        l.N = k; return l; }()};
-    return L[idx(p)];
+        l.N = k;
+    }
+    return *slot;
 }
 
-const kaalm::LdpcLong& ldpc(Profile p) {
-    static const std::shared_ptr<const kaalm::LdpcLong> c[kProfiles] = {
-        std::make_shared<kaalm::LdpcLong>(kParams[0].ldpcKb, kParams[0].ldpcZ, 1u),
-        std::make_shared<kaalm::LdpcLong>(kParams[1].ldpcKb, kParams[1].ldpcZ, 1u),
-        std::make_shared<kaalm::LdpcLong>(kParams[2].ldpcKb, kParams[2].ldpcZ, 1u)};
-    return *c[idx(p)];
+const kaalm::LdpcLong& ldpc(Profile p, int Z = 0) {
+    Z = realZ(p, Z);
+    static std::map<std::pair<int, int>, std::shared_ptr<const kaalm::LdpcLong>> cache;
+    std::lock_guard<std::mutex> lk(gMu);
+    auto& slot = cache[{idx(p), Z}];
+    if (!slot) slot = std::make_shared<kaalm::LdpcLong>(kParams[idx(p)].ldpcKb, Z, 1u);
+    return *slot;
 }
 }  // namespace
 
 const Params& params(Profile p) { return kParams[idx(p)]; }
 double widthHz(Profile p) { return params(p).rs * (1 + params(p).alpha); }
-int frameInfoBytes(Profile p) { return params(p).ldpcKb * params(p).ldpcZ / 8; }
-int framePayloadBytes(Profile p) { return frameInfoBytes(p) - 3; }
-int frameSymbols(Profile p) { return layout(p).N; }
-int framesFor(Profile p, size_t n) { return (int)((n + 1 + framePayloadBytes(p) - 1) / framePayloadBytes(p)); }
-double burstSeconds(Profile p, size_t n) {
-    return (double)(8 + params(p).preamble + (long)framesFor(p, n) * frameSymbols(p)) / params(p).rs;
+namespace {
+// frame length classes: the codeword is 24 Z bits, Z from this list; the last is the full (multi-frame) class
+const std::vector<int> kClasses[kProfiles] = {
+    {10, 12, 14, 17, 20, 24, 29, 36},
+    {10, 12, 14, 17, 20, 24, 32},
+    {10, 12, 14, 17, 20, 24, 32, 48, 64, 96},
+};
+}  // namespace
+const std::vector<int>& classes(Profile p) { return kClasses[idx(p)]; }
+bool isShortClass(Profile p, int Z) { return realZ(p, Z) != fullZ(p); }
+int frameInfoBytes(Profile p, int Z) { return params(p).ldpcKb * realZ(p, Z) / 8; }
+int framePayloadBytes(Profile p, int Z) { return frameInfoBytes(p, Z) - (isShortClass(p, Z) ? 2 : 3); }
+int frameSymbols(Profile p, int Z) { return layout(p, Z).N; }
+int classFor(Profile p, const uint8_t* d, size_t n) {
+    if (n > 0 && d[n - 1] == 0) return fullZ(p);     // trailing zeros do not survive a short frame
+    for (int Z : kClasses[idx(p)]) if (Z != fullZ(p) && (size_t)(Z - 2) >= n) return Z;
+    return fullZ(p);
+}
+int classFor(Profile p, const std::vector<uint8_t>& d) { return classFor(p, d.data(), d.size()); }
+int framesFor(Profile p, const std::vector<uint8_t>& d) {
+    const int Z = classFor(p, d);
+    if (isShortClass(p, Z)) return 1;
+    return (int)((d.size() + 1 + framePayloadBytes(p, Z) - 1) / framePayloadBytes(p, Z));
+}
+double burstSeconds(Profile p, const std::vector<uint8_t>& d) {
+    return (double)(8 + params(p).preamble + (long)framesFor(p, d) * frameSymbols(p, classFor(p, d))) / params(p).rs;
 }
 
 uint16_t crc16(const uint8_t* p, size_t n) {
@@ -105,15 +128,22 @@ float pilotSign(int j) {
     }();
     return w[(size_t)j % w.size()];
 }
-const std::vector<int>& interleaver(Profile p) {
-    static const std::vector<int> v[kProfiles] = {[] {
-        const int n = 24 * kParams[0].ldpcZ; std::vector<int> a(n); for (int i = 0; i < n; i++) a[i] = i;
-        Xs r{0x9E3779B1u}; for (int i = n - 1; i > 0; i--) std::swap(a[i], a[r.next() % (uint32_t)(i + 1)]); return a; }(), [] {
-        const int n = 24 * kParams[1].ldpcZ; std::vector<int> a(n); for (int i = 0; i < n; i++) a[i] = i;
-        Xs r{0x7F4A7C15u}; for (int i = n - 1; i > 0; i--) std::swap(a[i], a[r.next() % (uint32_t)(i + 1)]); return a; }(), [] {
-        const int n = 24 * kParams[2].ldpcZ; std::vector<int> a(n); for (int i = 0; i < n; i++) a[i] = i;
-        Xs r{0x2545F491u}; for (int i = n - 1; i > 0; i--) std::swap(a[i], a[r.next() % (uint32_t)(i + 1)]); return a; }()};
-    return v[idx(p)];
+const std::vector<int>& interleaver(Profile p, int Z) {
+    Z = realZ(p, Z);
+    static std::map<std::pair<int, int>, std::unique_ptr<std::vector<int>>> cache;
+    std::lock_guard<std::mutex> lk(gMu);
+    auto& slot = cache[{idx(p), Z}];
+    if (!slot) {
+        const int n = 24 * Z;
+        slot = std::make_unique<std::vector<int>>((size_t)n);
+        std::vector<int>& a = *slot;
+        for (int i = 0; i < n; i++) a[(size_t)i] = i;
+        const uint32_t seeds[kProfiles] = {0x9E3779B1u, 0x7F4A7C15u, 0x2545F491u};
+        Xs r{seeds[idx(p)] ^ ((uint32_t)Z * 0x85EBCA6Bu)};
+        if (r.s == 0) r.s = 1;
+        for (int i = n - 1; i > 0; i--) std::swap(a[(size_t)i], a[(size_t)(r.next() % (uint32_t)(i + 1))]);
+    }
+    return *slot;
 }
 std::vector<float> preambleSymbols(Profile p) {
     Lfsr l = p == Profile::Ultra ? Lfsr{1, 7, 0x41u} : p == Profile::Balanced ? Lfsr{1, 7, 0x09u} : Lfsr{1, 8, 0x1Du};   // x^7+x^6+1, x^7+x^3+1, x^8+x^4+x^3+x^2+1
@@ -135,12 +165,23 @@ double rrc(double t, double a) {
 
 // ---------------------------------------------------------------- transmitter
 std::vector<std::vector<uint8_t>> frames(Profile p, const std::vector<uint8_t>& data) {
-    const int pb = framePayloadBytes(p), ib = frameInfoBytes(p);
+    const int Z = classFor(p, data);
+    const int ib = frameInfoBytes(p, Z);
+    std::vector<std::vector<uint8_t>> out;
+    if (isShortClass(p, Z)) {   // one frame: [data, zero padded][CRC-16]
+        std::vector<uint8_t> b((size_t)ib);
+        std::copy(data.begin(), data.end(), b.begin());
+        const uint16_t c = crc16(b.data(), (size_t)ib - 2);
+        b[(size_t)ib - 2] = (uint8_t)(c >> 8);
+        b[(size_t)ib - 1] = (uint8_t)c;
+        out.push_back(std::move(b));
+        return out;
+    }
+    const int pb = framePayloadBytes(p, Z);
     std::vector<uint8_t> d = data;
     d.push_back(0x80);
     while (d.size() % (size_t)pb) d.push_back(0);
     const size_t nf = d.size() / (size_t)pb;
-    std::vector<std::vector<uint8_t>> out;
     if (nf > 128) return out;
     for (size_t f = 0; f < nf; f++) {
         std::vector<uint8_t> b((size_t)ib);
@@ -154,17 +195,17 @@ std::vector<std::vector<uint8_t>> frames(Profile p, const std::vector<uint8_t>& 
     return out;
 }
 
-static std::vector<cf> frameSymbolsOf(Profile p, const std::vector<uint8_t>& info) {
+static std::vector<cf> frameSymbolsOf(Profile p, int Z, const std::vector<uint8_t>& info) {
     const Params& q = params(p);
-    const kaalm::LdpcLong& code = ldpc(p);
+    const kaalm::LdpcLong& code = ldpc(p, Z);
     const int k = code.k(), n = code.n();
     std::vector<uint8_t> bits((size_t)k), cw((size_t)n);
     for (int i = 0; i < k; i++) bits[(size_t)i] = (uint8_t)(((info[(size_t)i / 8] >> (7 - i % 8)) & 1) ^ whiten(i));
     code.encode(bits.data(), cw.data());
-    const std::vector<int>& perm = interleaver(p);
+    const std::vector<int>& perm = interleaver(p, Z);
     std::vector<uint8_t> tx((size_t)n);
     for (int i = 0; i < n; i++) tx[(size_t)i] = cw[(size_t)perm[(size_t)i]];
-    const Layout& L = layout(p);
+    const Layout& L = layout(p, Z);
     std::vector<cf> s((size_t)L.N);
     for (size_t j = 0; j < L.pilotAt.size(); j++) s[(size_t)L.pilotAt[j]] = cf(pilotSign((int)j), 0);
     const float r2 = 0.70710678f;
@@ -181,7 +222,8 @@ std::vector<cf> modulate(Profile p, const std::vector<uint8_t>& data) {
     if (fr.empty()) return {};
     std::vector<cf> sym;
     for (float v : preambleSymbols(p)) sym.push_back(cf(v, 0));
-    for (const auto& f : fr) { const auto s = frameSymbolsOf(p, f); sym.insert(sym.end(), s.begin(), s.end()); }
+    const int Zc = classFor(p, data);
+    for (const auto& f : fr) { const auto s = frameSymbolsOf(p, Zc, f); sym.insert(sym.end(), s.begin(), s.end()); }
     const int sps = (int)std::lround(kFsAir / q.rs), span = 4;
     std::vector<float> H((size_t)(2 * span * sps + 1));
     for (int i = -span * sps; i <= span * sps; i++) H[(size_t)(i + span * sps)] = (float)rrc((double)i / sps, q.alpha);
@@ -362,7 +404,8 @@ struct Prx {
 struct Burst {
     bool on = false;
     double tau = 0, f0 = 0, fres = 0, tOff = 0;
-    int frame = 0;
+    int frame = 0, cls = 0;
+    long symOff = 0;               // symbols of the frames already decoded
     std::vector<uint8_t> data;
     std::vector<cf> xm;           // x mixed down by f0, parallel to x
     double sumEs = 0, sumN0 = 0;
@@ -410,15 +453,19 @@ struct Receiver::Impl {
     // decodes frames as far as the data goes; true when the burst is over
     bool run(Prx& r) {
         const Params& q = *r.P;
-        const Layout& lay = layout(r.pr);
-        const kaalm::LdpcLong& code = ldpc(r.pr);
-        const int N = lay.N;
+        const std::vector<int>& cl = classes(r.pr);
         for (;;) {
-            const double t0 = b.tau + kSps * (double)(q.preamble + (long)b.frame * N);
+            const int Z = b.frame == 0 ? cl[(size_t)b.cls] : fullZ(r.pr);
+            const bool shortCls = isShortClass(r.pr, Z);
+            const Layout& lay = layout(r.pr, Z);
+            const kaalm::LdpcLong& code = ldpc(r.pr, Z);
+            const int N = lay.N;
+            const double t0 = b.tau + kSps * (double)(q.preamble + b.symOff);
             const long need = (long)std::floor(t0 + kSps * (N + 2.0)) + 20;
             if (need >= r.avail()) return false;
             mixTo(r, need + 1);
             const double rs = q.rs;
+            double tOff = b.tOff, fres = b.fres;
             auto frameY = [&](double toff, std::vector<cf>& y) {
                 y.resize((size_t)N);
                 for (int k = 0; k < N; k++) y[(size_t)k] = evalSym(r, t0 + kSps * (k + toff));
@@ -434,27 +481,27 @@ struct Receiver::Impl {
                 double M[3];
                 const double ds[3] = {-0.2, 0.0, 0.2};
                 for (int i = 0; i < 3; i++) {
-                    frameY(b.tOff + ds[i], y);
+                    frameY(tOff + ds[i], y);
                     pilotObs(y, h);
                     double m = 0;
                     for (int j = 0; j + 1 < nP; j++) m += std::norm(h[(size_t)j] + h[(size_t)j + 1]);
                     M[i] = m;
                 }
                 const double den = M[0] - 2 * M[1] + M[2];
-                if (den < 0) b.tOff += std::clamp(0.2 * (M[0] - M[2]) / (2 * den), -0.2, 0.2) * 0.7;
+                if (den < 0) tOff += std::clamp(0.2 * (M[0] - M[2]) / (2 * den), -0.2, 0.2) * 0.7;
             }
-            frameY(b.tOff, y);
+            frameY(tOff, y);
             // carrier slope from the pilots (the preamble search leaves a fraction of a step)
             auto rotate = [&](double hz) {
                 for (int k = 0; k < N; k++) { const double ph = -2 * kPi * hz * k / rs; y[(size_t)k] *= cf((float)std::cos(ph), (float)std::sin(ph)); }
             };
-            rotate(b.fres);
+            rotate(fres);
             pilotObs(y, h);
             cf S(0, 0);
             for (int j = 0; j + 2 < nP; j++) S += h[(size_t)j + 1] * std::conj(h[(size_t)j]);
             const double dEst = std::clamp(std::arg(S) / (2 * kPi * q.pilotEvery / rs), -r.fStep, r.fStep) * 0.5;
             rotate(dEst);
-            b.fres += dEst;
+            fres += dEst;
             pilotObs(y, h);
             // smoothed channel at the pilots, then linear in between
             std::vector<cf> hs((size_t)nP);
@@ -475,7 +522,7 @@ struct Receiver::Impl {
             sig /= nP;
             const double sigma2 = std::max(nv / (2.0 * std::max(cnt, 1)), 1e-9);
             std::vector<float> llr((size_t)code.n());
-            const std::vector<int>& perm = interleaver(r.pr);
+            const std::vector<int>& perm = interleaver(r.pr, Z);
             std::vector<float> txl((size_t)code.n());
             int pj = 0;
             for (size_t i = 0; i < lay.dataAt.size(); i++) {
@@ -491,27 +538,42 @@ struct Receiver::Impl {
             for (int i = 0; i < code.n(); i++) llr[(size_t)perm[(size_t)i]] = txl[(size_t)i];
             std::vector<uint8_t> hard((size_t)code.n());
             code.decodeFast(llr.data(), nullptr, hard.data(), 60);
-            const int ib = frameInfoBytes(r.pr);
+            const int ib = frameInfoBytes(r.pr, Z);
             std::vector<uint8_t> info((size_t)ib, 0);
             for (int i = 0; i < code.k(); i++) info[(size_t)i / 8] |= (uint8_t)((hard[(size_t)i] ^ whiten(i)) << (7 - i % 8));
             const uint16_t c = crc16(info.data(), (size_t)ib - 2);
-            const bool good = c == (uint16_t)((info[(size_t)ib - 2] << 8) | info[(size_t)ib - 1]) && (info[0] & 0x7F) == b.frame;
-            if (!good) return true;   // a lost frame loses the message
+            const bool good = c == (uint16_t)((info[(size_t)ib - 2] << 8) | info[(size_t)ib - 1]) && (shortCls || (info[0] & 0x7F) == b.frame);
+            if (!good) {
+                if (b.frame == 0 && (size_t)b.cls + 1 < cl.size()) { b.cls++; continue; }   // not this class: the next longer one
+                return true;   // a lost frame loses the message
+            }
+            b.tOff = tOff; b.fres = fres;
             b.sumEs += sig; b.sumN0 += sigma2; b.nObs++;
+            b.symOff += N;
+            auto emit = [&]() {
+                RxMessage m;
+                m.profile = r.pr; m.data = b.data; m.frames = b.frame;
+                const double es = b.sumEs / std::max(b.sumN0, 1e-12);
+                m.esn0Db = (float)(10 * std::log10(std::max(es, 1e-9)));
+                m.snrDb = (float)(10 * std::log10(std::max(es * q.rs / 2500.0, 1e-9)));
+                m.offsetHz = b.f0 + b.fres;
+                m.startSec = (b.tau * r.D) / kFsAir;
+                out.push_back(std::move(m));
+            };
+            if (shortCls) {
+                b.data.assign(info.begin(), info.begin() + ib - 2);
+                while (!b.data.empty() && b.data.back() == 0) b.data.pop_back();
+                b.frame = 1;
+                emit();
+                return true;
+            }
             b.data.insert(b.data.end(), info.begin() + 1, info.begin() + ib - 2);
             b.frame++;
             if (info[0] & 0x80) {
                 while (!b.data.empty() && b.data.back() == 0) b.data.pop_back();
                 if (!b.data.empty() && b.data.back() == 0x80) {
                     b.data.pop_back();
-                    RxMessage m;
-                    m.profile = r.pr; m.data = b.data; m.frames = b.frame;
-                    const double es = b.sumEs / std::max(b.sumN0, 1e-12);
-                    m.esn0Db = (float)(10 * std::log10(std::max(es, 1e-9)));
-                    m.snrDb = (float)(10 * std::log10(std::max(es * q.rs / 2500.0, 1e-9)));
-                    m.offsetHz = b.f0 + b.fres;
-                    m.startSec = (b.tau * r.D) / kFsAir;
-                    out.push_back(std::move(m));
+                    emit();
                 }
                 return true;
             }
@@ -549,7 +611,7 @@ void Receiver::push(const cf* in, size_t n) {
         Prx& r = *m.prx[m.active];
         if (!m.run(r)) return;
         // burst over: everybody resumes after the burst (its last frame's end), the active one keeps the samples it has
-        const double endX = m.b.tau + kSps * (double)(r.P->preamble + (long)std::max(m.b.frame, 1) * layout(r.pr).N);
+        const double endX = m.b.tau + kSps * (double)(r.P->preamble + (m.b.frame > 0 ? m.b.symOff : (long)layout(r.pr, classes(r.pr)[(size_t)m.b.cls]).N));
         const int a = m.active;
         const bool gave = m.b.frame > 0;
         m.b = Burst();
