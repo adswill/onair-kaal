@@ -8,12 +8,9 @@
 #include <array>
 #include <cmath>
 #include <deque>
-#include <cstdio>
-#include <cstdlib>
 
 namespace dect2::narrow::lite {
 namespace detail { int fecKind = 0; }
-static std::vector<std::vector<uint8_t>> g_dbgTx;
 namespace {
 
 constexpr int PSP = 8;                                             // pilot spacing in carriers
@@ -315,7 +312,7 @@ Modulator::~Modulator() = default;
 
 std::vector<cf> Modulator::start(bool far) {
     const Tables& T = tables();
-    p_->frames = 0; p_->far = far; g_dbgTx.clear();
+    p_->frames = 0; p_->far = far;
     std::vector<cf> x;
     for (int r = 0; r < PREREP; r++) x.insert(x.end(), T.pre.begin(), T.pre.end());
     x.insert(x.end(), T.train[far ? 0 : 1].begin(), T.train[far ? 0 : 1].end());
@@ -340,7 +337,7 @@ std::vector<cf> Modulator::frame(const Frame& fin) {
         x = per;
         x.insert(x.end(), T.train[far ? 0 : 1].begin(), T.train[far ? 0 : 1].end());
     }
-    p_->frames++; g_dbgTx.push_back(tx);
+    p_->frames++;
     const float r2 = 0.70710678f;
     for (int t = 0; t < FS; t++) {
         cf X[NC];
@@ -485,7 +482,6 @@ struct Receiver::Impl {
             if (sw > 0) shift = std::lround(sc / sw - (TAU0 + TAUSTEP * (NT - 1) / 2.0));
             shift = std::clamp<long>(shift, -12, 12);
         }
-        if (getenv("LITE_DBG5")) fprintf(stderr, "fine: bestS-1110 = %ld shift %ld f0 %.2f C %.3f longPre %d fEst %.2f\n", bestS - 1110, shift, f0, bestC, (int)longPre, fEst);
         bestS += shift;
         fWs0 = 0; fPh0 = 0;
         std::array<cf, NC> yt; dft(bestS, f0, yt);
@@ -559,31 +555,25 @@ struct Receiver::Impl {
             if (ws > 0) for (auto& v : cs) v /= ws;
             for (int kk = 0; kk < NC; kk++) { cf a(0, 0); for (int m = 0; m < NT; m++) a += T.B[kk][m] * cs[(size_t)m]; H[(size_t)t][(size_t)kk] = a; sig += std::norm(a); }
             const cf rot = cis(-theta * t);
-            if (getenv("LITE_DBG2") && frameNo == 3 && t < 3) for (int j = 0; j < NP; j++) { const cf vv = cur[(size_t)t].v[j] * rot, hh = H[(size_t)t][(size_t)pilotCarrier(j, setOf(t))]; fprintf(stderr, "t%d j%d v %.2f@%.2f H %.2f@%.2f\n", t, j, std::abs(vv), std::arg(vv), std::abs(hh), std::arg(hh)); }
             for (int j = 0; j < NP; j++) res += std::norm(cur[(size_t)t].v[j] * rot - H[(size_t)t][(size_t)pilotCarrier(j, setOf(t))]);
             for (int m = 0; m < NT; m++) { const double e = std::norm(cs[(size_t)m]); cen += e * (TAU0 + TAUSTEP * m); cenw += e; }
         }
         const double sigma2 = res / (FS * NP) * kSigmaFudge + 1e-9;
         const double sigPow = sig / (FS * NC);
         const double snrDb = 10 * std::log10(std::max(1e-9, sigPow / sigma2)) + kSnrCal;
-        if (getenv("LITE_DBG")) fprintf(stderr, "frame %d sigPow %.4g res/pilot %.4g theta %.4f h %d\n", frameNo, sigPow, res / (FS * NP), theta, h);
         std::vector<float> llr((size_t)NBITS);
-        double dbgE = 0; int dbgN = 0;
         for (int t = 0; t < FS; t++) {
             int d = 0;
             const cf rot = cis(-theta * t);
             for (int kk = 0; kk < NC; kk++) {
                 if (isPilot(kk, t)) continue;
                 const cf p = Y[(size_t)t][(size_t)kk] * rot * std::conj(H[(size_t)t][(size_t)kk]);
-                if (getenv("LITE_DBG3")) { const double h2 = std::norm(H[(size_t)t][(size_t)kk]); const cf q = p / (float)h2; const cf hd(q.real() > 0 ? 0.7071f : -0.7071f, q.imag() > 0 ? 0.7071f : -0.7071f); dbgE += std::norm(q / std::abs(q) - hd / std::abs(hd)); dbgN++; }
                 const double k = 2.8284271 / sigma2;
                 const size_t b = (size_t)(t * ND + d) * 2; d++;
                 llr[b] = (float)std::clamp(k * p.real(), -30.0, 30.0);
                 llr[b + 1] = (float)std::clamp(k * p.imag(), -30.0, 30.0);
             }
         }
-        if (getenv("LITE_DBG3") && frameNo == 3) fprintf(stderr, "evm noise var per symbol %.4f (dB %.2f)\n", dbgE / dbgN, 10 * log10(1.0 / (dbgE / dbgN)));
-        if (getenv("LITE_DBG4") && frameNo < (int)g_dbgTx.size()) { int be = 0; for (int i = 0; i < NBITS; i++) be += ((llr[(size_t)i] < 0) != (g_dbgTx[(size_t)frameNo][(size_t)i] != 0)); fprintf(stderr, "frame %d coded bit errors %d / %d (%.3f) | per symbol:", frameNo, be, NBITS, be / (double)NBITS); for (int t2 = 0; t2 < FS; t2++) { int e2 = 0; for (int i = t2 * 2 * ND; i < (t2 + 1) * 2 * ND; i++) e2 += ((llr[(size_t)i] < 0) != (g_dbgTx[(size_t)frameNo][(size_t)i] != 0)); fprintf(stderr, " %d", e2); } fprintf(stderr, "\n"); }
         std::vector<float> sentL((size_t)NBITS);
         for (int i = 0; i < NBITS; i++) sentL[(size_t)T.perm[(size_t)i]] = llr[(size_t)i];
         const int L = far ? FAR_BITS : CLEAR_BITS;
@@ -595,11 +585,11 @@ struct Receiver::Impl {
         e.ok = unpackFrame(info, e.f);
         if (e.ok) e.f.far = far;
         // follow the carrier and the clock, also when this frame was lost
-        const double dTheta = 0.6 * theta;
+        const double dTheta = e.ok ? 0.6 * theta : 0.0;   // a lost frame (a fade) gives no trustworthy estimate
         const double centroid = cenw > 0 ? cen / cenw : 0.0;
-        if (!tauInit) { tauAvg = tauRef = centroid; tauInit = true; } else tauAvg = 0.6 * tauAvg + 0.4 * centroid;
+        if (!e.ok) {} else if (!tauInit) { tauAvg = tauRef = centroid; tauInit = true; } else tauAvg = 0.6 * tauAvg + 0.4 * centroid;
         long next = symStart + (long)FS * SYM;
-        if (getenv("LITE_NOTAU")) {} else if (tauAvg - tauRef > 1.5) { next++; tauAvg -= 1; } else if (tauAvg - tauRef < -1.5) { next--; tauAvg += 1; }
+        if (tauAvg - tauRef > 1.5) { next++; tauAvg -= 1; } else if (tauAvg - tauRef < -1.5) { next--; tauAvg += 1; }
         fPh0 += 2 * PI * freq * (double)(next - fWs0) / 6000.0; fWs0 = next;
         freq += dTheta / (2 * PI * SYM / 6000.0);
         for (int i = 0; i < total; i++) { const cf r2 = cis(dTheta * (FS - lt(i))); Entry& en = i < h ? hist[(size_t)i] : cur[(size_t)(i - h)]; for (int j = 0; j < NP; j++) { en.v[j] *= r2; en.alt[j] *= r2; } }

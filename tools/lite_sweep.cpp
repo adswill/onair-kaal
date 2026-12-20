@@ -40,10 +40,8 @@ int main(int argc, char** argv) {
             double e = 0; for (auto& v : x) e += std::norm(v);
             const double pw = e / x.size();
             std::vector<cf> y = spread > 0 ? nt::watterson(x, delay, spread, g) : x;
-            if (std::getenv("LITE_DBG5")) std::fprintf(stderr, "true offset");
             std::vector<cf> z(6000 + y.size() + 12000);
             const double off = ((double)(g() % 2001) - 1000.0) / 1000.0 * (std::getenv("LITE_OFF") ? std::atof(std::getenv("LITE_OFF")) : 60.0);
-            if (std::getenv("LITE_DBG5")) std::fprintf(stderr, " %.2f\n", off);
             for (size_t i = 0; i < y.size(); i++) { const double ph = 2 * 3.14159265358979 * off * (double)(6000 + i) / 48000.0; z[6000 + i] = y[i] * cf((float)std::cos(ph), (float)std::sin(ph)); }
             const double noise = pw * 48000.0 / 2500.0 / std::pow(10.0, snr / 10.0);
             std::normal_distribution<float> nd(0.f, (float)std::sqrt(noise / 2));
