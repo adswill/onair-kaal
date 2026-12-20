@@ -22,7 +22,7 @@ void RigSettings::sanitize() {
     kind = clampv(kind, 0, 4);
     if (host.empty()) host = "127.0.0.1";
     host = flat(host); serialPort = flat(serialPort);
-    audioDevice = flat(audioDevice);
+    audioDevice = flat(audioDevice); inputDevice = flat(inputDevice);
     port = clampv(port, 0, 65535);
     auto fin = [](double v, double d) { return std::isfinite(v) ? v : d; };
     leadSec = clampv(fin(leadSec, 0.15), 0.0, 5.0);
@@ -70,7 +70,7 @@ std::vector<RigPreset> RigSettings::parsePresets(const std::string& t) {
 std::string RigSettings::text() const {
     std::ostringstream o;
     o.precision(10);
-    o << "rigkind=" << kind << "\nrighost=" << flat(host) << "\nrigport=" << port << "\nrigserial=" << flat(serialPort) << "\nrigaudio=" << flat(audioDevice)
+    o << "rigkind=" << kind << "\nrighost=" << flat(host) << "\nrigport=" << port << "\nrigserial=" << flat(serialPort) << "\nrigaudio=" << flat(audioDevice) << "\nrigin=" << flat(inputDevice)
       << "\nriglead=" << leadSec << "\nrigtail=" << tailSec << "\nrigwatchdog=" << watchdogSec << "\nriglevel=" << level
       << "\nrigtonehz=" << tuneHz << "\nrigtonelevel=" << tuneLevel << "\nrigtoneseconds=" << tuneSeconds << "\nrigpresets=";
     o << presetsText() << "\nrigcentre=" << (int)centre << "\n";

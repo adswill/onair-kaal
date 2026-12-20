@@ -1,6 +1,6 @@
 # Using a radio (rig) with OnAir KAAL
 
-Status: control, transmit and saved settings are in, and Broadcast can send through the radio (output=rig). The Radio panel, the /api/rig routes and receiving from the sound card are not in yet.
+Status: control, transmit, saved settings, the Radio tab, the /api/rig routes and receiving KAAL-HF from the sound card are in.
 
 ## How it works
 - The sound card carries the audio. Any signal that fits in a voice channel (KAAL-HF, USB) can go out this way.
@@ -16,3 +16,12 @@ Status: control, transmit and saved settings are in, and Broadcast can send thro
 
 ## Levels
 Set the radio's microphone or data input so the ALC does not move. Use the Tune level to start low.
+
+## The Radio tab
+Connection (rigctld, flrig, serial RTS/DTR or VOX), the live dial and mode, a typed frequency, steps and band presets, Tune and Stop (tone, level, time), SWR and power when the radio says them, a level meter of what goes to the sound card, and the PTT state. "Show the signal's centre" shows dial + the signal's offset (about 1600 Hz for USB and KAAL-HF, half the width plus a margin for a centred signal) and a typed frequency is turned back into the dial. Broadcast, Advanced has "Output to the radio": the SimTX link is hidden then, and a signal wider than 3 kHz shows a warning (never a refusal).
+
+## Receiving from the sound card
+Listen has a box "Radio sound card (KAAL-HF)". Wire the radio's audio output to a sound card input (Radio tab, Input sound card), tune the radio so the KAAL-HF channel starts at the dial, and press Start listening. The real audio becomes a complex signal on the positive side (a Hilbert transform) and goes to the KAAL-HF receiver, which shows the messages and files as it does from an rtl_tcp radio. The rig's frequency is shown in the same box. Only audio-band signals (KAAL-HF) are received this way. A WAV file of a KAAL-HF broadcast can stand in for the sound card (device `file:PATH`, used by the test).
+
+## Try it without a radio
+`python3 tools/fake_rigctld.py 4532` answers like rigctld, so the Radio tab can be tried (or photographed with `--hidden --mute --shot x.png --tab 4`).

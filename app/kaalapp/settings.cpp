@@ -155,7 +155,7 @@ Settings Settings::parse(const std::string& src) {
     }
     {   // the radio
         RigSettings& g = s.rig;
-        whole("rigkind", g.kind); str("righost", g.host); whole("rigport", g.port); str("rigserial", g.serialPort); str("rigaudio", g.audioDevice);
+        whole("rigkind", g.kind); str("righost", g.host); whole("rigport", g.port); str("rigserial", g.serialPort); str("rigaudio", g.audioDevice); str("rigin", g.inputDevice);
         num("riglead", g.leadSec); num("rigtail", g.tailSec); num("rigwatchdog", g.watchdogSec); num("rigtonehz", g.tuneHz); num("rigtoneseconds", g.tuneSeconds);
         double lv = g.level; num("riglevel", lv); g.level = (float)lv;
         lv = g.tuneLevel; num("rigtonelevel", lv); g.tuneLevel = (float)lv;

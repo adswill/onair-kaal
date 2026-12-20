@@ -119,6 +119,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"rigport", S::App, T::Whole, 0, 65535, "", false, "app:rigport", "Its port, 0 for the usual one"},
         {"rigserial", S::App, T::Text, 0, 120, "", false, "app:rigserial", "The serial port for PTT on rts or dtr"},
         {"rigaudio", S::App, T::Text, 0, 300, "", false, "app:rigaudio", "The sound card that goes to the radio, empty for the system's"},
+        {"rigin", S::App, T::Text, 0, 300, "", false, "app:rigin", "The sound card that comes from the radio (receiving KAAL-HF), empty for the system's"},
         {"riglead", S::App, T::Number, 0, 5, "", false, "app:riglead", "Seconds the radio is keyed before the sound"},
         {"rigtail", S::App, T::Number, 0, 5, "", false, "app:rigtail", "Seconds it stays keyed after the sound"},
         {"rigwatchdog", S::App, T::Number, 0, 7200, "", false, "app:rigwatchdog", "The radio is released after this many seconds keyed, 0 for never"},

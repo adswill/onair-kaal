@@ -21,6 +21,7 @@ std::string rigSettingValue(const RigSettings& g, const std::string& n) {
     if (n == "rigport") return std::to_string(g.port);
     if (n == "rigserial") return g.serialPort;
     if (n == "rigaudio") return g.audioDevice;
+    if (n == "rigin") return g.inputDevice;
     if (n == "riglead") return num(g.leadSec);
     if (n == "rigtail") return num(g.tailSec);
     if (n == "rigwatchdog") return num(g.watchdogSec);
@@ -41,6 +42,7 @@ bool rigSetSetting(AppState& a, const std::string& n, const std::string& v, ApiO
     else if (n == "rigport") g.port = atoi(v.c_str());
     else if (n == "rigserial") g.serialPort = v;
     else if (n == "rigaudio") g.audioDevice = v;
+    else if (n == "rigin") g.inputDevice = v;
     else if (n == "riglead") g.leadSec = d;
     else if (n == "rigtail") g.tailSec = d;
     else if (n == "rigwatchdog") g.watchdogSec = d;
@@ -56,6 +58,17 @@ bool rigSetSetting(AppState& a, const std::string& n, const std::string& v, ApiO
     return true;
 }
 
+bool rigTuneStart(AppState& a, std::string& err) {
+    const RigSettings g = a.settings.rig;
+    if (panel(a).ctl.running()) { err = "The broadcast is on air: stop it before tuning."; return false; }
+    a.rig->startIfChanged(g.config());
+    dect2::TxAudioConfig ac;
+    ac.device = g.audioDevice; ac.mono = true; ac.level = g.level;
+    RigTxConfig tc = g.tx();
+    tc.meter = a.rigMeter;
+    return a.tune.start(a.rig, [ac] { return dect2::makeAudioTxSink(ac); }, tc, g.tuneHz, g.tuneLevel, g.tuneSeconds, err);
+}
+
 bool rigRun(AppState& a, const RemoteCommand& c, ApiOutcome& r) {
     const RigSettings g = a.settings.rig;
     if (c.action == "rigfreq" || c.action == "rigmode") {
@@ -68,14 +81,8 @@ bool rigRun(AppState& a, const RemoteCommand& c, ApiOutcome& r) {
     }
     if (c.action == "rigtune") {
         if (c.value == "0") { a.tune.stop(); return r.say("Tuning stopped"); }
-        if (panel(a).ctl.running()) return r.refuse(409, "not_possible", "The broadcast is on air: stop it before tuning.");
-        a.rig->startIfChanged(g.config());
-        dect2::TxAudioConfig ac;
-        ac.device = g.audioDevice; ac.mono = true; ac.level = g.level;
-        RigTxConfig tc = g.tx();
-        tc.meter = a.rigMeter;
         std::string err;
-        if (!a.tune.start(a.rig, [ac] { return dect2::makeAudioTxSink(ac); }, tc, g.tuneHz, g.tuneLevel, g.tuneSeconds, err)) return r.refuse(409, "not_possible", err);
+        if (!rigTuneStart(a, err)) return r.refuse(409, "not_possible", err);
         return r.say("Tuning: a tone for " + num(g.tuneSeconds) + " seconds");
     }
     return r.refuse(400, "bad_request", "unknown radio command");

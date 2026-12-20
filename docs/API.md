@@ -439,7 +439,7 @@ Controls a transceiver next to the computer (docs/RIGS.md). The sound goes throu
 | `/api/rig/set` | `frequency` (MHz), `mode`, and the settings below | Tunes the radio and changes the radio settings, several at once. Only `rigctld` and `flrig` can tune; the others answer 409 |
 | `/api/rig/tune` | `on` (1 starts, 0 stops) | Sends the tune tone for an antenna tuner. 409 while the broadcast is on air |
 
-Settings (also in `/api/settings` under `app`, and in `/api/app/set`): `rigkind` (vox, rigctld, flrig, rts, dtr), `righost`, `rigport` (0: the usual one), `rigserial`, `rigaudio`, `riglead`, `rigtail`, `rigwatchdog`, `riglevel`, `rigtonehz`, `rigtonelevel`, `rigtoneseconds`, `rigpresets` (`name,hertz;name,hertz`) and `rigcentre` (show the signal's centre instead of the dial).
+Settings (also in `/api/settings` under `app`, and in `/api/app/set`): `rigkind` (vox, rigctld, flrig, rts, dtr), `righost`, `rigport` (0: the usual one), `rigserial`, `rigaudio`, `rigin` (the sound card the radio's audio comes in on), `riglead`, `rigtail`, `rigwatchdog`, `riglevel`, `rigtonehz`, `rigtonelevel`, `rigtoneseconds`, `rigpresets` (`name,hertz;name,hertz`) and `rigcentre` (show the signal's centre instead of the dial).
 
 ## Reading the state: /api/state
 

@@ -303,7 +303,6 @@ void debugPrint(const KaalmTxConfig& c, const dect2::kaalm::BroadcastProfile& p,
 
 }  // namespace
 
-namespace {
 // How wide the link has to be for the chosen signal (KAAL-AM, USB and the analog kinds are centred on the carrier: twice the farther edge)
 double linkWidthFor(const AppState& s, Panel& P) {
     const KaalmTxSettings& k = P.set;
@@ -318,7 +317,18 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : signalSent(s, P).widthHz();
     return w;
 }
-}  // namespace
+
+// What the Radio tab needs to know about the signal: where it sits above the dial and how wide it is (an audio-band signal's link width is twice its top edge).
+RigSignal rigSignalNow(const AppState& s, Panel& P) {
+    RigSignal g;
+    g.audioBand = P.set.kind == (int)TxKind::Usb || P.set.kind == (int)TxKind::KaalHf;
+    const double lw = linkWidthFor(s, P);
+    g.widthHz = g.audioBand ? lw / 2 : lw;
+    g.centreHz = rigAudioCentreHz(g.audioBand, rigSendPlan(g.audioBand, g.widthHz));
+    g.peak = P.ctl.peak();
+    g.onAir = P.ctl.running();
+    return g;
+}
 
 // The link rate this page sends at: the usual rate that carries the chosen signal when 'Match to signal' is on, else the rate of the SimTX link tab.
 double linkRateNow(const AppState& s, Panel& P) {
@@ -684,7 +694,8 @@ void drawKaalmTx(AppState& s) {
     // page calm (all three columns at once was too much); Start / Stop and the status stay in reach below the tabs.
     const float barH = 108.f;
     static bool askedRadio = false;
-    const bool linkOk = k.toWav || linkTestState() == 1;
+    const bool noLink = k.toWav || k.toRig;   // nothing goes to SimTX: its link is hidden
+    const bool linkOk = noLink || linkTestState() == 1;
     auto tab = [&](const char* label, int id, const char* intro) {
         ImGuiTabItemFlags f = 0;
         if (askedRadio && id == 3) f |= ImGuiTabItemFlags_SetSelected;
@@ -1060,10 +1071,10 @@ void drawKaalmTx(AppState& s) {
         const double rateNow = linkRateNow(s, P);
         if (s.settings.link.matchSignal) ImGui::Text("Occupies %s kHz - link rate follows the signal: %.0f Hz (set SimTX's Bandwidth to this)", kHzText(cur.widthHz()).c_str(), rateNow);
         else ImGui::Text("Occupies %s kHz - link carries up to %s kHz", kHzText(cur.widthHz()).c_str(), kHzText(kaalmLinkCarriesHz(rateNow)).c_str());
-        const std::string msg = kaalmOutputMessage(cur, k.toWav, rateNow);   // the one warning of the page; Start is never refused
+        const std::string msg = kaalmOutputMessage(cur, noLink, rateNow);   // the one warning of the page; Start is never refused
         if (!msg.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", msg.c_str()); ImGui::PopStyleColor(); }
     }
-    if (run && !k.toWav) {   // the link takes the signal slower than it is sent: one amber line, gone 3 s after it recovers; Start and Stop work as always
+    if (run && !noLink) {   // the link takes the signal slower than it is sent: one amber line, gone 3 s after it recovers; Start and Stop work as always
         const LinkThroughputWatch::State lt = P.ctl.linkThroughput();
         if (lt.slow) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", kaalmSlowLinkMessage(lt.measuredHz, lt.rateHz).c_str()); ImGui::PopStyleColor(); }
     }
@@ -1077,7 +1088,7 @@ void drawKaalmTx(AppState& s) {
         } else P.mic.reset();   // a run in progress keeps its own reference
         if (P.ctl.running()) P.msg = "Stop and start the broadcast to use the microphone change.";
     }
-            if (!k.toWav) {
+            if (!noLink) {
                 ImGui::SeparatorText("Connection to SimTX");
                 ImGui::BeginDisabled(run);
                 ImGui::Checkbox("Reconnect by itself if the connection drops", &k.reconnect);
@@ -1090,7 +1101,13 @@ void drawKaalmTx(AppState& s) {
                 ImGui::BeginDisabled(run);
                 ImGui::SetNextItemWidth(200);
                 ImGui::SliderFloat("Level", &k.level, 0.05f, 1.f, "%.2f");
-                ImGui::Checkbox("Save to a WAV file instead of sending", &k.toWav);
+                if (ImGui::Checkbox("Save to a WAV file instead of sending", &k.toWav) && k.toWav) k.toRig = false;
+                if (ImGui::Checkbox("Output to the radio (sound card) instead of sending", &k.toRig) && k.toRig) k.toWav = false;
+                if (k.toRig) {
+                    const RigSignal rg = rigSignalNow(s, P);
+                    ImGui::TextDisabled("The sound goes to the sound card of the Radio tab; the radio is keyed for you.");
+                    if (const std::string wm = rigWidthMessage(rg.widthHz); !wm.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, kWarn); ImGui::TextWrapped("%s", wm.c_str()); ImGui::PopStyleColor(); }
+                }
                 if (k.toWav) {
                     inputStr("WAV file", k.wavPath, 500, 420);
                     ImGui::SetNextItemWidth(120);
@@ -1134,6 +1151,7 @@ void drawKaalmTx(AppState& s) {
             ImGui::SameLine();
         }
         if (k.toWav) ImGui::TextDisabled("Saving to a WAV file");
+        else if (k.toRig) ImGui::TextDisabled("Sending to the radio");
         else if (P.ctl.status().rfind("sending", 0) == 0) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Sending to SimTX: connected");
         else if (P.ctl.status().rfind("connection lost", 0) == 0) ImGui::TextColored(kWarn, "Connection lost. Reconnecting...");
         else if (P.ctl.status() == "stopping") ImGui::TextColored(kWarn, "Stopping...");
@@ -1143,6 +1161,7 @@ void drawKaalmTx(AppState& s) {
     else ImGui::TextUnformatted("Stopped");
     ImGui::EndGroup();
     if (k.toWav) ImGui::TextDisabled("Output: a WAV file, nothing is sent to SimTX.");
+    else if (k.toRig) ImGui::TextDisabled("Output: the radio, nothing is sent to SimTX.");
     else if (!run && linkTestState() != 1) {
         ImGui::TextColored(kWarn, "SimTX is not connected yet. You can still press Start.");
         ImGui::SameLine();

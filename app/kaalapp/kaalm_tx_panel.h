@@ -76,6 +76,11 @@ std::string skipReason(const std::string& refusal);
 const dect2::kaalm::BroadcastProfile* widerSignal(const AppState& s, const KaalmTxSettings& k, std::vector<int>& rates);
 void useWiderSignal(AppState& s, KaalmTxSettings& k, const dect2::kaalm::BroadcastProfile& p, const std::vector<int>& rates);
 
+// The Radio tab (rig_ui.cpp) asks about the signal Broadcast would send.
+struct RigSignal { bool audioBand = false, onAir = false; double widthHz = 0, centreHz = 0; float peak = 0; };
+double linkWidthFor(const AppState& s, Panel& P);        // how wide the link has to be (twice the top edge for a signal in the audio band)
+RigSignal rigSignalNow(const AppState& s, Panel& P);     // width, audio centre (above the dial), peak, on air
+
 // live_audio_ui.cpp: the live input of each service
 LiveAudioSource& liveInput(int station);
 void stopLiveInput(int station);

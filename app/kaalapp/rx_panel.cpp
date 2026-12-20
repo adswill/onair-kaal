@@ -21,6 +21,7 @@
 #include "tv_screen.h"
 #include "../ui/freq_digits.h"
 #include "dect2/kaal/kaal_rtl_input.h"
+#include "rig_ui.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
@@ -234,6 +235,7 @@ void drawRxPanel(kaalapp::AppState& a) {
     const float pageW = ImGui::GetContentRegionAvail().x;
     kaalapp::christmas::begin(r.view.kind != kaalapp::AutoKind::Searching && r.view.theme == dect2::kaalm::ServiceTheme::Christmas, kaalapp::christmas::motionOf(a.settings.serviceThemes));
     if (kaalapp::christmas::amount() > 0) a.live = true;
+    kaalapp::drawCardListen(a);
     // connection row: host, port, connect, status dot
     ImGui::BeginDisabled(on || busy);
     ImGui::SetNextItemWidth(150);

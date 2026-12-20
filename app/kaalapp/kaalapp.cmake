@@ -165,7 +165,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   endif()
   # the window's code, compiled once for the program and the two tests that draw it
   add_library(kaal_ui OBJECT
-    ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/rig_api.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp
+    ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/rig_api.cpp ${KL}/app/kaalapp/rig_ui.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp
     ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp
     ${KL}/app/kaalapp/christmas.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/stations_ui.cpp
     ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/picture_ui.cpp ${KL}/app/kaalapp/tv_screen.cpp

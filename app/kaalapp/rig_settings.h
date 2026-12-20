@@ -17,6 +17,7 @@ struct RigSettings {
     std::string host = "127.0.0.1";
     int port = 0;                 // 0: the usual port of the kind
     std::string serialPort;
+    std::string inputDevice;      // the sound card that comes from the radio's audio output (receiving KAAL-HF), "" the system's
     std::string audioDevice;      // the sound card that goes to the radio's audio input; "" the system's
     double leadSec = 0.15, tailSec = 0.15, watchdogSec = 600;   // PTT before the sound, after it, and the longest time keyed
     float level = 0.5f;           // the sound card's level, 0.05 .. 1
