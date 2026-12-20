@@ -7,8 +7,10 @@
 //
 // OFDM at an internal 6 kHz (the air signal is filtered up by 8): 120-sample symbols (50 Hz carrier spacing), a 15-sample cyclic prefix (2.5 ms), 48
 // carriers (300 .. 2650 Hz), every 4th one a pilot (12 pilots, 36 data carriers, QPSK). 135 samples = 22.5 ms per symbol.
-// One superframe = 32 symbols = 0.72 s = one LDPC codeword (kaalm::LdpcLong(19, 96): n 2304, k 1824, rate 19/24), coded bits interleaved over the
-// whole superframe. That is 18 voice frames of 40 ms (K2_4: 12 bytes each = 216 bytes) plus 12 bytes: info = [flags][seq][side index][7 side
+// One block = 64 symbols = 1.44 s = two superframe times, the span of the interleaver. Two speeds, found by the receiver by trying both codes:
+// Far (K1_2 voice, 36 frames of 6 bytes): ONE codeword, kaalm::LdpcLong(10, 192) shortened to k 1824 (n 4608, rate 0.396); Clear (K2_4 voice,
+// 2 x 18 frames of 12 bytes): TWO codewords kaalm::LdpcLong(19, 96) (n 2304, k 1824, rate 19/24). The coded bits of the block are interleaved together.
+// Every 2nd block is preceded by a preamble + training symbol (a late joiner locks on it). Each Super (one per codeword) is: That is 18 voice frames of 40 ms (K2_4: 12 bytes each = 216 bytes) plus 12 bytes: info = [flags][seq][side index][7 side
 // bytes][216 area bytes][CRC-16], 228 bytes, whitened.
 // An over starts with a preamble (14 repeats of a 30-sample sequence, 70 ms: timing and carrier offset up to +-100 Hz), one training symbol (all carriers
 // known), then superframes back to back; the last one has the end flag. Idle = no samples at all.
@@ -24,13 +26,15 @@
 namespace dect2::narrow::lite {
 
 constexpr int kVoiceBytes = 12, kVoiceFrames = 18, kAreaBytes = 216, kSideBytes = 7, kInfoBytes = 228;
-constexpr int kSuperSamples = 34560;       // 48 kHz samples of one superframe (0.72 s)
+constexpr int kSuperSamples = 34560;
+constexpr int kBlockSamples = 2 * kSuperSamples;       // 48 kHz samples of one superframe (0.72 s)
 constexpr double kSuperSeconds = 0.72;
 constexpr double kCentreHz = 1500, kLoHz = 300, kHiHz = 2700;
 
 struct Super {
     bool voice = true;                      // true: the area holds 18 voice frames; false: it holds side data (a text burst)
     bool end = false;                       // the last superframe of an over
+    bool far = false;                       // set by the receiver: the block was sent in the Far speed (K1_2 voice), else Clear (K2_4)
     uint8_t msgId = 0;                      // 0 .. 63: which side message the chunks belong to
     uint8_t seq = 0;                        // counts superframes, modulo 256
     uint8_t sideIdx = 0;                    // side chunk number; bit 7: the last chunk
@@ -46,7 +50,10 @@ public:
     Modulator();
     ~Modulator();
     std::vector<cf> start();                // preamble + training symbol
-    std::vector<cf> super(const Super& s);  // exactly kSuperSamples samples
+    // One block = two superframe times (kBlockSamples samples, plus a sync burst before every 2nd block). One Super: the Far speed (area = 36 K1_2 frames
+    // of 6 bytes, one codeword of rate 0.4 over the whole block). Two Supers: the Clear speed (each area = 18 K2_4 frames, two rate 19/24 codewords
+    // interleaved together over the block). Anything else gives nothing.
+    std::vector<cf> block(const std::vector<Super>& s);
     std::vector<cf> finish();               // the tail of the filter (zeros after it)
     struct Impl;
 private:
@@ -56,6 +63,8 @@ private:
 struct Event {
     enum Kind { Start, Frame, End, Lost } kind = Frame;
     bool ok = false;                        // Frame: CRC passed
+    bool far = true;                        // Frame: the speed of the block (also for a lost one: the last speed seen)
+    int half = 0;                           // Frame: which Super of the block (Clear has two, Far one)
     Super s;                                // Frame, ok
     float snrDb = 0;                        // signal over noise in 2500 Hz, from the pilots
     double offsetHz = 0;                    // carrier offset being followed
