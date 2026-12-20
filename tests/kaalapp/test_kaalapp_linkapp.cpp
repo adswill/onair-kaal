@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
 #include <thread>
 #include <complex>
 #include <vector>
@@ -25,6 +27,14 @@ static void setEnv(const char* k, const std::string& v) {
 #endif
 }
 
+// the app's own output, shown when a check fails (it explains a slow or failed start on a CI machine)
+static void showLog(const std::string& cfg) {
+    std::ifstream f(std::filesystem::path(cfg) / "app.log");
+    std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    if (all.size() > 4000) all = all.substr(all.size() - 4000);
+    std::printf("--- app output ---\n%s\n--- end ---\n", all.c_str());
+}
+
 static void run(const std::string& cfg, const std::string& links, bool on, size_t expectModes) {
     namespace fs = std::filesystem;
     fs::remove_all(cfg); fs::remove_all(links);
@@ -32,7 +42,8 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
     std::ofstream(fs::path(cfg) / "settings.txt") << "updates=0\nkalink=" << (on ? 1 : 0) << "\n";
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
-    std::thread app([] { std::system("\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 6 > /dev/null 2>&1"); });
+    const std::string cmd6 = "\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 6 > \"" + (std::filesystem::path(cfg) / "app.log").string() + "\" 2>&1";
+    std::thread app([cmd6] { std::system(cmd6.c_str()); });
     size_t found = 0;
     std::vector<kalink::AppManifest> apps;
     for (int i = 0; i < 100; i++) {   // up to 5 s
@@ -42,6 +53,7 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
     }
     found = apps.size();
     CHECK(found == (on ? 1u : 0u), "%s: %zu manifests", on ? "on" : "off", found);
+    if (found != (on ? 1u : 0u)) showLog(cfg);
     if (on && found == 1) {
         kalink::Client cl;
         std::string err;
@@ -67,10 +79,12 @@ static void transmit(const std::string& cfg, const std::string& links) {
     std::ofstream(fs::path(cfg) / "kaalm_tx.txt") << "liveInput1=1\n";
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
-    std::thread app([] { std::system("\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 40 > /dev/null 2>&1"); });
+    const std::string cmd40 = "\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 40 > \"" + (std::filesystem::path(cfg) / "app.log").string() + "\" 2>&1";
+    std::thread app([cmd40] { std::system(cmd40.c_str()); });
     std::vector<kalink::AppManifest> apps;
     for (int i = 0; i < 100 && apps.empty(); i++) { apps = kalink::Client::discover(links); std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
     CHECK(apps.size() == 1, "tx: %zu manifests", apps.size());
+    if (apps.size() != 1) showLog(cfg);
     kalink::Client cl;
     std::string err;
     if (apps.size() == 1 && cl.connect(apps[0], &err)) {

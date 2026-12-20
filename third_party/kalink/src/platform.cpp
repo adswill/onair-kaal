@@ -12,7 +12,6 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
-#include <process.h>   // _getpid
 #include <bcrypt.h>
 #include <direct.h>
 #include <process.h>
@@ -291,7 +290,7 @@ bool pid_alive(long pid) {
 
 long self_pid() {
 #ifdef _WIN32
-  return static_cast<long>(_getpid());
+  return static_cast<long>(GetCurrentProcessId());
 #else
   return static_cast<long>(getpid());
 #endif
