@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+
+// KA-NARROW: the shared narrow-band modem of the KA family (KAMS first; see docs/KA-NARROW.md).
+//
+// One modem, three profiles, all at a 48 kHz complex air rate, centred on 0 Hz (the radio's dial sits at the middle of the signal):
+//   Ultra     50 baud, 75 Hz wide, BPSK,  LDPC 1/3 (n 864),  a pilot in every 5th symbol, preamble 128 symbols   (about -20 dB in 2.5 kHz)
+//   Balanced 300 baud, 450 Hz wide, BPSK, LDPC 1/3 (n 768),  a pilot in every 6th symbol, preamble 128 symbols   (about -10 dB)
+//   Fast    2000 baud, 2.5 kHz wide, QPSK, LDPC 1/3 (n 2304), a pilot in every 8th symbol, preamble 256 symbols  (about 0 dB)
+//
+// Burst = lead (4 zero symbols) + preamble + frames + tail. Root-raised-cosine pulses (the alpha is in Params).
+//   Preamble: BPSK m-sequence of the profile (two 127-chip sequences and one 255-chip, one symbol added to make 128 / 128 / 256).
+//   Frame (one LDPC codeword): info bytes = [index (bit 7 = last frame)][payload][CRC-16/CCITT-FALSE over the rest, MSB first]; the last
+//   frame's payload is the data, one 0x80 byte, then zeros. Info bits are XORed with whiten(), LDPC encoded (dect2::kaalm::LdpcLong(kb, Z, 1)),
+//   permuted by interleaver(), mapped (BPSK 0 -> +1; QPSK Gray, (1-2 b0, 1-2 b1) / sqrt 2), and a BPSK pilot (+-1 from pilotSign()) goes first and after
+//   every (pilotEvery - 1) data symbols, and last.
+// Receiver: three decimators, a preamble search over timing and frequency offset (non-coherent over blocks), then frame by frame
+//   with pilot-aided channel estimates, a frequency slope from the pilots per frame (so a slow Doppler drift is followed) and timing tracking.
+#pragma once
+#include <complex>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace dect2::narrow {
+
+using cf = std::complex<float>;
+
+enum class Profile { Ultra = 0, Balanced = 1, Fast = 2 };
+constexpr int kProfiles = 3;
+constexpr double kFsAir = 48000.0;
+constexpr int kSps = 4;                 // samples per symbol inside the receiver
+
+struct Params {
+    const char* name;
+    double rs;              // baud (divides 48000)
+    double alpha;           // root-raised-cosine roll-off
+    int bps;                // bits per symbol: 1 BPSK, 2 QPSK
+    int pilotEvery;         // one pilot per this many symbols
+    int preamble;           // symbols
+    int block;              // symbols per coherent block of the preamble search
+    int ldpcKb, ldpcZ;      // n = 24 Z, k = kb Z
+    double searchHz;        // the receiver finds a carrier offset up to this far
+    int smoothW;            // pilot estimates are averaged over +-W neighbours
+};
+const Params& params(Profile p);
+double widthHz(Profile p);                  // occupied width: rs (1 + alpha)
+int frameInfoBytes(Profile p);              // k / 8
+int framePayloadBytes(Profile p);           // k / 8 - 3
+int frameSymbols(Profile p);                // symbols of one frame, pilots included
+int framesFor(Profile p, size_t dataBytes);
+double burstSeconds(Profile p, size_t dataBytes);   // air time including lead and tail
+
+// shared pseudo-random structure
+uint16_t crc16(const uint8_t* p, size_t n);
+uint8_t whiten(int i);
+float pilotSign(int j);
+const std::vector<int>& interleaver(Profile p);
+std::vector<float> preambleSymbols(Profile p);
+
+// root-raised-cosine impulse response at t symbols (unit energy per symbol)
+double rrc(double t, double alpha);
+
+// Transmitter: one burst, 48 kHz complex, mean power about 1 over the frames.
+std::vector<cf> modulate(Profile p, const std::vector<uint8_t>& data);
+// the info blocks (each frameInfoBytes long) for these bytes
+std::vector<std::vector<uint8_t>> frames(Profile p, const std::vector<uint8_t>& data);
+
+struct RxMessage {
+    Profile profile = Profile::Ultra;
+    std::vector<uint8_t> data;
+    int frames = 0;
+    float esn0Db = 0;           // symbol energy over noise density, from the pilots
+    float snrDb = 0;            // the same as signal over noise in 2500 Hz
+    double offsetHz = 0;        // carrier offset taken out (received - sent)
+    double startSec = 0;        // where the burst's first preamble symbol was, seconds since the receiver started
+};
+
+// Streams: push() any block size of 48 kHz complex samples, take() what was decoded. Only whole, CRC-checked messages come out.
+class Receiver {
+public:
+    Receiver();
+    ~Receiver();
+    void push(const cf* x, size_t n);
+    std::vector<RxMessage> take();
+    int busyProfile() const;     // -1 searching, else the profile being received
+    struct Impl;
+private:
+    std::unique_ptr<Impl> p_;
+};
+
+}  // namespace dect2::narrow
