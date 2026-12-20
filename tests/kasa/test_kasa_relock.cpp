@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KASA: (1) Balanced (two narrow frames per burst) follows a Doppler offset and drift; (2) the tracker loses the tone when the signal drops out
 // and finds it again on a later burst that sits 15 kHz away.
 #include "dect2/kasa/kasa.h"

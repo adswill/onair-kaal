@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: transmitting through a transceiver. RigTxSink wraps the sound-card sink: the radio is keyed (PTT) at the first sample, after a lead delay
 // of silence, and released after a tail of silence, on close, on a write error, on destruction and by a watchdog. Never refuses by band or licence.

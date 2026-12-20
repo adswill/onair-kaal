@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // The Chat tab (KAMS): the messages heard, the messages sent, a box to type in, the speed and where the receiver listens.
 #include "kams_ui.h"
 #include "imgui.h"

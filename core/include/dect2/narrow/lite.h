@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KA-NARROW Lite profile: the modem of KAAL-Lite (docs/KAAL-LITE.md). Voice, a station name and a short text in ONE single-sideband channel,
 // audio 300 to 2700 Hz, centred on 1500 Hz, 48 kHz complex air rate (the real part is the audio an SSB rig takes; the complex signal is the USB channel

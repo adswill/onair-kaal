@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAPS over the KA-NARROW modem at a fixed SNR with fixed seeds: three callsigns on three channels at once (Balanced and Ultra), found by the bank, and
 // kept apart in the book; noise alone gives nothing.
 #include "narrow_test_channel.h"

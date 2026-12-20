@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KACW in the app's receiver: Morse, Ear and Machine text in one USB voice channel (dect2/kacw/kacw.h, docs/KACW.md). The pitch of a keyed
 // signal is found by itself (ToneFinder), its speed too; Machine tries a few speeds. Only used when the Listen mode is KACW (a keyed signal

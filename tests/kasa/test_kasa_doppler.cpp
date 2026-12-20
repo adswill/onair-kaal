@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KASA: a burst with a Doppler offset up to 10 kHz and a drift up to 200 Hz/s is received (Fast, 6 dB in 2.5 kHz), and the offset and drift are measured.
 #include "dect2/kasa/kasa.h"
 #include <cmath>

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the radio settings (pure logic): how the transceiver is controlled, the PTT lead, tail and watchdog, the tune tone and the band presets.
 // Saved with the other settings (settings.txt, keys "rig.*") by Settings::text() / parse().

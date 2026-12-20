@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: receiving an audio-band signal (KAAL-HF) from a sound card that is wired to a radio's audio output. The sound is real; the KAAL-HF lane
 // (HfLane, inside AutoReceiver) wants complex samples with the signal on the positive side, as a radio tuned to the dial would give them. AudioToIq makes

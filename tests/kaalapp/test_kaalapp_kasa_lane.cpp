@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KasaLane (the app's KASA receiver): a burst fed in odd block sizes, at 48 kHz and at 96 kHz, with a Doppler offset, gives the callsign and the
 // telemetry; the lane holds what it heard and forgets it on clear().
 #include "kasa_lane.h"

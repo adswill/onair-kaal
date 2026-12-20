@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KACW through the app: KaalmTxController sends a text as Morse, Ear and Machine to a WAV (odd pitches, speeds), AutoReceiver in the KACW mode
 // gets each back with noise, with and without its own thread; Automatic mode shows nothing; "once" ends the run early; settings round trip.
 #include "auto_rx.h"

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KASA in the app's receiver: telemetry and a progressive picture from a small satellite or balloon (dect2/kasa/kasa.h). One receiver on the input
 // as it is; it follows the tone of each burst, so a Doppler offset of +-10 kHz needs no retuning. Runs on its own thread in async mode.

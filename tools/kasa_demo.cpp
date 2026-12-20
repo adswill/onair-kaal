@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KASA demo: one Fast pass of a small satellite over a ground station. Telemetry and a 160 x 120 picture, a Doppler S-curve from +8 kHz to -8 kHz
 // (at most 200 Hz/s), light noise. Writes a 48 kHz stereo 16-bit IQ wav (for SDR++ or the KAAL app), then decodes the file back and says what arrived.
 // Usage: kasa_demo out.wav [sent.ppm received.ppm]

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAPS demo for SDR++ (or any IQ player): three stations at once in one 48 kHz stereo 16-bit IQ wav (set the radio's mode to IQ, centre 0).
 //   -8 kHz  LY1KA-9   Balanced  every 12 s, walking along a road
 //    0 kHz  OH2XYZ    Ultra     every 60 s, a balloon with telemetry

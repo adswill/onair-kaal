@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: control of a transceiver next to the computer, for the audio-band signals (KAAL-HF, USB, ...): the sound card carries the audio,
 // this carries the radio's frequency, mode and PTT. No Hamlib is linked (licence): rigctld is spoken to over TCP (its documented text protocol),

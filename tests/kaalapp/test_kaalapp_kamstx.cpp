@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAMS transmitter: KaalmTxController (kind Kams) sends two queued messages with a callsign, a speed and an audio offset to a WAV file; the receive lane of
 // AutoReceiver (mode 8) reads the same text and callsign back, in order, at the offset. Sending while not running is refused.
 #include "auto_rx.h"

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAL-Lite push to talk: LiteTx (idle = exact zeros; PTT on = a signal that LiteLane decodes with the voice and the callsign; PTT off = the end
 // marker, then zeros again) and a typed text burst while idle.
 #include "lite_lane.h"

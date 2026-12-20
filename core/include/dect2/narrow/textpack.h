@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Text compression for short KAMS messages: a static model of typical amateur-radio text (common words as single symbols, order-2 characters
 // and character-shape contexts, trained at start-up on a built-in corpus) driving a range coder. Integer arithmetic only, so every platform

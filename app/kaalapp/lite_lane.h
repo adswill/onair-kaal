@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-Lite in the app's receiver (dect2/narrow/lite.h): one single-sideband channel, the radio tuned as for USB. Each over is a separate
 // transmission: the voice is decoded (KAVA, lost frames concealed) and played, the callsign and the text are shown. Runs on its own thread in async mode.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // Test and bench helpers: deterministic AWGN and HF-style fading. SNR = peak tone power (1) against the noise power in 2.5 kHz.
 #pragma once
 #include "dect2/kacw/kacw.h"

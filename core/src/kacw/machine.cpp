@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KACW Machine: 4-FSK bursts, tone spacing = baud, symbol time = Morse unit / 3.
 //   frame = 24 sync symbols (4 words, one per length class) + K=7 rate 1/2 coded (callsign, text, CRC-16, tail), symbol-interleaved.
 //   receiver: decimate, spectrogram (power-of-two FFT, hop 1/8 symbol), sync search over every base pitch and class, then a fine

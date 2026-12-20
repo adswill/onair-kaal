@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAMS (text chat) in the app's receiver: the input is brought to 48 kHz and three banks of KA-NARROW receivers listen +-1200 Hz around a centre
 // (default the middle of the band): Ultra on a raster of 80 Hz (it follows only 40 Hz either side), Balanced on 240 Hz, Fast on 480 Hz, each bank

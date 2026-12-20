@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the window's side of KA Link (kaal_link.h): the server runs while "Let OnAir use this app's modes" is on, and what OnAir asks of the
 // transmitter (Panel is window-thread only) is done here, in remoteTick, for the link's threads that wait for it.

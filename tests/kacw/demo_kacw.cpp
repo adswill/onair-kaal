@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KACW demo: a 48 kHz 16-bit stereo IQ .wav with plain Morse (-8 kHz), Ear (0) and Machine (+8 kHz), each sending the same text at the
 // same WPM, in a little noise. Tune an upper-sideband receiver to each carrier.   kacw_demo out.wav [wpm]
 #include "dect2/kacw/kacw.h"

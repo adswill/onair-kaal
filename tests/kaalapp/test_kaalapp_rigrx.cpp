@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Receiving KAAL-HF from a sound card: the audio of a KAAL-HF broadcast (the real part, as a radio's audio output gives it) goes through
 // AudioToIq and the receiver, from a WAV file standing in for the sound card.

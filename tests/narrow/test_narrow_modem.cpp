@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KA-NARROW: every profile sends a message through AWGN with a carrier offset and is found without being told which profile it is; noise alone
 // gives nothing; the pulse has unit energy. Fixed seeds, fixed SNR.
 #include "narrow_test_channel.h"

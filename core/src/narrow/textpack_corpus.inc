@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // Typical short amateur-radio messages: the static model of textpack.cpp is trained on this (one message per line).
 R"CORPUS(
 CQ CQ DE DL1ABC DL1ABC K

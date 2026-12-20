@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The rig control against a fake rigctld and a fake flrig, and the transmit around PTT (lead, tail, release on stop / error / watchdog), and the tune tone.
 #include "rig_tx.h"

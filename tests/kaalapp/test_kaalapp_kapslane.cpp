@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAPS in the app's receiver: three stations on three channels (one walking, so it gets a track) go into AutoReceiver in mode 9 at 48 kHz and at 250 kHz, with
 // and without its own thread; the list has the callsigns with position, motion, telemetry and status. Automatic mode does not look for KAPS.
 #include "auto_rx.h"

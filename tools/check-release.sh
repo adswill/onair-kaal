@@ -36,6 +36,12 @@ grep -q 'KAVA audio codec library: closed-source.*LICENSE-KAVA' app/release/abou
 grep -q 'KAAL Source Licence' app/release/about.h || bad "the About text does not name the KAAL Source Licence"
 grep -q 'ImGui::TextWrapped("%s", kavaLine())' app/release/about.h || bad "drawAbout() does not show kavaLine()"
 for f in LICENSE NOTICE LICENSE-KAVA LICENSE-KAAN; do grep -qE "^[[:space:]]*cp .*\\\$HERE/$f\"" tools/package.sh || bad "tools/package.sh does not copy $f into the packages"; done
+# Every file of ours carries the KAAL header: no GPL-3.0-or-later or "OnAir contributors" outside third-party code, the separate KAVL tree, the licence texts and the notes
+gpl=$(git grep -IlE 'GPL-3\.0-or-later|OnAir contributors' -- . ':!third_party' ':!kavl' ':!LICENSES' ':!*.md' ':!tools/check-release.sh' ':!LICENSE*' ':!NOTICE' 2>/dev/null)
+[ -z "$gpl" ] || bad "these files do not carry the KAAL header (SPDX LicenseRef-KAAL-Source-1.0, Copyright Kristijonas Adomaitis): $(echo $gpl)"
+# no absolute path of another checkout in the build files
+abs=$(git grep -nE '/Users/|/home/[a-z]+/' -- CMakeLists.txt cmake '*.cmake' 2>/dev/null)
+[ -z "$abs" ] || bad "an absolute path in the build files: $(echo $abs)"
 
 [ "$fail" = 0 ] && echo "check-release: ok"
 exit "$fail"

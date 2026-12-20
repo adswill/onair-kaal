@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAPS in the app's receiver: position beacons (dect2/narrow/kaps.h) on 11 channels 4 kHz apart around the dial. The input is brought to 48 kHz, the
 // bank listens on every channel, and the stations heard are kept in a book with the track of each one that moves. Own thread in async mode.

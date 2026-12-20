@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAPS beacon format: every field survives pack / unpack within the rounding the format says; the position and callsign part is 100 bits; bad input is refused.
 #include "dect2/narrow/kaps.h"
 #include <cmath>

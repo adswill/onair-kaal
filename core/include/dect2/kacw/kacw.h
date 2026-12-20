@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KACW: Morse where one blip carries two bits. Spec: docs/KACW.md.
 //   Ear     two pitches, dot or dash on each, so every element is one of four (dd, dD, td, tD...). A code made for letter frequency

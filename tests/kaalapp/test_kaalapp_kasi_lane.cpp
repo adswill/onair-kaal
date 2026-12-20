@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KASI through the app: a picture file goes through KaalmTxController (kind KASI, once) to a WAV; AutoReceiver in the KASI mode gives the picture
 // back with its callsign (PSNR above 20 dB). The sender refuses to start without a picture; settings round trip; audio-band kinds.
 #include "auto_rx.h"

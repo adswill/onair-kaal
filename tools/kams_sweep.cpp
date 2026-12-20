@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KA-NARROW: finds the SNR (in 2500 Hz) where a profile loses 1 % of its messages.
 // Usage: kams_sweep [awgn|fading] [trials] [profile 0|1|2|all] [message] [lo hi]   (lo, hi: the SNR range to scan, dB, in 1 dB steps)
 #include "../tests/narrow/narrow_test_channel.h"

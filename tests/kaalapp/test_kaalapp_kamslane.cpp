@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAMS in the app's receiver: three messages (one per speed, one with a callsign) at three audio offsets go into AutoReceiver in mode 8 at 48 kHz and at 240 kHz,
 // with and without its own thread; the same text and callsign come out once each. Automatic mode does not look for KAMS.
 #include "auto_rx.h"

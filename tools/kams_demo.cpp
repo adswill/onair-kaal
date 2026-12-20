@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KA-NARROW demo for SDR++ (or any IQ player): the three KAMS speeds side by side in one 48 kHz stereo 16-bit IQ wav.
 //   -12 kHz  Fast     (2.5 kHz wide, repeats every 4 s)
 //     0 kHz  Balanced (450 Hz wide, repeats every 8 s)

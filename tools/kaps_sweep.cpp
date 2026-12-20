@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAPS: the SNR (in 2500 Hz) where the bank loses 1 % of full beacons (position, motion, telemetry, 20 character status), per profile, on a random channel
 // with a carrier offset inside the search range. Usage: kaps_sweep [trials [ultra|balanced [start dB]]]  (one profile and a start closer to its edge make it much faster)
 #include "../tests/narrow/narrow_test_channel.h"

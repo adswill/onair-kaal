@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: KA Link (third_party/kalink, docs in ~/ka-link EXTERNAL-MODES.md). The app runs a KA Link server so OnAir can receive and transmit every kind of
 // signal of this app without knowing them: the modes are made from one table (linkKinds()), so a new kind appears in OnAir by itself.

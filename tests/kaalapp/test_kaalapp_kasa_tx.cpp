@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KASA through the app: the settings keep every KASA field; KaalmTxController sends a callsign, named values and a picture to a WAV; AutoReceiver
 // (with its own thread too) gets the callsign, the values with their names and the picture back; Start refuses with nothing to send.
 #include "auto_rx.h"

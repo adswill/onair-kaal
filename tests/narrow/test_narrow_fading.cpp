@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KA-NARROW: Balanced and Fast through an HF fading channel (two taps 2 ms apart, 1 Hz spread; fixed seeds, fixed SNR, a few dB above the
 // sweep thresholds: Balanced about -5 dB, Fast about +7 dB in 2500 Hz). Ultra weak has a 17 s burst: its fading run is the slow sweep (kams_sweep).
 #include "narrow_test_channel.h"

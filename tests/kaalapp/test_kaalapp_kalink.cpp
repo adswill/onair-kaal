@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KA Link round trip: the reference client of libkalink (the OnAir side) lists the modes, opens a KAAL-M receive channel with the IQ of the app's own
 // transmitter (audio and the station name must come back), and opens a transmit channel (IQ must come back and the app's receiver must decode it).
 #include "kaal_link.h"

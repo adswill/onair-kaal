@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAPS: the beacon format and a receiver bank on the KA-NARROW modem. The format is in docs/KAPS.md.
 #include "dect2/narrow/kaps.h"
 #include <algorithm>

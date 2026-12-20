@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KACW Machine: frames round trip clean, at a low SNR, at odd pitches and starts, long text in several frames, nothing from noise.
 #include "dect2/kacw/kacw.h"
 #include "../common/test_util.h"

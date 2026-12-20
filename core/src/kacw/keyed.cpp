@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KACW receiver for Morse and Ear: mix to the tone(s), 10 ms boxcar (nulls on a 200 Hz spacing), power at 1 kHz, smoothing,
 // a two-cluster threshold over the last 6 s, debounce, then dot/dash and gap classification. ToneFinder: averaged FFT peaks.
 #include "dect2/kacw/kacw.h"

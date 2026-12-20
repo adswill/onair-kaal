@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KASA: finds the SNR (in 2500 Hz) where a burst loses 1 % of its packets with a Doppler offset (up to +-8 kHz) and drift (up to +-200 Hz/s).
 // Usage: kasa_sweep [trials]   (each trial: 1.5 s of noise, one burst, 0.5 s of noise; a loss is anything but exactly the packet that was sent)
 #include "dect2/kasa/kasa.h"

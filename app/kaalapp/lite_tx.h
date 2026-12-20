@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-Lite push to talk, the sending side as a pure class (docs/KAAL-LITE.md). step(n, mic) takes n samples of the microphone (mono, 48 kHz)
 // and gives n samples of signal (48 kHz, complex). Idle: exact zeros. PTT held: the over starts (preamble), the voice goes out in blocks of 54 frames

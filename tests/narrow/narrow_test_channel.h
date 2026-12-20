@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // Test channel for KA-NARROW: lead silence, carrier offset, AWGN referred to 2500 Hz (power 1 signal), optional HF fading.
 #pragma once
 #include "dect2/narrow/narrow.h"

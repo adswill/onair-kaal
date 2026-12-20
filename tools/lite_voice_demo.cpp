@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAL-Lite voice demo: speech WAV (8 kHz mono) -> KAVA voice (Far K1_2 / Clear K2_4) -> lite::Modulator -> channel (AWGN or 2 ms / 1 Hz
 // Watterson fading) at a given SNR in 2500 Hz -> lite::Receiver -> KAVA decoder (lost frames concealed) -> WAV.
 // Usage: lite_voice_demo in.wav out.wav far|clear awgn|fade SNR_DB [seed]     prints: frames decoded N / M (P %)

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KACW bench: SNR (peak tone power against noise in 2.5 kHz) at 1 % character errors, for plain Morse, Ear and Machine at one WPM,
 // in white noise and in two-path fading (1 Hz Doppler), and the width holding 99 % of the power.
 //   kacw_bench [wpm] [trials] [quick]

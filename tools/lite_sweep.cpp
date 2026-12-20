@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KA-NARROW Lite: voice superframes lost against SNR (in 2500 Hz).
 // Usage: lite_sweep far|clear awgn|f1|f2|f22 [overs] [snr ...]   (f1: 1 ms / 1 Hz, f2: 2 ms / 1 Hz, f22: 2 ms / 2 Hz Watterson-like, two paths)
 #include "../tests/narrow/narrow_test_channel.h"

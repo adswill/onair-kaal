@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KA-NARROW text packing: every message round-trips, typical ham text packs to well under half its size, and a 13-character call fits a short frame.
 #include "narrow_test_channel.h"
 #include "dect2/narrow/narrow.h"

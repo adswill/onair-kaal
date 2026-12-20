@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAPS (KA Position): a position beacon on the KA-NARROW modem (docs/KAPS.md). No relaying: a beacon is heard directly or not at all.
 //   pack() / unpack(): the compact bit-packed beacon (callsign + position in 100 bits, then optional motion, telemetry and status text).

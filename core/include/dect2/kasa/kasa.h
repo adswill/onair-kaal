@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KASA (KA Satellite): telemetry and progressive pictures for small satellites and high-altitude balloons, on the KA-NARROW modem (Balanced or Fast).
 // See docs/KASA.md. Four parts:

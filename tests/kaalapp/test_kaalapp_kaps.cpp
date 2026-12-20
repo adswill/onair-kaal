@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAPS transmit through the app: the settings survive a save, Start refuses a missing callsign, and KaalmTxController writes a WAV of beacons
 // that kaps::Bank reads back (the first at once, the next after the interval), both profiles, on a moved channel.
 #include "kaalm_tx.h"
