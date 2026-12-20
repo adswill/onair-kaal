@@ -3,6 +3,7 @@
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
 #include "dect2/kaalm/imprint.h"
+#include "dect2/narrow/kaps.h"
 #include "kaal_am.h"
 #include "kaal_fm.h"
 #include "kaan/kaan.h"
@@ -314,6 +315,8 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
                    : k.kind == (int)TxKind::KaanTv ? kaan::kTvChannelHz           // centred, -235 .. +235 kHz
                    : k.kind == (int)TxKind::KaalHf ? 2 * kKaalHfHiHz
+                   : k.kind == (int)TxKind::Kaps ? 2 * dect2::kaps::kChannelHz * dect2::kaps::kChannelMax + dect2::kaps::kChannelHz   // centred: the farthest channel
+
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : signalSent(s, P).widthHz();
     return w;
@@ -354,6 +357,40 @@ std::string aboutTime(double sec) {
     else if (sec < 5400) snprintf(t, sizeof t, "about %d min", (int)std::ceil(sec / 60));
     else snprintf(t, sizeof t, "about %.1f h", sec / 3600);
     return t;
+}
+
+// KAPS: who, where, how often
+void drawKapsSettings(Panel& P, KaalmTxSettings& k, bool run) {
+    (void)P;
+    ImGui::TextWrapped("Sends a small beacon with your callsign and position every few seconds or minutes. Listeners with OnAir KAAL see it on a map. Nothing is repeated by other stations.");
+    ImGui::BeginDisabled(run);
+    inputStr("Callsign", k.kapsCall, 8, 120);
+    if (!k.kapsCall.empty() && !dect2::kaps::validCall(k.kapsCall)) ImGui::TextColored(kWarn, "Capital letters, digits, - and /, up to 8");
+    double ll[2] = {k.kapsLat, k.kapsLon};
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::InputScalarN("Latitude, longitude", ImGuiDataType_Double, ll, 2, nullptr, nullptr, "%.5f")) { k.kapsLat = std::max(-90.0, std::min(90.0, ll[0])); k.kapsLon = std::max(-180.0, std::min(180.0, ll[1])); }
+    if (!k.position.empty() && k.card().hasPosition && ImGui::Button("Use the transmitter position")) { k.kapsLat = k.card().lat; k.kapsLon = k.card().lon; }
+    ImGui::SetNextItemWidth(120); ImGui::SliderInt("Symbol", &k.kapsIcon, 0, 63);
+    ImGui::SetNextItemWidth(120); ImGui::SliderInt("Seconds between beacons", &k.kapsInterval, 5, 600);
+    ImGui::SetNextItemWidth(120); ImGui::SliderInt("Channel", &k.kapsChannel, -5, 5);
+    ImGui::RadioButton("Ultra (the weakest signals)", &k.kapsProfile, 0); ImGui::SameLine(); ImGui::RadioButton("Balanced (shorter)", &k.kapsProfile, 1);
+    ImGui::Checkbox("Altitude, speed and heading", &k.kapsMotion);
+    if (k.kapsMotion) {
+        ImGui::SetNextItemWidth(100); ImGui::InputInt("Altitude (m)", &k.kapsAlt);
+        ImGui::SetNextItemWidth(100); ImGui::InputInt("Speed (km/h)", &k.kapsSpeed);
+        ImGui::SetNextItemWidth(100); ImGui::InputInt("Heading (degrees)", &k.kapsHeading);
+        k.kapsAlt = std::max(-400, std::min(65000, k.kapsAlt)); k.kapsSpeed = std::max(0, std::min(511, k.kapsSpeed)); k.kapsHeading = std::max(0, std::min(359, k.kapsHeading));
+    }
+    ImGui::Checkbox("Battery, temperature and three values", &k.kapsTelemetry);
+    if (k.kapsTelemetry) {
+        ImGui::SetNextItemWidth(100); ImGui::SliderInt("Battery (%)", &k.kapsBattery, 0, 100);
+        float t = (float)k.kapsTemp; ImGui::SetNextItemWidth(100); if (ImGui::InputFloat("Temperature (C)", &t, 0.5f, 1.f, "%.1f")) k.kapsTemp = std::max(-60.0, std::min(67.5, (double)t));
+        for (int i = 0; i < 3; i++) { char l[24]; snprintf(l, sizeof l, "Value %d##kv", i + 1); ImGui::SetNextItemWidth(100); ImGui::SliderInt(l, &k.kapsUser[i], 0, 255); }
+    }
+    inputStr("Short text", k.kapsStatus, 60, 420);
+    ImGui::EndDisabled();
+    dect2::kaps::Beacon b; b.call = k.kapsCall; b.hasMotion = k.kapsMotion; b.hasTelemetry = k.kapsTelemetry; b.status = dect2::kaps::cleanStatus(k.kapsStatus);
+    ImGui::TextDisabled("Each beacon is %d bits.", dect2::kaps::packedBits(b));
 }
 
 // KAAL-HF: what is sent, how fast, and how long a listener needs
@@ -453,7 +490,7 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
-    const bool hfKind = k.kind == (int)TxKind::KaalHf;   // a message and a file, no songs
+    const bool hfKind = k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::Kaps;   // a message and a file, or a beacon: no songs
     const bool tvKind = k.kind == (int)TxKind::KaanTv;   // a video with its own sound
     if (tvKind && k.tvFile.empty()) { P.msg = "Choose a video first (on the Video page)."; return; }
     if (!hfKind && !tvKind && playsSongs(P, s.settings.kaalmSlots[0], 0) && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
@@ -464,7 +501,7 @@ void startMusic(AppState& s, Panel& P) {
     c.protection = k.protection;
     c.backupSound = k.backupSound;
     c.sharePool = k.sharePool;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::Kaps || c.kind == TxKind::KaanTv ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -542,6 +579,15 @@ void startMusic(AppState& s, Panel& P) {
         NowPlayingFeed* f = P.feed.get();
         const auto old = c.slot[0].songFn;
         c.slot[0].songFn = [f, old] { const std::string p = f->coverSong(); return !p.empty() ? p : old ? old() : std::string(); };
+    }
+    if (k.kind == (int)TxKind::Kaps) {
+        dect2::kaps::Beacon& b = c.kapsBeacon;
+        b.call = k.kapsCall; b.lat = k.kapsLat; b.lon = k.kapsLon; b.icon = k.kapsIcon;
+        b.hasMotion = k.kapsMotion; b.altM = k.kapsAlt; b.speedKmh = k.kapsSpeed; b.headingDeg = k.kapsHeading;
+        b.hasTelemetry = k.kapsTelemetry; b.batteryPct = k.kapsBattery; b.tempC = k.kapsTemp;
+        for (int i = 0; i < 3; i++) b.user[i] = k.kapsUser[i];
+        b.status = dect2::kaps::cleanStatus(k.kapsStatus);
+        c.kapsProfile = k.kapsProfile; c.kapsChannel = k.kapsChannel; c.kapsIntervalSec = k.kapsInterval;
     }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
     if (hfKind || tvKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; }
@@ -688,10 +734,12 @@ void drawKaalmTx(AppState& s) {
     }
     ImGui::BeginTabBar("##txtabs");
     const bool hfOnly = k.kind == (int)TxKind::KaalHf;   // messages and files: no songs, services or pictures
+    const bool kapsOnly = k.kind == (int)TxKind::Kaps;   // a position beacon: no songs
+    if (kapsOnly && tab("Position###tkaps", 0, "Who you are, where you are and how often it is sent.")) { drawKapsSettings(P, k, run); endTab(); }
     if (hfOnly && tab("Message and file###thf", 0, "What is sent, and how fast.")) { drawHfSettings(P, k, run); endTab(); }
     const bool tvOnly = k.kind == (int)TxKind::KaanTv;   // a video with its own sound: no song lists
     if (tvOnly && tab("Video###ttv", 0, "The video, its picture and the station's name.")) { drawTvSettings(s, k, run); endTab(); }
-    if (!hfOnly && !tvOnly && tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
+    if (!hfOnly && !tvOnly && !kapsOnly && tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
             ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);
         const bool fmKind = k.kind == (int)TxKind::KaalFm;
@@ -931,10 +979,12 @@ void drawKaalmTx(AppState& s) {
         ImGui::RadioButton("KAAN stereo (analog stereo to 15 kHz, the music shows on the waterfall, this app plays it)", &k.kind, (int)TxKind::KaanStereo);
         ImGui::RadioButton("KAAN-TV (analog television with sound, 470 kHz wide, this app shows it)", &k.kind, (int)TxKind::KaanTv);
         ImGui::RadioButton("KAAL-HF (messages and files over short wave, no sound)", &k.kind, (int)TxKind::KaalHf);
+        ImGui::RadioButton("KAPS (your position and a short text, a tiny signal that travels far)", &k.kind, (int)TxKind::Kaps);
         ImGui::EndDisabled();
     }
     const bool analogKind = k.kind != (int)TxKind::KaalM;
-    if (hfOnly) ImGui::TextDisabled("What is sent and how fast: on the Message and file page.");
+    if (kapsOnly) ImGui::TextDisabled("What is sent: on the Position page.");
+    else if (hfOnly) ImGui::TextDisabled("What is sent and how fast: on the Message and file page.");
     else if (analogKind) {
         if (k.kind == (int)TxKind::KaalFm) {
             const bool sides = fmServiceOn(s, P, 1) || fmServiceOn(s, P, 2);
@@ -1028,7 +1078,7 @@ void drawKaalmTx(AppState& s) {
 
     }   // KAAL-M only
     // B. Occupied width, Start / Stop and the status
-    if (analogKind || hfOnly) {   // what to type into SimTX: the one number a user needs for every kind of signal
+    if (analogKind || hfOnly || kapsOnly) {   // what to type into SimTX: the one number a user needs for every kind of signal
         const double need = linkRateNeeded(s, P), now = linkRateNow(s, P);
         ImGui::Text("SimTX sample rate for this signal: %.0f kS/s (%.0f Hz)", need / 1e3, need);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Set SimTX's Bandwidth / sample rate to this number.%s", s.settings.link.matchSignal ? "\nThe link already follows the signal." : "");

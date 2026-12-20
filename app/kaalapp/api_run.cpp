@@ -97,7 +97,7 @@ std::string broadcastState(Panel& P) {
 // How many services this kind of signal carries; KAAL-HF has none
 int sentServices(const KaalmTxSettings& k) {
     const TxKind kind = (TxKind)k.kind;
-    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf ? 0 : 1;
+    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kaps ? 0 : 1;
 }
 
 std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
@@ -114,6 +114,8 @@ std::string startKey(AppState& s, Panel& P) {
     else { add(l.host); num(l.port); num(l.matchSignal); num(l.matchSignal ? 0 : l.sampleRateHz); num(k.reconnect); }
     if ((TxKind)k.kind == TxKind::KaalM) { num(k.stations); num(k.profile); num(k.oldSignal); num(k.protection); num(k.backupSound); }
     if ((TxKind)k.kind == TxKind::KaalHf) num(k.hfSpeed);
+    if ((TxKind)k.kind == TxKind::Kaps) { add(k.kapsCall); num(k.kapsLat); num(k.kapsLon); num(k.kapsIcon); num(k.kapsProfile); num(k.kapsChannel); num(k.kapsInterval); num(k.kapsMotion); num(k.kapsTelemetry);
+        num(k.kapsAlt); num(k.kapsSpeed); num(k.kapsHeading); num(k.kapsBattery); num(k.kapsTemp); num(k.kapsUser[0]); num(k.kapsUser[1]); num(k.kapsUser[2]); add(k.kapsStatus); }
     for (int i = 0; i < sentServices(k); i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
         const std::string from = sourceOf(P, sc, i);
@@ -180,6 +182,24 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "microphone") return flag(P.mic != nullptr);
             if (n == "message") return k.hfText;
             if (n == "hfspeed") return apiChoiceName(kApiHfSpeeds, k.hfSpeed);
+            if (n == "kapscall") return k.kapsCall;
+            if (n == "kapslat") return number(k.kapsLat);
+            if (n == "kapslon") return number(k.kapsLon);
+            if (n == "kapsicon") return std::to_string(k.kapsIcon);
+            if (n == "kapsprofile") return apiChoiceName("ultra|balanced", k.kapsProfile);
+            if (n == "kapschannel") return std::to_string(k.kapsChannel);
+            if (n == "kapsinterval") return std::to_string(k.kapsInterval);
+            if (n == "kapsmotion") return flag(k.kapsMotion);
+            if (n == "kapstelemetry") return flag(k.kapsTelemetry);
+            if (n == "kapsalt") return std::to_string(k.kapsAlt);
+            if (n == "kapsspeed") return std::to_string(k.kapsSpeed);
+            if (n == "kapsheading") return std::to_string(k.kapsHeading);
+            if (n == "kapsbattery") return std::to_string(k.kapsBattery);
+            if (n == "kapstemp") return number(k.kapsTemp);
+            if (n == "kapsuser1") return std::to_string(k.kapsUser[0]);
+            if (n == "kapsuser2") return std::to_string(k.kapsUser[1]);
+            if (n == "kapsuser3") return std::to_string(k.kapsUser[2]);
+            if (n == "kapsstatus") return k.kapsStatus;
             if (n == "output") return apiChoiceName(kApiOutputs, k.toWav ? 1 : 0);
             if (n == "wavfile") return fileName(k.wavPath);
             if (n == "wavseconds") return std::to_string(k.wavSeconds);
@@ -353,6 +373,24 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     }
     else if (n == "message") { k.hfText = v; P.ctl.setHfText(v); }
     else if (n == "hfspeed") k.hfSpeed = apiChoice(kApiHfSpeeds, v);
+    else if (n == "kapscall") k.kapsCall = v;
+    else if (n == "kapslat") k.kapsLat = atof(v.c_str());
+    else if (n == "kapslon") k.kapsLon = atof(v.c_str());
+    else if (n == "kapsicon") k.kapsIcon = num;
+    else if (n == "kapsprofile") k.kapsProfile = apiChoice("ultra|balanced", v);
+    else if (n == "kapschannel") k.kapsChannel = num;
+    else if (n == "kapsinterval") k.kapsInterval = num;
+    else if (n == "kapsmotion") k.kapsMotion = on;
+    else if (n == "kapstelemetry") k.kapsTelemetry = on;
+    else if (n == "kapsalt") k.kapsAlt = num;
+    else if (n == "kapsspeed") k.kapsSpeed = num;
+    else if (n == "kapsheading") k.kapsHeading = num;
+    else if (n == "kapsbattery") k.kapsBattery = num;
+    else if (n == "kapstemp") k.kapsTemp = atof(v.c_str());
+    else if (n == "kapsuser1") k.kapsUser[0] = num;
+    else if (n == "kapsuser2") k.kapsUser[1] = num;
+    else if (n == "kapsuser3") k.kapsUser[2] = num;
+    else if (n == "kapsstatus") k.kapsStatus = v;
     else if (n == "output") k.toWav = v == "wav";
     else if (n == "wavfile") {
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");

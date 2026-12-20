@@ -7,6 +7,7 @@
 // The sources loop: an end of file continues at its start.
 #pragma once
 #include "alert.h"
+#include "dect2/narrow/kaps.h"
 #include "app_log.h"
 #include "audio_source.h"
 #include "send_file.h"
@@ -65,7 +66,7 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7 };   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kaps = 8 };   // Kaps: a KAPS position beacon every kapsIntervalSec (dect2/narrow/kaps.h), 48 kHz wide link   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
@@ -79,6 +80,10 @@ struct KaalmTxConfig {
     std::shared_ptr<VideoSource> tvVideo;    // KaanTv, tests: the pictures instead of tvFile
     bool tvColour = true;                    // KaanTv: false sends black and white
     int tvShape = 0;                         // KaanTv: 0 follows the video (taller than wide: portrait), 1 landscape, 2 portrait
+    dect2::kaps::Beacon kapsBeacon;          // Kaps: what is sent (callsign, position, ...)
+    int kapsProfile = 1;                     // Kaps: 0 Ultra (weakest signals), 1 Balanced
+    int kapsChannel = 0;                     // Kaps: -5 .. +5, 4 kHz apart around the carrier
+    double kapsIntervalSec = 60;             // Kaps: seconds from one beacon to the next
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -296,6 +301,7 @@ private:
     int earlyOf_[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // set by start()
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void produceHf(KaalmTxConfig c);
+    void produceKaps(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
     void consume(KaalmTxConfig c);
