@@ -103,6 +103,9 @@ foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link 
     foreach(i RANGE ${last})
       add_test(NAME kaalapp_${t}_${i} COMMAND test_kaalapp_${t} shard=${i}/${slices})
     endforeach()
+    if(t STREQUAL "levels")   # the first scenario alone: a smoke test for the fast tier (the shards above still run them all)
+      add_test(NAME kaalapp_levels_smoke COMMAND test_kaalapp_levels shard=0/999)
+    endif()
   elseif(t STREQUAL "txstall")
     foreach(part lead deep bare small smallstuck stuck)
       add_test(NAME kaalapp_txstall_${part} COMMAND test_kaalapp_txstall ${part})
@@ -124,12 +127,10 @@ set(KAAL_QUICK_TESTS settings reserve webopen fadingwidth link rtl view playlist
     rxfreeze async snapshot)
 set(KAAL_QUICK_TARGETS)
 foreach(t ${KAAL_QUICK_TESTS})
-  set_tests_properties(kaalapp_${t} PROPERTIES LABELS "quick;fast")
+  set_tests_properties(kaalapp_${t} PROPERTIES LABELS quick)
   list(APPEND KAAL_QUICK_TARGETS test_kaalapp_${t})
 endforeach()
-# The local run on the laptop (tools/kaal_test.sh, about 15 s on all cores): the quick tests plus one short case of each receive simulation
-# (a channel, an off-centre station, the overview, the decode chain, the data link, the lock time). The rest runs with --all and on CI.
-set_tests_properties(kaalapp_rxchannel_0 kaalapp_offsets_0 kaalapp_overview kaalapp_rxchain kaalapp_datalink kaalapp_locktime PROPERTIES LABELS fast)
+# The tiers are set in the top CMakeLists.txt (labels fast and slow).
 # the noise reducer of the audio input chain (RNNoise, BSD-3, credited in THIRD_PARTY.md)
 add_library(kaal_rnnoise STATIC ${KL}/third_party/rnnoise/src/denoise.c ${KL}/third_party/rnnoise/src/rnn.c ${KL}/third_party/rnnoise/src/rnn_data.c
   ${KL}/third_party/rnnoise/src/pitch.c ${KL}/third_party/rnnoise/src/kiss_fft.c ${KL}/third_party/rnnoise/src/celt_lpc.c)
