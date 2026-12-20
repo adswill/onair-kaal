@@ -79,6 +79,7 @@ int main(int argc, char** argv) {
     rxPanelSetBackend(gfxb);
     kaalapp::logLine("loading settings");
     app.backend = gfxb;
+    app.window = window;
     kaalapp::loadSettings(app);
     if (app.settings.checkUpdates && !hidden) kaalapp::startUpdateCheck(KAAL_APP_VERSION);
     kaalapp::setRemoteWake([] { glfwPostEmptyEvent(); });   // a command over the API is done at once, not at the next redraw

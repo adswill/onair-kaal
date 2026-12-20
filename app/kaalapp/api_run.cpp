@@ -158,6 +158,9 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "songinfo") return apiChoiceName(kApiSongInfos, k.songInfo);
             if (n == "spotifyclientid") return k.spotifyClientId;
             if (n == "kind") return apiChoiceName(kApiKinds, k.kind);
+            if (n == "tvfile") return fileName(k.tvFile);
+            if (n == "tvcolour") return flag(k.tvColour);
+            if (n == "tvshape") return apiChoiceName("video|landscape|portrait", k.tvShape);
             if (n == "stations") return std::to_string(k.stations);
             if (n == "bitrate") return std::to_string(signalNow(k).netKbps);
             if (n == "profile") return std::to_string(k.profile);
@@ -292,6 +295,15 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     }
     else if (n == "spotifyclientid") k.spotifyClientId = v;
     else if (n == "kind") k.kind = apiChoice(kApiKinds, v);
+    else if (n == "tvfile") {
+        if (v.empty()) { k.tvFile.clear(); return true; }
+        if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
+        if (v.find('/') != std::string::npos || v.find('\\') != std::string::npos || v == "." || v == "..") return r.refuse(400, "bad_value", "A file name from the music folder, without a folder.");
+        if (!exists(dir + "/" + v)) return r.refuse(404, "not_found", "There is no file '" + v + "' in the music folder.");
+        k.tvFile = dir + "/" + v;
+    }
+    else if (n == "tvcolour") k.tvColour = on;
+    else if (n == "tvshape") k.tvShape = apiChoice("video|landscape|portrait", v);
     else if (n == "stations") { k.stations = num; k.profile = (int)kaalmWithStations(k.profile, num); }
     else if (n == "bitrate") {
         std::string rates;

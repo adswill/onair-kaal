@@ -18,6 +18,7 @@
 #include "perf_timers.h"
 #include "station_view.h"
 #include "overview_ui.h"
+#include "tv_screen.h"
 #include "../ui/freq_digits.h"
 #include "dect2/kaal/kaal_rtl_input.h"
 #include "imgui.h"
@@ -198,7 +199,7 @@ void pollSpectrum(Rx& r) {
 
 void rxPanelSetBackend(gfx::Backend* b) { R().backend = b; kaalapp::kaalmRxSetBackend(b); }
 
-void rxPanelShutdown() { R().in.disconnect(); kaalapp::kaalmRxDemoStop(); }
+void rxPanelShutdown() { kaalapp::tvScreenShutdown(); R().in.disconnect(); kaalapp::kaalmRxDemoStop(); }
 
 void drawRxPanel(kaalapp::AppState& a) {
     Rx& r = R();
@@ -357,6 +358,7 @@ void drawRxPanel(kaalapp::AppState& a) {
             ImGui::EndGroup();
         }
     }
+    if (kaalapp::tvScreenTick(r.view.tv && r.autoRx)) a.live = true;   // KAAN-TV: the picture moves by itself, also in the pop-out window
     const bool searching = r.view.kind == kaalapp::AutoKind::Searching;
     const float footH = ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() + 28.f;
     const float lightsH = kaalapp::christmas::lightsHeight(), bankH = kaalapp::christmas::bankHeight();
@@ -390,6 +392,16 @@ void drawRxPanel(kaalapp::AppState& a) {
                 if (on && (!r.view.hf.texts.empty() || !r.view.hf.file.data.empty())) { ImGui::SeparatorText("Received over KAAL-HF"); kaalapp::drawHfReceived(r.view.hf); ImGui::Separator(); }
                 KAAL_PERF("rx spectrum+waterfall");
                 spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 8.f));
+            } else if (r.view.tv && r.autoRx) {   // KAAN-TV: the picture, as large as the column allows
+                KAAL_PERF("rx tv");
+                kaalapp::TvScreenIn ti;
+                ti.frames = r.autoRx->tvFrames();
+                ti.backend = r.backend;
+                ti.window = a.window;
+                ti.title = r.view.stationName;
+                ti.about = std::string(r.view.tvPortrait ? "Portrait" : "Landscape") + (r.view.tvColour ? ", colour" : ", black and white") + (r.view.nowPlaying.empty() ? "" : "  -  " + r.view.nowPlaying);
+                const ImVec2 room = ImGui::GetContentRegionAvail();
+                kaalapp::drawTvScreen(ti, room.x, room.y - 4.f);
             } else {
                 KAAL_PERF("rx on-air panel");
                 kaalapp::OnAirIO io; io.rows = side ? nullptr : &rows;
@@ -431,6 +443,13 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much spectrum you see. Higher uses more processor.");
+        if (rs.sampleRateHz < 512e3) {   // KAAN-TV is 470 kHz wide: it can only be found from 512 kS/s up
+            ImGui::SameLine();
+            ImGui::BeginDisabled(busy);
+            if (ImGui::SmallButton("For KAAN-TV")) want = 1.024e6;
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("KAAN-TV is 470 kHz wide: it needs 1.024 MS/s (more than 512 kS/s) to be found and shown.");
+        }
         newSampleRate(r, a, want);
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
     }

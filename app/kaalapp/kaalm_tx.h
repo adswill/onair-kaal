@@ -26,6 +26,8 @@
 
 namespace kaalapp {
 
+class VideoSource;   // video_file.h
+
 // A file (WAV, MP3, anything the app's audio reader opens: dect2::AudioIn, FFmpeg) as 48 kHz stereo.
 class FileAudioSource : public IAudioSource {
 public:
@@ -63,7 +65,7 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6 };   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h)
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7 };   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
@@ -73,6 +75,10 @@ struct KaalmTxConfig {
     int protection = 0;
     bool backupSound = false;                // KAAL-M2: a second, small copy of the sound that gets through with less signal. Only where kaalmBackupOffered()
     bool sharePool = true;                   // the services share one pool of bytes (ProtectionLevel::StrongPool): about 14 % narrower, the same sound. Only where kaalmPoolFits()
+    std::string tvFile;                      // KaanTv: the video (its sound too, unless slot 0 has a source)
+    std::shared_ptr<VideoSource> tvVideo;    // KaanTv, tests: the pictures instead of tvFile
+    bool tvColour = true;                    // KaanTv: false sends black and white
+    int tvShape = 0;                         // KaanTv: 0 follows the video (taller than wide: portrait), 1 landscape, 2 portrait
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -291,6 +297,7 @@ private:
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void produceHf(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
+    void produceTv(KaalmTxConfig c);       // KAAN-TV
     void consume(KaalmTxConfig c);
     // iq: finished for the link (resampled to the link rate, level applied, clipped): the sender only copies it to the sink
     // real: the WAV file's samples (KAAL-M: the real passband; KAAL-AM, USB and KAAL-FM: I and Q interleaved)

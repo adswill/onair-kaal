@@ -8,6 +8,7 @@
 #include <string>
 
 namespace gfx { struct Backend; }
+struct GLFWwindow;
 
 namespace kaalapp {
 
@@ -18,6 +19,7 @@ struct AppState {
     std::string rxNote;         // for the receive worker
     int startTab = -1;          // --tab N: open on tab N (0 Transmit, 1 SimTX link, 2 Receive, 3 Settings), for screenshots
     gfx::Backend* backend = nullptr;   // the window's graphics backend (picture thumbnails); null in tests
+    GLFWwindow* window = nullptr;      // the main window (KAAN-TV full screen); null in tests
     bool expandAll = false;     // --expand: every collapsed section starts open (screenshots, the ID test)
     bool mute = false;          // --mute: the audio input is never opened (no microphone, no file sound)
     bool quit = false;          // the window closes at the end of this frame (the updater's Restart)

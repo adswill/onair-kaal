@@ -16,6 +16,8 @@
 
 namespace kaalapp {
 
+class TvFrames;   // tv_link.h
+
 enum class AutoKind { Searching, Music };
 
 // One channel (slot) of the signal. Every slot of the locked signal is decoded for its metadata and guide, not only the one that is playing.
@@ -60,6 +62,7 @@ struct AutoView {
     KaalmFile file;                 // the newest document received
     KaalHfView hf;                  // KAAL-HF: what was received stays here after the signal is gone
     uint64_t pictureSeq = 0;
+    bool tv = false, tvPortrait = false, tvColour = true;   // KAAN-TV: the pictures come through AutoReceiver::tvFrames()
     bool recording = false;
     std::string recordPath;
     std::string searchNote;             // while Searching: best SNR seen and how many receivers see a signal
@@ -106,6 +109,7 @@ public:
     // Async mode: every music receiver decodes its superframes on its own worker thread (see KaalmRx::setAsync); flush() waits for the queued ones.
     void setAsync(bool on);
     void flush();
+    std::shared_ptr<TvFrames> tvFrames() const;   // KAAN-TV: the pictures to show (the same object for the receiver's life)
     bool skip();         // the listener's Skip, KaalmRx::skip; view().skip says what is possible
     bool backToLive();
     AutoView view() const;   // a copy of the newest snapshot; never waits for the receivers

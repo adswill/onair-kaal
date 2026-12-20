@@ -323,7 +323,10 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan` or `kaalhf` | The kind of signal |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo` or `kaantv` | The kind of signal (`kaantv` from 2.6) |
+| `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
+| `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
+| `tvshape` | `video`, `landscape` or `portrait` | KAAN-TV: the picture's shape; `video` follows the video (from 2.6) |
 | `stations` | 1 to 8 | Number of services on the signal (KAAL-M) |
 | `bitrate` | kbit/s, for example `32` | Sound quality of each service. Only rates the current number of services allows are taken: `rates` in `/api/state` lists them. |
 | `profile` | a number from `rates` in `/api/state` | Picks one row of that list exactly (rate and signal kind) |

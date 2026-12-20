@@ -34,7 +34,7 @@ bool apiValue(const ApiSetting& s, const std::string& typed, std::string& value,
 int apiChoice(const char* choices, const std::string& value);   // its place in "a|b|c", -1
 std::string apiChoiceName(const char* choices, int i);          // "" outside the list
 
-constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf";   // in the order of TxKind
+constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf|kaanstereo|kaantv";   // in the order of TxKind
 constexpr const char* kApiRepeats = "list|one|once";
 constexpr const char* kApiSources = "songs|live|web|data";
 constexpr const char* kApiThemes = "none|christmas";

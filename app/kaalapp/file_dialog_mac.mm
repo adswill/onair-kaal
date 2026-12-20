@@ -53,6 +53,20 @@ std::string pickDocument() {
     }
 }
 
+std::string pickVideoFile() {
+    @autoreleasepool {
+        NSOpenPanel* p = [NSOpenPanel openPanel];
+        p.canChooseFiles = YES;
+        p.canChooseDirectories = NO;
+        p.allowsMultipleSelection = NO;
+        p.message = @"Choose a video to send";
+        p.allowedFileTypes = @[ @"mp4", @"mov", @"m4v", @"mkv", @"webm", @"avi" ];
+        if ([p runModal] != NSModalResponseOK || p.URLs.count == 0) return "";
+        const char* s = p.URLs[0].path.UTF8String;
+        return s ? s : "";
+    }
+}
+
 std::string pickFolder() {
     @autoreleasepool {
         NSOpenPanel* p = [NSOpenPanel openPanel];

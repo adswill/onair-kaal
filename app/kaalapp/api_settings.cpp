@@ -36,6 +36,9 @@ const std::vector<ApiSetting>& apiSettings() {
         {"spotifyclientid", S::Station, T::Text, 0, 64, "", false, "tx:spotifyClientId", "Client ID of your own Spotify app, for /api/spotify"},
         // ---- /api/set: how it is sent
         {"kind", S::Station, T::Choice, 0, 0, kApiKinds, true, "tx:kind", "The kind of signal"},
+        {"tvfile", S::Station, T::File, 0, 0, "", true, "tx:tvFile", "KAAN-TV: the video in the music folder (its sound goes with it)"},
+        {"tvcolour", S::Station, T::OnOff, 0, 0, "", true, "tx:tvColour", "KAAN-TV: colour (off: black and white)"},
+        {"tvshape", S::Station, T::Choice, 0, 0, "video|landscape|portrait", true, "tx:tvShape", "KAAN-TV: the picture's shape; video follows the video"},
         {"stations", S::Station, T::Whole, 1, 8, "", true, "tx:stations", "Number of services (KAAL-M)"},
         {"bitrate", S::Station, T::Whole, 1, 1000, "", true, "tx:profile", "Bit rate of each service in kbit/s; one of rates in /api/state"},
         {"profile", S::Station, T::Whole, 0, 1000000, "", true, "tx:profile", "Number of a row of rates in /api/state"},

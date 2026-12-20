@@ -22,6 +22,9 @@
 #include "dect2/dsp/resampler.h"
 #include "kaan/kaan.h"
 #include "kaan/stereo.h"
+#include "kaan/tv.h"
+#include "tv_link.h"
+#include "video_file.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/kaalhf/carousel.h"
 #include "hf_lane.h"
@@ -829,30 +832,32 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     bool any = false;
     for (int i = 0; i < p.slots && i < 8; i++) any = any || ((c.slot[i].source || c.slot[i].data) && (i == 0 || c.slotB));
     if (analog) any = c.slot[0].source != nullptr;   // KAAL-FM: A is needed, C and D may be off
+    const bool tv = c.kind == TxKind::KaanTv;
+    if (tv) any = c.tvVideo || !c.tvFile.empty();   // the video brings its own sound
     if (c.kind == TxKind::KaalHf) {
         std::lock_guard<std::mutex> l(mu_);
         if (hfText_.empty() && file_.data.empty()) { err = "type a message or choose a file first"; return false; }
         any = true;
         hfRounds_ = 0;
     }
-    if (!any) { err = analog ? "choose songs or an input for service A" : "choose an audio file for slot A"; return false; }
+    if (!any) { err = tv ? "choose a video first" : analog ? "choose songs or an input for service A" : "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
     // the generator runs at the profile's own OFDM rate (48 / 96 / 192 kHz) and the output is resampled to the link rate: a link that is too
     // narrow cuts the signal's edges (the panel says so) but never stops Start
     const bool fm = c.kind == TxKind::KaalFm;
-    const double genRate = fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
+    const double genRate = tv ? kaan::kTvFs : fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::kTvChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
-    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else produceAnalog(c); });
+    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
     cons_ = std::thread([this, c] { consume(c); });
     return true;
 }
@@ -1306,6 +1311,140 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
     cv_.notify_all();
 }
 
+// KAAN-TV (kaan/tv.h): the video's pictures (VideoFile, or tvVideo in tests) and its sound (TrackDecoder, or service A's source when one is
+// given) in groups of four pictures and 0.2 s of sound, 512 kHz baseband; when the video ends, pictures and sound start again together. The
+// station's name, the video's name as the song and the station's picture go in the data blocks, as KAAN stereo sends them. A segment is 1 s.
+void KaalmTxController::produceTv(KaalmTxConfig c) {
+    raiseThreadPriority();
+    const auto quit = [this](const std::string& why) { fail(why); prodDone_ = true; prodAlive_ = false; cv_.notify_all(); };
+    try {
+        dect2::RationalResampler rs, down;
+        const double linkRate = rate_.load();
+        if ((!c.toWav && linkRate != kaan::kTvFs && !rs.configure(kaan::kTvFs, linkRate)) || !down.configure((double)kKaalAmRate, kaan::kTvSoundFs)) return quit("this sample rate cannot be made");
+        std::shared_ptr<VideoSource> video = c.tvVideo;
+        if (!video) {
+            auto f = std::make_shared<VideoFile>();
+            std::string e;
+            if (!f->open(c.tvFile, e)) return quit(e);
+            video = f;
+        }
+        std::unique_ptr<TrackDecoder> track;   // the video's own sound
+        const auto openSound = [&] {
+            track.reset();
+            if (c.slot[0].source || c.tvFile.empty()) return;
+            auto t = std::make_unique<TrackDecoder>();
+            std::string e;
+            if (t->open(c.tvFile, kKaalAmRate, e)) track = std::move(t);   // a video without sound sends silence
+        };
+        openSound();
+        const bool portrait = c.tvShape == 2 || (c.tvShape == 0 && video->height() > video->width());
+        const kaan::TvShape shape = portrait ? kaan::TvShape::Portrait : kaan::TvShape::Landscape;
+        const int W = kaan::tvWidth(shape), H = kaan::tvHeight(shape);
+        const size_t fsz = kaan::tvFrameBytes(shape);
+        kaan::TvModulator mod;
+        mod.setShape(shape);
+        mod.setColour(c.tvColour);
+        std::string title = c.tvFile.substr(c.tvFile.find_last_of("/\\") + 1);
+        if (const size_t dot = title.find_last_of('.'); dot != std::string::npos && dot > 0) title.resize(dot);
+        std::vector<uint8_t> frames(fsz * kaan::kTvGroup);
+        const size_t pullFrames = (size_t)kKaalAmRate / 5;   // 0.2 s
+        std::vector<float> pcm, lr(2 * (size_t)kaan::kTvSoundPerGroup);
+        std::vector<dect2::cf32> pcmC(pullFrames), snd, sndQ, iq, resampled;
+        KaanDataSender data;
+        TvDataCutter cut;
+        uint64_t picKey = ~0ull;
+        std::vector<uint8_t> pic;
+        double vt = 0, elapsed = 0;   // where the video is; seconds made
+        constexpr int kGroupsPerSegment = 5;
+        constexpr float kScale = 0.2f;   // the modulator's output: RMS 1.1, peaks up to about 4.5 times that; 0.2 keeps them inside full scale
+        while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+            {
+                std::unique_lock<std::mutex> l(mu_);
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                if (stopReq_) break;
+            }
+            if (c.beforeSegment) c.beforeSegment(elapsed);
+            const auto t0 = std::chrono::steady_clock::now();
+            iq.clear();
+            for (int g = 0; g < kGroupsPerSegment; g++) {
+                bool ok = true;
+                for (int k = 0; k < kaan::kTvGroup && ok; k++) ok = video->next(vt + k * 0.05, W, H, frames.data() + (size_t)k * fsz);
+                if (!ok) {   // the end: from the start, the sound too
+                    if (!video->rewind()) throw std::runtime_error("the video cannot be read again");
+                    openSound();
+                    sndQ.clear();
+                    vt = 0;
+                    for (int k = 0; k < kaan::kTvGroup; k++)
+                        if (!video->next(k * 0.05, W, H, frames.data() + (size_t)k * fsz)) throw std::runtime_error("the video has no pictures");
+                }
+                vt += 0.2;
+                while (sndQ.size() < (size_t)kaan::kTvSoundPerGroup) {
+                    if (c.slot[0].source) pcm = pull(*c.slot[0].source, pullFrames, 2);
+                    else {
+                        pcm.assign(pullFrames * 2, 0.f);
+                        if (track && track->read(pcm.data(), (int)pullFrames) < (int)pullFrames) track.reset();   // the sound ended first: silence until the pictures end
+                    }
+                    for (size_t i = 0; i < pullFrames; i++) pcmC[i] = dect2::cf32(pcm[2 * i], pcm[2 * i + 1]);
+                    snd.clear();
+                    down.process(pcmC.data(), pullFrames, snd);
+                    sndQ.insert(sndQ.end(), snd.begin(), snd.end());
+                }
+                for (int i = 0; i < kaan::kTvSoundPerGroup; i++) { lr[2 * (size_t)i] = sndQ[(size_t)i].real(); lr[2 * (size_t)i + 1] = sndQ[(size_t)i].imag(); }
+                sndQ.erase(sndQ.begin(), sndQ.begin() + kaan::kTvSoundPerGroup);
+                if (cut.waiting() < 2) {   // the station's name, the video's name, the station's picture (or the alert)
+                    std::string name = c.slot[0].nameFn ? c.slot[0].nameFn() : c.slot[0].name, callsign = c.slot[0].callsign;
+                    uint64_t key = 0;
+                    std::vector<uint8_t> image;
+                    {
+                        std::lock_guard<std::mutex> l(mu_);
+                        if (haveText_) { if (name.empty()) name = text_.name[0]; if (callsign.empty()) callsign = text_.callsign[0]; }
+                        for (const auto& p : pics_) if (p.contentType == (uint8_t)kContentJpeg && p.owner == 0) { key = 0x10000ull | p.id; if (key != picKey) image = p.data; break; }
+                        data.setAlert(alert_);
+                    }
+                    if (name.empty()) name = c.meta.stationName;
+                    if (callsign.empty()) callsign = c.meta.callsign;
+                    if (key != picKey) { picKey = key; pic = kaanPicture(image); }
+                    std::string song = c.nowPlayingFn ? c.nowPlayingFn() : c.meta.nowPlaying;
+                    if (song.empty()) song = title;
+                    data.set(name, callsign, song, key, pic);
+                    while (cut.waiting() < 4) cut.add(data.next());
+                }
+                const std::vector<uint8_t> blk = cut.next();
+                mod.group(frames.data(), lr.data(), blk.data(), blk.size(), iq);
+            }
+            for (auto& x : iq) x *= kScale;
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const double sec = 0.2 * kGroupsPerSegment;
+            cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall / sec : wall / sec;
+            Segment seg;
+            if (c.toWav) {
+                seg.real.resize(2 * iq.size());
+                for (size_t i = 0; i < iq.size(); i++) { seg.real[2 * i] = iq[i].real(); seg.real[2 * i + 1] = iq[i].imag(); }
+            } else {
+                if (!rs.passthrough()) { resampled.clear(); rs.process(iq.data(), iq.size(), resampled); seg.iq.swap(resampled); }
+                else seg.iq.swap(iq);
+                for (auto& x : seg.iq) {
+                    x *= c.level;
+                    x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                }
+            }
+            elapsed += sec;
+            produced_ = elapsed;
+            {
+                std::lock_guard<std::mutex> l(mu_);
+                queue_.push_back(std::move(seg));
+            }
+            cv_.notify_all();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the KAAN-TV sender stopped: ") + e.what());
+    }
+    for (auto& s : c.slot) if (s.source) s.source->endLive();
+    prodDone_ = true;
+    prodAlive_ = false;
+    cv_.notify_all();
+}
+
 // KAAL-HF: the message and the file as an endless run of bursts (dect2/kaalhf/carousel.h), 300 to 3000 Hz above the carrier as USB, no sound.
 // A burst is made at once and goes out in pieces of a second; a changed message or file is taken from the next burst on.
 void KaalmTxController::produceHf(KaalmTxConfig c) {
@@ -1540,7 +1679,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     std::string err;
     const double rate = rate_.load();
     const bool analog = c.kind != TxKind::KaalM;
-    const double genRate = c.kind == TxKind::KaalFm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)kaalmSignal(c.profile, c.oldSignal, c.protection).sampleRate;
+    const double genRate = c.kind == TxKind::KaanTv ? kaan::kTvFs : c.kind == TxKind::KaalFm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)kaalmSignal(c.profile, c.oldSignal, c.protection).sampleRate;
     const int wavCh = analog ? 2 : 1;   // KAAL-AM, USB and KAAL-FM: I and Q, as SDR++ opens a baseband file
     bool realtime = false;
     if (c.toWav) {

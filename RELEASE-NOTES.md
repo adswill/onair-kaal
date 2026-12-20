@@ -1,29 +1,23 @@
-# OnAir KAAL 2.5
+# OnAir KAAL 2.6
 
-Listeners need 2.5 for the new KAAL-AM sidebands, the KAAN station info and the alerts. Everything else plays as before.
+Listeners need 2.6 to watch KAAN-TV. Everything else plays as before.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **KAAL-AM with two digital sidebands, like HD AM.** Next to the AM sound (now to 7.3 kHz), a 32 kbit/s stereo KAAL service rides in two halves, one on each side of the carrier. The receiver puts both halves back together. Turn **Digital sidebands** off to send plain AM only, 15.4 kHz wide.
-- **KAAN stereo shows the station name, the song and a picture.** They come inside the same 38 kHz signal: the name and the song within about 12 seconds, a small picture (the song's cover, or else the station's first picture) within about a minute.
-- **Alerts.** Send an emergency, traffic or weather warning, or another announcement, from Station > Alert or the remote control. Every listener sees a coloured banner within seconds, until the station ends it. Works on KAAL-M, KAAL-AM, KAAL-FM and KAAN stereo.
-
-## Better
-
-- **KAAN stereo on poor shortwave.** Far away, with echoes and fading, it no longer screeches: the music comes through, and a deep fade goes quiet for a moment instead. This is in the receiver, so it also helps with stations still on 2.4.
-- **Less hiss on KAAN stereo**, most of all in quiet parts and pauses between songs.
-- **KAAN stereo stays tuned through deep fades.** It used to drop out and search again for a moment.
-- **Remote control uploads on Windows.** With no music folder chosen, the caller now hears why instead of a broken connection.
+- **KAAN-TV: our own analog television.** Pick a video (MP4, MOV) on Broadcast > Video and send it with its sound: 20 pictures a second, in colour or black and white, landscape (512 x 288) or portrait (288 x 512), all in 470 kHz. Like analog TV, a weaker signal gives a softer, noisier picture instead of none. Other radios see a flat block of noise.
+- **Watch it on the Listen page.** The picture comes up by itself with the station's name and what is playing. **Full screen** (or double-click the picture, Esc to go back) and **Pop out** for a window of its own that you can put anywhere.
+- KAAN-TV needs a sample rate above 512 kS/s. On the Listen page, **For KAAN-TV** sets 1.024 MS/s in one click.
+- The remote control can choose the video, colour and shape (`tvfile`, `tvcolour`, `tvshape`).
 
 ## Packages
 
 | File | System |
 |---|---|
-| `onair-kaal-2.5-macos-arm64.zip` | macOS 15 or later, Apple silicon |
-| `onair-kaal-2.5-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
-| `onair-kaal-2.5-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+| `onair-kaal-2.6-macos-arm64.zip` | macOS 15 or later, Apple silicon |
+| `onair-kaal-2.6-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.6-windows-x86_64.zip` | Windows 10 or later, 64-bit |
 
 `SHA256SUMS` has the checksum of each file.
 

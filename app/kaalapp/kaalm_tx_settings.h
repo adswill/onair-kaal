@@ -21,7 +21,10 @@ struct KaalmSlotSettings {
 };
 
 struct KaalmTxSettings {
-    int kind = 0;           // what is sent (TxKind): 0 KAAL-M, 1 KAAL-AM, 2 USB, 3 KAAL-FM, 4 KAAN, 5 KAAL-HF
+    int kind = 0;           // what is sent (TxKind): 0 KAAL-M, 1 KAAL-AM, 2 USB, 3 KAAL-FM, 4 KAAN, 5 KAAL-HF, 6 KAAN stereo, 7 KAAN-TV
+    std::string tvFile;     // KAAN-TV: the video (MP4, MOV, ...)
+    bool tvColour = true;   // KAAN-TV: colour (off: black and white)
+    int tvShape = 0;        // KAAN-TV: 0 follows the video, 1 landscape, 2 portrait
     int hfSpeed = 1;        // KAAL-HF: 0 very weak .. 3 fast
     std::string hfText;     // KAAL-HF: the message, up to 1000 bytes (the file is sendFile)
     int profile = 0;        // dect2::kaalm::ProfileId as a number: a width variant (rate, stations, strong / weak) or an old id 5..10
