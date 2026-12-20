@@ -159,18 +159,9 @@ Settings Settings::parse(const std::string& src) {
         num("riglead", g.leadSec); num("rigtail", g.tailSec); num("rigwatchdog", g.watchdogSec); num("rigtonehz", g.tuneHz); num("rigtoneseconds", g.tuneSeconds);
         double lv = g.level; num("riglevel", lv); g.level = (float)lv;
         lv = g.tuneLevel; num("rigtonelevel", lv); g.tuneLevel = (float)lv;
+        flag("rigcentre", g.centre);
         const auto it = kv.find("rigpresets");
-        if (it != kv.end()) {
-            g.presets.clear();
-            std::istringstream ps(it->second);
-            for (std::string item; std::getline(ps, item, ';');) {
-                const size_t c = item.rfind(',');
-                if (c == std::string::npos) continue;
-                char* e = nullptr;
-                const double hz = strtod(item.c_str() + c + 1, &e);
-                if (e != item.c_str() + c + 1 && *e == 0) g.presets.push_back({item.substr(0, c), hz});
-            }
-        }
+        if (it != kv.end()) g.presets = RigSettings::parsePresets(it->second);
     }
     s.sanitize();
     return s;

@@ -79,8 +79,6 @@ static void everythingIsCovered() {
         // the voice transmitter of before KAAL-M, which the window no longer has
         "app:callsign", "app:grid", "app:text", "app:lat", "app:lon", "app:power", "app:beacon", "app:frame", "app:bitrate", "app:v4profile", "app:v4voice", "app:v4robust", "app:sweepmode", "app:audiosrc",
         "app:audiodevice", "app:audiofile", "app:tone", "app:micgain", "app:level",
-        "app:rigkind", "app:righost", "app:rigport", "app:rigserial", "app:rigaudio", "app:riglead", "app:rigtail", "app:rigwatchdog", "app:riglevel",   // the radio: its panel in Settings; /api/rig comes next
-        "app:rigtonehz", "app:rigtonelevel", "app:rigtoneseconds", "app:rigpresets",
         "service:seed", "service:count", "service:t",   // the shuffle's starting number; the songs: /api/add, /api/remove, /api/move
     };
     std::set<std::string> known = notByApi;
@@ -140,7 +138,8 @@ static void everySettingReadsBack() {
         {"position", {"25.2048, 55.2708", ""}}, {"schedule", {"07:00 Morning\n19:30 Evening"}}, {"sendfile", {"info.txt", ""}}, {"nowplayingfile", {"info.txt", ""}}, {"tvfile", {"info.txt", ""}}, {"bitrate", {"8", "32", "16"}},
         {"profile", {"19"}}, {"wavfile", {"out.wav"}}, {"skip", {"same", "off"}}, {"url", {"http://127.0.0.1:1/x", ""}}, {"source", {"data", "songs"}}, {"microphone", {"0"}}, {"device", {""}},
         {"songinfo", {"computer", "songs"}}, {"output", {"simtx"}}, {"dataport", {"6000"}}, {"myposition", {"1.5, 2.5", ""}}, {"stations", {"2", "1"}}, {"host", {"127.0.0.1"}}, {"protection", {"strong", "weak"}},
-        {"backupsound", {"1", "0"}}, {"service", {"2", "1"}}};
+        {"backupsound", {"1", "0"}}, {"service", {"2", "1"}},
+        {"righost", {"192.168.1.5", "localhost"}}, {"rigpresets", {"40 m,7100000", "20 m,14200000;80 m,3700000"}}};
     int n = 0;
     for (const ApiSetting& t : apiSettings()) {
         const std::string name = t.name;
@@ -170,7 +169,25 @@ static void everySettingReadsBack() {
     CHECK(n > 140, "%d values", n);
 }
 
+// The radio: its settings go through /api/rig/set, the answer tells the state, and a control that cannot tune says so.
+static void radio() {
+    std::string r = ask("/api/rig");
+    CHECK(is(r, 200) && has(r, "\"connected\":") && has(r, "\"kind\":\"vox\"") && has(r, "\"tuning\":false"), "%s", r.c_str());
+    r = ask("/api/rig/set?rigkind=rigctld&righost=127.0.0.1&rigport=1&rigcentre=on");
+    CHECK(is(r, 200) && has(r, "\"rigkind\":\"rigctld\"") && has(r, "\"rigcentre\":\"1\""), "%s", r.c_str());
+    CHECK(has(ask("/api/rig"), "\"kind\":\"rigctld\"") && has(ask("/api/rig"), "\"centre\":true"), "the rig state follows the settings");
+    CHECK(is(ask("/api/rig/set?textsize=100"), 400), "only rig settings");
+    CHECK(is(ask("/api/rig/set?frequency=abc"), 400) && is(ask("/api/rig/set?mode=U%20SB"), 400) && is(ask("/api/rig/set"), 400), "bad values");
+    CHECK(is(ask("/api/rig/set?frequency=14.2&mode=USB"), 200), "a rigctld radio takes a frequency");
+    CHECK(is(ask("/api/rig/set?rigkind=vox"), 200), "vox again");
+    r = ask("/api/rig/set?frequency=14.2");
+    CHECK(is(r, 409) && has(r, "cannot set the frequency"), "vox cannot tune: %s", r.c_str());
+    CHECK(is(ask("/api/rig/tune?on=0"), 200) && is(ask("/api/rig/tune?on=maybe"), 400), "tuning off");
+    CHECK(has(ask("/api/rig/set?rigcentre=off"), "\"rigcentre\":\"0\""), "centre off");
+}
+
 static void commands(kaaltest::LoopbackSimTx& sim, int simPort, const std::string& music) {
+    radio();
     std::string r = ask("/api/start");
     CHECK(is(r, 409) && has(r, "Add some songs to service 1 first"), "%s", r.c_str());
     CHECK(is(ask("/api/next"), 409) && is(ask("/api/send?service=1&text=x"), 409) && is(ask("/api/talk?on=1"), 409) && is(ask("/api/listen/skip"), 409) && is(ask("/api/listen/picture?number=1"), 404), "nothing to do these with");

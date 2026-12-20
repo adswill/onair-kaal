@@ -23,11 +23,14 @@ struct RigSettings {
     double tuneHz = 1500;         // the tune tone: pitch, level and length
     float tuneLevel = 0.25f;
     double tuneSeconds = 10;
+    bool centre = false;          // the Radio tab shows the signal's centre instead of the dial
     std::vector<RigPreset> presets = defaultPresets();
     static std::vector<RigPreset> defaultPresets();
     void sanitize();
     RigConfig config() const;     // for the RigService
     RigTxConfig tx() const;       // for RigTxSink and TuneRunner
+    std::string presetsText() const;   // "name,hz;name,hz"
+    static std::vector<RigPreset> parsePresets(const std::string& t);
     std::string text() const;     // "rig.key=value" lines
 };
 

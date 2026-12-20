@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "remote.h"
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include "api_settings.h"
 #include "now_playing.h"
 #include "net/netcompat.h"
@@ -189,6 +192,9 @@ const ApiDoc kApi[] = {
     {"listen/live", "/api/listen/live", "Back to what is on air now"},
     {"listen/picture", "/api/listen/picture?number=1", "A received picture, as a JPEG"},
     {"listen/file", "/api/listen/file", "The received file (save=1: save it on this computer instead)"},
+    {"rig", "/api/rig", "The radio: connection, frequency in MHz, mode, PTT, SWR, power, level, tuning"},
+    {"rig/set", "/api/rig/set?frequency=14.2&mode=USB&rigkind=rigctld", "Tune the radio (frequency in MHz, mode) and change the rig settings, several at once"},
+    {"rig/tune", "/api/rig/tune?on=1", "Send the tune tone for the antenna tuner (on=0 stops it); time, pitch and level are rig settings"},
     {"app", "/api/app", "Version, updates, where the settings are"},
     {"app/set", "/api/app/set?textsize=120", "Change settings of the program"},
     {"app/update", "/api/app/update?do=check", "Look for a new version, download it (do=download), install it and start again (do=install)"},
@@ -339,6 +345,28 @@ bool parseApiRequest(const std::string& command, const std::string& params, std:
         if (command == c) { if (!only({})) return false; add(command); return true; }
     for (const char* c : {"settings", "songs", "devices", "listen", "app"})
         if (command == c) { if (!only({})) return false; add("read").key = command; return true; }
+    if (command == "rig") { if (!only({})) return false; add("read").key = command; return true; }
+    if (command == "rig/tune") {
+        bool on = true;
+        if (!only({"on"}) || !onOff("on", on)) return false;
+        add("rigtune", on ? "1" : "0");
+        return true;
+    }
+    if (command == "rig/set") {
+        if (!settings(ApiScope::App, "rigset", {"frequency", "mode"})) return false;
+        for (const RemoteCommand& c : out) if (c.key.rfind("rig", 0) != 0) { error = "/api/rig/set does not take '" + c.key + "'"; return false; }
+        if (const std::string* f = find("frequency")) {
+            char* e = nullptr;
+            const double mhz = strtod(f->c_str(), &e);
+            if (f->empty() || *e != 0 || !std::isfinite(mhz) || mhz < 0.01 || mhz > 60000) { error = "frequency must be a number of MHz, for example 14.2"; return false; }
+            add("rigfreq", *f);
+        }
+        if (const std::string* m = find("mode")) {
+            if (m->empty() || m->size() > 12 || !std::all_of(m->begin(), m->end(), [](unsigned char ch) { return std::isalnum(ch) || ch == '-'; })) { error = "mode must be a short name such as USB, LSB or PKTUSB"; return false; }
+            add("rigmode", *m);
+        }
+        return needsSome("/api/rig/set?frequency=14.2");
+    }
     for (const char* c : {"listen/stop", "listen/skip", "listen/live", "app/quit"})
         if (command == c) { if (!only({})) return false; add(command); return true; }
     if (command == "set") return settings(ApiScope::Station, "set") && needsSome("/api/set?weather=Sunny");

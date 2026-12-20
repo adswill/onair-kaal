@@ -5,6 +5,7 @@
 // threads received, does it, and answers each request with what really happened. Every setting is in api_settings.cpp.
 #include "api_run.h"
 #include "api_settings.h"
+#include "rig_api.h"
 #include "app_log.h"
 #include "christmas.h"
 #include "dect2/audio/audioin.h"
@@ -225,6 +226,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "themes") return apiChoiceName(kApiThemeLooks, (int)christmas::motionOf(s.settings.serviceThemes));
             if (n == "updatecheck") return flag(s.settings.checkUpdates);
             if (n == "apiport") return std::to_string(s.settings.remotePort);
+            if (n.rfind("rig", 0) == 0) return rigSettingValue(s.settings.rig, n);
             break;   // password: not told
     }
     return "";
@@ -446,6 +448,7 @@ bool setLive(AppState& s, const RemoteCommand& c, int i, ApiOutcome& r) {
 
 bool setApp(AppState& s, const RemoteCommand& c, ApiOutcome& r) {
     Settings& g = s.settings;
+    if (c.key.rfind("rig", 0) == 0) return rigSetSetting(s, c.key, c.value, r);
     if (c.key == "textsize") g.uiScalePercent = atoi(c.value.c_str());
     else if (c.key == "themes") g.serviceThemes = apiChoice(kApiThemeLooks, c.value) + 1;
     else if (c.key == "updatecheck") g.checkUpdates = c.value == "1";
@@ -625,13 +628,14 @@ bool runOne(AppState& s, Panel& P, const RemoteCommand& c, ApiOutcome& r) {
     SlotConfig& sc = s.settings.kaalmSlots[i];
     const std::string& a = c.action;
     if (a == "read") {
-        return r.json(c.key == "settings" ? settingsJson(s, P, i) : c.key == "songs" ? songsJson(s, P, i) : c.key == "devices" ? devicesJson(s) : c.key == "listen" ? rxJson(s, true) : appJson(s));
+        return r.json(c.key == "settings" ? settingsJson(s, P, i) : c.key == "songs" ? songsJson(s, P, i) : c.key == "devices" ? devicesJson(s) : c.key == "listen" ? rxJson(s, true) : c.key == "rig" ? rigJson(s) : appJson(s));
     }
     if (a.rfind("listen", 0) == 0) return rxRun(s, c, r);
     if (a == "set") return setStation(s, P, c, i, r);
     if (a == "service") return setService(s, P, c, i, r);
     if (a == "live") return setLive(s, c, i, r);
-    if (a == "appset") return setApp(s, c, r);
+    if (a == "appset" || a == "rigset") return setApp(s, c, r);
+    if (a == "rigfreq" || a == "rigmode" || a == "rigtune") return rigRun(s, c, r);
     if (a == "liveon" || a == "web" || a == "datamode" || a == "dataport") {   // the older names of source, url and dataport
         RemoteCommand t = c;
         if (a == "dataport") { t.key = "dataport"; return setService(s, P, t, i, r); }
@@ -828,7 +832,7 @@ ApiOutcome runRequest(AppState& s, Panel& P, const RemoteRequest& q) {
     std::string values, names;
     for (const RemoteCommand& c : q.commands) {
         const ApiScope scope = c.action == "set" ? ApiScope::Station : c.action == "service" ? ApiScope::Service : c.action == "live" ? ApiScope::Live : c.action == "listenset" ? ApiScope::Listen : ApiScope::App;
-        if (c.key.empty() || (scope == ApiScope::App && c.action != "appset")) continue;
+        if (c.key.empty() || (scope == ApiScope::App && c.action != "appset" && c.action != "rigset")) continue;
         const ApiSetting* t = apiSetting(scope, c.key);
         if (!t) continue;
         names += (names.empty() ? "Set " : ", ") + c.key;

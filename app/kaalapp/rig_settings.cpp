@@ -47,14 +47,33 @@ RigConfig RigSettings::config() const {
 
 RigTxConfig RigSettings::tx() const { RigTxConfig c; c.leadSec = leadSec; c.tailSec = tailSec; c.watchdogSec = watchdogSec; return c; }
 
+std::string RigSettings::presetsText() const {
+    std::ostringstream o;
+    o.precision(10);
+    for (size_t i = 0; i < presets.size(); i++) o << (i ? ";" : "") << flat(presets[i].name) << "," << presets[i].hz;
+    return o.str();
+}
+
+std::vector<RigPreset> RigSettings::parsePresets(const std::string& t) {
+    std::vector<RigPreset> out;
+    std::istringstream ps(t);
+    for (std::string item; std::getline(ps, item, ';');) {
+        const size_t c = item.rfind(',');
+        if (c == std::string::npos) continue;
+        char* e = nullptr;
+        const double hz = strtod(item.c_str() + c + 1, &e);
+        if (e != item.c_str() + c + 1 && *e == 0) out.push_back({item.substr(0, c), hz});
+    }
+    return out;
+}
+
 std::string RigSettings::text() const {
     std::ostringstream o;
     o.precision(10);
     o << "rigkind=" << kind << "\nrighost=" << flat(host) << "\nrigport=" << port << "\nrigserial=" << flat(serialPort) << "\nrigaudio=" << flat(audioDevice)
       << "\nriglead=" << leadSec << "\nrigtail=" << tailSec << "\nrigwatchdog=" << watchdogSec << "\nriglevel=" << level
       << "\nrigtonehz=" << tuneHz << "\nrigtonelevel=" << tuneLevel << "\nrigtoneseconds=" << tuneSeconds << "\nrigpresets=";
-    for (size_t i = 0; i < presets.size(); i++) o << (i ? ";" : "") << flat(presets[i].name) << "," << presets[i].hz;
-    o << "\n";
+    o << presetsText() << "\nrigcentre=" << (int)centre << "\n";
     return o.str();
 }
 

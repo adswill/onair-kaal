@@ -19,6 +19,7 @@ namespace kaalapp {
 struct RigTxConfig {
     double leadSec = 0.15, tailSec = 0.15;   // PTT before the first sound, and after the last
     double watchdogSec = 600;                // PTT is released after this long keyed (0: no watchdog)
+    std::shared_ptr<std::atomic<float>> meter;   // the peak of the last block sent is put here (the Radio tab's level meter); may be empty
     double shiftHz = 0;                      // a signal centred on 0 Hz (KAAL-M ...): moved up by this much before the real part goes to the sound card, so it does not fold
 };
 

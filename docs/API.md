@@ -429,6 +429,18 @@ Two things can only be changed at the computer itself: whether remote control is
 
 `type` is `text` (with `limit`), `on/off`, `whole number`, `number` (with `min` and `max`), `choice` (with `choices`) or `file` (a name in the music folder).
 
+## The radio: /api/rig
+
+Controls a transceiver next to the computer (docs/RIGS.md). The sound goes through a sound card; this carries the frequency, mode and PTT. Send the sound with `output=rig` in `/api/set`.
+
+| Command | Takes | What it does |
+| --- | --- | --- |
+| `/api/rig` | nothing | The radio: `connected`, `kind`, `error`, `frequency` (MHz), `mode`, `ptt`, `swr`, `power`, `sMeterDb` (when the radio says), `level` (peak 0 to 1 of what goes to it), `tuning`, `tuneResult` |
+| `/api/rig/set` | `frequency` (MHz), `mode`, and the settings below | Tunes the radio and changes the radio settings, several at once. Only `rigctld` and `flrig` can tune; the others answer 409 |
+| `/api/rig/tune` | `on` (1 starts, 0 stops) | Sends the tune tone for an antenna tuner. 409 while the broadcast is on air |
+
+Settings (also in `/api/settings` under `app`, and in `/api/app/set`): `rigkind` (vox, rigctld, flrig, rts, dtr), `righost`, `rigport` (0: the usual one), `rigserial`, `rigaudio`, `riglead`, `rigtail`, `rigwatchdog`, `riglevel`, `rigtonehz`, `rigtonelevel`, `rigtoneseconds`, `rigpresets` (`name,hertz;name,hertz`) and `rigcentre` (show the signal's centre instead of the dial).
+
 ## Reading the state: /api/state
 
 `/api/state` answers with everything the remote page shows, as JSON. The app refreshes it twice a second and after every command.

@@ -113,6 +113,21 @@ const std::vector<ApiSetting>& apiSettings() {
         {"themes", S::App, T::Choice, 0, 0, kApiThemeLooks, false, "app:servicethemes", "Show the look a service asks for"},
         {"updatecheck", S::App, T::OnOff, 0, 0, "", false, "app:updates", "Tell when a new version is out"},
         {"apiport", S::App, T::Whole, 1024, 65535, "", false, "app:remoteport", "Port of this API"},
+        // ---- the radio (/api/rig/set takes these too)
+        {"rigkind", S::App, T::Choice, 0, 0, kRigKindWords, false, "app:rigkind", "How the radio is controlled: vox, rigctld, flrig, rts or dtr"},
+        {"righost", S::App, T::Text, 0, 120, "", false, "app:righost", "Address of rigctld or flrig"},
+        {"rigport", S::App, T::Whole, 0, 65535, "", false, "app:rigport", "Its port, 0 for the usual one"},
+        {"rigserial", S::App, T::Text, 0, 120, "", false, "app:rigserial", "The serial port for PTT on rts or dtr"},
+        {"rigaudio", S::App, T::Text, 0, 300, "", false, "app:rigaudio", "The sound card that goes to the radio, empty for the system's"},
+        {"riglead", S::App, T::Number, 0, 5, "", false, "app:riglead", "Seconds the radio is keyed before the sound"},
+        {"rigtail", S::App, T::Number, 0, 5, "", false, "app:rigtail", "Seconds it stays keyed after the sound"},
+        {"rigwatchdog", S::App, T::Number, 0, 7200, "", false, "app:rigwatchdog", "The radio is released after this many seconds keyed, 0 for never"},
+        {"riglevel", S::App, T::Number, 0.05, 1, "", false, "app:riglevel", "Level of the sound card"},
+        {"rigtonehz", S::App, T::Number, 50, 3500, "", false, "app:rigtonehz", "Pitch of the tune tone in Hz"},
+        {"rigtonelevel", S::App, T::Number, 0.01, 1, "", false, "app:rigtonelevel", "Level of the tune tone"},
+        {"rigtoneseconds", S::App, T::Number, 0.1, 120, "", false, "app:rigtoneseconds", "Length of the tune tone in seconds"},
+        {"rigpresets", S::App, T::Text, 0, 600, "", false, "app:rigpresets", "Band buttons: name,hertz;name,hertz"},
+        {"rigcentre", S::App, T::OnOff, 0, 0, "", false, "app:rigcentre", "Show the signal's centre instead of the dial"},
         {"password", S::App, T::Text, 0, 64, "", false, "app:remotekey", "Password of this API, 8 to 64 letters and digits"},
     };
     return all;

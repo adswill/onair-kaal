@@ -576,6 +576,7 @@ void startMusic(AppState& s, Panel& P) {
         s.rig->startIfChanged(rs.config());
         RigTxConfig tc = rs.tx();
         tc.shiftHz = plan.shiftHz;
+        tc.meter = s.rigMeter;
         std::shared_ptr<RigService> rig = s.rig;
         c.sinkFactory = [rig, rs, tc] {
             dect2::TxAudioConfig ac; ac.device = rs.audioDevice; ac.mono = true; ac.level = rs.level;

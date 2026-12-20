@@ -51,6 +51,7 @@ bool RigTxSink::write(const dect2::cf32* x, size_t n, std::string& err) {
     float pk = 0;
     for (size_t i = 0; i < n; i++) pk = std::max(pk, std::fabs(x[i].real()));
     peak_ = pk;
+    if (cfg_.meter) *cfg_.meter = pk;
     if (!inner_->write(x, n, err)) { release(); return false; }   // an error never leaves the radio keyed
     return true;
 }
@@ -70,6 +71,7 @@ void RigTxSink::release() {
     std::string e;
     rig_->setPtt(false, e);
     peak_ = 0;
+    if (cfg_.meter) *cfg_.meter = 0;
 }
 
 void RigTxSink::close() {
