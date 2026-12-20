@@ -4,6 +4,7 @@
 // KAPS in the app's receiver: position beacons (dect2/narrow/kaps.h) on 11 channels 4 kHz apart around the dial. The input is brought to 48 kHz, the
 // bank listens on every channel, and the stations heard are kept in a book with the track of each one that moves. Own thread in async mode.
 #pragma once
+#include <cstdint>
 #include "dect2/common/ring.h"
 #include "dect2/narrow/kaps.h"
 #include <memory>

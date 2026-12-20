@@ -8,6 +8,7 @@
 //              (a file, memory) gets the programme once, else it loops seamlessly. KAAL's radios take the IQ from the sink.
 // Transmitting is never refused here: the app shows a reminder about licences and band plans, the operator decides.
 #pragma once
+#include <cstdint>
 #include "kavl/kavl_av.h"
 #include "kavl/kavl_phy.h"
 #include "kavl/kavl_station.h"

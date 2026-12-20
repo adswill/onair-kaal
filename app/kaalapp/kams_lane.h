@@ -6,6 +6,7 @@
 // only its own speed (less processor). Own thread in async mode. A message heard by two
 // neighbouring receivers comes out once, from the one with the best SNR.
 #pragma once
+#include <cstdint>
 #include "dect2/common/ring.h"
 #include "dect2/narrow/narrow.h"
 #include <memory>

@@ -5,6 +5,7 @@
 // service is on air, so the sound goes on over the segments. Sound goes in as numbered windows of kMusic4Frames frames, and window n gives
 // packet n. A packet that is needed before it is ready is given up: silence goes out in its place, and its window is skipped if it was not begun.
 #pragma once
+#include <cstdint>
 #include "dect2/kaalm/m2_kava.h"
 #include <chrono>
 #include <condition_variable>

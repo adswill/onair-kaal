@@ -4,6 +4,7 @@
 // onair-kaal: the song-list audio source of a slot. Decodes the tracks one after the other (FFmpeg, resampled to 48 kHz stereo like the single-file
 // source) and joins them without a gap: the first frames of the next track follow the last frame of the one before inside the same block.
 #pragma once
+#include <cstdint>
 #include "audio_source.h"
 #include "playlist.h"
 #include "dect2/kaalm/guide.h"

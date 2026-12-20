@@ -5,6 +5,7 @@
 // its own, as Music4Feed does for one. Window n of every service gives set n: one packet per service, together within the pool. A set that is
 // needed before it is ready is given up as a whole (a set of silence goes out in its place), so the packets of one 1.36 s always fit the pool.
 #pragma once
+#include <cstdint>
 #include "dect2/kaalm/music4.h"
 #include "dect2/kaalm/profile.h"
 #include <chrono>

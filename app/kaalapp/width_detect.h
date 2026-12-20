@@ -8,6 +8,7 @@
 //  - the occupied bandwidth and the centre of the signal come from an averaged spectrum of the input (edges where the level leaves the noise floor).
 // A profile is a candidate when its class shows the cyclic-prefix peak and its width is close to the measured one.
 #pragma once
+#include <cstdint>
 #include "dect2/common/ring.h"
 #include "dect2/kaalm/profile.h"
 #include <memory>

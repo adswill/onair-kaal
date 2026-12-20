@@ -4,6 +4,7 @@
 // The one receiver of the onair-kaal app: the same IQ goes to a music receiver for each of the five old profiles and to the KAAL-AM lane, all in
 // parallel; the width variants get a receiver only when the cheap detector (width_detect.h) names them. The best lock drives the view; it switches only when another receiver is clearly better for a few seconds (no flip-flopping).
 #pragma once
+#include <cstdint>
 #include "thumbs.h"
 #include "lyrics.h"
 #include "send_file.h"

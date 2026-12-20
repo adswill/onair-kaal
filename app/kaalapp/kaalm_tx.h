@@ -6,6 +6,7 @@
 // (dect2::makeNetTxSink: complex baseband, written at the pace of its sample rate) or a 16-bit WAV file of the real passband (48 kHz).
 // The sources loop: an end of file continues at its start.
 #pragma once
+#include <cstdint>
 #include <deque>
 #include "alert.h"
 #include "dect2/narrow/kaps.h"

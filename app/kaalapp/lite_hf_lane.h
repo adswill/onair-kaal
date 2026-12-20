@@ -4,6 +4,7 @@
 // KAAL-Lite "Fading HF" in the app's receiver (dect2/narrow/lite_hf.h), run beside LiteLane on the same samples: one single-sideband channel, the radio tuned as for USB. Each over is a separate
 // transmission: the voice is decoded (KAVA, lost frames concealed) and played, the callsign and the text are shown. Runs on its own thread in async mode.
 #pragma once
+#include <cstdint>
 #include "lite_lane.h"   // LiteView
 #include <functional>
 #include <complex>

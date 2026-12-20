@@ -16,6 +16,7 @@
 //   5. if a code word failed: decision-directed pass (decisions from the decoder output, a least-squares gain per symbol over a short window, which tracks
 //      phase noise), re-demap and decode the failed code words again; up to 2 passes, kept only while more code words pass.
 #pragma once
+#include <cstdint>
 #include "kavl/kavl_phy.h"
 #include <memory>
 #include <vector>

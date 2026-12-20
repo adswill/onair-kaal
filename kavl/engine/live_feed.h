@@ -5,6 +5,7 @@
 // encodes AV1 (SVT-AV1, low delay, constant bit rate) and Opus in real time into two pipes; this reads them as they come (IVF and Ogg streams)
 // and hands out packets with their times. ffmpeg is a separate program (LGPL, bundled in KAVL.app; it is not part of KAVL).
 #pragma once
+#include <cstdint>
 #include "kavl/kavl_av.h"
 
 #include <atomic>

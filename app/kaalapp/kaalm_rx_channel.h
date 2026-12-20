@@ -5,6 +5,7 @@
 // sets it: wide until a superframe decodes, then just the signal found. A strong neighbour inside the filter hides the signal's timing, so a search that finds
 // nothing while wide tries the width of each level in turn.
 #pragma once
+#include <cstdint>
 #include "dect2/common/ring.h"
 #include "dect2/common/window.h"
 #include "dect2/dsp/fftutil.h"

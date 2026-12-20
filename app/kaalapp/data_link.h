@@ -5,6 +5,7 @@
 // Receiving: what comes off the air is sent as UDP datagrams to the same computer, and to every program connected to that port over TCP.
 // Both ends only talk to programs on this computer (127.0.0.1), so nothing is opened to the network.
 #pragma once
+#include <cstdint>
 #include "dect2/kaalm/data_stream.h"
 #include <memory>
 #include <mutex>

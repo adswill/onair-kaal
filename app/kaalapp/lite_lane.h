@@ -6,6 +6,7 @@
 // start of an over, none after), a bad frame is concealed, the callsign and the text are shown. Runs on its own thread in async mode; the radio
 // samples are handled in 480-sample (10 ms) pieces.
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <complex>
 #include <memory>

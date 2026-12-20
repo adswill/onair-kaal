@@ -3,6 +3,7 @@
 // onair-kaal: KAAN stereo, an analog stereo signal with sound to 15 kHz. The KAAN library (kaan/stereo.h, LICENSE-KAAN) does the demodulation at its
 // own sample rate; this brings the radio's samples there and the sound to 48 kHz.
 #pragma once
+#include <cstdint>
 #include <complex>
 #include <cstddef>
 #include <memory>

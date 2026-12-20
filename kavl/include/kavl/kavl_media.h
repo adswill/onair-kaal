@@ -3,6 +3,7 @@
 
 // KAVL media files: AV1 video as IVF and Opus sound as Ogg (what FFmpeg writes with -f ivf / -f ogg), read into kavl_av packets with times in ms.
 #pragma once
+#include <cstdint>
 #include "kavl/kavl_av.h"
 #include <string>
 #include <vector>

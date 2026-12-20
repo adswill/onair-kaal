@@ -5,6 +5,7 @@
 // KAAL-M receiver (behind the small Engine adapter in kaalm_rx.cpp, so the receiver can be swapped), plays the selected slot, records it to a WAV file and
 // keeps a snapshot the panel reads without blocking the decode thread. The signal is expected at the tuned centre (the receiver tolerates a carrier offset).
 #pragma once
+#include <cstdint>
 #include "thumbs.h"
 #include "station_info.h"
 #include "alert.h"

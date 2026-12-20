@@ -4,6 +4,7 @@
 // What a script says is playing on a station (the API's "nowplaying", docs/API.md): for music that comes in through an audio cable, where
 // the program cannot know the songs itself. Set by the window thread, read by the transmitter's producer thread.
 #pragma once
+#include <cstdint>
 #include "dect2/kaalm/guide.h"
 #include <chrono>
 #include <mutex>

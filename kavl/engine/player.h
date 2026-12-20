@@ -6,6 +6,7 @@
 // ever waits for the sound card; KAAL plays it through its own output). Video and sound run on one clock that starts 1 s after the first key frame and restarts when the
 // time stamps jump (a looping file, a new transmission).
 #pragma once
+#include <cstdint>
 #include "kavl/kavl_av.h"
 
 #include <atomic>

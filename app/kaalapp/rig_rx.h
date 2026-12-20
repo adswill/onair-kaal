@@ -5,6 +5,7 @@
 // (HfLane, inside AutoReceiver) wants complex samples with the signal on the positive side, as a radio tuned to the dial would give them. AudioToIq makes
 // them (a Hilbert transform), CardListener runs the capture and the receiver. Nothing here opens a window or plays a sound.
 #pragma once
+#include <cstdint>
 #include "auto_rx.h"
 #include <atomic>
 #include <complex>

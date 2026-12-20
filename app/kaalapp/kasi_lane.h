@@ -4,6 +4,7 @@
 // KASI in the app's receiver (kaan/kasi.h, closed library): pictures in one SSB voice channel. Runs only in the Listen mode KASI. The input
 // becomes 48 kHz upper-sideband audio; on its own thread the audio is searched for sends and each decoded picture is kept (the last few).
 #pragma once
+#include <cstdint>
 #include "dect2/common/ring.h"
 #include <complex>
 #include <memory>

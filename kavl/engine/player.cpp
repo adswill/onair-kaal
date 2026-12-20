@@ -175,8 +175,13 @@ void Player::videoLoop() {
         if (dec) dav1d_close(&dec);
         Dav1dSettings s;
         dav1d_default_settings(&s);
+#if DAV1D_API_VERSION_MAJOR >= 6   // dav1d 1.0 and later
         s.n_threads = 6;
         s.max_frame_delay = 1;   // no frame pipelining: lower delay (the threads still share each frame), and dav1d 1.5's drain could hang on it
+#else                              // dav1d 0.9 (Ubuntu 22.04): one frame at a time, its tiles on several threads
+        s.n_frame_threads = 1;
+        s.n_tile_threads = 4;
+#endif
         if (dav1d_open(&dec, &s) != 0) dec = nullptr;
     };
     // a decoded picture -> 8-bit packed planes
