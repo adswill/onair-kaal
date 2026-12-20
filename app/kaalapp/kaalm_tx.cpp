@@ -929,7 +929,7 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
         any = true;
     }
     if (c.kind == TxKind::Kavl) {
-        if (c.kavlFile.empty()) { err = "choose a video first"; return false; }
+        if (c.kavlSource == 0 && c.kavlFile.empty()) { err = "choose a video first"; return false; }
         any = true;
     }
     if (c.kind == TxKind::Kacw) {
@@ -1543,15 +1543,19 @@ void KaalmTxController::produceTv(KaalmTxConfig c) {
     cv_.notify_all();
 }
 
-// KAVL (kavl_tx.h): the video file is encoded first (ffmpeg, the status says how far), then the IQ is pulled as it is made, in pieces of about
-// 0.25 s, and resampled to the link rate. A video that is not looped ends the run once everything was sent.
+// KAVL (kavl_tx.h): a video file or the camera is encoded by ffmpeg as it is sent (Windows encodes a file first, the status says how far), and the IQ is
+// pulled as it is made, in pieces of about 0.1 s live (0.25 s otherwise), and resampled to the link rate. A video that is not looped ends the run once
+// everything was sent.
 void KaalmTxController::produceKavl(KaalmTxConfig c) {
     raiseThreadPriority();
     const auto quit = [this](const std::string& why) { fail(why); prodDone_ = true; prodAlive_ = false; cv_.notify_all(); };
     try {
         KavlTx::Settings ks;
         ks.profile = c.kavlProfile;
+        ks.source = c.kavlSource;
         ks.file = c.kavlFile;
+        ks.camera = c.kavlCamera;
+        ks.mic = c.kavlMic;
         ks.callsign = c.slot[0].callsign.empty() ? c.meta.callsign : c.slot[0].callsign;
         ks.station = c.slot[0].name.empty() ? c.meta.stationName : c.slot[0].name;
         ks.loop = c.kavlLoop;
@@ -1560,7 +1564,9 @@ void KaalmTxController::produceKavl(KaalmTxConfig c) {
         dect2::RationalResampler rs;
         const double linkRate = rate_.load();
         if (!c.toWav && linkRate != genRate && !rs.configure(genRate, linkRate)) return quit("this sample rate cannot be made");
-        tx.prepare();
+        const bool live = !tx.usesPrepare();
+        if (live) setStatus("starting the encoder");
+        else tx.prepare();
         while (!stopReq_ && tx.preparing()) {
             setStatus("encoding the video, " + std::to_string((int)std::lround(100.0 * tx.progress())) + " %");
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -1568,7 +1574,7 @@ void KaalmTxController::produceKavl(KaalmTxConfig c) {
         if (stopReq_) { tx.stop(); }
         else {
             if (!tx.ready() || !tx.start()) return quit(tx.message().empty() ? std::string("the video could not be encoded") : tx.message());
-            const size_t piece = std::max<size_t>(1024, (size_t)(genRate * 0.25));
+            const size_t piece = std::max<size_t>(1024, (size_t)(genRate * (live ? 0.1 : 0.25)));
             std::vector<kavl::cf> buf(piece);
             std::vector<dect2::cf32> iq, resampled;
             double elapsed = 0;
@@ -1587,6 +1593,7 @@ void KaalmTxController::produceKavl(KaalmTxConfig c) {
                     else { std::this_thread::sleep_for(std::chrono::milliseconds(5)); if (++idle > 6000) throw std::runtime_error("the encoder gave no more signal"); }
                 }
                 const bool last = iq.size() < piece && tx.finished();
+                if (last && iq.empty() && elapsed == 0) { tx.stop(); return quit(tx.message().empty() ? std::string("the video could not be encoded") : tx.message()); }
                 if (!iq.empty()) {
                     Segment seg;
                     if (c.toWav) {

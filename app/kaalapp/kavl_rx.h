@@ -24,6 +24,12 @@ public:
     size_t readAudio(float* out, size_t frames);   // 48 kHz stereo floats; silence for what is missing; returns the real frames
     bool station(RxEngine::StationView& v) { v = eng_.station(); return v.any; }
     RxEngine::Stats stats() { return eng_.stats(); }
+    double delaySec() { return player_.status().delaySec; }   // from the encoder of the transmitter to the screen; -1 = not known
+    double soundMs() { return player_.status().soundMs; }        // KAVA sound put out so far
+    double soundGapMs() { return player_.status().soundGapMs; }  // the silence in it (the output would have run dry)
+    double soundLagMs() { return player_.status().soundLagMs; }  // how far the sound plays behind the picture
+    long shown() { return player_.status().shown; }
+    long skipped() { return player_.status().late; }   // pictures not shown because the next was due too
     long lost() { return eng_.stats().lost; }
     long frames() { return eng_.stats().frames; }
     const std::string& error() const { return eng_.error(); }

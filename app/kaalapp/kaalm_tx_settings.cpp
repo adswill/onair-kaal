@@ -100,7 +100,7 @@ std::string KaalmTxSettings::text() const {
       << "\nkapsChannel=" << kapsChannel << "\nkapsInterval=" << kapsInterval << "\nkapsMotion=" << (kapsMotion ? 1 : 0) << "\nkapsTelemetry=" << (kapsTelemetry ? 1 : 0)
       << "\nkapsAlt=" << kapsAlt << "\nkapsSpeed=" << kapsSpeed << "\nkapsHeading=" << kapsHeading << "\nkapsBattery=" << kapsBattery << "\nkapsTemp=" << kapsTemp
       << "\nkapsUser1=" << kapsUser[0] << "\nkapsUser2=" << kapsUser[1] << "\nkapsUser3=" << kapsUser[2] << "\nkapsStatus=" << kapsStatus << "\n";
-    o << "kavlProfile=" << kavlProfile << "\nkavlFile=" << kavlFile << "\nkavlLoop=" << (kavlLoop ? 1 : 0) << "\n";
+    o << "kavlProfile=" << kavlProfile << "\nkavlFile=" << kavlFile << "\nkavlLoop=" << (kavlLoop ? 1 : 0) << "\nkavlSource=" << kavlSource << "\nkavlCamera=" << kavlCamera << "\nkavlMic=" << kavlMic << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     o << "usbClean=" << (usbClean ? 1 : 0) << "\n";
     o << "amSides=" << (amSides ? 1 : 0) << "\n";
@@ -202,6 +202,9 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "kavlProfile") s.kavlProfile = std::max(0, std::min(17, std::atoi(v.c_str())));
         else if (k == "kavlFile") s.kavlFile = v;
         else if (k == "kavlLoop") { if (num(v, d)) s.kavlLoop = d != 0; }
+        else if (k == "kavlSource") s.kavlSource = std::max(0, std::min(1, std::atoi(v.c_str())));
+        else if (k == "kavlCamera") s.kavlCamera = std::atoi(v.c_str());
+        else if (k == "kavlMic") s.kavlMic = std::atoi(v.c_str());
         else if (k == "hfText") { s.hfText = v; for (char& ch : s.hfText) if (ch == '\t') ch = '\n'; }
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
         else if (k == "usbClean") s.usbClean = v == "1";

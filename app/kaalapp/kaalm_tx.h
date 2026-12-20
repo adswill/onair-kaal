@@ -128,6 +128,9 @@ struct KaalmTxConfig {
     int kavlProfile = 7;                     // Kavl: kavl::videoProfile index (7: 720p30, 38 kHz wide); the video is kavlFile, the station is slot 0's name and callsign
     std::string kavlFile;                    // Kavl: the video
     bool kavlLoop = true;                    // Kavl: the video again and again; off: once, then the run ends
+    int kavlSource = 0;                      // Kavl: 0 the video file, 1 the camera
+    int kavlCamera = 0;                      // Kavl: the camera's number (-1: a test picture, no camera is opened)
+    int kavlMic = -1;                        // Kavl: the microphone's number (-1: none)
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;

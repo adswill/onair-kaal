@@ -12,6 +12,7 @@
 #include "kaan/tv.h"
 #include "video_file.h"
 #include "kavl/kavl_phy.h"
+#include "kavl_tx.h"
 #include "kaal_link.h"
 #include "dect2/kaalhf/carousel.h"
 #include "hf_lane.h"
@@ -651,11 +652,42 @@ void drawKavlSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
                        "Pick a smaller picture for a narrower channel or a weaker signal.");
     ImGui::BeginDisabled(run);
     ImGui::SeparatorText("Video");
-    if (ImGui::Button("Choose video...")) { const std::string f = pickVideoFile(); if (!f.empty()) k.kavlFile = f; }
+    const bool camOk = KavlTx::cameraSupported();
+    if (!camOk) k.kavlSource = 0;
+    if (ImGui::RadioButton("Video file##kavlsrc0", k.kavlSource == 0)) k.kavlSource = 0;
     ImGui::SameLine();
-    inputStr("##kavlfile", k.kavlFile, 500, 360);
-    if (k.kavlFile.empty()) ImGui::TextDisabled("An MP4, MOV or MKV video. Its sound goes with it.");
-    ImGui::Checkbox("Start again when it ends##kavlloop", &k.kavlLoop);
+    ImGui::BeginDisabled(!camOk);
+    if (ImGui::RadioButton("Camera##kavlsrc1", k.kavlSource == 1)) k.kavlSource = 1;
+    ImGui::EndDisabled();
+    if (!camOk) ImGui::TextDisabled("%s", KavlTx::cameraWhyNot().c_str());
+    if (k.kavlSource == 1) {
+        static std::vector<CaptureDevice> cams, mics;
+        static bool listed = false;
+        if (!listed || ImGui::Button("Find cameras##kavlfind")) { listCaptureDevices(cams, mics); listed = true; }
+        auto pick = [](const char* id, const char* none, std::vector<CaptureDevice>& list, int& sel) {
+            std::string now = none;
+            for (const auto& d : list) if (d.index == sel) now = d.name;
+            ImGui::SetNextItemWidth(360);
+            if (ImGui::BeginCombo(id, now.c_str())) {
+                if (ImGui::Selectable(none, sel < 0)) sel = -1;
+                for (const auto& d : list) if (ImGui::Selectable(d.name.c_str(), d.index == sel)) sel = d.index;
+                ImGui::EndCombo();
+            }
+        };
+        ImGui::TextUnformatted("Camera");
+        ImGui::SameLine(110);
+        pick("##kavlcam", "A test picture (no camera)", cams, k.kavlCamera);
+        ImGui::TextUnformatted("Microphone");
+        ImGui::SameLine(110);
+        pick("##kavlmic", "No sound", mics, k.kavlMic);
+        ImGui::TextDisabled("Sent live, with almost no delay. macOS asks once to let this program use the camera.");
+    } else {
+        if (ImGui::Button("Choose video...")) { const std::string f = pickVideoFile(); if (!f.empty()) k.kavlFile = f; }
+        ImGui::SameLine();
+        inputStr("##kavlfile", k.kavlFile, 500, 360);
+        if (k.kavlFile.empty()) ImGui::TextDisabled("An MP4, MOV or MKV video. Its sound goes with it. It is sent as it is encoded: no waiting.");
+        ImGui::Checkbox("Start again when it ends##kavlloop", &k.kavlLoop);
+    }
     ImGui::SeparatorText("Picture and strength");
     k.kavlProfile = std::max(0, std::min(kavl::kNumVideoProfiles - 1, k.kavlProfile));
     ImGui::SetNextItemWidth(420);
@@ -664,6 +696,19 @@ void drawKavlSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
         ImGui::EndCombo();
     }
     ImGui::TextDisabled("The channel is %.0f kHz wide.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000);
+    if (k.kavlSource == 1) {   // a camera: the least delay is on the profile with Opus sound and the shortest air frame (KAVA sound is ready 3 frames late)
+        static int best = -1;
+        if (best < 0) {
+            double bf = 1e9;
+            for (int i = 0; i < kavl::kNumVideoProfiles; i++) {
+                const auto& vp = kavl::videoProfile(i);
+                const double f = kavl::frameSeconds(vp);
+                if (vp.kavaKbit == 0 && f < bf) bf = f, best = i;
+            }
+        }
+        if (best >= 0 && best != k.kavlProfile)   // (delay about 0.37 s + 2.4 air frames: measured on profiles 0 to 2, test_kaalapp_kavl_live)
+            ImGui::TextWrapped("For the least delay pick a profile with Opus sound, such as %s (about %.1f s).", kavl::videoProfile(best).name, 0.37 + 2.4 * kavl::frameSeconds(kavl::videoProfile(best)));
+    }
     ImGui::SeparatorText("Station");
     ImGui::TextUnformatted("Name");
     ImGui::SameLine(110);
@@ -672,7 +717,7 @@ void drawKavlSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::SameLine(110);
     inputStr("##kavlcall", s.settings.kaalmSlots[0].callsign, 12, 140);
     ImGui::EndDisabled();
-    if (run) {   // the encode takes a while before anything is sent
+    if (run) {   // what the sender says
         const std::string m = P.ctl.status();
         if (!m.empty()) ImGui::TextDisabled("%s", m.c_str());
     }
@@ -687,7 +732,7 @@ void startMusic(AppState& s, Panel& P) {
     const bool hfKind = k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::Kasa || k.kind == (int)TxKind::Kacw || k.kind == (int)TxKind::Kaps || k.kind == (int)TxKind::Kasi;   // a message and a file, no songs (KASA: values and a picture)
     const bool tvKind = k.kind == (int)TxKind::KaanTv;   // a video with its own sound
     const bool kavlKind = k.kind == (int)TxKind::Kavl;   // the same, digital
-    if ((tvKind && k.tvFile.empty()) || (kavlKind && k.kavlFile.empty())) { P.msg = "Choose a video first (on the Video page)."; return; }
+    if ((tvKind && k.tvFile.empty()) || (kavlKind && k.kavlSource == 0 && k.kavlFile.empty())) { P.msg = "Choose a video first (on the Video page)."; return; }
     if (!hfKind && !tvKind && !kavlKind && !liteKind && playsSongs(P, s.settings.kaalmSlots[0], 0) && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
     KaalmTxConfig c;
     c.kind = (TxKind)k.kind;
@@ -787,7 +832,7 @@ void startMusic(AppState& s, Panel& P) {
         c.kapsProfile = k.kapsProfile; c.kapsChannel = k.kapsChannel; c.kapsIntervalSec = k.kapsInterval;
     }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
-    if (kavlKind) { c.kavlFile = k.kavlFile; c.kavlProfile = k.kavlProfile; c.kavlLoop = k.kavlLoop; }
+    if (kavlKind) { c.kavlFile = k.kavlFile; c.kavlProfile = k.kavlProfile; c.kavlLoop = k.kavlLoop; c.kavlSource = KavlTx::cameraSupported() ? k.kavlSource : 0; c.kavlCamera = k.kavlCamera; c.kavlMic = k.kavlMic; }
     if (hfKind || tvKind || kavlKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.liteHf = k.liteSpeed == 2; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; c.kasiFile = k.kasiPicture; c.kasiSize = k.kasiSize; c.kasiRepeat = k.kasiRepeat; }
     c.slotB = stations > 1;
     if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself

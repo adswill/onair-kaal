@@ -49,12 +49,16 @@ public:
         double freqHz = 433e6;
         std::shared_ptr<IqSink> sink;   // where the IQ goes (required)
         bool invert = false;            // mirror the spectrum (a converter with its LO above the signal turns it back)
+        bool lowDelay = false;          // live: the key frames come every second on every profile, and the sink is kept two frames ahead, not three seconds
     };
     bool start(const Dest& d);
     // For tests and tools: use packets that are already encoded (video / sound units with their times) instead of prepare().
     void loadProgramme(int profile, int fecIdx, std::vector<kavl::av::Packet> video, std::vector<kavl::av::Packet> audio);
     // Live: camera (or the test pattern, camera < 0) and microphone (-1 = none) encoded in real time for the profile while transmitting.
     bool startLive(const Dest& d, int profile, int fecIdx, int camera, int mic, int fps, const std::string& overlay = "");
+    // Live from a video file: ffmpeg reads it at its own speed and encodes as it goes, so the sending starts at once (nothing is encoded first). loop off: the
+    // run ends (the sink closes) once the file is out.
+    bool startLiveFile(const Dest& d, int profile, int fecIdx, const std::string& file, bool loop);
     bool live() const { return live_; }
     LiveFeed::Status liveStatus() { return feed_.status(); }
     std::string liveError() { return feed_.error(); }
@@ -83,6 +87,7 @@ private:
     void encodeJob(std::vector<std::string> paths, int profile, int fecIdx, std::string overlay);
     std::string overlaySig_;
     void modulateLoop(Dest d);
+    bool startLiveFeed(const Dest& d, int profile, int fecIdx, int camera, int mic, int fps, const std::string& overlay, const std::string& file, bool loop);
 
     std::thread prepTh_, txTh_;
     std::atomic<double> freqHz_{433e6};

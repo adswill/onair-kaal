@@ -14,7 +14,9 @@
 
 namespace {
 constexpr double kTargetSlackMs = 150.0;   // what catch-up leaves to spare for the earliest packet of a window
-constexpr double kTrimAboveMs = 250.0;     // trim only when that much more is spare all through the window
+constexpr double kTrimAboveMs = 120.0;     // trim only when that much more is spare all through the window
+constexpr double kTrimStepMs = 150.0;      // ... and then by this much at most per window
+constexpr double kMaxExtraMs = 800.0;      // the most the back-off adds to the start buffer (plus two frame times)
 constexpr size_t kMaxQueued = 6000;
 constexpr size_t kRingMax = 48000 * 2;   // 1 s of stereo
 }  // namespace
@@ -87,7 +89,7 @@ void Player::push(std::vector<kavl::av::Packet>&& packets) {
     for (auto& p : packets) {
         if (p.type == kavl::av::kAudioConfig) {
             opusHead_ = p.data;
-            if (kavasound::configKbit(p.data) > 0 && startBufMs_ < 3200.0) startBufMs_ = 3200.0;   // KAVA: a packet's sound comes once the next one is in
+            kavaSound_ = kavasound::configKbit(p.data) > 0;   // KAVA: a packet's sound comes two packets later: the picture waits for it (picLagMs_)
             continue;
         }
         int64_t wall = 0;
@@ -119,22 +121,41 @@ void Player::push(std::vector<kavl::av::Packet>&& packets) {
     }
 }
 
+// The play-out delay follows what the arrivals need, in both directions: a picture can only be shown after the whole air frame it came in has arrived (the
+// pictures of a frame come together), so the earliest picture of each burst is the late one. Over a window the least time to spare (pts - now at arrival)
+// is held at kTargetSlackMs: a late burst steps the wait up (once a second at most, at most kMaxExtraMs above the start buffer in all), and a window with
+// more than kTrimAboveMs to spare steps it down again, kTrimStepMs at a time (no big jump in the picture).
 void Player::trackSlack(double slackMs) {
     const auto now = Clock::now();
-    if (slackMs < -100.0 && now - lastBackoff_ > std::chrono::seconds(1)) {   // late: wait longer from now on (once a second at most)
-        basePts_ = basePts_.load() - (kTargetSlackMs - slackMs);
+    const double frameMs = frameMs_.load();
+    const double lateMs = -(60.0 + 0.4 * frameMs);   // a burst this far behind its time is late (the jitter inside a frame's own air time is not)
+    if (slackMs < lateMs && now - lastBackoff_ > std::chrono::seconds(1)) {
+        const double room = kMaxExtraMs + 2.0 * frameMs - extraMs_;
+        const double step = std::min(kTargetSlackMs - slackMs, std::max(0.0, room));
+        if (step > 0) {
+            basePts_ = basePts_.load() - step;
+            extraMs_ += step;
+        }
         lastBackoff_ = now;
         minSlack_ = 1e9;
         slackT0_ = now;
         return;
     }
     minSlack_ = std::min(minSlack_, slackMs);
-    const double windowMs = std::max(3000.0, 1.5 * (startBufMs_.load() - 400.0) + 500.0);   // one group arrival at least
+    const double windowMs = std::max(2000.0, 1.5 * (startBufMs_.load() - 400.0) + 500.0);   // one group arrival at least
     if (std::chrono::duration<double, std::milli>(now - slackT0_).count() < windowMs) return;
-    if (minSlack_ > kTargetSlackMs + kTrimAboveMs) basePts_ = basePts_.load() + (minSlack_ - kTargetSlackMs);   // catch up: skip ahead
+    if (minSlack_ > kTargetSlackMs + kTrimAboveMs) {   // catch up: skip ahead
+        const double step = std::min(minSlack_ - kTargetSlackMs, kTrimStepMs);
+        basePts_ = basePts_.load() + step;
+        extraMs_ -= step;
+        trimUntilNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>((now + std::chrono::milliseconds(400)).time_since_epoch()).count();
+    }
     minSlack_ = 1e9;
     slackT0_ = now;
 }
+
+// The wait before play starts: the start buffer, and with KAVA sound one air frame more (the sound of a packet comes out once the next packet is in).
+double Player::startWaitMs() const { return startBufMs_.load(); }
 
 double Player::nowPts() const {
     return basePts_.load() + (std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count() - t0ns_.load()) / 1e6;
@@ -147,6 +168,7 @@ Player::Status Player::status() {
         s = st_;
     }
     s.playing = playing_;
+    if (soundLagMs_.load() > 0) s.soundLagMs = soundLagMs_.load() - picShownLagMs_.load();   // the sound's wait behind the picture (0 = in step)
     std::lock_guard<std::mutex> lk(mtx_);
     if (rateWin_.size() > 1) {
         size_t b = 0;
@@ -227,6 +249,8 @@ void Player::videoLoop() {
                 epoch = epoch_;
                 local.clear();
                 pics.clear();
+                picLagMs_ = 0.0;
+                picShownLagMs_ = 0.0;
                 keySeen = false;
                 still = false;
                 openDecoder();
@@ -243,12 +267,14 @@ void Player::videoLoop() {
                 firstKeyAt = Clock::now();
             }
         }
-        if (keySeen && !playing_ && !local.empty() && Clock::now() - firstKeyAt > std::chrono::milliseconds(static_cast<int>(startBufMs_.load()))) {
+        if (keySeen && !playing_ && !local.empty() && Clock::now() - firstKeyAt > std::chrono::milliseconds(static_cast<int>(startWaitMs()))) {
+            picLagMs_ = kavaSound_ ? 3.0 * frameMs_.load() : 0.0;   // KAVA sound (its config came with the first packets): the picture waits for it; three air frames as a first guess, the measured lag replaces it. No config (a silent video): no wait.
             basePts_ = static_cast<double>(local.front().ptsMs);
             t0ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
             {
                 std::lock_guard<std::mutex> lk(mtx_);
                 minSlack_ = 1e9;
+                extraMs_ = 0;
                 slackT0_ = lastBackoff_ = Clock::now();
             }
             playing_ = true;
@@ -292,13 +318,16 @@ void Player::videoLoop() {
         }
         if (playing_ && !pics.empty()) {
             const double now = nowPts();
-            while (pics.size() > 1 && pics[1].pts <= now) {
+            const double lag = picLagMs_.load();
+            picShownLagMs_ = lag;
+            while (pics.size() > 1 && pics[1].pts + lag <= now) {
                 pool.put(std::move(pics.front()));
                 pics.pop_front();
+                if (std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count() < trimUntilNs_.load()) continue;   // catch-up skipped it
                 std::lock_guard<std::mutex> sl(stMtx_);
                 st_.late++;
             }
-            if (pics.front().pts <= now) {
+            if (pics.front().pts + lag <= now) {
                 {
                     std::lock_guard<std::mutex> vl(pic_.m);
                     pic_.y.swap(pics.front().y);
@@ -337,6 +366,9 @@ void Player::audioLoop() {
     std::unique_ptr<kavasound::Decoder> kava;   // KAVA sound (kava_sound.h): decoded as packets come, played on the clock
     std::deque<kavasound::Decoder::Chunk> ready;
     size_t readyAt = 0;                         // frames of ready.front() already played
+    Clock::time_point ringEnd;                  // when the sound put into the ring runs out
+    bool haveRingEnd = false;
+    double soundLagMs = 0;                      // how far the sound plays behind the video clock (it is ready that late)
     std::vector<uint8_t> head;
     int epoch = -1, skip = 0, kbit = 0;
     std::vector<float> pcm(5760 * 2);
@@ -354,6 +386,9 @@ void Player::audioLoop() {
                 kava.reset();
                 ready.clear();
                 readyAt = 0;
+                haveRingEnd = false;
+                soundLagMs = 0;
+                soundLagMs_ = 0.0;
                 head.clear();
                 kbit = 0;
                 std::lock_guard<std::mutex> rl(ringMtx_);
@@ -382,28 +417,40 @@ void Player::audioLoop() {
             if (!kava) kava = std::make_unique<kavasound::Decoder>(kbit);
             for (const auto& k : got) {
                 for (auto& c : kava->decode(k)) {
-                    {
-                        std::lock_guard<std::mutex> lk(mtx_);
-                        if (playing_) trackSlack(c.ptsMs - nowPts());   // the sound is ready this late: the clock waits for it as for video
-                    }
-                    ready.push_back(std::move(c));
+                    ready.push_back(std::move(c));   // (the clock does not wait for the sound beyond the start wait: a sound that is later still plays late, see soundLagMs)
                 }
                 std::lock_guard<std::mutex> sl(stMtx_);
                 st_.audioPackets++;
             }
-            // play what is due: the frames up to 60 ms ahead of the clock; what is more than 300 ms behind it is dropped
+            // play what is due: the frames up to 60 ms ahead of the clock (the sound's own lag added); a sound that comes later than that plays when it is
+            // ready and keeps that lag, so it is never dropped and has no gap (a KAVA packet's sound is ready two packets after its first sample: 2.7 s)
             size_t moved = 0;
             if (playing_) {
                 std::lock_guard<std::mutex> rl(ringMtx_);
                 while (!ready.empty()) {
                     auto& c = ready.front();
                     const size_t frames = c.pcm.size() / 2;
-                    const double t = c.ptsMs + readyAt / 48.0;
+                    if (readyAt == 0 && c.ptsMs + soundLagMs < now - 100.0) {   // ready later than the lag so far: the lag grows (the next sound follows at once)
+                        soundLagMs = now - c.ptsMs - 20.0 + frameMs_.load();   // plus one air frame: the packets come in bursts of that length
+                        soundLagMs_ = soundLagMs;
+                        picLagMs_ = soundLagMs;   // the picture follows its sound
+                    }
+                    const double t = c.ptsMs + soundLagMs + readyAt / 48.0;
                     const double dueMs = now + 60.0 - t;
                     if (dueMs <= 0) break;
                     size_t n = std::min(frames - readyAt, static_cast<size_t>(dueMs * 48.0) + 1);
-                    if (t + n / 48.0 < now - 300.0) n = std::min(frames - readyAt, n);   // late: skipped below without playing
-                    else ring_.insert(ring_.end(), c.pcm.begin() + static_cast<long>(2 * readyAt), c.pcm.begin() + static_cast<long>(2 * (readyAt + n)));
+                    {
+                        const auto wall = Clock::now();
+                        const double dryMs = haveRingEnd ? std::chrono::duration<double, std::milli>(wall - ringEnd).count() : 0.0;
+                        ringEnd = (dryMs > 0 || !haveRingEnd ? wall : ringEnd) + std::chrono::microseconds(static_cast<long long>(n * 1e6 / 48000.0));
+                        haveRingEnd = true;
+                        {
+                            std::lock_guard<std::mutex> sl(stMtx_);
+                            st_.soundMs += n / 48.0;
+                            if (dryMs > 0) st_.soundGapMs += dryMs;   // the output ran dry before this came
+                        }
+                        ring_.insert(ring_.end(), c.pcm.begin() + static_cast<long>(2 * readyAt), c.pcm.begin() + static_cast<long>(2 * (readyAt + n)));
+                    }
                     readyAt += n;
                     moved += n;
                     if (readyAt >= frames) {

@@ -53,6 +53,9 @@ struct KaalmTxSettings {
     int kavlProfile = 7;    // KAVL (kind 14): kavl::videoProfile index, 0 .. 17
     std::string kavlFile;   // KAVL: the video
     bool kavlLoop = true;   // KAVL: again and again; off: once
+    int kavlSource = 0;     // KAVL: 0 the video file, 1 the camera (macOS)
+    int kavlCamera = 0;     // KAVL: the camera's number (listCaptureDevices)
+    int kavlMic = -1;       // KAVL: the microphone's number, -1 none
     std::string hfText;     // KAAL-HF: the message, up to 1000 bytes (the file is sendFile)
     int profile = 0;        // dect2::kaalm::ProfileId as a number: a width variant (rate, stations, strong / weak) or an old id 5..10
     bool oldSignal = false; // send the first signal, which KAAL 1.9 and older receive too. A settings file written before this choice existed means it

@@ -65,6 +65,9 @@ struct KavlLane::Impl {
         v.lost = rx->lost(); v.frames = rx->frames();
         const auto st = rx->stats();
         v.snrDb = st.esn0;
+        v.delaySec = rx->delaySec();
+        v.soundMs = rx->soundMs(); v.soundGapMs = rx->soundGapMs(); v.soundLagMs = rx->soundLagMs();
+        v.shown = rx->shown(); v.skipped = rx->skipped();
         if (st.profile >= 0) v.profile = kavl::videoProfile(st.profile).name;
         if (!st.callsign.empty()) v.callsign = st.callsign;
         RxEngine::StationView sv;

@@ -4,17 +4,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <thread>
 
 struct KavlTx::Sink : IqSink {
-    Sink(double rate, bool once) : rate_(rate), once_(once) {}
+    Sink(double rate, bool once, double holdSec) : rate_(rate), once_(once), hold_(holdSec) {}
     bool open(const std::atomic<bool>& quit, std::string&) override {
         quit_ = &quit;
         return true;
     }
     bool write(const kavl::cf* x, size_t n, bool mirror) override {
         std::unique_lock<std::mutex> lk(m_);
-        while (q_.size() > static_cast<size_t>(rate_ * 4.0) && !(quit_ && *quit_) && !closed_) {
+        while (q_.size() > static_cast<size_t>(rate_ * hold_) && !(quit_ && *quit_) && !closed_) {
             lk.unlock();
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             lk.lock();
@@ -48,6 +49,7 @@ struct KavlTx::Sink : IqSink {
     }
     double rate_;
     bool once_;
+    double hold_;   // seconds of IQ the modulator may be ahead of the reader
     const std::atomic<bool>* quit_ = nullptr;
     std::mutex m_;
     std::deque<kavl::cf> q_;
@@ -57,27 +59,63 @@ struct KavlTx::Sink : IqSink {
 KavlTx::KavlTx(const Settings& s) : s_(s) {}
 KavlTx::~KavlTx() { stop(); }
 
-void KavlTx::prepare() { eng_.prepare(s_.file, s_.profile, s_.fec); }
+bool KavlTx::cameraSupported() {
+#ifdef __APPLE__
+    return true;
+#else
+    return false;
+#endif
+}
+
+std::string KavlTx::cameraWhyNot() {
+    return cameraSupported() ? "" : "The camera can be sent on a Mac only (this computer has no camera capture in the program yet).";
+}
+
+bool KavlTx::usesPrepare() const {
+#ifdef _WIN32
+    return s_.source == 0;
+#else
+    return false;
+#endif
+}
+
+void KavlTx::prepare() { if (usesPrepare()) eng_.prepare(s_.file, s_.profile, s_.fec); }
 
 std::string KavlTx::message() {
     const auto st = eng_.status();
-    if (eng_.running() && !st.message.empty()) return st.message;
+    if (eng_.running() && !st.message.empty()) {
+        if (eng_.live()) {
+            const auto fs = eng_.liveStatus();
+            if (s_.source == 0) return "sending " + std::filesystem::path(s_.file).filename().string() + ", encoded as it goes, " + std::to_string((long)st.seconds) + " s sent";
+            return (s_.camera < 0 ? "sending a test picture live, " : "sending the camera live, ") + std::to_string(fs.videoUnits) + " pictures encoded";
+        }
+        return st.message;
+    }
     const std::string p = eng_.prepareMessage();
-    return p.empty() ? st.message : p;
+    if (!p.empty()) return p;
+    if (eng_.live()) {   // the encoder ended without a picture: say why
+        const std::string e = eng_.liveError();
+        if (eng_.liveStatus().videoUnits == 0 && !e.empty()) return e;
+    }
+    return st.message;
 }
 
 double KavlTx::sampleRate() const { return kavl::kSps * kavl::videoProfile(s_.profile).symRate; }
 
 bool KavlTx::start() {
-    if (!eng_.ready()) return false;
-    sink_ = std::make_shared<Sink>(sampleRate(), !s_.loop);
+    if (usesPrepare() && !eng_.ready()) return false;
+    const bool live = !usesPrepare();
+    sink_ = std::make_shared<Sink>(sampleRate(), s_.source == 0 && !s_.loop, live ? 1.0 : 4.0);
     kavl::station::StationInfo si;
     si.name = s_.station;
     eng_.setStation(si);
     eng_.setStationId(s_.callsign);
     TxEngine::Dest d;
     d.sink = sink_;
-    return eng_.start(d);
+    if (!live) return eng_.start(d);
+    d.lowDelay = true;
+    if (s_.source == 1) return eng_.startLive(d, s_.profile, s_.fec, s_.camera, s_.mic, kavl::videoProfile(s_.profile).fps);
+    return eng_.startLiveFile(d, s_.profile, s_.fec, s_.file, s_.loop);
 }
 
 void KavlTx::stop() {

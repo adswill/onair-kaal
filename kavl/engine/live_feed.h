@@ -31,6 +31,8 @@ struct LiveEncode {
     int soundChannels = 2;
     int soundFrameMs = 20;
     int kavaKbit = 0;        // > 0: KAVA sound (kava_sound.h) instead of Opus
+    bool lowDelay = false;   // live with as little delay as possible: a key frame may take 0.3 s of air time at most, and a long air frame gets extra key frames at the start
+    double airSec = 0;       // the air time of one PHY frame (lowDelay)
 };
 
 class LiveFeed {
@@ -39,8 +41,13 @@ public:
     // camera < 0: a test pattern with a 1 kHz tone (no camera needed). mic < 0: no sound from the camera side (the test pattern has its tone).
     // overlay: a raw RGBA image of width x height laid over the picture (the callsign, callsign.h); empty = none
     bool start(int camera, int mic, int width, int height, int fps, int videoKbps, const LiveEncode& enc = {}, const std::string& overlay = "");
+    // A video file instead of a camera: ffmpeg reads it (at its own speed when realtime, else as fast as it can encode) and the packets come as they are
+    // made, so the sending starts at once. loop: the file again and again.
+    bool startFile(const std::string& file, bool loop, bool realtime, int width, int height, int fps, int videoKbps, const LiveEncode& enc = {}, const std::string& overlay = "");
     void stop();
     bool running() const { return running_; }
+    // a file that is not looped was read to its end and every packet of it is out of the encoder (take() has handed out what is left)
+    bool ended() const { return readersLeft_ == 0; }
     std::string error();
     // the packets that arrived since the last call; head = the OpusHead once known; videoWallMs (optional): when each video unit came out of the
     // encoder (ms, Unix time)
@@ -55,6 +62,10 @@ public:
     Status status();
 
 private:
+    bool startAny(int camera, int mic, const std::string& file, bool loop, bool realtime, int width, int height, int fps, int videoKbps, const LiveEncode& enc,
+                  const std::string& overlay);
+    std::atomic<int> readersLeft_{2};
+    bool fileMode_ = false;
     void readVideo(int fd);
     void readAudio(int fd);
     void readPcm(int fd, int kavaKbit);   // 48 kHz stereo floats from ffmpeg, made into KAVA packets

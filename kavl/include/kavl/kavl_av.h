@@ -28,7 +28,7 @@ enum : uint8_t { kVideo = 1, kAudio = 2, kAudioConfig = 3, kClock = 4, kStation 
 constexpr uint8_t kFlagKey = 1, kFlagFullPts = 2;
 constexpr uint8_t kMaxType = kImage;   // the highest packet type (a lower first byte than this is not a type: lost sync)
 constexpr size_t kOverhead = 9;        // a video unit of 128..16383 bytes (3 + 2 pts + 2 length + CRC-16 2); 8 under 128 bytes
-constexpr uint32_t kConfigEveryMs = 2000, kClockEveryMs = 4000;   // the audio config (a key frame comes every 2 s on the 10 dB and 16 dB profiles) and the clock
+constexpr uint32_t kConfigEveryMs = 2000, kClockEveryMs = 1000;   // the audio config (a key frame comes every 2 s on the 10 dB and 16 dB profiles) and the clock
 bool fullPts(uint8_t type);   // the types that carry the full 32-bit pts
 constexpr uint8_t kStationService = 7;   // the stream value of packets about the station as a whole
 constexpr size_t kMaxPacket = 4u << 20;
