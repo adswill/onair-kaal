@@ -471,15 +471,20 @@ void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
                        "Set an ordinary radio to USB on this frequency; this app receives it by itself. Use headphones.");
     ImGui::SeparatorText("Talk");
     const int st = run ? P.ctl.liteState() : 0;
-    ImGui::BeginDisabled(!run);
-    ImGui::Button("Hold to talk", ImVec2(260, 80));
-    bool held = ImGui::IsItemActive();
-    ImGui::EndDisabled();
+    // off air the button still works: the first press opens the microphone, so macOS asks for access before going on air
+    const bool pressed = ImGui::Button("Hold to talk", ImVec2(260, 80));
+    bool held = run && ImGui::IsItemActive();
+    if (!run && (pressed || ImGui::IsItemActivated()) && !P.mic) {
+        auto mic = std::make_shared<LiveAudioSource>();
+        std::string err;
+        if (mic->startCapture("", err)) { P.mic = mic; P.wantMic = true; P.msg = "Microphone ready. Press Start broadcasting, then hold to talk."; }
+        else P.msg = "Microphone: " + err;
+    }
     if (run && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyDown(ImGuiKey_Space)) held = true;   // the space bar does the same
     P.talkHeld = held;
     ImGui::SameLine();
     ImGui::BeginGroup();
-    ImGui::TextUnformatted(!run ? "Off air: press Start broadcasting" : st == 1 ? "Talking" : st == 2 ? "Finishing" : "Idle");
+    ImGui::TextUnformatted(!run ? (P.mic ? "Microphone ready. Off air: press Start broadcasting" : "Off air: press Start broadcasting") : st == 1 ? "Talking" : st == 2 ? "Finishing" : "Idle");
     ImGui::TextDisabled("Or hold the space bar.");
     ImGui::ProgressBar(run ? std::min(1.f, P.ctl.liteMicLevel()) : 0.f, ImVec2(220, 14), "");
     ImGui::TextDisabled("Microphone level");
