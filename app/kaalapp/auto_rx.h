@@ -8,6 +8,7 @@
 #include "lyrics.h"
 #include "send_file.h"
 #include "hf_lane.h"
+#include "kaps_lane.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
 #include <memory>
@@ -61,6 +62,7 @@ struct AutoView {
     std::vector<Thumb> thumbs[8];   // per service, the small covers of the next songs
     KaalmFile file;                 // the newest document received
     KaalHfView hf;                  // KAAL-HF: what was received stays here after the signal is gone
+    KapsView kaps;                  // KAPS (mode 8 only): the stations heard and their tracks
     uint64_t pictureSeq = 0;
     bool tv = false, tvPortrait = false, tvColour = true;   // KAAN-TV: the pictures come through AutoReceiver::tvFrames()
     bool recording = false;
@@ -100,7 +102,7 @@ public:
     void setVolume(float v) override;
     void setMuted(bool m) override;
     void setSilent(bool s) override;
-    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF: only that kind is looked for
+    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAPS: only that kind is looked for (KAPS is never searched for in automatic: 11 receivers)
     void setMode(int mode);
     int mode() const;
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;

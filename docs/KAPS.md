@@ -44,4 +44,4 @@ Position and motion: 131 bits (17 bytes, one frame). With telemetry: 22 bytes (o
 
 ## Not built yet
 
-The app side: the beacon transmitter (interval, typed values or system location), the Listen page (list of stations heard and a simple map), the API kind "kaps". The format and the receiver bank above are what they will use.
+In the app: Broadcast has a Position page for the beacon (API kind `kaps`). Listen has the mode KAPS (API `mode=kaps`): a list of the stations heard (callsign, time since heard, position, motion, telemetry, text) and a plain latitude / longitude map with a grid, labels and the track of each station that moves. Automatic mode does not listen for KAPS, so the other receivers keep their processor time; choose KAPS to hear beacons.

@@ -13,6 +13,7 @@
 #include "auto_rx.h"
 #include "settings.h"
 #include "kaalm_rx_ui.h"
+#include "kaps_ui.h"
 #include "christmas.h"
 #include "rx_view.h"
 #include "perf_timers.h"
@@ -384,7 +385,10 @@ void drawRxPanel(kaalapp::AppState& a) {
     const bool wide = pageW >= 1000.f;
     ImGui::BeginChild("##rxmain", ImVec2(wide ? ImGui::GetContentRegionAvail().x * 0.60f : 0.f, bodyH), false);
     {
-            if (searching) {   // nothing locked yet: say what to do and show where the signals are
+            if (a.settings.rx.mode == 8) {   // KAPS: the stations heard and the map
+                KAAL_PERF("rx kaps");
+                kaalapp::drawKaps(r.view.kaps, on);
+            } else if (searching) {   // nothing locked yet: say what to do and show where the signals are
                 ImGui::PushFont(nullptr, 22.f);
                 ImGui::TextWrapped("%s", !on ? "Press Connect to start listening" : r.view.status.empty() ? "Searching..." : r.view.status.c_str());
                 ImGui::PopFont();
@@ -460,10 +464,10 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         newSampleRate(r, a, want);
         {   // automatic, or one kind of signal only
-            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF"};
+            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAPS"};
             ImGui::SetNextItemWidth(150);
             int mode = rs.mode;
-            if (ImGui::Combo("Mode", &mode, kModes, 8) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
+            if (ImGui::Combo("Mode", &mode, kModes, 9) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Automatic finds the kind of signal by itself.\nPick one to listen for only that kind (it also uses less processor).");
         }
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
