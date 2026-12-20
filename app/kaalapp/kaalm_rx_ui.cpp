@@ -549,6 +549,26 @@ void drawKasiReceived(const KasiView& k) {
     }
 }
 
+void drawKavlReceived(const KavlView& k) {
+    Ui& u = U();
+    if (!k.on && k.rgb.empty()) { ImGui::TextDisabled("Listening for KAVL video..."); return; }
+    ImGui::Text("%s%s%s", k.station.empty() ? "KAVL" : k.station.c_str(), k.callsign.empty() ? "" : "   ", k.callsign.c_str());
+    ImGui::TextDisabled("%s   %ld packets lost%s", k.profile.empty() ? "finding the profile..." : k.profile.c_str(), k.lost, k.on ? "" : "   (signal gone)");
+    static std::unique_ptr<gfx::Image> img;
+    static int iw = 0, ih = 0, irev = -1;
+    if (k.w > 0 && k.rgb.size() == (size_t)k.w * k.h * 3 && u.backend) {
+        if (!img || iw != k.w || ih != k.h) { img.reset(u.backend->createImage(k.w, k.h, 0xff000000u)); iw = k.w; ih = k.h; irev = -1; }
+        if (img && irev != k.pictureRev) {
+            std::vector<uint32_t> px((size_t)k.w * k.h);
+            for (size_t i = 0; i < px.size(); i++) px[i] = 0xff000000u | ((uint32_t)k.rgb[i * 3 + 2] << 16) | ((uint32_t)k.rgb[i * 3 + 1] << 8) | k.rgb[i * 3];
+            img->update(0, 0, k.w, k.h, px.data());
+            irev = k.pictureRev;
+        }
+        const float maxW = std::min(ImGui::GetContentRegionAvail().x, 640.f), s = std::min(maxW / (float)k.w, 1.f);
+        if (img) ImGui::Image((ImTextureID)img->texture(), ImVec2((float)k.w * s, (float)k.h * s));
+    }
+}
+
 void drawKacwReceived(const KacwView& k) {
     ImGui::PushTextWrapPos(0);
     if (!k.on && k.morse.empty() && k.ear.empty() && k.machine.empty()) ImGui::TextDisabled("Listening for Morse, Ear and Machine text...");

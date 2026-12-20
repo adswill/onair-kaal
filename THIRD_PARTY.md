@@ -13,6 +13,8 @@ From version 2.7 this repository is under the KAAL Source Licence 1.0 (LICENSE),
 | JetBrains Mono (The JetBrains Mono Project Authors) | SIL OFL 1.1 | `third_party/fonts/JetBrainsMono-*.ttf`, embedded in `app/ui/typo_fonts.inc` | subset, embedded | yes |
 | GLFW (Marcus Geelnard, Camilla Löwy) | zlib (`LICENSES/Zlib.txt`) | not copied; the release packages ship the GLFW shared library | linked (pkg-config) | yes |
 | FFmpeg 9.1: libavformat, libavcodec, libavutil, libswresample (the FFmpeg developers) | LGPL-2.1-or-later (`COPYING.LGPLv2.1`, `LICENSE.md`, `FFMPEG-BUILD.txt` in `licenses/ffmpeg/` of every package) | not copied; the release packages ship an audio-only, LGPL-only build (no GPL, no non-free parts, no video; network for web streams; decoders for WAV/AIFF PCM, MP3, FLAC, Vorbis and Opus only) | linked as shared libraries (pkg-config) | yes, as long as the libraries stay dynamic and replaceable, and the program's licence lets users modify it for their own use and reverse-engineer it to debug such changes (LGPL-2.1 section 6; see the FFmpeg section below) |
+| dav1d (VideoLAN and dav1d authors) | BSD-2-Clause (`LICENSES/dav1d.txt`, `licenses/dav1d.txt` in every package) | not copied; the release packages ship the dav1d shared library | linked (pkg-config), AV1 decoding for KAVL | yes |
+| Opus library libopus (Xiph.Org, Skype, Octasic, Jean-Marc Valin and others) | BSD-3-Clause (`LICENSES/opus.txt`, `licenses/opus.txt` in every package) | not copied; the release packages ship the libopus shared library | linked (pkg-config), Opus for KAVL | yes |
 | curl header files 8.14.1 (Daniel Stenberg and many contributors) | curl licence, MIT-style (`LICENSES/curl.txt`) | not copied; `tools/ffmpeg-audio-only.sh` downloads them to build `tools/curl-shim.c`, which uses the system's own libcurl on macOS and Linux. libcurl itself is not shipped | headers only | yes |
 | MinGW-w64 winpthreads and runtime DLLs (MinGW-w64 project) | MIT-style (winpthreads licence, copied into the package when the DLL is bundled) | Windows package only, if a DLL needs it | shipped next to `onair-kaal.exe` | yes |
 | Apple system frameworks (Cocoa, Metal, CoreAudio, Accelerate, ...) | system | not copied | linked on macOS | yes (system libraries) |
@@ -30,6 +32,10 @@ The FFmpeg libraries are LGPL-2.1-or-later and are linked dynamically, so you ca
 ## KAVA audio codec library
 
 `kava/include/kava.h` and `kava/lib/<platform>/libkava.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAVA](LICENSE-KAVA).
+
+## KAVL narrow-band video library
+
+`kavl/` (source of the KAVL signal: frames, LDPC, transmitter, receiver, packet layer; the ATSC 3.0 LDPC codes and constellations are from the author's own tables). Copyright (c) 2026 Kristijonas Adomaitis (adswill), the author's own work, also published at https://github.com/adswill/kavl. Licence: the KAVL Source Licence in [kavl/LICENSE](kavl/LICENSE); see [kavl/NOTICE](kavl/NOTICE). Keep the copyright lines in each file.
 
 ## KAAN analog audio mode library
 

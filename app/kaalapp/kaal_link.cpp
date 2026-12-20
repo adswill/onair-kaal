@@ -9,6 +9,7 @@
 #include "kaan/kaan.h"
 #include "kaan/stereo.h"
 #include "kaan/tv.h"
+#include "kavl/kavl_phy.h"
 #include "kaal_am.h"
 #include "kaal_fm.h"
 #include "hf_lane.h"
@@ -39,6 +40,8 @@ const std::vector<LinkKind>& linkKinds() {
 const char* const kUsbNote = "USB is a plain voice signal and has no link mode.";
 
 static std::atomic<double> gKaalmWidth{0};
+static std::atomic<int> gKavlProfile{7};
+void setLinkKavlProfile(int i) { gKavlProfile = i; }
 void setLinkKaalmWidth(double hz) { gKaalmWidth = hz; }
 
 double linkKindWidthHz(TxKind k) {   // the same numbers as linkWidthFor in kaalm_tx_ui.cpp
@@ -49,6 +52,7 @@ double linkKindWidthHz(TxKind k) {   // the same numbers as linkWidthFor in kaal
         case TxKind::KaanStereo: return kaan::kStereoChannelHz;
         case TxKind::KaanTv: return kaan::kTvChannelHz;
         case TxKind::KaalHf: return 2 * kKaalHfHiHz;
+        case TxKind::Kavl: return 1.02 * kavl::videoProfile(gKavlProfile).symRate;
         case TxKind::KaalFm: return 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2);
         default: { const double w = gKaalmWidth; return w > 0 ? w : kaalmSignal(dect2::kaalm::ProfileId::Layered2x24, true, 0).widthHz(); }
     }

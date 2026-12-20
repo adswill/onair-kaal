@@ -14,6 +14,7 @@
 #include "kacw_lane.h"
 #include "kaps_lane.h"
 #include "kasi_lane.h"
+#include "kavl_lane.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
 #include <memory>
@@ -71,6 +72,7 @@ struct AutoView {
     KaalHfView hf;                  // KAAL-HF: what was received stays here after the signal is gone
     KasaView kasa;                  // KASA: telemetry and the picture so far, also after the signal is gone
     KasiView kasi;                  // KASI (Listen mode KASI only): the pictures heard
+    KavlView kavl;                  // KAVL (Listen mode KAVL only): the newest picture and the station
     KacwView kacw;                  // KACW (Listen mode KACW only): the text heard in each way
     KapsView kaps;                  // KAPS (mode 9 only): the stations heard and their tracks
     uint64_t pictureSeq = 0;
@@ -112,7 +114,7 @@ public:
     void setVolume(float v) override;
     void setMuted(bool m) override;
     void setSilent(bool s) override;
-    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS, 9 KAPS, 10 KASA, 11 KAAL-Lite, 12 KACW: only that kind is looked for
+    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS, 9 KAPS, 10 KASA, 11 KAAL-Lite, 12 KACW, 13 KASI, 14 KAVL: only that kind is looked for
     void setMode(int mode);
     int mode() const;
     void setKamsCentre(double hz);   // KAMS: the middle of the search, Hz from the middle of the input band (0 default)

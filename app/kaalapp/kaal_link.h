@@ -90,6 +90,7 @@ LinkBridge& linkBridge();
 LinkTxStarter bridgeStarter();
 LinkTxStopper bridgeStopper();
 LinkSetter bridgeSetter();
+void setLinkKavlProfile(int index);   // the KAVL picture size chosen (kavl::videoProfile), for linkKindWidthHz
 void setLinkKaalmWidth(double hz);   // the width of the signal the user chose for KAAL-M (0: the default)
 
 struct KaLink;

@@ -35,6 +35,7 @@
 #include "lite_tx.h"
 #include "kacw_lane.h"
 #include "kaan/kasi.h"
+#include "kavl_tx.h"
 #include "dect2/kacw/kacw.h"
 #include <algorithm>
 #include <chrono>
@@ -926,6 +927,10 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
         if (c.kasiFile.empty()) { err = "choose a picture first"; return false; }
         any = true;
     }
+    if (c.kind == TxKind::Kavl) {
+        if (c.kavlFile.empty()) { err = "choose a video first"; return false; }
+        any = true;
+    }
     if (c.kind == TxKind::Kacw) {
         std::lock_guard<std::mutex> l(mu_);
         if (hfText_.empty()) { err = "type a message first"; return false; }
@@ -937,19 +942,19 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     // the generator runs at the profile's own OFDM rate (48 / 96 / 192 kHz) and the output is resampled to the link rate: a link that is too
     // narrow cuts the signal's edges (the panel says so) but never stops Start
     const bool fm = c.kind == TxKind::KaalFm;
-    const double genRate = tv ? kaan::kTvFs : fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
+    const double genRate = c.kind == TxKind::Kavl ? kavl::kSps * kavl::videoProfile(c.kavlProfile).symRate : tv ? kaan::kTvFs : fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : c.kind == TxKind::Kasa ? std::string("KASA") : c.kind == TxKind::Kaps ? std::string("KAPS") : c.kind == TxKind::Kasi ? std::string("KASI") : c.kind == TxKind::KaalLite ? std::string("KAAL-Lite") : c.kind == TxKind::Kacw ? std::string("KACW") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : c.kind == TxKind::Kasa ? std::string("KASA") : c.kind == TxKind::Kaps ? std::string("KAPS") : c.kind == TxKind::Kasi ? std::string("KASI") : c.kind == TxKind::Kavl ? std::string("KAVL") : c.kind == TxKind::KaalLite ? std::string("KAAL-Lite") : c.kind == TxKind::Kacw ? std::string("KACW") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::kTvChannelHz : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kasi ? kasi::kModes[std::max(0, std::min(2, c.kasiSize))].nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::kTvChannelHz : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kasi ? kasi::kModes[std::max(0, std::min(2, c.kasiSize))].nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
                 : c.kind == TxKind::Kaps ? dect2::kaps::kChannelHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
-    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::Kams) produceKams(c); else if (c.kind == TxKind::Kaps) produceKaps(c); else if (c.kind == TxKind::Kasa) produceKasa(c); else if (c.kind == TxKind::KaalLite) produceLite(c); else if (c.kind == TxKind::Kacw) produceKacw(c); else if (c.kind == TxKind::Kasi) produceKasi(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
+    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::Kams) produceKams(c); else if (c.kind == TxKind::Kaps) produceKaps(c); else if (c.kind == TxKind::Kasa) produceKasa(c); else if (c.kind == TxKind::KaalLite) produceLite(c); else if (c.kind == TxKind::Kacw) produceKacw(c); else if (c.kind == TxKind::Kasi) produceKasi(c); else if (c.kind == TxKind::Kavl) produceKavl(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
     cons_ = std::thread([this, c] { consume(c); });
     return true;
 }
@@ -1532,6 +1537,80 @@ void KaalmTxController::produceTv(KaalmTxConfig c) {
         fail(std::string("the KAAN-TV sender stopped: ") + e.what());
     }
     for (auto& s : c.slot) if (s.source) s.source->endLive();
+    prodDone_ = true;
+    prodAlive_ = false;
+    cv_.notify_all();
+}
+
+// KAVL (kavl_tx.h): the video file is encoded first (ffmpeg, the status says how far), then the IQ is pulled as it is made, in pieces of about
+// 0.25 s, and resampled to the link rate. A video that is not looped ends the run once everything was sent.
+void KaalmTxController::produceKavl(KaalmTxConfig c) {
+    raiseThreadPriority();
+    const auto quit = [this](const std::string& why) { fail(why); prodDone_ = true; prodAlive_ = false; cv_.notify_all(); };
+    try {
+        KavlTx::Settings ks;
+        ks.profile = c.kavlProfile;
+        ks.file = c.kavlFile;
+        ks.callsign = c.slot[0].callsign.empty() ? c.meta.callsign : c.slot[0].callsign;
+        ks.station = c.slot[0].name.empty() ? c.meta.stationName : c.slot[0].name;
+        ks.loop = c.kavlLoop;
+        KavlTx tx(ks);
+        const double genRate = tx.sampleRate();
+        dect2::RationalResampler rs;
+        const double linkRate = rate_.load();
+        if (!c.toWav && linkRate != genRate && !rs.configure(genRate, linkRate)) return quit("this sample rate cannot be made");
+        tx.prepare();
+        while (!stopReq_ && tx.preparing()) {
+            setStatus("encoding the video, " + std::to_string((int)std::lround(100.0 * tx.progress())) + " %");
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        if (stopReq_) { tx.stop(); }
+        else {
+            if (!tx.ready() || !tx.start()) return quit(tx.message().empty() ? std::string("the video could not be encoded") : tx.message());
+            const size_t piece = std::max<size_t>(1024, (size_t)(genRate * 0.25));
+            std::vector<kavl::cf> buf(piece);
+            std::vector<dect2::cf32> iq, resampled;
+            double elapsed = 0;
+            while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+                {
+                    std::unique_lock<std::mutex> l(mu_);
+                    cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                    if (stopReq_) break;
+                }
+                iq.clear();
+                int idle = 0;
+                while (iq.size() < piece && !stopReq_) {
+                    const size_t n = tx.read(buf.data(), std::min(buf.size(), piece - iq.size()));
+                    if (n) { iq.insert(iq.end(), buf.begin(), buf.begin() + (long)n); idle = 0; }
+                    else if (tx.finished()) break;
+                    else { std::this_thread::sleep_for(std::chrono::milliseconds(5)); if (++idle > 6000) throw std::runtime_error("the encoder gave no more signal"); }
+                }
+                const bool last = iq.size() < piece && tx.finished();
+                if (!iq.empty()) {
+                    Segment seg;
+                    if (c.toWav) {
+                        seg.real.resize(2 * iq.size());
+                        for (size_t i = 0; i < iq.size(); i++) { seg.real[2 * i] = iq[i].real(); seg.real[2 * i + 1] = iq[i].imag(); }
+                    } else {
+                        if (!rs.passthrough()) { resampled.clear(); rs.process(iq.data(), iq.size(), resampled); seg.iq.swap(resampled); }
+                        else seg.iq.swap(iq);
+                        for (auto& x : seg.iq) {
+                            x *= c.level;
+                            x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                        }
+                    }
+                    elapsed += (double)(c.toWav ? seg.real.size() / 2 : piece) / (c.toWav ? genRate : genRate);
+                    produced_ = elapsed;
+                    { std::lock_guard<std::mutex> l(mu_); queue_.push_back(std::move(seg)); }
+                    cv_.notify_all();
+                }
+                if (last) break;
+            }
+            tx.stop();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the KAVL sender stopped: ") + e.what());
+    }
     prodDone_ = true;
     prodAlive_ = false;
     cv_.notify_all();
@@ -2210,7 +2289,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     std::string err;
     const double rate = rate_.load();
     const bool analog = c.kind != TxKind::KaalM;
-    const double genRate = c.kind == TxKind::KaanTv ? kaan::kTvFs : c.kind == TxKind::KaalFm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)kaalmSignal(c.profile, c.oldSignal, c.protection).sampleRate;
+    const double genRate = c.kind == TxKind::Kavl ? kavl::kSps * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::KaanTv ? kaan::kTvFs : c.kind == TxKind::KaalFm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)kaalmSignal(c.profile, c.oldSignal, c.protection).sampleRate;
     const int wavCh = analog ? 2 : 1;   // KAAL-AM, USB and KAAL-FM: I and Q, as SDR++ opens a baseband file
     bool realtime = false;
     if (c.toWav) {

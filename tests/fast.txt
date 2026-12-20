@@ -62,4 +62,5 @@ test_kasa_doppler
 test_kasa_packets
 test_kasa_relock
 kaalapp_lite
+kaalapp_kavl_core
 test_lite_modem

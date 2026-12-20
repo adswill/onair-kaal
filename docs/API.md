@@ -330,7 +330,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kaps`, `kasa`, `kaallite`, `kacw` or `kasi` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, `kaps`, position beacons, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7; `kasi`, a picture in one voice channel, from 2.7) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kaps`, `kasa`, `kaallite`, `kacw`, `kasi` or `kavl` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, `kaps`, position beacons, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7; `kasi`, a picture in one voice channel, from 2.7; `kavl`, video in a narrow channel, from 2.7) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvshape` | `video`, `landscape` or `portrait` | KAAN-TV: the picture's shape; `video` follows the video (from 2.6) |
@@ -373,6 +373,9 @@ These **restart** a running broadcast.
 | `kasipicture` | a file path | KASI (`kind` `kasi`): the picture to send (from 2.7) |
 | `kasisize` | `2k`, `4k` or `8k` | KASI: `2k` fits one voice channel and takes 8 s; `4k` and `8k` use a wider sound band (about 4 and 8 kHz) and send a bigger picture in 5 and 4 s |
 | `kasirepeat` | `on` or `off` | KASI: again and again, or once |
+| `kavlprofile` | 0 to 17 | KAVL (`kind` `kavl`): the video profile (size, frame rate and how wide the signal is); the default 7 is 720p30, 38 kHz wide |
+| `kavlfile` | a file name in the music folder | KAVL: the video |
+| `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |
 | `kasasize` | `small`, `medium` or `large` | KASA: picture size, 96 x 72, 128 x 96 or 160 x 120 |

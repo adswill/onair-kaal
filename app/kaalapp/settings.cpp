@@ -66,7 +66,7 @@ void Settings::sanitize() {
     rig.sanitize();
     rx.directSampling = clampv(rx.directSampling, 0, 2);
     rx.port = clampv(rx.port, 1, 65535);
-    rx.mode = clampv(rx.mode, 0, 13);
+    rx.mode = clampv(rx.mode, 0, 14);
     rx.kamsOffsetHz = clampv(std::isfinite(rx.kamsOffsetHz) ? rx.kamsOffsetHz : 0.0, -20000.0, 20000.0);
     if (rx.host.size() > 127) rx.host.resize(127);
     rx.sampleRateHz = clampv(std::isfinite(rx.sampleRateHz) ? rx.sampleRateHz : 250000.0, 48000.0, 20e6);

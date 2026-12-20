@@ -5,6 +5,7 @@ OnAir KAAL broadcasts audio over software-defined radio. It sends and receives K
 - **Audio from 1 to 256 kbit/s.** Choose how strong the signal is: a strong level is narrow, a weak one reaches further. 4, 8 and 16 kbit/s have five levels, 32 has four, the others two.
 - **Music in stereo from 4 kbit/s**, in a signal from 1 kHz wide.
 - **1 to 8 services in one signal.** Each has its own audio, name, song guide and bit rate.
+- **KAVL video up to 1080p30 in a narrow channel.** Digital video with sound; 720p30 fits in 38 kHz.
 - **More than audio.** Album covers, synced lyrics, links with QR codes, a show schedule, pictures and small files.
 - **KAVA audio codec.** Audio is coded with KAVA, a closed-source library that comes with the program (see [Licence and credits](#licence-and-credits)).
 - **Control it from a script.** The API controls the whole program and answers every command with what happened (see [Control it from a script](#control-it-from-a-script)).

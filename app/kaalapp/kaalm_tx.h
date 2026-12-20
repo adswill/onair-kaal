@@ -67,7 +67,7 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kaps = 9, Kasa = 10, KaalLite = 11, Kacw = 12, Kasi = 13 };   // Kaps: a KAPS position beacon every kapsIntervalSec (dect2/narrow/kaps.h), 48 kHz wide link; Kacw: Morse, Ear or Machine text (dect2/kacw/kacw.h), sends setHfText()
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kaps = 9, Kasa = 10, KaalLite = 11, Kacw = 12, Kasi = 13, Kavl = 14 };   // Kaps: a KAPS position beacon every kapsIntervalSec (dect2/narrow/kaps.h), 48 kHz wide link; Kacw: Morse, Ear or Machine text (dect2/kacw/kacw.h), sends setHfText()
 //   // Kams: text chat, KA-NARROW bursts (kams_lane.h), 48 kHz wide link
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
@@ -123,6 +123,9 @@ struct KaalmTxConfig {
     std::string kasiFile;                    // Kasi: the picture file (KA Still Image, one SSB voice channel, no sound)
     int kasiSize = 0;                        // Kasi: 0 2k, 1 4k, 2 8k (kasi::kModes)
     bool kasiRepeat = true;                  // Kasi: again and again; off: once, then the run ends
+    int kavlProfile = 7;                     // Kavl: kavl::videoProfile index (7: 720p30, 38 kHz wide); the video is kavlFile, the station is slot 0's name and callsign
+    std::string kavlFile;                    // Kavl: the video
+    bool kavlLoop = true;                    // Kavl: the video again and again; off: once, then the run ends
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;
@@ -354,6 +357,7 @@ private:
     void produceKacw(KaalmTxConfig c);
     void produceKaps(KaalmTxConfig c);
     void produceKasi(KaalmTxConfig c);
+    void produceKavl(KaalmTxConfig c);   // KAVL video (kavl_tx.h)
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
     void produceKasa(KaalmTxConfig c);     // KASA

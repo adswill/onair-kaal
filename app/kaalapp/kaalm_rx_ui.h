@@ -6,6 +6,7 @@
 #include "station_view.h"
 #include "kacw_lane.h"
 #include "kasi_lane.h"
+#include "kavl_lane.h"
 #include <vector>
 
 namespace gfx { struct Backend; }
@@ -28,6 +29,7 @@ void drawSignalLine(const AutoView& v, bool on);        // one line under the sp
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out);   // what is playing: cover, title, progress, lyrics (nothing while searching)
 void drawKasaReceived(const KasaView& k);                          // KASA: values, the picture so far and which pieces came (nothing when nothing came)
 void drawKasiReceived(const KasiView& k);                         // KASI: the pictures heard, newest first, with callsign, size and signal; Save picture
+void drawKavlReceived(const KavlView& k);                         // KAVL: the newest picture, the station and the lost packets
 void drawKacwReceived(const KacwView& k);                         // KACW: the text heard as Morse, as Ear and from Machine
 void drawHfReceived(const KaalHfView& h);                         // KAAL-HF: messages, the file, what is still arriving (nothing when nothing came)
 bool saveReceivedFile(const KaalmFile& f, std::string& path);      // into the downloads folder of the settings folder; path: where it is

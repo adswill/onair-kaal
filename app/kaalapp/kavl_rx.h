@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
+// KAVL video receive for the app: IQ in -> the latest picture (RGB), the sound (pulled), the station information and the count of lost packets.
+#pragma once
+#include "rx_engine.h"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class KavlRx {
+public:
+    // sampleRate: of the IQ pushed in. profile -1: find it from the signal.
+    KavlRx(double sampleRate, int profile = -1);
+    ~KavlRx();
+    bool start();
+    void stop();
+    void push(const kavl::cf* x, size_t n);   // waits while the receiver is more than 0.5 s behind
+    struct Picture {
+        int w = 0, h = 0;
+        std::vector<uint8_t> rgb;   // w * h * 3
+    };
+    bool latestPicture(Picture& p);   // true when a picture newer than the last one given is there
+    size_t readAudio(float* out, size_t frames);   // 48 kHz stereo floats; silence for what is missing; returns the real frames
+    bool station(RxEngine::StationView& v) { v = eng_.station(); return v.any; }
+    RxEngine::Stats stats() { return eng_.stats(); }
+    long lost() { return eng_.stats().lost; }
+    long frames() { return eng_.stats().frames; }
+    const std::string& error() const { return eng_.error(); }
+private:
+    struct Source;
+    Player player_;
+    RxEngine eng_;
+    Source* src_ = nullptr;   // owned by eng_ while it runs
+    double fs_;
+    int profile_;
+    std::vector<uint8_t> y_, u_, v_;
+};
