@@ -8,7 +8,7 @@ OnAir KAAL broadcasts audio over software-defined radio. It sends and receives K
 - **More than audio.** Album covers, synced lyrics, links with QR codes, a show schedule, pictures and small files.
 - **KAVA audio codec.** Audio is coded with KAVA, a closed-source library that comes with the program (see [Licence and credits](#licence-and-credits)).
 - **Control it from a script.** The API controls the whole program and answers every command with what happened (see [Control it from a script](#control-it-from-a-script)).
-- **More modes.** KAMS chat (short messages far below the noise, three speeds), KASA (satellite pictures and telemetry, with Doppler tracking), KAAL-Lite (push-to-talk voice and text in one SSB channel, Far or Clear), KA Morse (Morse, Ear with two pitches, and Machine) and KAPS position beacons. Pick one in the Broadcast tab; the Listen tab can pick the mode too.
+- **More modes.** KAMS chat (short messages far below the noise, three speeds), KASA (satellite pictures and telemetry, with Doppler tracking), KAAL-Lite (push-to-talk voice and text in one SSB channel, Far or Clear), KA Morse (Morse, Ear with two pitches, and Machine), KASI (pictures over one SSB voice channel, sharp on a good signal and still readable at 0 dB) and KAPS position beacons. Pick one in the Broadcast tab; the Listen tab can pick the mode too.
 - **Transmit** through a SimTX link: the program makes the IQ signal and sends it to a SimTX server.
 - **Receive** through `rtl_tcp`: connect to an RTL-SDR server and the receiver finds the signal and its layout by itself (auto-detecting receiver). The Receive page shows a spectrum and waterfall, every station of the signal, what is playing on each one now, and its song guide.
 

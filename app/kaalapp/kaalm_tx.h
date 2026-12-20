@@ -67,13 +67,15 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kaps = 9, Kasa = 10, KaalLite = 11, Kacw = 12 };   // Kaps: a KAPS position beacon every kapsIntervalSec (dect2/narrow/kaps.h), 48 kHz wide link; Kacw: Morse, Ear or Machine text (dect2/kacw/kacw.h), sends setHfText()
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kaps = 9, Kasa = 10, KaalLite = 11, Kacw = 12, Kasi = 13 };   // Kaps: a KAPS position beacon every kapsIntervalSec (dect2/narrow/kaps.h), 48 kHz wide link; Kacw: Morse, Ear or Machine text (dect2/kacw/kacw.h), sends setHfText()
 //   // Kams: text chat, KA-NARROW bursts (kams_lane.h), 48 kHz wide link
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 // KASA: what a satellite or balloon sends. values: up to kKasaMaxValues named values (name up to 8 characters, -327 .. 327, two decimals);
 // rgb: w8*8 x h8*8 pixels, 3 bytes each (empty: no picture)
 constexpr int kKasaMaxValues = 6;
+// Audio-band signals (made as 300 to 2700 Hz upper-sideband audio): the radio gets them as they are, no shift up. Everything else is centred on 0 Hz.
+inline bool txKindIsAudioBand(int kind) { return kind == (int)TxKind::Usb || kind == (int)TxKind::KaalHf || kind == (int)TxKind::KaalLite || kind == (int)TxKind::Kacw || kind == (int)TxKind::Kasi; }
 constexpr double kKasaWidthHz = 16000;     // the link the signal needs: the tone sits 6 kHz above the middle, the Doppler shift is the receiver's business
 struct KasaSend {
     std::string callsign;
@@ -118,6 +120,9 @@ struct KaalmTxConfig {
     int kacwWpm = 20;                        // Kacw: 5 .. 40
     int kacwPitch = 700;                     // Kacw: the (lower) tone in Hz, 300 .. 2400
     bool kacwRepeat = true;                  // Kacw: again and again; off: once, then the run ends
+    std::string kasiFile;                    // Kasi: the picture file (KA Still Image, one SSB voice channel, no sound)
+    int kasiSize = 0;                        // Kasi: 0 2k, 1 4k, 2 8k (kasi::kModes)
+    bool kasiRepeat = true;                  // Kasi: again and again; off: once, then the run ends
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;
@@ -348,6 +353,7 @@ private:
     void produceLite(KaalmTxConfig c);
     void produceKacw(KaalmTxConfig c);
     void produceKaps(KaalmTxConfig c);
+    void produceKasi(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
     void produceKasa(KaalmTxConfig c);     // KASA

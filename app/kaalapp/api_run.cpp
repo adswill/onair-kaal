@@ -98,7 +98,7 @@ std::string broadcastState(Panel& P) {
 // How many services this kind of signal carries; KAAL-HF has none
 int sentServices(const KaalmTxSettings& k) {
     const TxKind kind = (TxKind)k.kind;
-    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams || kind == TxKind::Kasa || kind == TxKind::KaalLite || kind == TxKind::Kacw || kind == TxKind::Kaps ? 0 : 1;
+    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams || kind == TxKind::Kasa || kind == TxKind::KaalLite || kind == TxKind::Kacw || kind == TxKind::Kaps || kind == TxKind::Kasi ? 0 : 1;
 }
 
 std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
@@ -118,6 +118,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::Kams) { num(k.kamsProfile); num(k.kamsOffsetHz); add(k.kamsCall); }
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
     if ((TxKind)k.kind == TxKind::KaalLite) num(k.liteSpeed);
+    if ((TxKind)k.kind == TxKind::Kasi) { add(k.kasiPicture); num(k.kasiSize); num(k.kasiRepeat); }
     if ((TxKind)k.kind == TxKind::Kacw) { num(k.kacwMode); num(k.kacwWpm); num(k.kacwPitch); num(k.kacwRepeat); }
     if ((TxKind)k.kind == TxKind::Kaps) { add(k.kapsCall); num(k.kapsLat); num(k.kapsLon); num(k.kapsIcon); num(k.kapsProfile); num(k.kapsChannel); num(k.kapsInterval); num(k.kapsMotion); num(k.kapsTelemetry);
         num(k.kapsAlt); num(k.kapsSpeed); num(k.kapsHeading); num(k.kapsBattery); num(k.kapsTemp); num(k.kapsUser[0]); num(k.kapsUser[1]); num(k.kapsUser[2]); add(k.kapsStatus); }
@@ -197,6 +198,9 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kasapicture") return k.kasaPicture;
             if (n == "kasavalues") return k.kasaValues;
             if (n == "output") return apiChoiceName(kApiOutputs, k.toRig ? 2 : k.toWav ? 1 : 0);
+            if (n == "kasipicture") return k.kasiPicture;
+            if (n == "kasisize") return apiChoiceName(kApiKasiSizes, k.kasiSize);
+            if (n == "kasirepeat") return flag(k.kasiRepeat);
             if (n == "kacwmode") return apiChoiceName(kApiKacwModes, k.kacwMode);
             if (n == "kacwwpm") return std::to_string(k.kacwWpm);
             if (n == "kacwpitch") return std::to_string(k.kacwPitch);
@@ -403,6 +407,9 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kasapicture") { k.kasaPicture = v; kasaPush(P.ctl, k); }
     else if (n == "kasavalues") { k.kasaValues = v; kasaPush(P.ctl, k); }
     else if (n == "output") { k.toWav = v == "wav"; k.toRig = v == "rig"; }
+    else if (n == "kasipicture") k.kasiPicture = v;
+    else if (n == "kasisize") k.kasiSize = apiChoice(kApiKasiSizes, v);
+    else if (n == "kasirepeat") k.kasiRepeat = on;
     else if (n == "kacwmode") k.kacwMode = apiChoice(kApiKacwModes, v);
     else if (n == "kacwwpm") k.kacwWpm = (int)std::lround(std::atof(v.c_str()));
     else if (n == "kacwpitch") k.kacwPitch = (int)std::lround(std::atof(v.c_str()));
