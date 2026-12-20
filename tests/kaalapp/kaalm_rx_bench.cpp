@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer tool: lock latency, decode cost and real-time factor of the app's receive chain (AutoReceiver, async as the app runs it) for rows of the rate list.
 //   kaalm_rx_bench ROW [ROW...] [skip=1.0] [sf=14] [margin=6] [paced=1] [stages=1]

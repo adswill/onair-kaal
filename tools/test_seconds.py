@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 """Writes tests/seconds.txt from ctest output: tools/test_seconds.py [--alone name,name...] log... (the longest time of a test counts)."""
 import re, sys, pathlib
 args = sys.argv[1:]

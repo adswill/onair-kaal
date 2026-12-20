@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // onair-kaal: what KAAN stereo carries next to the sound: the station's name, the song playing and a small picture. The KAAN library sends
 // packets of up to 255 bytes at about 48 bytes a second (kaan::StereoModulator::sendPacket); this decides what goes in them and puts them
 // back together.

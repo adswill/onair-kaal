@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // When may the window be drawn? A Windows Remote Desktop disconnect (or a screen lock) takes the display away under the running
 // program; some GL drivers (Intel ig75icd64) then fault inside a draw or swap call (#783). Polling "can the input desktop be opened"

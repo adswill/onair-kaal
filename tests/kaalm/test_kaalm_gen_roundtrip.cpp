@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M transmit chain through the OFDM modem and the Watterson test channel, 2x24 profile.
 //  1. Base level (level 0) of slot 0 at its measured threshold + 2 dB: AWGN 5 + 2 = 7 dB, moderate fading 11 + 2 = 13 dB (band SNR),

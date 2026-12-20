@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Shared CRC engines and named presets, replacing the per-protocol copies.
 // Byte-oriented functions use constexpr 256-entry tables built at compile time (hot paths stay fast);

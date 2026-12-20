@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // onair-kaal: the KAAN-TV picture on the Listen page, in full screen and in a window of its own (Pop out). Double-click or F: full screen,
 // Esc: back.
 #pragma once

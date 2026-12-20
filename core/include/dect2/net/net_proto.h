@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The rtl_tcp protocol helpers over bytes and text with no socket: the 12 byte greeting, the tuner gain tables and names, the 5 byte command packet
 // and the "host:port" form. Implemented in app/kaalapp/lean_source.cpp; the callers (source_rtltcp.cpp) keep the sockets, the threads and the state.

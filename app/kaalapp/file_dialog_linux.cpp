@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the file panels on Linux, through the desktop's own dialog program: zenity (GNOME and most others) or kdialog (KDE).
 // With neither installed the panels return nothing and the typed path fields are used.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The strong code family's signals have a pilot on every 32nd carrier of a symbol, the first family's on every 8th (16th from 32 kbit/s up), and are narrower for
 // the same payload (profile.h: profileWithFamily).

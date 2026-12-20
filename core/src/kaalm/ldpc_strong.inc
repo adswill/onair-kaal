@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The strong code family (ldpc_long.h): {information block columns, {for every information column the block rows it has an edge in, bit r = row r}}.
 // Part of the signal format: never change a row. Printed by tests/kaalm/test_kaalm_codegain.cpp (KAALM_CG_TABLE=1), which searched for them with

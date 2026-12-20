@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # Release gate (run by .github/workflows/release.yml): the program must still show the Appropriate Legal Notices.
 # Fails when the UI no longer calls release::drawAbout(), when the attribution line is missing or changed in the About text
-# or in the licence files, when the licence files are not there, or when KAVA codec source is present.
+# or in the README, when the licence files are not there, or when KAVA codec source is present.
 set -u
 cd "$(dirname "$0")/.."
 LINE='Based on OnAir by Kristijonas Adomaitis - https://on-air.dev'
@@ -17,8 +17,7 @@ grep -q 'inline void drawAbout' app/release/about.h || bad "app/release/about.h 
 grep -qF "return \"$LINE\"" app/release/about.h || bad "the attribution line is missing from app/release/about.h: $LINE"
 grep -q 'ImGui::TextWrapped("%s", attribution())' app/release/about.h || bad "drawAbout() does not show attribution()"
 grep -q 'printVersion' app/kaalapp/main.cpp || bad "--version no longer prints the notices (printVersion)"
-for f in LICENSE ADDITIONAL-TERMS.md THIRD_PARTY.md LICENSES/Zlib.txt LICENSE-KAVA LICENSE-KAAN KAAL-EXCEPTION.md; do [ -s "$f" ] || bad "missing $f"; done
-grep -qF "$LINE" ADDITIONAL-TERMS.md || bad "ADDITIONAL-TERMS.md does not contain the attribution line"
+for f in LICENSE NOTICE THIRD_PARTY.md LICENSES/Zlib.txt LICENSE-KAVA LICENSE-KAAN; do [ -s "$f" ] || bad "missing $f"; done
 grep -qF "$LINE" README.md || bad "README.md does not contain the attribution line"
 
 # The KAVA codec ships as a prebuilt library only (kava/): its source must never be in this repository, e.g. after a sync.
@@ -32,10 +31,11 @@ ksrc=$( { find kaan -name '*.cpp'; grep -rlE 'kaanwide|kSpreadSec' app core test
 [ -z "$ksrc" ] || bad "KAAN source is present, remove it: $(echo $ksrc)"
 for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kaan/lib/$p/libkaan.a" ] || bad "missing kaan/lib/$p/libkaan.a"; [ -s "kaan/lib/$p/libkaanstereo.a" ] || bad "missing kaan/lib/$p/libkaanstereo.a"; [ -s "kaan/lib/$p/libkaantv.a" ] || bad "missing kaan/lib/$p/libkaantv.a"; done
 [ -s kaan/include/kaan/kaan.h ] || bad "missing kaan/include/kaan/kaan.h"
-# The closed-source library is named on the About screen, and its licence and the linking permission travel with every package.
-grep -q 'KAVA audio codec library: closed-source.*KAAL-EXCEPTION\.md' app/release/about.h || bad "the About text does not say that KAVA is closed-source, bundled under KAAL-EXCEPTION.md"
+# The closed-source library is named on the About screen, and the licence texts travel with every package.
+grep -q 'KAVA audio codec library: closed-source.*LICENSE-KAVA' app/release/about.h || bad "the About text does not say that KAVA is closed-source (LICENSE-KAVA)"
+grep -q 'KAAL Source Licence' app/release/about.h || bad "the About text does not name the KAAL Source Licence"
 grep -q 'ImGui::TextWrapped("%s", kavaLine())' app/release/about.h || bad "drawAbout() does not show kavaLine()"
-for f in LICENSE-KAVA LICENSE-KAAN KAAL-EXCEPTION.md; do grep -qE "^[[:space:]]*cp .*\\\$HERE/$f\"" tools/package.sh || bad "tools/package.sh does not copy $f into the packages"; done
+for f in LICENSE NOTICE LICENSE-KAVA LICENSE-KAAN; do grep -qE "^[[:space:]]*cp .*\\\$HERE/$f\"" tools/package.sh || bad "tools/package.sh does not copy $f into the packages"; done
 
 [ "$fail" = 0 ] && echo "check-release: ok"
 exit "$fail"

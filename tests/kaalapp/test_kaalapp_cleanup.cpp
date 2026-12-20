@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The sound clean-up chain switched on with every stage off must pass the sound through (it read no input and wrote no output: garbage).
 // The tone detector of the audio control must follow a rate change.

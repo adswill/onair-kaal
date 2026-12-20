@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The width variants through the AutoReceiver (the decoder of the Receive tab): a strong-signal and a weak-signal 72 kbit/s variant (96 kHz OFDM rate) are
 // generated at their own rate, taken to the 250 kHz tuner rate with a 30 ppm clock error, shifted by 1.2 kHz, mixed with noise at threshold + 6.5 dB input SNR (the receiver reports about 3.5 dB less: threshold + 3 dB) and

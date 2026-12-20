@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A station's alert: an emergency, traffic or weather warning, or another announcement, shown on every listener's screen while it lasts.
 // KAAL-M (and the digital part of KAAL-AM and KAAL-FM) sends it as a small record in the picture carousel (content type kContentAlert),

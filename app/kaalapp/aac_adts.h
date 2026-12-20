@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // ADTS (the AAC framing of MPEG-TS and HLS) to plain AAC frames: each 7 or 9 byte header gives the object type, sample rate and channels, and the
 // frame's length. Windows' AAC decoder is then fed exactly as for an .m4a song (raw frames and an AudioSpecificConfig), the way that is known to
 // work, and a stream whose container told FFmpeg nothing (no decoder to probe with) still gets its rate and channels.

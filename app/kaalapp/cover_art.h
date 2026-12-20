@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The cover picture of a song: the one inside the file (MP3 ID3v2 tag, FLAC picture block, MP4/M4A "covr"), else an image beside it
 // (same name as the song, or cover / folder .jpg .png). Empty when there is none.

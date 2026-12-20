@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The protection levels of every bitrate that has them (docs/KAALM-LEVELS.md), sender side: the same payload at every level, Strong and Weak the strong family's own
 // signals sample for sample, every level's signal, through noise and a carrier offset, decoded by a demodulator that is told the level, and by a receiver that is told

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL frame version 4 (docs/KAAL-NEXT.md, docs/KAAL-SLOTS.md): 16 ksym/s single carrier, RRC 0.25 (20 kHz), 3 samples per symbol at
 // 48 kHz. Superframe 40 ms = 640 symbols: 16-symbol up-chirp + 16-symbol down-chirp (sync, timing and carrier offset in one step; the

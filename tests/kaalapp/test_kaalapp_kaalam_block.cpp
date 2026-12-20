@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-AM 1.8 (KaalAmMode::Digital): the AM part plus a KAAL-M block below the carrier (kaal_am.h).
 //  1. The spectrum: nothing past the new edges (the 1.7 layout reached -15.7 kHz), and no pilot or text subcarrier.

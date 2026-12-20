@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
 #include "dect2/kaalm/imprint.h"

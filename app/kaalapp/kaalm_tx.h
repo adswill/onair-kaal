@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the KAAL-M music transmit controller. Audio sources (IAudioSource) -> the KAAL-M generator (dect2::kaalm::Generator) in a worker
 // thread, segment by segment (whole superframes, the next segment is made while the current one is sent) -> either the SimTX network sink

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The IQ of a transmission on a TCP socket: GNU Radio (or any program) connects and receives the samples OnAir is generating, whether they go to a radio,
 // an IQ file or the "Test (dry run, no RF)" sink. Plain TCP, no extra library. It never blocks or refuses a transmission: a client that cannot keep up

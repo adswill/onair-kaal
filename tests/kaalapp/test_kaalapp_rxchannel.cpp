@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The real receive path of onair-kaal against a stand-in for an RTL-SDR behind rtl_tcp: every music profile is generated, taken to the 250 kHz tuner rate,
 // shifted by a carrier offset, mixed with noise at an in-band SNR and quantised to 8 bits using part of the range, then fed in blocks to the AutoReceiver

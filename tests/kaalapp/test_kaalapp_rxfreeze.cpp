@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The receive side never makes the window wait for the network. A loopback rtl_tcp stand-in accepts the connection and then stalls (stage 1: no
 // greeting; stage 2: greeting, then silence and no reads). The calls a window frame makes (link, connected, status, spectrum, config, the decoder's

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL frame version 4: four independent voice slots (TDMA) in the 20 kHz channel of the 16 ksym/s profile. The slot interface for the
 // voice codec (docs/KAAL-SLOTS.md): per 40 ms superframe every slot carries one payload of a fixed size per profile; the receiver hands

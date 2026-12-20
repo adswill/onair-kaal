@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer tool: the real transmit controller sending to a loopback stand-in for SimTX (127.0.0.1, the real network sink, real pacing), with song changes,
 // a picture update and optional CPU load, for as long as asked. Printed: the longest hole a radio at the other end would have had to send (starvation),

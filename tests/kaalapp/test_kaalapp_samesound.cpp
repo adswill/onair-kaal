@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The new KAVA sound is the same on every computer: the same packets give the same sound, bit for bit, on macOS, Linux and Windows. From 16 kbit/s the
 // same music also gives the same packets. At 4 and 8 kbit/s the packets depend a little on the computer that makes them (each is a valid choice), so

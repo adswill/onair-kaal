@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # Splits the tests of a build over several machines, by the time each takes (tests/seconds.txt), so that all machines end at about the same time.
 #   tools/ci_shares.sh <build folder> <machines> <cores of each>

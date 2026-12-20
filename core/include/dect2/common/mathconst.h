@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Mathematical and physical constants shared by every mode (previously redefined as a local kPi etc. in ~160 files).
 // Only exact, full-precision values live here; modes that deliberately use a different pi (e.g. IS-GPS-200's

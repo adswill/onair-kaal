@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 
 # The KAAL-M and KAAL-HF engines as static libraries: compiled once, for the program and for the tests of the engines, so the tests check the code that ships.
 include_guard(GLOBAL)

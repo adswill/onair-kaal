@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Imprint: a few letters that show up on any waterfall. The carriers that fall inside a letter are sent a little weaker for a moment; the
 // reference tones are weakened with them, so a receiver sees it as a gentle, slow change of the channel.

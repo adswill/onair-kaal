@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Regression: connecting the Receive page builds the receive chain at the tuner rate. The width detector sized its 1.536 MHz class buffers with an int product
 // (2048 * 1536000) that overflowed, so constructing it threw std::length_error and the program aborted on Connect. This builds the whole chain (AutoReceiver, WidthDetector)

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // OfdmLayout::countDataCells (what the profile planner uses instead of building a layout per carrier count) gives exactly what a built layout
 // gives, for every profile of the table and for many grids around them (pilot spacings and periods, continual pilots, the stripes, odd symbol

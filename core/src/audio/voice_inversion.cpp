@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Voice inversion descrambler (voice_inversion.h). Clean-room: a carrier mixer (phase accumulator) and Butterworth / Linkwitz-Riley biquads.
 #include "dect2/common/per_thread.h"

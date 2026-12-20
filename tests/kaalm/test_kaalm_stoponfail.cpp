@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 //
 // A frame of pure noise (random soft bits) must not run every level's LDPC decoder when the receiver asks it to stop
 // at the first failed level: that is the cost of every false lock while searching.

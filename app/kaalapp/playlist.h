@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the per-slot model (service name, station callsign, now-playing text, song list) and the pure logic around it: play order with a seeded
 // shuffle, repeat modes, name derivation, .m3u8 text. No GUI, no sound. Slot A is today's KAAL; slots A and B are the two slots of the KAAL-M music

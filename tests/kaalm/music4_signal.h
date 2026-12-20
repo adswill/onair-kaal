@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Test helper: KAAL-M signals with chosen bytes in the audio area of each service and a chosen channels byte in its control block: a sender of KAVA music
 // version 4 (packets of Music4Encoder), or of a sound this build does not know. Everything else of the signal is the Generator's own.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: a small program of its own that sends KAAL to SimTX and (with the receive panel) decodes it. One window, the graphics back end of the
 // main app (app/gfx: Metal on macOS, OpenGL elsewhere) and Dear ImGui.

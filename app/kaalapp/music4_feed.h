@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: makes the packets of the new KAVA sound (dect2/kaalm/music4.h) for one service, in a thread of its own. One lasts as long as the
 // service is on air, so the sound goes on over the segments. Sound goes in as numbered windows of kMusic4Frames frames, and window n gives

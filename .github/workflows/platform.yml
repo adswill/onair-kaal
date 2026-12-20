@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # One system of the release: build once, then run the tests split over several machines at the same time.
 name: Platform
@@ -102,7 +102,7 @@ jobs:
             Linux)   D=$(echo dist-kaal/onair-kaal-*-linux-*/); dist-kaal/onair-kaal-*-linux-*/onair-kaal --version ;;
             Windows) D=$(echo dist-kaal/onair-kaal-*-windows-*/); dist-kaal/onair-kaal-*-windows-*/onair-kaal.exe --version ;;
           esac
-          for f in LICENSE-KAVA KAAL-EXCEPTION.md; do [ -s "${D%/}/$f" ] || { echo "the package has no $f"; exit 1; }; echo "package has $f"; done
+          for f in LICENSE NOTICE LICENSE-KAVA LICENSE-KAAN; do [ -s "${D%/}/$f" ] || { echo "the package has no $f"; exit 1; }; echo "package has $f"; done
       - name: The Windows window opens without a graphics card (this runner has none)
         if: runner.os == 'Windows'
         timeout-minutes: 3

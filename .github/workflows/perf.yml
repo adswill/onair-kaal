@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # CPU comparison, by hand: builds the receive benchmark (tests/kaalapp/kaal_perf_bench.cpp) from a base commit and from this commit and runs both on
 # the same machine, one after the other, for three cases: a strong station, a weak one and no station at all (noise: the receivers search all the time).

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The picture carousel (and the metadata schedule) continue across render() calls: a programme rendered in short segments must still
 // deliver a picture that needs more records than one segment carries. 3 segments of 2 superframes, a picture of 4 records.

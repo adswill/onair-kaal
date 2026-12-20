@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M listener skip: a station can send its song list a second time, some songs ahead, as another service of the same signal (the early copy,
 // EarlyMark in framing.h). The receiver keeps the packets of that service here, and Skip plays the next song out of them, in real time, while new

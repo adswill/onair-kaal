@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-HF front end: V detection in noise (timing, offset), no false starts on noise or KAAL-M, speed from the buzz, crackle tracking.
 #include "dect2/kaalhf/kaalhf.h"

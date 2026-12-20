@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // The transmitter's KAAN stereo: KaalmTxController sends 1 kHz on the left and 3 kHz on the right to a WAV file (I and Q at 48 kHz). Read back, the
 // receive lane (KaanWideDemodulator, the one the app listens with) must lock and give each tone back on its own side, at its level, the other side
 // clean; the signal must keep inside its 37.85 kHz channel.

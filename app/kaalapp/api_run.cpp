@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the API's commands for the broadcast and the program, and the state it reports. All on the window thread: remoteTick() takes what the server's
 // threads received, does it, and answers each request with what really happened. Every setting is in api_settings.cpp.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAVA music version 4 for KAAL-M: C++ classes over the C interface of the prebuilt KAVA library (kava/include/kava.h, LICENSE-KAVA).
 // Stereo at 48 kHz, 4, 8, 16, 32, 72 or 128 kbit/s; one packet of a fixed size for every 65280 frames (1.36 s). A superframe carries one or two.

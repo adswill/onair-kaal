@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // What the receive window says of the signal: the line with the level, the width and the needed signal-to-noise, and the message for a station this build cannot
 // read. Also the receiver opened at a higher sample rate than its profile's own.

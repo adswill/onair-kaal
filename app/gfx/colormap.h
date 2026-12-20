@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The waterfall colour maps as pure functions: v in 0..1 to 0xAABBGGRR (opaque). Map numbers match Waterfall::Map and are stored in the
 // settings: new maps go at the end, never in between. Also the custom gradient (stops as text), the level transform (brightness,

@@ -1,6 +1,6 @@
 @echo off
-rem SPDX-License-Identifier: GPL-3.0-or-later
-rem Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+rem SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+rem Copyright (C) 2026 Kristijonas Adomaitis
 rem
 rem Windows: installs the build tools in MSYS2 (https://www.msys2.org, install it first, default folder C:\msys64) and runs build-kaal.sh.
 rem   build-kaal.bat [options of build-kaal.sh, e.g. --quick]

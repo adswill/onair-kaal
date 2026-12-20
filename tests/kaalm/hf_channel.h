@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Test helper: a Watterson style HF channel simulator for real audio-rate passband signals.
 // Two equal-power paths (delay spread, Rayleigh fading with a Gaussian Doppler spectrum whose 2-sigma width is dopplerHz), an optional

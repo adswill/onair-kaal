@@ -1,10 +1,11 @@
 # Contributing
 
-Contributions are welcome as pull requests. By contributing you agree that your work is released under the licence of this repository: GNU GPL v3 or later ([LICENSE](LICENSE)) with the additional attribution term of [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md).
+Pull requests are welcome. By sending one you agree that your change is under the KAAL Source Licence ([LICENSE](LICENSE)), section 3: you give the copyright holder the right to use, change, distribute and relicense it as part of the project, and you confirm it is your own work (or that you may give it under these terms).
 
 - A sign-off line (`Signed-off-by: Name <email>`, `git commit -s`, the Developer Certificate of Origin) is welcome but not required.
-- Third-party code needs its own licence file, an entry in [THIRD_PARTY.md](THIRD_PARTY.md), and must be compatible with GPL v3 or later.
-- Keep the copyright and licence notices, and keep the About screen (`app/release/about.h`) with the attribution line. `tools/check-release.sh` checks this.
+- Do not copy code from other projects into your change unless its licence allows it in a closed program. Third-party code needs its own licence file and an entry in [THIRD_PARTY.md](THIRD_PARTY.md).
+- Do not paste in code that an AI tool made from someone else's source.
+- Keep the copyright and licence notices, and keep the About screen (`app/release/about.h`). `tools/check-release.sh` checks this.
 
 Build and test:
 

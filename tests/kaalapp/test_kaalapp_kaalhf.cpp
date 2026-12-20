@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAL-HF through the app: KaalmTxController sends a message and a file to a WAV, AutoReceiver gets both back with noise, tuned as for USB (a
 // little off) and tuned to the middle of the signal, tuned in late, with and without its own thread; the result stays after the signal ends;
 // noise alone shows nothing. The signal stays inside 300 .. 3000 Hz.

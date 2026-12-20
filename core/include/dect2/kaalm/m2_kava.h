@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The backup audio of KAAL-M2 (M2BackupCodec, m2.h) made with KAVA music version 4 at 2 kbit/s. Its packet n stands for the same sound as packet n of the full audio.
 #pragma once

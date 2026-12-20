@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Where the echoes of a KAAL-M signal lie, and from it where the receiver's FFT window goes and how the sender's clock drifts.
 // A path must arrive early enough for its symbol to have begun and late enough for its next one not to have: only then no other symbol is heard in the window.

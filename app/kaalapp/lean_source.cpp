@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The lean build's makeSource(): only the rtl_tcp network input of the main app (source_rtltcp.cpp); no USB drivers.
 #include "../../core/src/source/native_common.h"

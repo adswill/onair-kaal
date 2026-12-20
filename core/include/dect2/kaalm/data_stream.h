@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A data service: a service that carries the sender's own bytes where a music service carries audio. Its audio space of every superframe is cut into
 // blocks of kDataBlock bytes, each with its own checksum, so a faded part of a superframe only loses its own blocks:

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the API against the program's own window side (api_run.cpp, rx_panel.cpp), over real connections, without a picture: the main thread does what
 // a minimised window does. Every setting the program saves can be set over the API, every setting reads back as it was set, and an answer says what became

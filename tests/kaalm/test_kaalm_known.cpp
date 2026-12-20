@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Known bits (known.h): at a C/N where no piece decodes by itself the real receiver gets nearly all of them once it has heard a round of everything; and no guess,
 // right, wrong or on noise, lets wrong content through. test_kaalm_known <tries> [first] runs that many of the second kind (20000 took five minutes).

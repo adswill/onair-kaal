@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // onair-kaal: KAAN-TV's parts around its library (kaan/tv.h, LICENSE-KAAN): a video picture fitted into the TV picture, the station's
 // packets (kaan_data.h) cut into the signal's data blocks and put back together, and the received pictures paced at 20 a second for the window.
 #pragma once

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal playlists: play order, shuffle with a seed, repeat modes, name derivation, .m3u8, missing files, the settings round trip and the gapless
 // source (two generated WAV files). No GUI, no sound.

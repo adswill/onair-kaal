@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The channel overview of the onair-kaal Receive page. Part 1: a synthetic two-station broadcast (each slot with its own metadata and its own song
 // guide) is received while slot A plays; the view must carry the name, the song playing, the progress and the next song of BOTH slots, not only of

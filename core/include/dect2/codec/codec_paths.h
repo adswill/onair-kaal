@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Where OnAir looks for the codec plug-ins and libraries the user installs (docs/CODECS.md). One list for every loader.
 // The list itself is a pure function of a few strings (codecSearchDirs), so it is unit-tested with made-up Windows, macOS and Linux paths.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # Copies the installed libraries the tests of a build load (GLFW, and whatever any test program needs) into <folder>, so that the machines that only run tests need not install anything.
 #   tools/ci_testlibs.sh <build folder> <folder>

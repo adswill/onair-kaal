@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Tuning in anywhere inside a superframe: the receiver decodes the first whole superframe that arrives, whichever code family is sent.
 // A chance preamble match before the first real preamble (mostly the first family's) must not hide the real one for a superframe or more.

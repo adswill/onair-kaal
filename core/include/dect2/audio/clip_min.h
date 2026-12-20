@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // "Delete clips shorter than N s": the one rule every writer of per-transmission audio clips asks. 0 (the default) is off.
 // A clip's length is that of the transmission, without a pre-roll or a hang. Only a file the writer has just made may be

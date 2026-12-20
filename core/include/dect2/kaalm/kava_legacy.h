@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The two older KAAL voice codecs (16 kHz mono, 20 ms frames, one bit per byte), now part of the prebuilt KAVA library (kava.h):
 // C++ classes over its C interface. Decoded output is delayed by kDelay samples; encode() adds one frame.

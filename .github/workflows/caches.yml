@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 #
 # Builds the packages of main on the three systems, without the tests. A release is built on a branch of its own, and GitHub lets a branch use the
 # caches of main and its own only: without this run every release compiled FFmpeg and the program again.

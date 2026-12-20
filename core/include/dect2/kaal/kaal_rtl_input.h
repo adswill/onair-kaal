@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // rtl_tcp input of the onair-kaal app: OnAir's own rtl_tcp source (it reconnects by itself, sends the tuning commands, converts the 8-bit IQ) feeds a
 // KaalDecoder, and a power spectrum of the received channel is kept for the panel. The oscillator's frequency offset is tolerated by the receiver

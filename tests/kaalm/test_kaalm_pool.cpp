@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The shared pool (ProtectionLevel::StrongPool): three services of 72 kbit/s whose KAVA packets share 85 % of their bytes go out at least 10 %
 // narrower than the strong signal, and a receiver of the id finds the pool by itself and plays each service as the shared decoder does,

@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 
 # onair-kaal: the program, its tests and the KAAL-M engine.
 #   cmake -S . -B build -G Ninja && cmake --build build -j3 && ctest --test-dir build

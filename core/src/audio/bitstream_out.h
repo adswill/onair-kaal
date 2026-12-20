@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A sound device opened for an IEC 61937 bitstream (AC-3 / E-AC-3 passthrough to an AV receiver or soundbar): the data goes out as 16-bit
 // stereo "PCM" at the link rate, bit for bit, with the non-audio flag set where the platform lets a program set it. EXPERIMENTAL: written

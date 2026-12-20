@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // KAAN in the app's automatic receiver (app/kaalapp/auto_rx.cpp): a KAAN signal (1 kHz tone with quiet passages, 300 Hz off tune, some noise)
 // at 48 kHz is found and played as KAAN; noise alone is never taken. Also prints what the KAAN demodulator costs per second of input.
 #include "auto_rx.h"

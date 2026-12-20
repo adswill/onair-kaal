@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Windows and Linux: AAC through a decoder that is not ours. The packages ship none (it is a patented codec); FFmpeg reads the container (MP4/M4A,
 // MPEG-TS, HLS) and hands the AAC packets here. Windows has one (Media Foundation, aac_mf.cpp); on Linux it is a library the user has installed

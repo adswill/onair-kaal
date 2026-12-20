@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the signals with the backup sound (KAAL-M2: 16 kbit/s strong, medium, weak, 32 kbit/s strong) through the app's sender (Generator segments, the KAVA encoders) and receiver.
 //  G1 clean: full quality, nothing lost  G2 noise between the two needs: the backup, at the same moment and level  G3 three frames gone: backup, then full by itself

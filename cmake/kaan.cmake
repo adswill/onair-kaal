@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 
 # The prebuilt KAAN analog audio mode library (kaan/include/kaan/kaan.h, kaan/lib/<platform>/libkaan.a) and KAAN stereo (kaan/stereo.h,
 # libkaanstereo.a), KAAN-TV (kaan/tv.h, libkaantv.a), LICENSE-KAAN. Defines the target `kaan`.

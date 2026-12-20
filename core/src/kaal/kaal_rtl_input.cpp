@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The rtl_tcp input of the onair-kaal app (kaal_rtl_input.h). The connection, the reconnects, the tuning commands and the 8-bit conversion are
 // OnAir's rtl_tcp source (source_rtltcp.cpp), reached through makeSource(); this file only reads its ring, feeds the decoder and keeps a spectrum.

@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 
 # onair-kaal: the lean build. Only the KAAL core, the audio input and output, the network sink to SimTX, ImGui and the platform layer: not the whole
 # OnAir app and none of the 400 modes. Included by the main CMakeLists.txt (option ONAIR_KAAL_APP) and by app/kaalapp/CMakeLists.txt (a build of just this program:

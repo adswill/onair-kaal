@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Two equal paths 1 ms apart that fade at 2 Hz, 28 dB: the channel turns by a good part of a circle between two reference tones of a carrier and moves within
 // a symbol. Real lock and tracking (OfdmStream). With straight lines between the reference tones 16 kbit/s strong lost nearly every piece here and medium half.

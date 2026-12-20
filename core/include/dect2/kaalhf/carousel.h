@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-HF: messages and files over a one-way broadcast. An item (a text or a file) is cut into K symbols of 20 bytes and sent as an endless
 // stream of symbols: first the K pieces themselves, then mixes (XOR) of a pseudo-random half of them. Any K + a few different symbols rebuild

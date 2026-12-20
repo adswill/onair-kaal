@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the KAAL-M music transmit settings (pure logic, no GUI): profile, per-slot source file / station name / callsign, the station
 // information, the output (SimTX or a WAV file) and the level. Kept in their own small "key=value" file (kaalm_tx.txt in configDir()),

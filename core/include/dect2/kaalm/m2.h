@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M2 signal layer (format: docs/KAALM-M2.md; Generator and KaalmReceiver know it as ProtectionLevel::StrongBackup): one station whose audio is sent twice, in two parts of every frame.
 // The figures here are those of 16 kbit/s, strong signal; m2Profiles() has the others: 16 kbit/s medium and weak, 32 kbit/s strong.

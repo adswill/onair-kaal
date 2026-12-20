@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KaalmDecoder (KaalDecoder interface) end to end: generator baseband -> feed() in odd blocks, at 48 kHz and at 96 kHz (resampled input)
 // -> status, slot table, slot selection, station name / callsign / now-playing, picture, audio tap.

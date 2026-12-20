@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // The transmitter's KAAL-AM (1.8 layout): KaalmTxController sends a tone, a station name and one picture to a WAV file; the I/Q read back goes
 // through KaalAmDemodulator's block output into a KAAL-M decoder of kKaalAmBlockProfile, which must lock, read the name, get the picture and play
 // stereo (left 400 Hz, right 1 kHz, as sent).

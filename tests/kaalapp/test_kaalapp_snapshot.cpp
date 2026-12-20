@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The window reads the receiver's view from a snapshot (AutoReceiver::viewShared): the same object until the next feed() replaces it, no copy
 // per call, and reading it while another thread feeds is safe and never waits for the receivers.

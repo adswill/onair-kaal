@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+# SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+# Copyright (C) 2026 Kristijonas Adomaitis
 
 # The prebuilt KAVA audio codec library (kava/include/kava.h, kava/lib/<platform>/libkava.a, LICENSE-KAVA). Defines the target `kava`.
 if(NOT TARGET kava)

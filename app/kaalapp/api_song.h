@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // What a script says is playing on a station (the API's "nowplaying", docs/API.md): for music that comes in through an audio cable, where
 // the program cannot know the songs itself. Set by the window thread, read by the transmitter's producer thread.

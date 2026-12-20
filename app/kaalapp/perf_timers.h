@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer timers for the window thread of onair-kaal. KAAL_PERF=1 in the environment turns them on (off: one cached flag test per scope, nothing
 // else). Every 5 s perf::report() prints, per section, the calls, the average and the largest time in milliseconds. Window thread only.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M sender peaks and shoulders (1.9): the generator's signal has lower peaks (active constellation extension, QPSK / 16-QAM clipped
 // 1 dB harder) and lower shoulders (overlapped symbol joins) than 1.8 sent, and today's receiver, which is 1.8's, still decodes every

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The network ends of a data service. Sending: whatever arrives on a port, as UDP datagrams or over a TCP connection, goes on air.
 // Receiving: what comes off the air is sent as UDP datagrams to the same computer, and to every program connected to that port over TCP.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 #pragma once
 // Runtime-dispatched vector code for x86-64 (Linux, Windows, Intel Macs). The release programs are built for the x86-64 baseline (SSE2) so

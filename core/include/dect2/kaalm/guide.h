@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M song guide: what is playing, how far it has got, what comes next. It rides in the slot's slow metadata cells (framing.h) as
 // extra items, so a receiver that does not know them skips them (MetadataAssembler ignores item numbers above 6).

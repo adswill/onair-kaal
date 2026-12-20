@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KaalDecoder (the onair-kaal app's receiver interface) on top of KaalmReceiver: the OFDM two-slot music receiver behind the same
 // interface as the KAAL v3 / v4 voice receiver.

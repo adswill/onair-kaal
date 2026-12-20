@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The rtl_tcp input of the onair-kaal app (KaalRtlInput) against a fake rtl_tcp server: the RTL0 greeting (R820T, 29 gains), the five-byte commands
 // the client sends (frequency, rate, gain, ppm, live changes), and 8-bit IQ of a KAAL v4 transmission (240 kHz, a 1500 Hz carrier offset) that the

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Web addresses as listeners paste them, from a small web server on this computer: HLS whose segments have names FFmpeg turns away by itself, a .pls and a
 // plain .m3u link, and the ones that cannot work, which must say why.

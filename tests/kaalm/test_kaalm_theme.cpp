@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The theme of a service (framing.h, ServiceTheme): it arrives in both control blocks within 10 s at 16 kbit/s, goes away when it is taken off on air,
 // costs the other texts nothing but a little time, and a signal without one is exactly the signal of before.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M level decode threshold table: the lowest band SNR (1 dB grid) at which each level of the 2x24 profile converges in >= 95% of the
 // superframes, for AWGN and moderate fading, with and without sample clock drift, aided channel passes on and off.

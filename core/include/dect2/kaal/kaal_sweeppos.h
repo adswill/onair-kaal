@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL station ID in the cyclic start position of one up chirp per sweep period (docs/KAAL-NEXT.md section 8).
 // Mode 1 = 16 positions (4 bit/period), mode 2 = 256 positions (8 bit/period). Cycle: fast2, fast1 (the reverse of the classic sync pair, so a

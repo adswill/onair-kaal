@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KaalmRx in async mode (superframe decode on a worker thread) gives the same result as the inline mode: the same audio samples in the same order, the same
 // status counters, the same first-audible stream time; a hard retune in the middle drops the old station's queued frames; feed() never waits for a decode.

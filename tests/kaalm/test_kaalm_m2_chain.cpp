@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M2 from the Generator to the sound of the KaalmReceiver (docs/KAALM-M2.md). The backup audio is a stand-in: its packets are numbered and its decoder gives
 // the original sound of their time, 40 ms late, so every sample says where it comes from.

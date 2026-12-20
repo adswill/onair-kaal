@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The strong signal with its 64 points on four rings (ProtectionLevel::StrongRings; ofdm.h: ringMap; docs/KAALM-RINGS.md).
 //  - the points: four rings of 16, unit power, Gray labels round the ring; soft bits and the nearest point agree with them

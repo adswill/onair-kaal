@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the "On this signal" overview of the Receive page. One row per channel the receiver can hear at once (every slot of the locked
 // signal, and the warm stations of the other tuned frequencies): name, callsign, what is playing, how far it has got, the next song. overview.cpp

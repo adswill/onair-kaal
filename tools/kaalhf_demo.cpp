@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // kaalhf_demo <folder>: writes baseband_14100000Hz_<speed>.wav (20 s, 48 kHz, 16-bit stereo I/Q) per speed at +12 dB SNR (2500 Hz).
 #include "dect2/kaalhf/kaalhf.h"

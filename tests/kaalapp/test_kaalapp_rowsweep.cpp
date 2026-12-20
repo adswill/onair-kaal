@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Every row of the Transmit page's rate list (profileList, 72 .. 1 kbit/s x 1..8 stations x strong / weak) through the receive chain of the app: the signal is made
 // at the profile rate (Generator) or through the real transmit path (KaalmTxController at a link rate of 96 / 192 kHz), taken to the 250 kHz tuner rate with a 30 ppm

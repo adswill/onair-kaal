@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Distribution matcher for constellation shaping: turns data bits into a block of amplitudes with a fixed composition (so many small ones,
 // fewer large ones), and back. The block is the data read as a number, used as the index into all orderings of that composition

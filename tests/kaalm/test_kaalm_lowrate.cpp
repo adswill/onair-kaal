@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Every mode of 8 kbit/s and below locks and decodes, on frequency and off it. A narrow band once lost to the empty space beside it in the
 // preamble search, so several of these modes never decoded even a perfect signal.

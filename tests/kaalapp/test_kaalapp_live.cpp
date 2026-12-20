@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal live input: ring buffer, resampler continuity, limiter, meter maths, gain, underrun counting, settings. A fake device push()es
 // frames; no microphone is opened and no sound is played.

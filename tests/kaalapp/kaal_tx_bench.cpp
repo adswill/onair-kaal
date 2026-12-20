@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Developer tool: how fast does the onair-kaal transmitter make its signal? Through the controller with an unpaced stand-in sink.
 //   kaal_tx_bench KBPS STATIONS STRONG(1|0) [SECONDS=60] [LINK_RATE_HZ=0 (0 = the profile's own rate)]

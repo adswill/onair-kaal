@@ -1,0 +1,10 @@
+OnAir KAAL
+Copyright (c) 2026 Kristijonas Adomaitis (adswill). All rights reserved.
+
+OnAir KAAL is under the KAAL Source Licence 1.0 (LICENSE) from version 2.7 on.
+Versions before 2.7 were released under the GNU General Public License v3 or later.
+
+Parts that are not covered by that licence keep their own: the third-party code, fonts and
+libraries in THIRD_PARTY.md (Dear ImGui, RNNoise, miniaudio, stb, Inter, JetBrains Mono, GLFW,
+FFmpeg and the others), the KAVA and KAAN libraries (LICENSE-KAVA, LICENSE-KAAN), and the KA Link
+specification and library (CC0).

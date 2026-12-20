@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 // onair-kaal: KAAL-FM, a standard FM stereo broadcast any FM receiver plays (a car radio, SDR++ WFM), with standard RDS.
 // Complex baseband at 456 kHz, the carrier at 0 Hz; the multiplex (MPX) is built at 228 kHz (exactly 4 samples a 57 kHz cycle, 192 a RDS bit):
 //   30 Hz .. 15 kHz    M = (L + R) / 2, pre-emphasised (50 us, or 75 us)

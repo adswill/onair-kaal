@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A slow test with many independent scenarios runs as several ctest entries side by side: "shard=1/4" runs every fourth scenario starting at
 // the second. Without the argument every scenario runs.

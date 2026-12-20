@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: updates itself when the user asks. "Update" downloads the release package for this system from GitHub (through the system's
 // curl, on its own thread), checks it against the release's SHA256SUMS and unpacks it next to the download. "Restart to update" starts a

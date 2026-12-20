@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // AAC through TrackDecoder: an .m4a song and an HLS stream (.m3u8 with MPEG-TS segments), both a 1 kHz tone at 44.1 kHz. Each must come
 // out as that tone, at 48 kHz, for its whole length. The AAC decoder is the system's (aac_at on macOS, Media Foundation on Windows); a

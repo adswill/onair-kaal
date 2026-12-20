@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the automatic receiver (AutoReceiver, what the Receive tab runs) on 16 kbit/s strong with the backup sound (KAAL-M2), 250 kHz of IQ from the app's sender.
 //  G1 off centre by 37 Hz and by 2 kHz: found, the right name, full sound that stays; the time to the first sound beside that of the same signal without the backup

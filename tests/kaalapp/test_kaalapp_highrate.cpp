@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the new KAVA sound at 72 and 128 kbit/s through the app's sender and its receiver. Synthetic music, no sound device, no network.
 // With a KAVA library without the new sound there is nothing to check. Arguments: one part by its name (one, several, lost, pace); nothing: all.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The amber "SimTX is taking the signal slower than it is sent" notice of the Transmit page:
 //  1. LinkThroughputWatch with a made-up clock: slow only after 3 s in a row under 90% of the rate, normal again only after 3 s in a row at or above it,

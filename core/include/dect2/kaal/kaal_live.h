@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL for the engine: IQ in, speech out to the sound card (honours the shared volume and mute), the last beacon in the telemetry.
 // The voice receiver is kaal/kaal_rx.h (it resamples any input rate to 48 kHz itself), the beacon slice receiver is kaal/kaal_beacon.h; both

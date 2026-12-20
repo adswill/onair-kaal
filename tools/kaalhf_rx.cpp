@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // kaalhf_rx <file.wav> [--out payload.bin] [--check veryweak|weak|normal|fast]: decodes a KAAL-HF recording (16-bit stereo I/Q
 // WAV, 48 kHz) and prints the frames. --out writes the bursts' payloads; --check compares them with the kaalhf_demo data.

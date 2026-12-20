@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Services with different rates on one channel (32 + 16 on a 2 x 24 channel, and so on): every service's audio comes through
 // whole, pictures still arrive, and a mix that is too big is refused.

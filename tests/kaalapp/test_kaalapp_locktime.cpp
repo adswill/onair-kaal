@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Lock time of the one receiver of the onair-kaal app (AutoReceiver), measured in stream time (seconds of IQ fed at the rtl_tcp rate, in chunks of
 // 16384 samples as KaalRtlInput does): from the moment a KAAL-M broadcast appears in the tuned box to the first audible audio the receiver delivers.

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M2 at every bitrate and level it exists for (m2Profiles, docs/KAALM-M2.md), from the Generator to the sound of a KaalmReceiver that is told the bitrate only.
 //  plan     the carriers of every signal are the fewest that carry its bytes

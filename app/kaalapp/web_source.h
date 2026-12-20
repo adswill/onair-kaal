@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // A web stream (Icecast, SHOUTcast or a sound file on a web server) as a live input: a thread downloads and decodes it, the transmitter reads it
 // like a microphone. A lost connection is tried again until stop().

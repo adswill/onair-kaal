@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The slideshow: the station's logo and its slides go over the air, the receiver keeps them apart, and each service shows its cover or own
 // picture first, then its own slides, then the station's, each for the time the station chose.

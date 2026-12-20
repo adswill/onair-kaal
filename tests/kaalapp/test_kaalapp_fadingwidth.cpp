@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The width detector on a 69 kHz wide signal in a fading channel. Two or three paths cut deep notches that wander through it; the width and the middle
 // must come out as the signal's own once the notches have moved, not as those of the part that is left at the moment (a station at 6 MHz was not found

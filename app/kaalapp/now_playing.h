@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The song information of a station that plays through an audio cable, taken from where the music comes from, with nothing to set up:
 //   - this computer's player: Spotify or Music on macOS (AppleScript), any player on Windows (the system media controls) and on Linux

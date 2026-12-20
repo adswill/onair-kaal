@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-M song guide (guide.h): generator -> control block -> GuideAssembler. The clock and the list of upcoming titles round trip,
 // the list builds within a bounded number of superframes and follows a track change, damaged or mixed chunks are ignored, and a

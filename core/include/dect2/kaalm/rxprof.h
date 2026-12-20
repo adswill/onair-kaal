@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // Per-stage CPU timers of the KAAL-M receive chain, for the receive bench (tests/kaalapp/kaalm_rx_bench.cpp). Off by default: a disabled RxStage costs one
 // relaxed load. The totals are wall time inside the stage summed over all threads (stages do not nest, except Decode which contains Llr and Ldpc).

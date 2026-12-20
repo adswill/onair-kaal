@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
 // The sound of KAAL-M2 (m2.h): every piece comes as a full packet (KAVA music version 4) and a backup packet. One sound out of both, whichever is there.
 // Both decoders run beside each other on the same clock: sample n of either is sample n of the song. The full sound of a piece is only complete when the next
