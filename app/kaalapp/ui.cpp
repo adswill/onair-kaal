@@ -102,6 +102,8 @@ void settingsTab(AppState& s) {
     ImGui::Spacing();
     ImGui::SeparatorText("Updates and remote control");
     ImGui::Checkbox("Tell me when a new version is out", &s.settings.checkUpdates);
+    ImGui::Checkbox("Let OnAir use this app's modes", &s.settings.kaLink);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("OnAir (on this computer only) can then listen to and send every kind of signal of this app, with no extra setup. Needs OnAir 5.4 or newer.");
     drawRemoteSettings(s);
     if (s.expandAll) ImGui::SetNextItemOpen(true);
     if (ImGui::CollapsingHeader("Advanced")) {

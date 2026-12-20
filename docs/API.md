@@ -413,6 +413,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `textsize` | 75 to 200 | Text size in percent |
 | `themes` | `on`, `still` or `off` | Whether the look a service asks for is shown, moving or still |
 | `updatecheck` | on / off | Tell when a new version is out |
+| `kalink` | on / off | Let OnAir use this app's modes (KA Link, on this computer only) |
 | `apiport` | 1024 to 65535 | Port of this API. The answer still comes at the old one; a port in use is refused |
 | `password` | 8 to 64 letters and digits | Password of this API. From the next request on the new one counts |
 

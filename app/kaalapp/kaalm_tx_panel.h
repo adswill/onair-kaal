@@ -15,6 +15,7 @@
 #include "web_source.h"
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,6 +41,9 @@ struct Panel {
     std::shared_ptr<PlaylistSource> pl[kKaalmStationSlots];   // the song lists of the run in progress (kept for Previous / Skip and the track display)
     std::string msg, saved;
     bool loaded = false;
+    std::function<std::unique_ptr<dect2::TxSink>()> sinkOverride;   // KA Link: the IQ goes to OnAir instead of SimTX (the next start only) ...
+    double sinkRate = 0;                                            // ... at this sample rate
+    int linkKindWas = -1;   // KA Link broadcast on air: the kind the page had before
     bool restart = false;   // a remote change that needs the broadcast started again
     std::shared_ptr<TypedText> typedBio[kKaalmStationSlots];   // each service's own bio, live
     std::shared_ptr<std::atomic<int>> theme[kKaalmStationSlots];   // ... and its theme

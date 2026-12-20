@@ -224,6 +224,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "textsize") return std::to_string(s.settings.uiScalePercent);
             if (n == "themes") return apiChoiceName(kApiThemeLooks, (int)christmas::motionOf(s.settings.serviceThemes));
             if (n == "updatecheck") return flag(s.settings.checkUpdates);
+            if (n == "kalink") return flag(s.settings.kaLink);
             if (n == "apiport") return std::to_string(s.settings.remotePort);
             break;   // password: not told
     }
@@ -449,6 +450,7 @@ bool setApp(AppState& s, const RemoteCommand& c, ApiOutcome& r) {
     if (c.key == "textsize") g.uiScalePercent = atoi(c.value.c_str());
     else if (c.key == "themes") g.serviceThemes = apiChoice(kApiThemeLooks, c.value) + 1;
     else if (c.key == "updatecheck") g.checkUpdates = c.value == "1";
+    else if (c.key == "kalink") g.kaLink = c.value == "1";
     else if (c.key == "apiport") {
         const int port = atoi(c.value.c_str());
         if (port == g.remotePort) return true;
@@ -994,13 +996,17 @@ void (*gWake)() = nullptr;
 
 }  // namespace
 
+ApiOutcome apiRunRequest(AppState& a, const RemoteRequest& q) { return runRequest(a, panel(a), q); }
+
 void setRemoteWake(void (*fn)()) { gWake = fn; }
+void remoteWakeNow() { if (gWake) gWake(); }
 
 void remoteTick(AppState& s) {
     Panel& P = panel(s);
     // every frame, whichever tab is open: a web stream of a run that ended stops downloading (it went on until the next start)
     if (!P.ctl.running() && !P.restart) for (auto& w : P.web) if (w) w->requestStop();
     rxTick(s);
+    linkTick(s);
     if (P.msg.empty()) P.msg = P.ctl.lastError();
     if (P.talkRemote && (!P.mic || !P.ctl.running() || (P.talkUntil != Clock::time_point() && Clock::now() >= P.talkUntil))) P.talkRemote = false;
     P.ctl.setTalking(P.mic && (P.talkHeld || P.talkRemote));

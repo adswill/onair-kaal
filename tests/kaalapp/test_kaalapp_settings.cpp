@@ -95,6 +95,13 @@ int main() {
 #endif
         CHECK(configDir() == "/tmp/onair-kaal-test");
     }
+    {   // KA Link: on by default, and the choice is kept
+        Settings d;
+        CHECK(d.kaLink);
+        d.kaLink = false;
+        CHECK(!Settings::parse(d.text()).kaLink);
+        CHECK(Settings::parse("").kaLink);
+    }
     if (!fails) puts("test_kaalapp_settings: ok");
     return fails ? 1 : 0;
 }

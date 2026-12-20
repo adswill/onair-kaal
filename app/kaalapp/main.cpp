@@ -93,6 +93,7 @@ int main(int argc, char** argv) {
         const bool focused = asFocused || glfwGetWindowAttrib(window, GLFW_FOCUSED), minimised = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
         if (shot) glfwPollEvents(); else glfwWaitEventsTimeout(minimised ? 0.5 : !app.live ? (focused ? 0.1 : 0.25) : focused ? 1.0 / 30 : 0.1);
         kaalapp::logAlive();
+    kaalapp::linkSync(app);
         {   // memory the receivers and the search freed goes back to the system now and then (the allocator keeps it otherwise: 100 MB and more after a search)
             static double lastGiveBack = 0;
             if (glfwGetTime() - lastGiveBack > 20) {
@@ -153,6 +154,7 @@ int main(int argc, char** argv) {
         }
         if (last) break;
     }
+    kaalapp::linkShutdown();
     kaalapp::remoteShutdown();
     kaalapp::saveSettingsNow(app);
     kaalapp::closeKaalmTx(app);   // a change made in the last half second before closing

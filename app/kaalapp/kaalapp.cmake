@@ -31,7 +31,8 @@ check_cxx_compiler_flag(-fcx-limited-range KL_PLAIN_COMPLEX)   # complex product
 if(KL_PLAIN_COMPLEX)
   target_compile_options(kaal_lean PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fcx-limited-range>)
 endif()
-target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/width_detect.cpp ${KL}/app/kaalapp/overview.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp ${KL}/app/kaalapp/update_check.cpp ${KL}/app/kaalapp/updater.cpp ${KL}/app/kaalapp/aac_mf.cpp ${KL}/app/kaalapp/now_playing.cpp ${KL}/app/kaalapp/remote.cpp ${KL}/app/kaalapp/api_settings.cpp ${KL}/app/kaalapp/app_log.cpp ${KL}/app/kaalapp/data_link.cpp ${KL}/app/kaalapp/web_source.cpp ${KL}/app/kaalapp/kaal_am.cpp ${KL}/app/kaalapp/kaal_fm.cpp ${KL}/app/kaalapp/kaan_wide.cpp ${KL}/app/kaalapp/kaan_data.cpp ${KL}/app/kaalapp/tv_link.cpp ${KL}/app/kaalapp/video_file.cpp)
+target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/width_detect.cpp ${KL}/app/kaalapp/overview.cpp ${KL}/app/kaalapp/picture_prep.cpp ${KL}/app/kaalapp/picture_settings.cpp ${KL}/app/kaalapp/update_check.cpp ${KL}/app/kaalapp/updater.cpp ${KL}/app/kaalapp/aac_mf.cpp ${KL}/app/kaalapp/now_playing.cpp ${KL}/app/kaalapp/remote.cpp ${KL}/app/kaalapp/api_settings.cpp ${KL}/app/kaalapp/app_log.cpp ${KL}/app/kaalapp/data_link.cpp ${KL}/app/kaalapp/web_source.cpp ${KL}/app/kaalapp/kaal_am.cpp ${KL}/app/kaalapp/kaal_fm.cpp ${KL}/app/kaalapp/kaan_wide.cpp ${KL}/app/kaalapp/kaan_data.cpp ${KL}/app/kaalapp/tv_link.cpp ${KL}/app/kaalapp/video_file.cpp ${KL}/app/kaalapp/kaal_link.cpp
+  ${KL}/third_party/kalink/src/platform.cpp ${KL}/third_party/kalink/src/json.cpp ${KL}/third_party/kalink/src/conn.cpp ${KL}/third_party/kalink/src/iq.cpp ${KL}/third_party/kalink/src/server.cpp ${KL}/third_party/kalink/src/client.cpp)
 if(APPLE)   # KAAN-TV videos through the system's decoders
   target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/video_file_mac.mm)
   set_source_files_properties(${KL}/app/kaalapp/video_file_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
@@ -39,7 +40,8 @@ if(APPLE)   # KAAN-TV videos through the system's decoders
 elseif(WIN32)
   target_sources(kaal_lean PRIVATE ${KL}/app/kaalapp/video_file_win.cpp)
 endif()
-target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp)
+target_include_directories(kaal_lean PUBLIC ${KL}/core/include ${KL}/core/src ${KL}/app/kaalapp ${KL}/third_party/kalink/include)
+target_include_directories(kaal_lean PRIVATE ${KL}/third_party/kalink/src)
 target_include_directories(kaal_lean PRIVATE ${KL}/third_party/miniaudio ${KL}/third_party/stb)
 if(APPLE)
   target_link_libraries(kaal_lean PUBLIC "-framework AudioToolbox" "-framework CoreAudio" "-framework AVFoundation" "-framework Foundation")
@@ -65,7 +67,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version)
+foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kaalam_rx kaalfm kaalfmauto nowplaying version kalink)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -167,7 +169,7 @@ if(NOT ONAIR_KAAL_NO_GUI)
   # the window's code, compiled once for the program and the two tests that draw it
   add_library(kaal_ui OBJECT
     ${KL}/app/kaalapp/ui.cpp ${KL}/app/kaalapp/api_run.cpp ${KL}/app/kaalapp/tx_runner.cpp ${KL}/app/kaalapp/slot_ui.cpp
-    ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp
+    ${KL}/app/kaalapp/kaalm_tx_ui.cpp ${KL}/app/kaalapp/link_ui.cpp ${KL}/app/kaalapp/live_audio_ui.cpp ${KL}/app/kaalapp/rx_panel.cpp ${KL}/app/kaalapp/kaalm_rx_ui.cpp
     ${KL}/app/kaalapp/christmas.cpp ${KL}/app/kaalapp/guide_ui.cpp ${KL}/app/kaalapp/overview_ui.cpp ${KL}/app/kaalapp/stations_ui.cpp
     ${KL}/app/kaalapp/rx_view.cpp ${KL}/app/kaalapp/rx_view_logic.cpp ${KL}/app/kaalapp/kaal_style.cpp ${KL}/app/kaalapp/picture_ui.cpp ${KL}/app/kaalapp/tv_screen.cpp
     ${KL_GFX_SRC})
@@ -207,6 +209,12 @@ if(NOT ONAIR_KAAL_NO_GUI)
   target_include_directories(test_kaalapp_api PRIVATE ${KL}/third_party/stb ${KL}/app ${KL}/app/kaalapp)
   target_link_libraries(test_kaalapp_api PRIVATE kaal_lean kaal_imgui)
   add_test(NAME kaalapp_api COMMAND test_kaalapp_api)
+  # KA Link in the real program (hidden): the manifest is written and removed
+  add_executable(test_kaalapp_linkapp ${KL}/tests/kaalapp/test_kaalapp_linkapp.cpp)
+  target_compile_definitions(test_kaalapp_linkapp PRIVATE KAAL_APP_BIN="$<TARGET_FILE:onair-kaal>")
+  target_link_libraries(test_kaalapp_linkapp PRIVATE kaal_lean)
+  add_dependencies(test_kaalapp_linkapp onair-kaal)
+  add_test(NAME kaalapp_linkapp COMMAND test_kaalapp_linkapp)
 endif()
 # developer tool: a fake rtl_tcp server with several synthetic KAAL stations (tests/kaalapp/kaal_fake_rtl.cpp)
 add_executable(kaal_fake_rtl ${KL}/tests/kaalapp/kaal_fake_rtl.cpp)
