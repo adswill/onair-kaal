@@ -38,20 +38,20 @@ jobs:
 
       - name: Install tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install glfw pkg-config ninja ccache
+        run: brew install glfw pkg-config ninja ccache dav1d opus
       - name: Install tools (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config ccache patchelf \
-            libglfw3-dev libgl1-mesa-dev libasound2-dev
+            libglfw3-dev libgl1-mesa-dev libasound2-dev libdav1d-dev libopus-dev
       - name: Install tools (MSYS2)
         if: runner.os == 'Windows'
         run: |
           pacman -S --needed --noconfirm git zip make diffutils \
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
             mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glfw mingw-w64-ucrt-x86_64-ccache \
-            mingw-w64-ucrt-x86_64-mesa
+            mingw-w64-ucrt-x86_64-mesa mingw-w64-ucrt-x86_64-dav1d mingw-w64-ucrt-x86_64-opus
 
       - name: Cache the audio-only FFmpeg build
         id: ffcache

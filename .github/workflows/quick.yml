@@ -45,7 +45,7 @@ jobs:
           key: ffmpeg-Linux-X64-${{ hashFiles('tools/ffmpeg-audio-only.sh', 'tools/curl-shim.c') }}
       - name: Install tools
         run: |
-          PK="ninja-build ccache libglfw3-dev libgl1-mesa-dev libasound2-dev"
+          PK="ninja-build ccache libglfw3-dev libgl1-mesa-dev libasound2-dev libdav1d-dev libopus-dev"
           [ "${{ steps.ff.outputs.cache-hit }}" = true ] || PK="$PK libavformat-dev libavcodec-dev libavutil-dev libswresample-dev"   # no cached build: the system FFmpeg is fine for tests
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $PK > /dev/null
       - name: Build
