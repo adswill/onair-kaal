@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 #include "dect2/narrow/narrow.h"
 #include "dect2/kaalm/ldpc_long.h"
+#include "dect2/narrow/textpack.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -259,6 +260,13 @@ std::vector<cf> modulate(Profile p, const std::vector<uint8_t>& data) {
         for (int i = -span * sps; i <= span * sps; i++) out[(size_t)(c + i)] += sym[k] * H[(size_t)(i + span * sps)];
     }
     return out;
+}
+
+std::vector<cf> modulateText(Profile p, const std::string& text) { return modulate(p, packText(text)); }
+bool messageText(const std::vector<uint8_t>& data, std::string& text) {
+    if (unpackText(data, text)) return true;
+    text.assign(data.begin(), data.end());
+    return false;
 }
 
 // ---------------------------------------------------------------- receiver

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 // KA-NARROW text packing: every message round-trips, typical ham text packs to well under half its size, and a 13-character call fits a short frame.
+#include "narrow_test_channel.h"
+#include "dect2/narrow/narrow.h"
 #include "dect2/narrow/textpack.h"
 #include <cstdio>
 #include <random>
@@ -69,6 +71,23 @@ int main() {
         const auto p = packText("CQ DE LY1KA K");
         std::printf("'CQ DE LY1KA K' packs to %zu bytes\n", p.size());
         CHECK(p.size() <= 7, "13 characters should pack to at most 7 bytes, got %zu", p.size());
+    }
+    {   // over the air: the text is packed before it is modulated (shorter burst than the plain bytes) and unpacked after decoding
+        const std::string t = "CQ DE LY1KA K";
+        for (Profile pr : {Profile::Fast, Profile::Balanced}) {
+            const auto packedSig = modulateText(pr, t);
+            const auto plainSig = modulate(pr, std::vector<uint8_t>(t.begin(), t.end()));
+            CHECK(packedSig.size() < plainSig.size(), "%s: packed burst %zu samples, plain %zu", params(pr).name, packedSig.size(), plainSig.size());
+            std::mt19937 g(11);
+            const auto y = nt::channel(packedSig, 12000, 12000, 5, 20, g);
+            Receiver rx;
+            for (size_t at = 0; at < y.size(); at += 4096) rx.push(&y[at], std::min<size_t>(4096, y.size() - at));
+            const auto m = rx.take();
+            std::string back;
+            CHECK(m.size() == 1 && messageText(m[0].data, back) && back == t, "%s: text over the air", params(pr).name);
+        }
+        std::string plain;
+        CHECK(!messageText(std::vector<uint8_t>{}, plain) || plain.empty(), "empty bytes");
     }
     if (fails) { std::printf("%d FAILED\n", fails); return 1; }
     std::printf("all good\n");

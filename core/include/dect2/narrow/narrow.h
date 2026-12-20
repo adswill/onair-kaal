@@ -23,6 +23,7 @@
 #include <complex>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace dect2::narrow {
@@ -76,6 +77,10 @@ double rrc(double t, double alpha);
 
 // Transmitter: one burst, 48 kHz complex, mean power about 1 over the frames.
 std::vector<cf> modulate(Profile p, const std::vector<uint8_t>& data);
+// KAMS text path: the text packed (textpack.h) before it is modulated, so a short message fits a short frame
+std::vector<cf> modulateText(Profile p, const std::string& text);
+// the text of a received message: true when it was packed (text unpacked), false for plain bytes (text = the bytes as they came)
+bool messageText(const std::vector<uint8_t>& data, std::string& text);
 // the info blocks (each frameInfoBytes long) for these bytes
 std::vector<std::vector<uint8_t>> frames(Profile p, const std::vector<uint8_t>& data);
 

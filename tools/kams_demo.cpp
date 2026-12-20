@@ -7,6 +7,7 @@
 // Every one sends "CQ CQ de LY1KA KAMS test". Then it decodes its own file back, one band at a time, and says so.
 // Usage: kams_demo out.wav
 #include "dect2/narrow/narrow.h"
+#include "dect2/narrow/textpack.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -17,7 +18,7 @@ static void put32(FILE* f, uint32_t v) { for (int i = 0; i < 4; i++) fputc((int)
 static void put16(FILE* f, uint16_t v) { fputc(v & 255, f); fputc(v >> 8, f); }
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: kams_demo out.wav\n"); return 2; }
-    const std::vector<uint8_t> msg(kText, kText + std::strlen(kText));
+    const std::vector<uint8_t> msg = packText(kText);   // the KAMS text path: packed before it is sent
     const size_t total = 48000 * 40;
     std::vector<cf> mix(total);
     struct Band { Profile p; double off; double every; } bands[] = {{Profile::Fast, -12000, 4}, {Profile::Balanced, 0, 8}, {Profile::Ultra, 12000, 40}};
