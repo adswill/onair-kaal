@@ -9,9 +9,7 @@
 #include "../../core/src/net/tcp_client.h"
 #include "auto_rx.h"
 #include "dect2/kaal/kaal_rtl_input.h"
-#include <atomic>
-#include <chrono>
-#include <cstdio>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -23,56 +21,83 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double msSince(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 
-// accepts every client; greets it when `greet`, then holds the connection open and says nothing more (and reads nothing) until closeClients()
-struct StallServer {
-    sock_t ls = kBadSock;
-    int port = 0;
+// Stands in for rtl_tcp on an ephemeral loopback port. Every client is accepted; with `greet` set it also gets the 12-byte RTL0 greeting. After
+// that the connection is only held open: nothing is sent and nothing is read until closeClients().
+class StallServer {
+public:
     bool greet = false;
-    std::thread th;
-    std::atomic<bool> run{true};
-    std::mutex mu;
-    std::vector<sock_t> held;
+    int port = 0;
     std::atomic<int> accepted{0};
-    unsigned char hdr[12] = {'R', 'T', 'L', '0', 0, 0, 0, 5, 0, 0, 0, 29};
 
     bool start() {
         netInit();
-        for (int tries = 0; tries < 20; tries++) {
-            ls = socket(AF_INET, SOCK_STREAM, 0);
-            if (ls == kBadSock) return false;
-            sockaddr_in a{};
-            a.sin_family = AF_INET;
-            a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            a.sin_port = 0;
-            if (bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 4) != 0) return false;
-            socklen_t len = sizeof a;
-            getsockname(ls, (sockaddr*)&a, &len);
-            port = ntohs(a.sin_port);
-            if (port != 1234 && port != 1240 && port != 7355) break;
-            sockClose(ls);
-            ls = kBadSock;
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            listener_ = openLoopbackListener();
+            if (listener_ == kBadSock) return false;
+            port = boundPort(listener_);
+            if (port != 1234 && port != 1240 && port != 7355) break;   // the owner's own radio link may be using these
+            sockClose(listener_);
+            listener_ = kBadSock;
         }
-        if (ls == kBadSock) return false;
-        th = std::thread([this] {
-            while (run) {
-                fd_set rd; FD_ZERO(&rd); FD_SET(ls, &rd);
-                timeval tv{0, 50000};
-                if (select((int)ls + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
-                sock_t c = accept(ls, nullptr, nullptr);
-                if (c == kBadSock) continue;
-                if (greet) sockSendAll(c, hdr, sizeof hdr);
-                { std::lock_guard<std::mutex> lk(mu); held.push_back(c); }
-                accepted++;
-            }
-        });
+        if (listener_ == kBadSock) return false;
+        acceptor_ = std::thread([this] { acceptLoop(); });
         return true;
     }
     void closeClients() {
-        std::lock_guard<std::mutex> lk(mu);
-        for (sock_t c : held) { sockShutdown(c); sockClose(c); }
-        held.clear();
+        std::lock_guard<std::mutex> guard(lock_);
+        for (sock_t c : clients_) { sockShutdown(c); sockClose(c); }
+        clients_.clear();
     }
-    void stop() { run = false; if (th.joinable()) th.join(); closeClients(); if (ls != kBadSock) sockClose(ls); }
+    void halt() {
+        running_ = false;
+        if (acceptor_.joinable()) acceptor_.join();
+        closeClients();
+        if (listener_ != kBadSock) sockClose(listener_);
+    }
+
+private:
+    static sock_t openLoopbackListener() {
+        sock_t s = socket(AF_INET, SOCK_STREAM, 0);
+        if (s == kBadSock) return kBadSock;
+        const int yes = 1;
+        setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof yes);
+        sockaddr_in where{};
+        where.sin_family = AF_INET;
+        where.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        where.sin_port = 0;   // let the system pick
+        if (bind(s, (sockaddr*)&where, sizeof where) != 0 || listen(s, 4) != 0) { sockClose(s); return kBadSock; }
+        return s;
+    }
+    static int boundPort(sock_t s) {
+        sockaddr_in where{};
+        socklen_t size = sizeof where;
+        getsockname(s, (sockaddr*)&where, &size);
+        return ntohs(where.sin_port);
+    }
+    void acceptLoop() {
+        while (running_) {
+            fd_set readable;
+            FD_ZERO(&readable);
+            FD_SET(listener_, &readable);
+            timeval wait{0, 50000};
+            if (select((int)listener_ + 1, &readable, nullptr, nullptr, &wait) <= 0) continue;
+            const sock_t client = accept(listener_, nullptr, nullptr);
+            if (client == kBadSock) continue;
+            if (greet) sockSendAll(client, kGreeting, sizeof kGreeting);
+            {
+                std::lock_guard<std::mutex> guard(lock_);
+                clients_.push_back(client);
+            }
+            ++accepted;
+        }
+    }
+
+    static constexpr unsigned char kGreeting[12] = {'R', 'T', 'L', '0', 0, 0, 0, 5, 0, 0, 0, 29};   // R820T tuner, 29 gain steps
+    sock_t listener_ = kBadSock;
+    std::atomic<bool> running_{true};
+    std::thread acceptor_;
+    std::mutex lock_;
+    std::vector<sock_t> clients_;
 };
 
 // what one window frame reads from the input
@@ -139,7 +164,7 @@ int main() {
         CHECK(f.worst < 16.0, "UI getters took up to %.1f ms until Failed", f.worst);
         in.acknowledgeFailure();
         CHECK(in.link() == KaalRtlInput::Link::Idle, "acknowledged failure is Idle");
-        srv.stop();
+        srv.halt();
     }
     // stage 2: greeting, then silence. Connected shows through link(); retunes and disconnect never wait; the decoder is told on the worker
     {
@@ -186,7 +211,7 @@ int main() {
         while (in.link() == KaalRtlInput::Link::Connecting && msSince(r0) < 20000) std::this_thread::sleep_for(std::chrono::milliseconds(16));
         CHECK(in.link() == KaalRtlInput::Link::Connected, "second connect: Connected");
         in.disconnectAsync();
-        srv.stop();
+        srv.halt();
     }
     // stage 3: quitting while Connecting to a server that accepted and stays silent takes about a second, not the 10 to 40 s of the greeting wait
     // and its retries; a click on Disconnect during the same wait ends it as Idle (no failure shown)
@@ -218,7 +243,7 @@ int main() {
             CHECK(in.link() == KaalRtlInput::Link::Idle, "a cancelled connect ends Idle (is %d)", (int)in.link());
             CHECK(msSince(w0) < 1000.0, "the cancel took %.0f ms", msSince(w0));
         }
-        srv.stop();
+        srv.halt();
     }
     return testSummary("kaalapp_rxfreeze");
 }

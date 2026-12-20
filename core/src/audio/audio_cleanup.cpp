@@ -502,19 +502,20 @@ const float* AudioCleanup::process(const float* in, int frames, float* scratch, 
     if (d.wasIdle) { for (auto& c : d.ch) c.reset(); d.wasIdle = false; }
     if (active) *active = true;
     bool mono = true;
-    for (int i = 0; i < frames; i++) {
-        // a NaN or infinity from a demodulator would stay in the recursive stages (noise estimate, filters) for good: it becomes silence
-        const float l = std::isfinite(in[2 * i]) ? in[2 * i] : 0.f, r = std::isfinite(in[2 * i + 1]) ? in[2 * i + 1] : 0.f;
-        d.inL[i] = l; d.inR[i] = r;
-        if (std::fabs(l - r) > 1e-6f) mono = false;
+    auto finiteOrZero = [](float x) { return std::isfinite(x) ? x : 0.f; };   // a NaN or inf in the input must not reach the filters
+    for (int k = 0; k < frames; ++k) {
+        d.inL[k] = finiteOrZero(in[2 * k]);
+        d.inR[k] = finiteOrZero(in[2 * k + 1]);
+        mono = mono && std::fabs(d.inL[k] - d.inR[k]) <= 1e-6f;   // left and right (nearly) equal: the second channel is not run
     }
     d.ch[0].process(d.inL.data(), d.outL.data(), frames, s, d.slot[0]);
     if (mono) std::memcpy(d.outR.data(), d.outL.data(), (size_t)frames * sizeof(float));
     else d.ch[1].process(d.inR.data(), d.outR.data(), frames, s, d.slot[1]);
-    for (int i = 0; i < frames; i++) {
-        const float m = d.master.step(tgt, d.cMaster);
-        scratch[2 * i] = d.inL[i] + m * (d.outL[i] - d.inL[i]);
-        scratch[2 * i + 1] = d.inR[i] + m * (d.outR[i] - d.inR[i]);
+    for (int k = 0; k < frames; ++k) {
+        const float wet = d.master.step(tgt, d.cMaster);   // 0 = the input as it came, 1 = fully cleaned
+        const float dryL = d.inL[k], dryR = d.inR[k];
+        scratch[2 * k] = dryL + wet * (d.outL[k] - dryL);
+        scratch[2 * k + 1] = dryR + wet * (d.outR[k] - dryR);
     }
     gateOpen_.store(!s.gate || d.ch[0].gOpen, std::memory_order_relaxed);
     nrGainDb_.store(s.nr ? d.ch[0].nrMean : 0.f, std::memory_order_relaxed);
