@@ -6,12 +6,34 @@
 #include "dect2/kaalm/rxprof.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 
 namespace dect2::kaalm {
 
+static std::vector<uint8_t> slotOfCellsBuild(size_t numCells, int slots);
+
+// The same answer for the same arguments, so it is built once: every frame of every receiver and test asked for it again.
 std::vector<uint8_t> slotOfCells(size_t numCells, int slots) {
+    static std::mutex mu;
+    static std::map<std::pair<size_t, int>, std::shared_ptr<const std::vector<uint8_t>>> cache;
+    const std::pair<size_t, int> key(numCells, slots);
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        const auto it = cache.find(key);
+        if (it != cache.end()) return *it->second;
+    }
+    auto v = std::make_shared<const std::vector<uint8_t>>(slotOfCellsBuild(numCells, slots));
+    std::lock_guard<std::mutex> lk(mu);
+    if (cache.size() >= 64) cache.clear();
+    cache.emplace(key, v);
+    return *v;
+}
+
+static std::vector<uint8_t> slotOfCellsBuild(size_t numCells, int slots) {
     std::vector<uint8_t> r(numCells, 0);
     if (slots <= 1) return r;
     uint64_t s = 0x4B41414D534C4F54ull;   // xorshift stream, fixed

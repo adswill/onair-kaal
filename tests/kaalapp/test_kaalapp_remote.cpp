@@ -197,6 +197,7 @@ int main() {
         for (auto& t : many) t.join();
         CHECK(fine == 12 && window.take().size() == 12);
         // a window that does not react (a file window is open): nothing is done, and the caller hears that
+        srv.setPickUpSeconds(1);   // the check is that the caller hears 504, not that it waits the full ten seconds
         window.away = true;
         std::string refused;
         std::thread slow([&] { refused = ask(p, "GET /api/stop?key=" + pw + " HTTP/1.1\r\n\r\n", 60000); });
@@ -204,6 +205,7 @@ int main() {
         slow.join();
         CHECK(refused.find("504") != std::string::npos && refused.find("\"code\":\"no_answer\"") != std::string::npos);
         window.away = false;
+        srv.setPickUpSeconds(10);
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         CHECK(window.take().empty());
     }

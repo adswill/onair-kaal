@@ -88,6 +88,7 @@ public:
     std::vector<RemoteRequest> takeRequests();          // each one wants an answer()
     void answer(uint64_t id, const RemoteAnswer& a);   // its caller is waiting for it
     void setWake(std::function<void()> fn);            // called (from any thread) when a request arrives, so a sleeping window looks at once; before start()
+    void setPickUpSeconds(int s);   // how long a request may wait for the window to take it before the caller hears 504 (10; for tests)
     uint64_t uploads() const;   // files received so far: the folder listing is read again when it moves
 private:
     struct Impl;
