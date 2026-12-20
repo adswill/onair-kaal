@@ -15,7 +15,7 @@
 // An over starts with a preamble (15 repeats of a 24-sample sequence, 60 ms: timing and carrier offset up to +-100 Hz) and one training symbol
 // (all carriers known; its pattern is the speed), sent the moment the key goes down; the first frame follows. Every 6th frame a sync pair (a periodic
 // symbol + the training symbol, 38 ms) comes before it, so a receiver that joins late, or lost the signal in a fade, locks again within a second. 6 frames
-// plus the pair take 958 ms, a little less than the 960 ms of the 24 voice frames inside, so the sender never falls behind. The last frame has the end flag.
+// plus the pair (periodic symbol of 125 samples + training, 1920 samples at 48 kHz) take exactly 960 ms = the 24 voice frames inside, so a sender that is 1600 samples (33 ms) behind its voice at the start never starves and the air has no gaps. The last frame has the end flag.
 // Receiver: finds the preamble (Schmidl-Cox at lag 24, a long and a short window), times the training symbol, then per symbol a DFT of the 37 carriers.
 // The channel at each symbol is a 2-D Wiener estimate (delays 12.5 +- 15 samples in frequency, Doppler up to 2 Hz in time) from the pilots of the 4 symbols
 // before and after it, and of the frame before (or the training symbol). The noise power is tracked in absolute terms: from the training symbols, and from
@@ -71,12 +71,14 @@ private:
 };
 
 // Transmitter: start(far) once per over (preamble + training symbol: give these samples to the radio at once), frame() for each frame as soon as its
-// 4 voice frames are encoded, finish() after the last one. frame() returns 8 symbols (7360 samples); before every 6th frame also the sync pair (+1840).
+// 4 voice frames are encoded, finish() after the last one. frame() returns 8 symbols (7360 samples); before every 6th frame also the sync pair (+1920).
 class Modulator {
 public:
     Modulator();
     ~Modulator();
-    std::vector<cf> start(bool far);            // 3800 + 920 samples (the filter delay of 64 samples is part of them)
+    // reps: repeats of the 24-sample preamble sequence (at least 15 = 60 ms; more only lengthens the carrier before the training symbol: a sender that
+    // keys at once but whose first frame is not ready yet fills the time with them). 920 samples for the training symbol come after the repeats.
+    std::vector<cf> start(bool far, int reps = 15);
     std::vector<cf> frame(const Frame& f);
     std::vector<cf> finish();                   // the tail of the filter
     struct Impl;

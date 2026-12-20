@@ -20,7 +20,8 @@ constexpr int countPilots() { int n = 0; for (int t = 0; t < FS; t++) for (int k
 constexpr int NP = countPilots();                                  // pilots in a frame
 constexpr int NBITS = 2 * (NC * FS - NP);                          // coded bits of a frame
 constexpr int FAR_BITS = 224, CLEAR_BITS = 416;                    // info bits (28 and 52 bytes)
-constexpr int PERIOD = 24, PREREP = 15, PRE = PERIOD * PREREP;     // preamble: 360 samples at 6 kHz
+constexpr int PERIOD = 24, PREREP = 15, PRE = PERIOD * PREREP;
+constexpr int PX = 10;                                             // the periodic symbol of a sync pair is 10 samples (80 at 48 kHz) longer: 6 frames + pair = 960 ms = 24 voice frames exactly     // preamble: 360 samples at 6 kHz
 constexpr int W0 = CP - 3;                                         // the DFT window starts this far into the cyclic prefix
 constexpr double kTauC = 12.5, kTauW = 30;                         // the channel is modelled as delays in 12.5 +- 15 samples (apparent delay in the DFT window)
 constexpr int NG = 11;                                             // Wiener matrices for 11 noise levels
@@ -327,11 +328,11 @@ struct Modulator::Impl {
 Modulator::Modulator() : p_(std::make_unique<Impl>()) { tables(); }
 Modulator::~Modulator() = default;
 
-std::vector<cf> Modulator::start(bool far) {
+std::vector<cf> Modulator::start(bool far, int reps) {
     const Tables& T = tables();
     p_->frames = 0; p_->far = far;
     std::vector<cf> x;
-    for (int r = 0; r < PREREP; r++) x.insert(x.end(), T.pre.begin(), T.pre.end());
+    for (int r = 0; r < std::max(PREREP, reps); r++) x.insert(x.end(), T.pre.begin(), T.pre.end());
     x.insert(x.end(), T.train[far ? 0 : 1].begin(), T.train[far ? 0 : 1].end());
     return p_->up(x);
 }
@@ -349,8 +350,8 @@ std::vector<cf> Modulator::frame(const Frame& fin) {
     for (int i = 0; i < NBITS; i++) tx[(size_t)i] = sent[(size_t)T.perm[(size_t)i]];
     std::vector<cf> x, sym;
     if (p_->frames > 0 && p_->frames % kFramesPerSync == 0) {   // the sync pair: a periodic symbol, then the training symbol
-        std::vector<cf> per((size_t)SYM);
-        for (int i = 0; i < SYM; i++) per[(size_t)i] = T.pre[(size_t)(i % PERIOD)];
+        std::vector<cf> per((size_t)SYM + PX);
+        for (int i = 0; i < SYM + PX; i++) per[(size_t)i] = T.pre[(size_t)(i % PERIOD)];
         x = per;
         x.insert(x.end(), T.train[far ? 0 : 1].begin(), T.train[far ? 0 : 1].end());
     }
@@ -558,10 +559,10 @@ struct Receiver::Impl {
         const Tables& T = tables();
         if (Y.empty() && frameNo > 0 && frameNo % kFramesPerSync == 0 && !syncDone) {
             // the sync pair: skip the periodic symbol, take the training symbol as the channel before the frame
-            if (avail() < symStart + 2 * SYM + W0 + N + 4) return false;
-            std::array<cf, NC> yt; dft(symStart + SYM, freq, yt);
+            if (avail() < symStart + 2 * SYM + PX + W0 + N + 4) return false;
+            std::array<cf, NC> yt; dft(symStart + SYM + PX, freq, yt);
             setTrain(yt, far ? 0 : 1, false);
-            symStart += 2 * SYM; syncDone = true;
+            symStart += 2 * SYM + PX; syncDone = true;
         }
         const int t = (int)Y.size();
         const long s = symStart + (long)t * SYM;
