@@ -26,7 +26,7 @@ rm -rf "$DIST"; mkdir -p "$DIST"
 libs_of() {
   case "$OS" in
     macos) otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -E "^($FF|/opt/homebrew|/usr/local)" || true ;;
-    linux) ldd "$1" | awk '/=> \// {print $3}' | grep -E "^($FF/lib/|.*/libglfw)" || true ;;
+    linux) ldd "$1" | awk '/=> \// {print $3}' | grep -E "^($FF/lib/|.*/(libglfw|libdav1d|libopus))" || true ;;
     windows) ldd "$1" | awk '/=> \// {print $3}' | grep -iE "^($FF/bin/|/ucrt64/bin/|/mingw64/bin/)" || true ;;
   esac
 }
@@ -36,7 +36,7 @@ notices() {   # notices DIR
   cp "$HERE/LICENSE" "$HERE/NOTICE" "$HERE/THIRD_PARTY.md" "$HERE/README.md" "$HERE/RELEASE-NOTES.md" "$1/"
   cp "$HERE/LICENSE-KAVA" "$1/LICENSE-KAVA"
   cp "$HERE/LICENSE-KAAN" "$1/LICENSE-KAAN"
-  cp -R "$HERE/LICENSES/." "$1/licenses/"
+  cp -R "$HERE/LICENSES/." "$1/licenses/"   # includes dav1d.txt and opus.txt (BSD) for the KAVL libraries
   cp "$FF"/share/onair-kaal-ffmpeg/* "$1/licenses/ffmpeg/"
 }
 
@@ -77,6 +77,7 @@ PL
   # nothing may still point at Homebrew or the build machine
   for f in "$FW"/*.dylib "$BIN"; do if otool -L "$f" | tail -n +2 | grep -qE "$FF|/opt/homebrew|/usr/local"; then echo "package: $f still points outside the bundle"; otool -L "$f"; exit 1; fi; done
   ls "$FW" | grep -q '^libavcodec' || { echo "package: libavcodec was not bundled"; exit 1; }
+  for k in libdav1d libopus; do ls "$FW" | grep -q "^$k" || { echo "package: $k was not bundled"; exit 1; }; done
   # the app runs on the oldest macOS that every bundled library supports
   MINOS=$(for f in "$FW"/*.dylib "$BIN"; do otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b && /minos/{print $2; b=0}'; done | sort -t. -k1,1n -k2,2n | tail -1)
   if [ -n "$MINOS" ]; then plutil -replace LSMinimumSystemVersion -string "$MINOS" "$APP/Contents/Info.plist"; echo "package: minimum macOS $MINOS"; fi
@@ -109,6 +110,7 @@ linux)
   patchelf --set-rpath '$ORIGIN/lib' "$D/onair-kaal"
   for f in "$D"/lib/*; do patchelf --set-rpath '$ORIGIN' "$f"; done
   ls "$D/lib" | grep -q '^libavcodec' || { echo "package: libavcodec was not bundled"; exit 1; }
+  for k in libdav1d libopus; do ls "$D/lib" | grep -q "^$k" || { echo "package: $k was not bundled"; exit 1; }; done
   notices "$D"
   (cd "$DIST" && tar czf "$NAME.tar.gz" "$NAME")
   ;;
@@ -121,6 +123,7 @@ windows)
     for l in $(libs_of "$f"); do b=$(basename "$l"); [ -f "$D/$b" ] || { cp -L "$l" "$D/$b"; todo+=("$D/$b"); }; done
   done
   ls "$D" | grep -qi '^avcodec' || { echo "package: avcodec DLL was not bundled"; exit 1; }
+  for k in libdav1d libopus; do ls "$D" | grep -qi "^$k" || { echo "package: $k DLL was not bundled"; exit 1; }; done
   # Software graphics for computers without OpenGL 3 (virtual machines, remote desktop): a copy of the program with Mesa's opengl32.dll beside
   # it, so the normal program keeps using the real graphics card. The program starts the copy by itself (app/kaalapp/gl_fallback.cpp).
   MESA=/ucrt64/bin/opengl32.dll
