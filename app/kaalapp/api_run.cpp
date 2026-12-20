@@ -968,7 +968,7 @@ RemoteState remoteState(AppState& s, Panel& P, uint64_t uploads) {
     if (clips) warnings.push_back("The signal is clipping: lower level.");
     if (!P.fileError.empty()) warnings.push_back("File for listeners: " + P.fileError);
     std::string b = jsonText("state", st) + jsonText("status", run ? P.ctl.status() : "stopped") + jsonText("kind", apiChoiceName(kApiKinds, k.kind)) + jsonNumber("seconds", run ? tenths(P.ctl.seconds()) : 0) +
-                    jsonNumber("widthHz", run ? P.ctl.occupiedHz() : music ? signalSent(s, P).widthHz() : 0) + jsonNumber("linkRateHz", rate) + jsonNumber("peak", run ? std::round((double)P.ctl.peak() * 100) / 100 : 0) + jsonFlag("clipping", clips) +
+                    jsonNumber("widthHz", run ? P.ctl.occupiedHz() : music ? signalSent(s, P).widthHz() : 0) + jsonNumber("linkRateHz", rate) + jsonNumber("neededRateHz", linkRateNeeded(s, P)) + jsonNumber("peak", run ? std::round((double)P.ctl.peak() * 100) / 100 : 0) + jsonFlag("clipping", clips) +
                     jsonNumber("gaps", run ? (double)P.ctl.underruns() : 0) + jsonNumber("load", run ? std::round((double)P.ctl.cpuLoad() * 1000) / 1000 : 0) + jsonFlag("slowLink", lt.slow) + jsonFlag("talking", P.talkRemote || P.talkHeld) +
                     jsonTexts("warnings", warnings);
     if ((TxKind)k.kind == TxKind::KaalHf) b += jsonNumber("timesSent", run ? tenths(P.ctl.hfRounds()) : 0);

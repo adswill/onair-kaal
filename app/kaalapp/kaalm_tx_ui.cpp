@@ -303,10 +303,10 @@ void debugPrint(const KaalmTxConfig& c, const dect2::kaalm::BroadcastProfile& p,
 
 }  // namespace
 
-// The link rate this page sends at: the usual rate that carries the chosen signal when 'Match to signal' is on, else the rate of the SimTX link tab.
-double linkRateNow(const AppState& s, Panel& P) {
+namespace {
+// How wide the link has to be for the chosen signal (KAAL-AM, USB and the analog kinds are centred on the carrier: twice the farther edge)
+double linkWidthFor(const AppState& s, Panel& P) {
     const KaalmTxSettings& k = P.set;
-    const LinkConfig& l = s.settings.link;
     // KAAL-AM and USB are centred on the carrier, not on the band: the link has to hold twice the farther edge
     const double w = k.kind == (int)TxKind::KaalAm ? 2 * kKaalAmDigitalHighEdgeHz
                    : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
@@ -316,8 +316,18 @@ double linkRateNow(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::KaalHf ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
                    : signalSent(s, P).widthHz();
-    return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, w);
+    return w;
 }
+}  // namespace
+
+// The link rate this page sends at: the usual rate that carries the chosen signal when 'Match to signal' is on, else the rate of the SimTX link tab.
+double linkRateNow(const AppState& s, Panel& P) {
+    const LinkConfig& l = s.settings.link;
+    return kaalmLinkRateFor(l.matchSignal, l.sampleRateHz, linkWidthFor(s, P));
+}
+
+// The rate SimTX has to be set to for the chosen signal, whatever the link tab says
+double linkRateNeeded(const AppState& s, Panel& P) { return kaalmMatchRateHz(linkWidthFor(s, P)); }
 
 // KAAL-FM: service i (1 C, 2 D) has a block on air when it has something to play: a live input, a web stream or songs
 bool fmServiceOn(const AppState& s, const Panel& P, int i) {
@@ -1018,6 +1028,16 @@ void drawKaalmTx(AppState& s) {
 
     }   // KAAL-M only
     // B. Occupied width, Start / Stop and the status
+    if (analogKind || hfOnly) {   // what to type into SimTX: the one number a user needs for every kind of signal
+        const double need = linkRateNeeded(s, P), now = linkRateNow(s, P);
+        ImGui::Text("SimTX sample rate for this signal: %.0f kS/s (%.0f Hz)", need / 1e3, need);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Set SimTX's Bandwidth / sample rate to this number.%s", s.settings.link.matchSignal ? "\nThe link already follows the signal." : "");
+        if (!s.settings.link.matchSignal && now + 1 < need) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
+            ImGui::TextWrapped("The link is set to %.0f kS/s, too low for this signal: set it to %.0f kS/s, or turn on Match to signal.", now / 1e3, need / 1e3);
+            ImGui::PopStyleColor();
+        }
+    }
     if (!analogKind && kaalmIsVariant(k.profile)) {
         const auto& cur = signalSent(s, P);
         const double rateNow = linkRateNow(s, P);

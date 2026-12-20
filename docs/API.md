@@ -442,7 +442,7 @@ This is a real answer of 2.2, with the long lists cut short (`...`):
   "version": "2.2",
   "broadcast": {
     "state": "on", "status": "sending at 48000 Hz", "kind": "kaalm", "seconds": 13.7,
-    "widthHz": 25429.6875, "linkRateHz": 48000, "peak": 0.42, "clipping": false, "gaps": 0,
+    "widthHz": 25429.6875, "linkRateHz": 48000, "neededRateHz": 48000, "peak": 0.42, "clipping": false, "gaps": 0,
     "load": 0.021, "slowLink": false, "talking": false, "warnings": []
   },
   "stations": [
@@ -498,6 +498,7 @@ The numbers in `rates` depend on the number of services and may change between v
 | `status` | The same in words |
 | `kind`, `seconds` | The kind of signal, and how long it has been on air |
 | `widthHz`, `linkRateHz` | Width of the signal, and the sample rate of the link |
+| `neededRateHz` | The sample rate to set SimTX to for the chosen kind of signal (KAAN-TV: 768000); from 2.7 |
 | `peak`, `clipping` | The highest level (1 is full), and whether it goes over |
 | `load` | How busy the computer is with the signal: 1 is all the time there is |
 | `gaps`, `slowLink` | Interruptions so far, and whether the link is too slow |

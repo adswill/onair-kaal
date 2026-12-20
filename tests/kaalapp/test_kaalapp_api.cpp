@@ -183,6 +183,11 @@ static void commands(kaaltest::LoopbackSimTx& sim, int simPort, const std::strin
     // all or nothing
     r = ask("/api/set?weather=Snow&bitrate=7");
     CHECK(is(r, 409) && has(r, "There is no 7 kbit/s") && !has(ask("/api/state"), "Snow"), "%s", r.c_str());
+    // the sample rate SimTX needs, for every kind of signal: KAAN-TV 768 kS/s, whatever the link is set to
+    CHECK(is(ask("/api/set?kind=kaantv&linkrate=48000"), 200), "kaantv");
+    r = ask("/api/state");
+    CHECK(has(r, "\"neededRateHz\":768000") && has(r, "\"linkRateHz\":48000"), "%s", r.c_str());
+    CHECK(is(ask("/api/set?kind=kaalm&match=on"), 200), "back to KAAL-M");
     r = ask("/api/listen/set?frequency=99&myposition=nowhere");
     CHECK(is(r, 400) && !has(ask("/api/listen"), "\"frequency\":99"), "%s", r.c_str());
     r = ask("/api/set?country=LTU");

@@ -69,6 +69,7 @@ const dect2::kaalm::BroadcastProfile& signalNow(const KaalmTxSettings& k);  // t
 const dect2::kaalm::BroadcastProfile& signalSent(const AppState& s, Panel& P);   // ... with room for the early copies
 int serviceKbps(const KaalmTxSettings& k, const SlotConfig& sc);
 double linkRateNow(const AppState& s, Panel& P);
+double linkRateNeeded(const AppState& s, Panel& P);   // the SimTX rate the chosen signal needs
 bool fmServiceOn(const AppState& s, const Panel& P, int i);
 std::string skipReason(const std::string& refusal);
 // The narrowest signal for this many services that holds the bit rates they ask for (put in rates); nullptr when there is none.
