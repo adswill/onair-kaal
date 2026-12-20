@@ -99,7 +99,7 @@ bool unpack(const uint8_t* d, size_t n, Packet& p);       // false: not a KASA p
 
 // ---- link: one burst (48 kHz complex, signal about 1 W mean over the frames including the tone)
 constexpr double kToneHz = 6000.0;                       // the tone sits this far above the middle of the signal
-constexpr double kToneShare = 0.4;                       // tone power / signal power
+constexpr double kToneShare = 2.0;                       // tone power / signal power
 constexpr double kToneLeadSec = 0.6, kToneTailSec = 0.35;
 std::vector<cf> burst(Profile p, const std::vector<uint8_t>& packet);
 int packetBytes(Profile p, int frames);                   // the largest packet that fits in this many narrow frames

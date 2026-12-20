@@ -64,7 +64,7 @@ struct Receiver::Impl {
         for (int i = 0; i < cnt; i++) { pw[(size_t)i] = std::norm(a[(size_t)((lo + i) % kFft)]); if (pw[(size_t)i] > pw[(size_t)bi]) bi = i; }
         std::vector<float> s = pw; std::nth_element(s.begin(), s.begin() + cnt / 2, s.end());
         const float med = s[(size_t)cnt / 2];
-        if (!(pw[(size_t)bi] > 14.f * med) || bi < 1 || bi >= cnt - 1) return false;
+        if (!(pw[(size_t)bi] > 20.f * med) || bi < 1 || bi >= cnt - 1) return false;
         const double l0 = std::log(pw[(size_t)bi - 1] + 1e-20), l1 = std::log(pw[(size_t)bi]), l2 = std::log(pw[(size_t)bi + 1] + 1e-20);
         const double d = 0.5 * (l0 - l2) / (l0 - 2 * l1 + l2 - 1e-30);
         fHz = ((double)(lo + bi) + d) / kFft * kFs;
