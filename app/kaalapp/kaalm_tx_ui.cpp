@@ -31,6 +31,7 @@
 #include "slot_ui.h"
 #include "kaalm_tx_settings.h"
 #include "live_audio_source.h"
+#include "dect2/audio/audioin.h"
 #include "dect2/common/incognito.h"
 #include "api_song.h"
 #include "now_playing.h"
@@ -465,6 +466,26 @@ void drawHfSettings(Panel& P, KaalmTxSettings& k, bool run) {
     if (run && P.ctl.hfRounds() > 0) ImGui::Text("Sent in full %.1f times so far.", P.ctl.hfRounds());
 }
 
+// the microphone the broadcast uses: empty = the system's default input
+static std::string gMicId;
+static void drawMicPicker(Panel& P, bool run) {
+    static std::vector<dect2::AudioInputDevice> devs;
+    std::string shown = "Default input";
+    for (const auto& d : devs) if (d.id == gMicId) shown = d.name;
+    ImGui::SetNextItemWidth(260);
+    if (ImGui::BeginCombo("Microphone##micpick", shown.c_str())) {
+        if (ImGui::IsWindowAppearing() || devs.empty()) devs = dect2::listAudioInputs();   // plugged-in devices show up the next time it opens
+        for (const auto& d : devs) {
+            if (ImGui::Selectable(d.name.c_str(), d.id == gMicId) && d.id != gMicId) {
+                gMicId = d.id;
+                P.mic.reset();   // the next start opens the chosen one
+                P.msg = run ? "Stop and start the broadcast to use this microphone." : "Microphone: " + d.name;
+            }
+        }
+        ImGui::EndCombo();
+    }
+}
+
 // KAAL-Lite: push to talk, the text that goes with the voice, and the speed
 void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::TextWrapped("Hold the button and speak: your voice goes out in one voice channel (2.4 kHz), about 2.5 seconds later. "
@@ -477,7 +498,7 @@ void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     if (!run && (pressed || ImGui::IsItemActivated()) && !P.mic) {
         auto mic = std::make_shared<LiveAudioSource>();
         std::string err;
-        if (mic->startCapture("", err)) { P.mic = mic; P.wantMic = true; P.msg = "Microphone ready. Press Start broadcasting, then hold to talk."; }
+        if (mic->startCapture(gMicId, err)) { P.mic = mic; P.wantMic = true; P.msg = "Microphone ready. Press Start broadcasting, then hold to talk."; }
         else P.msg = "Microphone: " + err;
     }
     if (run && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyDown(ImGuiKey_Space)) held = true;   // the space bar does the same
@@ -488,6 +509,7 @@ void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::TextDisabled("Or hold the space bar.");
     ImGui::ProgressBar(run ? std::min(1.f, P.ctl.liteMicLevel()) : 0.f, ImVec2(220, 14), "");
     ImGui::TextDisabled("Microphone level");
+    drawMicPicker(P, run);
     ImGui::EndGroup();
     ImGui::SeparatorText("Text");
     ImGui::TextUnformatted("Callsign");
@@ -661,7 +683,7 @@ void startMusic(AppState& s, Panel& P) {
     if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself
         auto mic = std::make_shared<LiveAudioSource>();
         std::string err;
-        if (mic->startCapture("", err)) { P.mic = mic; P.wantMic = true; } else { P.msg = "Microphone: " + err; return; }
+        if (mic->startCapture(gMicId, err)) { P.mic = mic; P.wantMic = true; } else { P.msg = "Microphone: " + err; return; }
     }
     c.mic = P.mic;
     kaalmFitEarlyCopies(c);   // as planNow() shows it: an early copy that does not fit is left out; Start makes room for the others
@@ -1202,7 +1224,7 @@ void drawKaalmTx(AppState& s) {
         if (P.wantMic) {
             auto mic = std::make_shared<LiveAudioSource>();
             std::string err;
-            if (mic->startCapture("", err)) P.mic = mic; else { P.wantMic = false; P.msg = "Microphone: " + err; }
+            if (mic->startCapture(gMicId, err)) P.mic = mic; else { P.wantMic = false; P.msg = "Microphone: " + err; }
         } else P.mic.reset();   // a run in progress keeps its own reference
         if (P.ctl.running()) P.msg = "Stop and start the broadcast to use the microphone change.";
     }
