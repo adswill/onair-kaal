@@ -654,6 +654,9 @@ bool rxFinish(AppState& a, bool good) {
     return R().reconnect || R().in.link() == dect2::KaalRtlInput::Link::Connecting;
 }
 
+kaalapp::KamsView rxKamsView(bool* listening) { const Rx& r = R(); if (listening) *listening = r.in.connected() && r.autoRx; return r.view.kams; }
+void rxSetKamsOffset(AppState& a, double hz) { a.settings.rx.kamsOffsetHz = hz; if (R().autoRx) R().autoRx->setKamsCentre(hz); }
+
 std::string rxSetting(AppState& a, const std::string& n) {
     const Rx& r = R();
     const RxSettings& rs = a.settings.rx;

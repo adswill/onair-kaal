@@ -5,6 +5,7 @@
 // English only (the app has no translations).
 #pragma once
 
+#include "auto_rx.h"
 namespace kaalapp { struct AppState; }
 namespace gfx { struct Backend; }
 
@@ -12,5 +13,10 @@ namespace gfx { struct Backend; }
 void rxPanelSetBackend(gfx::Backend* b);
 // Draws the panel into the current ImGui window.
 void drawRxPanel(kaalapp::AppState& a);
+// KAMS chat: the messages heard, whether the radio is on, and where the receiver looks (applies at once)
+namespace kaalapp {
+KamsView rxKamsView(bool* listening);
+void rxSetKamsOffset(AppState& a, double hz);
+}
 // Disconnects the radio (at exit).
 void rxPanelShutdown();
