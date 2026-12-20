@@ -14,7 +14,9 @@
 
 namespace {
 constexpr double kTargetSlackMs = 150.0;   // what catch-up leaves to spare for the earliest packet of a window
-constexpr double kTrimAboveMs = 250.0;     // trim only when that much more is spare all through the window
+constexpr double kTrimAboveMs = 120.0;     // trim only when that much more is spare all through the window
+constexpr double kTrimStepMs = 150.0;      // ... and then by this much at most per window
+constexpr double kMaxExtraMs = 800.0;      // the most the back-off adds to the start buffer (plus two frame times)
 constexpr size_t kMaxQueued = 6000;
 constexpr size_t kRingMax = 48000 * 2;   // 1 s of stereo
 }  // namespace
@@ -119,19 +121,35 @@ void Player::push(std::vector<kavl::av::Packet>&& packets) {
     }
 }
 
+// The play-out delay follows what the arrivals need, in both directions: a picture can only be shown after the whole air frame it came in has arrived (the
+// pictures of a frame come together), so the earliest picture of each burst is the late one. Over a window the least time to spare (pts - now at arrival)
+// is held at kTargetSlackMs: a late burst steps the wait up (once a second at most, at most kMaxExtraMs above the start buffer in all), and a window with
+// more than kTrimAboveMs to spare steps it down again, kTrimStepMs at a time (no big jump in the picture).
 void Player::trackSlack(double slackMs) {
     const auto now = Clock::now();
-    if (slackMs < -100.0 && now - lastBackoff_ > std::chrono::seconds(1)) {   // late: wait longer from now on (once a second at most)
-        basePts_ = basePts_.load() - (kTargetSlackMs - slackMs);
+    const double frameMs = frameMs_.load();
+    const double lateMs = -(60.0 + 0.4 * frameMs);   // a burst this far behind its time is late (the jitter inside a frame's own air time is not)
+    if (slackMs < lateMs && now - lastBackoff_ > std::chrono::seconds(1)) {
+        const double room = kMaxExtraMs + 2.0 * frameMs - extraMs_;
+        const double step = std::min(kTargetSlackMs - slackMs, std::max(0.0, room));
+        if (step > 0) {
+            basePts_ = basePts_.load() - step;
+            extraMs_ += step;
+        }
         lastBackoff_ = now;
         minSlack_ = 1e9;
         slackT0_ = now;
         return;
     }
     minSlack_ = std::min(minSlack_, slackMs);
-    const double windowMs = std::max(3000.0, 1.5 * (startBufMs_.load() - 400.0) + 500.0);   // one group arrival at least
+    const double windowMs = std::max(2000.0, 1.5 * (startBufMs_.load() - 400.0) + 500.0);   // one group arrival at least
     if (std::chrono::duration<double, std::milli>(now - slackT0_).count() < windowMs) return;
-    if (minSlack_ > kTargetSlackMs + kTrimAboveMs) basePts_ = basePts_.load() + (minSlack_ - kTargetSlackMs);   // catch up: skip ahead
+    if (minSlack_ > kTargetSlackMs + kTrimAboveMs) {   // catch up: skip ahead
+        const double step = std::min(minSlack_ - kTargetSlackMs, kTrimStepMs);
+        basePts_ = basePts_.load() + step;
+        extraMs_ -= step;
+        trimUntilNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>((now + std::chrono::milliseconds(400)).time_since_epoch()).count();
+    }
     minSlack_ = 1e9;
     slackT0_ = now;
 }
@@ -249,6 +267,7 @@ void Player::videoLoop() {
             {
                 std::lock_guard<std::mutex> lk(mtx_);
                 minSlack_ = 1e9;
+                extraMs_ = 0;
                 slackT0_ = lastBackoff_ = Clock::now();
             }
             playing_ = true;
@@ -295,6 +314,7 @@ void Player::videoLoop() {
             while (pics.size() > 1 && pics[1].pts <= now) {
                 pool.put(std::move(pics.front()));
                 pics.pop_front();
+                if (std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count() < trimUntilNs_.load()) continue;   // catch-up skipped it
                 std::lock_guard<std::mutex> sl(stMtx_);
                 st_.late++;
             }

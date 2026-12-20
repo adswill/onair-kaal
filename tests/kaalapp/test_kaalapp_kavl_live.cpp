@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <memory>
@@ -66,10 +67,13 @@ struct Run {
     double firstIq = -1;
     std::vector<double> delay;   // the player's own measure (encoder output to the screen) with each picture
     std::vector<double> picAt;   // picAt[k]: when the (k+1)-th picture was shown
+    std::vector<std::pair<double, double>> trace;   // (seconds from Start, the player's delay figure) at every poll with a known delay
+    double maxQueueSec = 0;        // the most signal the test's receiver had waiting (a receiver slower than the signal would show as delay)
+    long shown = 0, skipped = 0;   // pictures put on the screen / skipped for being late (the player's own count)
     std::string err;
 };
 
-Run run(KaalmTxConfig c, int pictures, double maxSec) {
+Run run(KaalmTxConfig c, int pictures, double maxSec) {   // stops after that many pictures or maxSec; pictures < 0: runs the whole maxSec
     Run r;
     auto sh = std::make_shared<Shared>();
     c.sampleRateHz = kavl::kSps * kavl::videoProfile(c.kavlProfile).symRate;   // the sink takes the signal as it is made (no resampling)
@@ -81,12 +85,18 @@ Run run(KaalmTxConfig c, int pictures, double maxSec) {
     AutoReceiver rx;
     bool configured = false;
     int rev = 0;
-    while (std::chrono::duration<double>(Clock::now() - t0).count() < maxSec && rev < pictures) {
+    while (std::chrono::duration<double>(Clock::now() - t0).count() < maxSec && (pictures < 0 || rev < pictures)) {
         std::vector<dect2::cf32> blk;
         {
             std::lock_guard<std::mutex> l(sh->m);
             if (sh->first && r.firstIq < 0) r.firstIq = std::chrono::duration<double>(sh->firstAt - t0).count();
-            if (!sh->blocks.empty()) { blk = std::move(sh->blocks.front()); sh->blocks.pop_front(); }
+            if (!sh->blocks.empty()) {
+                size_t q = 0;
+                for (const auto& b : sh->blocks) q += b.size();
+                r.maxQueueSec = std::max(r.maxQueueSec, q / std::max(1.0, sh->rate));
+                blk = std::move(sh->blocks.front());
+                sh->blocks.pop_front();
+            }
         }
         if (!blk.empty()) {
             if (!configured) { rx.configure(sh->rate); rx.setSilent(true); rx.setMode(14); configured = true; }
@@ -98,6 +108,11 @@ Run run(KaalmTxConfig c, int pictures, double maxSec) {
         if (configured) {
             const auto v = rx.viewShared();
             const int now = v ? v->kavl.pictureRev : 0;
+            if (v) {
+                r.shown = v->kavl.shown;
+                r.skipped = v->kavl.skipped;
+                if (v->kavl.delaySec >= 0) r.trace.emplace_back(std::chrono::duration<double>(Clock::now() - t0).count(), v->kavl.delaySec);
+            }
             for (; rev < now; rev++) r.delay.push_back(v->kavl.delaySec), r.picAt.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
         }
     }
@@ -105,8 +120,6 @@ Run run(KaalmTxConfig c, int pictures, double maxSec) {
     return r;
 }
 }  // namespace
-
-static const int kLiveProfile = 2;
 
 int main() {
     if (!haveEncoders()) { std::printf("SKIP: no ffmpeg with libsvtav1 and libopus\n"); return 0; }
@@ -129,26 +142,47 @@ int main() {
         CHECK(r.firstIq >= 0 && r.firstIq < 3.0, "the first IQ comes within 3 s of Start (%.2f s)", r.firstIq);
         CHECK(r.picAt.size() >= 3, "pictures decoded from a file sent as it is encoded (%zu)", r.picAt.size());
     }
-    {   // (b) the test-pattern live source
-        KaalmTxConfig c;
-        c.kind = TxKind::Kavl;
-        c.kavlProfile = kLiveProfile;
-        c.kavlSource = 1;
-        c.kavlCamera = -1;   // a test pattern: no camera is opened
-        c.kavlMic = -1;
-        c.slot[0].name = "Test";
-        c.slot[0].callsign = "TEST";
-        const int fps = kavl::videoProfile(kLiveProfile).fps, want = fps * 12;
-        const Run r = run(c, want, 60);
-        std::printf("live: first IQ after %.2f s, pictures %zu\n", r.firstIq, r.picAt.size());
-        CHECK(r.err.empty(), "start: %s", r.err.c_str());
-        CHECK((int)r.picAt.size() >= want, "live pictures decoded (%zu of %d)", r.picAt.size(), want);
-        if ((int)r.picAt.size() >= want) {
-            // the player measures the delay itself: the transmitter's clock packets give the wall time at which each picture left the encoder, the
-            // picture is shown at the end of the receiver's play-out buffer. Tune-in may wait for a key frame, so only the last pictures count.
-            const double d = r.delay.back();
-            std::printf("live delay (encoder output to the picture shown): %.2f s\n", d);
-            CHECK(d >= 0 && d < 1.5, "the live delay is under 1.5 s (%.2f s)", d);
+    {   // (b) the test-pattern live source, 20 s on profiles 0, 1, 2 and the app's default (one after the other: each encodes in real time, and four at once would load the machine and distort the figures)
+        const int profiles[4] = {0, 1, 2, KaalmTxConfig().kavlProfile};
+        Run res[4];
+        const char* only = std::getenv("KAVL_LIVE_ONLY");   // a profile index of the table: one run only (for tuning)
+        for (int i = 0; i < 4; i++) {
+            if (only && std::atoi(only) != i) continue;
+            KaalmTxConfig c;
+            c.kind = TxKind::Kavl;
+            c.kavlProfile = profiles[i];
+            c.kavlSource = 1;
+            c.kavlCamera = -1;   // a test pattern: no camera is opened
+            c.kavlMic = -1;
+            c.slot[0].name = "Test";
+            c.slot[0].callsign = "TEST";
+            res[i] = run(c, -1, 20);
+        }
+        // the player measures the delay itself: the transmitter's clock packets give the wall time at which each picture left the encoder, the picture is
+        // shown at the end of the receiver's play-out buffer. The figure is smoothed (0.9 / 0.1) inside the player.
+        auto around = [](const Run& r, double a, double b) {   // mean delay of the polls from a to b s
+            double s = 0;
+            int n = 0;
+            for (const auto& p : r.trace) if (p.first >= a && p.first <= b) s += p.second, n++;
+            return n ? s / n : -1.0;
+        };
+        std::printf("live profile      frame s  first pic s  delay 5 s  delay 20 s  climb  limit  shown  skipped  rx queue s\n");
+        for (int i = 0; i < 4; i++) {
+            if (only && std::atoi(only) != i) continue;
+            const Run& r = res[i];
+            const double frame = kavl::frameSeconds(kavl::videoProfile(profiles[i]));
+            const double limit = std::max(1.5, 3 * frame + 0.3);
+            const double first = r.picAt.empty() ? -1 : r.picAt.front();
+            const double d5 = around(r, 4.5, 5.5), d20 = around(r, 18.5, 20.0);
+            const double pct = r.shown + r.skipped > 0 ? 100.0 * r.skipped / (r.shown + r.skipped) : 100.0;
+            std::printf("live %-24s %5.3f %9.2f %10.2f %10.2f %7.2f %6.2f %6ld %5ld (%.1f %%) %5.2f\n", kavl::videoProfile(profiles[i]).name, frame, first, d5, d20, d20 - d5, limit, r.shown, r.skipped, pct, r.maxQueueSec);
+            const char* nm = kavl::videoProfile(profiles[i]).name;
+            CHECK(r.err.empty(), "%s: start: %s", nm, r.err.c_str());
+            CHECK(first >= 0 && first < 2.5, "%s: the first picture within 2.5 s (%.2f s)", nm, first);
+            CHECK(d5 >= 0 && d20 >= 0, "%s: a delay figure at 5 s and at 20 s (%.2f, %.2f)", nm, d5, d20);
+            CHECK(d20 < limit, "%s: the live delay at 20 s is under %.2f s (%.2f s)", nm, limit, d20);
+            CHECK(d20 - d5 <= 0.3, "%s: the delay did not climb more than 0.3 s from 5 s to 20 s (%.2f -> %.2f)", nm, d5, d20);
+            CHECK(pct < 2.0, "%s: late pictures under 2 %% (%.1f %%)", nm, pct);
         }
     }
     std::error_code ec;

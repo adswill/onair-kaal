@@ -25,6 +25,8 @@ public:
     bool station(RxEngine::StationView& v) { v = eng_.station(); return v.any; }
     RxEngine::Stats stats() { return eng_.stats(); }
     double delaySec() { return player_.status().delaySec; }   // from the encoder of the transmitter to the screen; -1 = not known
+    long shown() { return player_.status().shown; }
+    long skipped() { return player_.status().late; }   // pictures not shown because the next was due too
     long lost() { return eng_.stats().lost; }
     long frames() { return eng_.stats().frames; }
     const std::string& error() const { return eng_.error(); }

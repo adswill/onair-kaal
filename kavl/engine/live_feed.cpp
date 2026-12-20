@@ -244,7 +244,8 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         args.insert(args.end(), {"-map", amap, "-ac", "2", "-ar", "48000", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:4"});
     } else if (sound) {
         // speech-grade sound (the narrow profiles) uses Opus's voice mode; one Ogg page per Opus frame so each packet comes as it is made
-        args.insert(args.end(), {"-map", amap, "-c:a", "libopus", "-b:a", std::to_string(enc.soundKbps) + "k", "-ac",
+        args.insert(args.end(), {"-map", amap, "-c:a", "libopus", "-b:a", std::to_string(enc.soundKbps) + "k", "-vbr", "constrained", "-ac",   // constrained: plain VBR made 2x the rate on a tone, and a signal that carries less than is sent grows a queue (delay)
+                                 
                                  std::to_string(enc.soundChannels), "-ar", "48000", "-application", enc.soundKbps <= 32 ? "voip" : "lowdelay", "-frame_duration",
                                  std::to_string(enc.soundFrameMs), "-page_duration", std::to_string(enc.soundFrameMs * 1000), "-flush_packets", "1", "-f",
                                  "ogg", "pipe:4"});

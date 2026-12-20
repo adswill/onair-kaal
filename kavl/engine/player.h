@@ -38,6 +38,8 @@ public:
     // How long the first key frame waits before playing starts (default 0.4 s). With erasure protection the packets come a whole group at a
     // time: 0.4 s plus one group. Afterwards the delay is trimmed to what the arrivals need (catch-up) and grows only when packets come late.
     void setStartBufferMs(double ms) { startBufMs_ = ms; }
+    // The air time of one PHY frame (the pictures come in bursts of this length): sets what counts as a late burst.
+    void setFrameMs(double ms) { frameMs_ = ms; }
     Picture& picture() { return pic_; }
     // Pull style sound: frames of 48 kHz stereo (interleaved floats) into out, with the volume applied; what the ring cannot give is filled with
     // silence. Returns the frames that were real sound.
@@ -45,7 +47,7 @@ public:
 
     struct Status {
         bool playing = false;
-        long shown = 0, late = 0, audioPackets = 0;
+        long shown = 0, late = 0, audioPackets = 0;   // late: pictures skipped because the next was due too
         int srcW = 0, srcH = 0;
         double fps = 0, bufferSec = 0, videoKbps = 0;
         double delaySec = -1;   // from the encoder of the transmitter to the screen (clock packets, kavl_av.h); -1 = not known
@@ -73,6 +75,9 @@ private:
     std::atomic<double> basePts_{0};
     std::atomic<bool> haveClock_{false};
     std::atomic<double> startBufMs_{400.0};
+    std::atomic<double> frameMs_{0.0};
+    std::atomic<long long> trimUntilNs_{0};   // pictures skipped on purpose by catch-up until then are not counted as late
+    double extraMs_ = 0;   // what the back-off has added to the wait, less what catch-up took off again
     // catch-up: the least time to spare (pts - now at arrival) over a window; the window covers one protection group's arrival at least
     double minSlack_ = 1e9;
     Clock::time_point slackT0_ = Clock::now(), lastBackoff_ = Clock::now();

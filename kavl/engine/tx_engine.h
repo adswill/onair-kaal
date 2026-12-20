@@ -49,7 +49,7 @@ public:
         double freqHz = 433e6;
         std::shared_ptr<IqSink> sink;   // where the IQ goes (required)
         bool invert = false;            // mirror the spectrum (a converter with its LO above the signal turns it back)
-        bool lowDelay = false;          // live: the key frames come as often as the profile says, and the sink is kept two frames ahead, not three seconds
+        bool lowDelay = false;          // live: the key frames come every second on every profile, and the sink is kept two frames ahead, not three seconds
     };
     bool start(const Dest& d);
     // For tests and tools: use packets that are already encoded (video / sound units with their times) instead of prepare().

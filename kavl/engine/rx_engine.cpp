@@ -436,6 +436,7 @@ bool RxEngine::receive(int profile, bool autoProfile, double fs, double offset, 
                 const auto fp = kavl::fec::profile(bufFec, f.mc->blocks);
                 // a frame comes whole every frame time: wait 1.5 of them and 0.1 s (0.23 s at 1440p, 0.42 s at 720p), plus a group with protection
                 const double frameMs = kavl::frameSeconds(vp) * 1000.0;
+                player_.setFrameMs(frameMs);
                 player_.setStartBufferMs(100.0 + 1.5 * frameMs + (bufFec > 0 ? fp.frames * frameMs : 0.0));
             }
             demux->pushFrame(f);

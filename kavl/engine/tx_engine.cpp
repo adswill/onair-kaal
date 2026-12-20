@@ -200,13 +200,16 @@ bool TxEngine::startLiveFeed(const Dest& d, int profile, int fecIdx, int camera,
     const kavl::VideoProfile& vp = kavl::videoProfile(profile);
     // real-time AV1 is less efficient than the slow file encodes: the same budget, a softer picture
     LiveEncode enc;
-    enc.keySec = d.lowDelay ? vp.keySec : vp.height <= 360 ? 6 : 4;   // longer groups cost fewer key-frame bits: measured +3..4 VMAF at 720p30 (tune-in takes up to that long)
+    enc.keySec = d.lowDelay ? 1 : vp.height <= 360 ? 6 : 4;   // longer groups cost fewer key-frame bits: measured +3..4 VMAF at 720p30 (tune-in takes up to that long)
     enc.soundKbps = vp.soundKbps;
     enc.soundChannels = vp.soundChannels;
     enc.soundFrameMs = vp.soundFrameMs;
     enc.kavaKbit = vp.kavaKbit;
-    const bool fed = file.empty() ? feed_.start(camera, mic, vp.width, vp.height, std::min(vp.fps, fps), kavl::videoKbps(vp, fecIdx), enc, overlay)
-                                  : feed_.startFile(file, loop, true, vp.width, vp.height, vp.fps, kavl::videoKbps(vp, fecIdx), enc, overlay);
+    // low delay: the rate controller overshoots its target (measured +10..20 % on a busy picture with a key frame every second), and a signal that
+    // carries less than the encoder makes grows its queue without end: 10 % of the budget stays unused, the queue guard below catches the rest
+    const int videoKb = d.lowDelay ? kavl::videoKbps(vp, fecIdx) * 9 / 10 : kavl::videoKbps(vp, fecIdx);
+    const bool fed = file.empty() ? feed_.start(camera, mic, vp.width, vp.height, std::min(vp.fps, fps), videoKb, enc, overlay)
+                                  : feed_.startFile(file, loop, true, vp.width, vp.height, vp.fps, videoKb, enc, overlay);
     if (!fed) {
         std::lock_guard<std::mutex> sl(stMtx_);
         st_.message = feed_.error();
@@ -358,9 +361,24 @@ void TxEngine::modulateLoop(Dest d) {
             if (over) feedDone = true;
             for (auto& p : v) liveV.push_back(std::move(p));
             for (auto w : wall) liveWall.push_back(w);
+            if (d.lowDelay) {   // the encoder made more than the signal carries (a rate controller overshoots on a busy picture): the delay would grow without end
+                // (the mux below takes no more than two frames at a time). Past the limit the pictures before the newest key frame are not sent: a short
+                // freeze, then the live picture again.
+                const double limitMs = 600.0 + 2.0 * frameMs;
+                if (liveV.size() > 1 && liveV.back().ptsMs - liveV.front().ptsMs > limitMs) {
+                    size_t k = liveV.size();
+                    while (k > 0 && !liveV[k - 1].key) k--;
+                    if (k > 1) {
+                        liveV.erase(liveV.begin(), liveV.begin() + static_cast<long>(k - 1));
+                        const size_t drop = std::min(k - 1, liveWall.size());
+                        liveWall.erase(liveWall.begin(), liveWall.begin() + static_cast<long>(drop));
+                    }
+                }
+            }
             for (auto& p : a) liveA.push_back(std::move(p));
             while (!liveV.empty() || !liveA.empty()) {
                 const bool tv = liveA.empty() || (!liveV.empty() && liveV.front().ptsMs <= liveA.front().ptsMs);
+                if (d.lowDelay && static_cast<int>(mux.pending()) > 2 * kavl::framePayloadBytes(mc)) break;   // enough for the next two frames: the rest waits in liveV
                 kavl::av::Packet p = std::move(tv ? liveV.front() : liveA.front());
                 (tv ? liveV : liveA).pop_front();
                 int64_t wallMs = 0;
