@@ -35,6 +35,10 @@ struct KaalmTxSettings {
     std::string kasaValues; // KASA: named values, one "NAME=value" per line (up to 6)
     int liteSpeed = 0;      // KAAL-Lite: 0 Far (default, for fading), 1 Clear
     int hfSpeed = 1;        // KAAL-HF: 0 very weak .. 3 fast
+    int kacwMode = 0;       // KACW (kind 12): 0 Morse, 1 Ear, 2 Machine; the text is hfText
+    int kacwWpm = 20;       // KACW: 5 .. 40
+    int kacwPitch = 700;    // KACW: the (lower) tone in Hz, 300 .. 2400
+    bool kacwRepeat = true; // KACW: again and again; off: once
     std::string hfText;     // KAAL-HF: the message, up to 1000 bytes (the file is sendFile)
     int profile = 0;        // dect2::kaalm::ProfileId as a number: a width variant (rate, stations, strong / weak) or an old id 5..10
     bool oldSignal = false; // send the first signal, which KAAL 1.9 and older receive too. A settings file written before this choice existed means it

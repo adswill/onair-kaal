@@ -94,6 +94,7 @@ std::string KaalmTxSettings::text() const {
     }
     o << "liteSpeed=" << liteSpeed << "\n";
     o << "hfSpeed=" << hfSpeed << "\nhfText=" << msg << "\n";
+    o << "kacwMode=" << kacwMode << "\nkacwWpm=" << kacwWpm << "\nkacwPitch=" << kacwPitch << "\nkacwRepeat=" << (kacwRepeat ? 1 : 0) << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     o << "usbClean=" << (usbClean ? 1 : 0) << "\n";
     o << "amSides=" << (amSides ? 1 : 0) << "\n";
@@ -153,7 +154,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "spotifyToken") s.spotifyToken = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
-        else if (k == "kind") s.kind = std::max(0, std::min(11, std::atoi(v.c_str())));
+        else if (k == "kind") s.kind = std::max(0, std::min(12, std::atoi(v.c_str())));
         else if (k == "kamsProfile") s.kamsProfile = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kamsOffsetHz") s.kamsOffsetHz = std::isfinite(std::atof(v.c_str())) ? std::max(-20000.0, std::min(20000.0, std::atof(v.c_str()))) : 0.0;
         else if (k == "kamsCall") s.kamsCall = v.substr(0, 12);
@@ -167,6 +168,10 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "kasaValues") { s.kasaValues = v; for (char& ch : s.kasaValues) if (ch == '\t') ch = '\n'; }
         else if (k == "liteSpeed") s.liteSpeed = std::max(0, std::min(1, std::atoi(v.c_str())));
         else if (k == "hfSpeed") s.hfSpeed = std::max(0, std::min(3, std::atoi(v.c_str())));
+        else if (k == "kacwMode") s.kacwMode = std::max(0, std::min(2, std::atoi(v.c_str())));
+        else if (k == "kacwWpm") s.kacwWpm = std::max(5, std::min(40, std::atoi(v.c_str())));
+        else if (k == "kacwPitch") s.kacwPitch = std::max(300, std::min(2400, std::atoi(v.c_str())));
+        else if (k == "kacwRepeat") { if (num(v, d)) s.kacwRepeat = d != 0; }
         else if (k == "hfText") { s.hfText = v; for (char& ch : s.hfText) if (ch == '\t') ch = '\n'; }
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
         else if (k == "usbClean") s.usbClean = v == "1";

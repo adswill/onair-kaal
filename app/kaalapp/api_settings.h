@@ -34,7 +34,7 @@ bool apiValue(const ApiSetting& s, const std::string& typed, std::string& value,
 int apiChoice(const char* choices, const std::string& value);   // its place in "a|b|c", -1
 std::string apiChoiceName(const char* choices, int i);          // "" outside the list
 
-constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf|kaanstereo|kaantv|kams|kaps|kasa|kaallite";   // in the order of TxKind
+constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf|kaanstereo|kaantv|kams|kaps|kasa|kaallite|kacw";   // in the order of TxKind
 constexpr const char* kApiRepeats = "list|one|once";
 constexpr const char* kApiSources = "songs|live|web|data";
 constexpr const char* kApiThemes = "none|christmas";
@@ -42,12 +42,13 @@ constexpr const char* kApiSongInfos = "songs|computer|spotify";
 constexpr const char* kApiKasaSpeeds = "balanced|fast";
 constexpr const char* kApiKasaSizes = "small|medium|large";   // 96 x 72, 128 x 96, 160 x 120
 constexpr const char* kApiLiteSpeeds = "far|clear";
+constexpr const char* kApiKacwModes = "morse|ear|machine";
 constexpr const char* kApiHfSpeeds = "veryweak|weak|normal|fast";
 constexpr const char* kApiOutputs = "simtx|wav|rig";
 constexpr const char* kRigKindWords = "vox|rigctld|flrig|rts|dtr";   // the order of RigKind (rig_control.h)
 constexpr const char* kApiFits = "crop|whole";
 constexpr const char* kApiSamplings = "off|i|q";
-constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite";
+constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw";
 constexpr const char* kApiThemeLooks = "on|still|off";
 
 }  // namespace kaalapp

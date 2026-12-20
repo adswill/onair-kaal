@@ -413,6 +413,7 @@ void drawRxPanel(kaalapp::AppState& a) {
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
                 }
+                if (on && rs.mode == 12) { ImGui::SeparatorText("Received over KACW"); kaalapp::drawKacwReceived(r.view.kacw); ImGui::Separator(); }
                 if (on && (!r.view.hf.texts.empty() || !r.view.hf.file.data.empty())) { ImGui::SeparatorText("Received over KAAL-HF"); kaalapp::drawHfReceived(r.view.hf); ImGui::Separator(); }
                 if (on && r.view.kasa.v.packets > 0) { ImGui::SeparatorText("Received over KASA"); kaalapp::drawKasaReceived(r.view.kasa); ImGui::Separator(); }
                 KAAL_PERF("rx spectrum+waterfall");
@@ -477,10 +478,10 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         newSampleRate(r, a, want);
         {   // automatic, or one kind of signal only
-            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA", "KAAL-Lite"};
+            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA", "KAAL-Lite", "KACW"};
             ImGui::SetNextItemWidth(150);
             int mode = rs.mode;
-            if (ImGui::Combo("Mode", &mode, kModes, 9) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
+            if (ImGui::Combo("Mode", &mode, kModes, 13) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Automatic finds the kind of signal by itself.\nPick one to listen for only that kind (it also uses less processor).");
         }
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
@@ -801,6 +802,7 @@ std::string rxJson(AppState& a, bool whole) {
     const KaalmFile& f = receivedFile(v);
     o += jsonRaw("file", f.data.empty() ? "null" : object(jsonText("name", f.name) + jsonNumber("bytes", (double)f.data.size())));
     o += jsonRaw("lite", object(jsonFlag("on", v.lite.on) + jsonFlag("voice", v.lite.receiving) + jsonText("speed", v.lite.speed) + jsonText("callsign", v.lite.callsign) + jsonTexts("messages", v.lite.texts)));
+    o += jsonRaw("kacw", object(jsonText("morse", v.kacw.morse) + jsonText("ear", v.kacw.ear) + jsonTexts("machine", v.kacw.machine) + jsonNumber("pitchHz", std::round(v.kacw.pitchHz)) + jsonNumber("wpm", std::round(v.kacw.wpm))));
     o += jsonRaw("hf", object(jsonTexts("messages", v.hf.texts) + jsonText("speed", v.hf.speed) + jsonNumber("pieces", v.hf.have) + jsonNumber("ofPieces", v.hf.need)));
     o += jsonTexts("data", on ? r.data->lines() : std::vector<std::string>()) + jsonFlag("recording", v.recording) + jsonText("recordFile", v.recordPath);
     std::string set;
