@@ -65,7 +65,7 @@ void Settings::sanitize() {
     for (SlotConfig& sc : kaalmSlots) sc.sanitize();
     rx.directSampling = clampv(rx.directSampling, 0, 2);
     rx.port = clampv(rx.port, 1, 65535);
-    rx.mode = clampv(rx.mode, 0, 7);
+    rx.mode = clampv(rx.mode, 0, 8);
     if (rx.host.size() > 127) rx.host.resize(127);
     rx.sampleRateHz = clampv(std::isfinite(rx.sampleRateHz) ? rx.sampleRateHz : 250000.0, 48000.0, 20e6);
     rx.upconverterMhz = clampv(std::isfinite(rx.upconverterMhz) ? rx.upconverterMhz : 0.0, 0.0, 1700.0);

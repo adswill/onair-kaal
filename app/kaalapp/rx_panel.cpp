@@ -460,10 +460,10 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         newSampleRate(r, a, want);
         {   // automatic, or one kind of signal only
-            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF"};
+            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS"};
             ImGui::SetNextItemWidth(150);
             int mode = rs.mode;
-            if (ImGui::Combo("Mode", &mode, kModes, 8) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
+            if (ImGui::Combo("Mode", &mode, kModes, 9) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Automatic finds the kind of signal by itself.\nPick one to listen for only that kind (it also uses less processor).");
         }
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }

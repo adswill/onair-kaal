@@ -43,7 +43,7 @@ constexpr const char* kApiHfSpeeds = "veryweak|weak|normal|fast";
 constexpr const char* kApiOutputs = "simtx|wav";
 constexpr const char* kApiFits = "crop|whole";
 constexpr const char* kApiSamplings = "off|i|q";
-constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf";
+constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams";
 constexpr const char* kApiThemeLooks = "on|still|off";
 
 }  // namespace kaalapp
