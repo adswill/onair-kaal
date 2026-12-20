@@ -9,6 +9,7 @@ Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 - **KAMS chat.** Send short messages that still get through far below the noise, at three speeds.
 - **KASA.** Satellite pictures and telemetry, with Doppler tracking so a passing satellite stays in tune.
 - **KAAL-Lite.** Push-to-talk voice and text in one SSB channel, with Far (weak, fading signals) and Clear (good signals) speeds.
+- **KASI.** Pictures over one SSB voice channel. Sharp on a good signal, still readable at 0 dB. Pick a picture and a size (2k, 4k or 8k) in the Broadcast tab; the Listen tab has a KASI mode that shows each picture with its callsign.
 - **KA Morse (KACW).** Morse, Ear (two pitches, easy to read by ear) and Machine (four tones, for computers) in one voice channel.
 - **KAPS position beacons.** Send and see where a station is, in a short beacon.
 - **KA Link.** OnAir KAAL can now work as a KA Link server, so OnAir can take its signal directly. There is a KA Link page in the app to start and stop it.
