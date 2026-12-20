@@ -60,7 +60,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"usbclean", S::Station, T::OnOff, 0, 0, "", false, "tx:usbClean", "USB: cleanest sound, for SDR++ with AGC Attack and AGC Decay at 1"},
         {"microphone", S::Station, T::OnOff, 0, 0, "", true, "", "Open the presenter's microphone, for /api/talk"},
         {"message", S::Station, T::Text, 0, 1000, "", false, "tx:hfText", "KAAL-HF: the message"},
-        {"litespeed", S::Station, T::Choice, 0, 0, kApiLiteSpeeds, true, "tx:liteSpeed", "KAAL-Lite: far (weak, fading signals) or clear (good signals)"},
+        {"litespeed", S::Station, T::Choice, 0, 0, kApiLiteSpeeds, true, "tx:liteSpeed", "KAAL-Lite: far (weak signals), clear (good signals) or hf (long-distance HF with fading, about 3 s delay)"},
         {"hfspeed", S::Station, T::Choice, 0, 0, kApiHfSpeeds, true, "tx:hfSpeed", "KAAL-HF: how fast, from very weak signals to strong ones"},
         {"kamsprofile", S::Station, T::Choice, 0, 0, "ultra|balanced|fast", true, "tx:kamsProfile", "KAMS: speed, ultra gets through the weakest signals, fast needs a strong one"},
         {"kamsoffset", S::Station, T::Number, -20000, 20000, "", true, "tx:kamsOffsetHz", "KAMS: where in the 48 kHz band the message goes, Hz from the middle"},

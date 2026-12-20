@@ -167,7 +167,7 @@ size_t LiveAudioSource::read(float* x, size_t frames) {
     auto pop = [this](float f[2]) { return ring_.pop(f, 1) == 1; };
     // wait for a first fill of 100 ms so the very first block is not mostly silence (that wait is not counted as an underrun)
     if (!primed_.load()) {
-        if (ring_.size() >= (size_t)(0.1 * inRate_.load())) primed_ = true;
+        if (ring_.size() >= (size_t)((lowLatency_.load() ? 0.02 : 0.1) * inRate_.load())) primed_ = true;
         else { std::fill(x, x + frames * 2, 0.f); return frames; }
     }
     size_t got = 0;
@@ -182,7 +182,8 @@ size_t LiveAudioSource::read(float* x, size_t frames) {
     // a segment-sized read (KAAL-M takes 4.8 s at a time): the ring now holds the drift. KAAL-AM / USB read 0.4 s pieces: steer once per
     // segment's worth of them (before, their drift was never corrected and a fast sound card filled the ring in about 10 hours)
     sinceSteer_ += frames;
-    if (frames >= 24000 || sinceSteer_ >= (size_t)(kKaalmLiveSegmentSeconds * 48000 * 0.95)) { steerDrift(); sinceSteer_ = 0; }
+    if (lowLatency_.load()) sinceSteer_ = 0;
+    else if (frames >= 24000 || sinceSteer_ >= (size_t)(kKaalmLiveSegmentSeconds * 48000 * 0.95)) { steerDrift(); sinceSteer_ = 0; }
     process(x, frames);
     if (monitor_.load()) {
         if (!mon_) mon_ = std::make_unique<Mon>();

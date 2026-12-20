@@ -101,6 +101,9 @@ public:
     double readySeconds() const override { return bufferSeconds(); }
     void beginLive() override;
     void endLive() override { onAir_.store(false); }
+    // Low delay (KAAL-Lite): the first read needs only 20 ms in the ring (not 100 ms) and the ring is not steered to 0.3 s: the sender reads in 20 ms steps
+    // and drops or pads by itself, so a sound heard 40 ms after it was said, not 300 ms.
+    void setLowLatency(bool on) override { lowLatency_.store(on); }
 
     // ---- the device side. push() takes stereo frames at the input rate (a fake device in tests, the capture thread in the app).
     void setInputRate(int hz) { inRate_.store(hz > 0 ? hz : 48000); rsDirty_.store(true); }
@@ -140,7 +143,7 @@ private:
     StereoRing ring_;
     StreamResampler rs_;
     std::atomic<int> inRate_{48000};
-    std::atomic<bool> rsDirty_{true}, capturing_{false}, stereo_{true}, gateOn_{false}, monitor_{false}, clip_{false}, stopReq_{false}, primed_{false};
+    std::atomic<bool> rsDirty_{true}, capturing_{false}, stereo_{true}, gateOn_{false}, monitor_{false}, clip_{false}, stopReq_{false}, primed_{false}, lowLatency_{false};
     std::atomic<float> gainDb_{0}, gateDb_{-50}, peakDb_{-120}, rmsDb_{-120};
     std::atomic<uint64_t> underruns_{0}, silence_{0}, overruns_{0};
     // Clock drift: the sound card and the link that paces the transmitter never run at exactly the same rate, so with a fixed ratio the

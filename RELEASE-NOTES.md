@@ -8,7 +8,7 @@ Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 - **KAMS chat.** Send short messages that still get through far below the noise, at three speeds.
 - **KASA.** Satellite pictures and telemetry, with Doppler tracking so a passing satellite stays in tune.
-- **KAAL-Lite.** Push-to-talk voice and text in one SSB channel, with Far (weak, fading signals) and Clear (good signals) speeds.
+- **KAAL-Lite.** Push-to-talk voice and text in one SSB channel, about half a second from mouth to ear. Speeds: Far and Clear (both "Instant"), or Fading HF with long interleaving for long-distance HF (about 3 s). You can choose the Microphone on the Talk page.
 - **KASI.** Pictures over one SSB voice channel. Sharp on a good signal, still readable at 0 dB. Pick a picture and a size (2k, 4k or 8k) in the Broadcast tab; the Listen tab has a KASI mode that shows each picture with its callsign.
 - **KA Morse (KACW).** Morse, Ear (two pitches, easy to read by ear) and Machine (four tones, for computers) in one voice channel.
 - **KAVL video.** Digital video with sound, up to 1080p30, in a narrow channel (the picture size sets the width: 720p30 is 38 kHz). Broadcast has a Video page (file, picture size and strength, repeat, station name); Listen has the mode KAVL, which shows the picture and plays the sound. Needs ffmpeg with the AV1 and Opus encoders to send.

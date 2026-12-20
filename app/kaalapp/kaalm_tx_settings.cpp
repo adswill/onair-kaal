@@ -190,7 +190,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "kasaSize") s.kasaSize = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kasaPicture") s.kasaPicture = v;
         else if (k == "kasaValues") { s.kasaValues = v; for (char& ch : s.kasaValues) if (ch == '\t') ch = '\n'; }
-        else if (k == "liteSpeed") s.liteSpeed = std::max(0, std::min(1, std::atoi(v.c_str())));
+        else if (k == "liteSpeed") s.liteSpeed = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "hfSpeed") s.hfSpeed = std::max(0, std::min(3, std::atoi(v.c_str())));
         else if (k == "kasiPicture") s.kasiPicture = v;
         else if (k == "kasiSize") s.kasiSize = std::max(0, std::min(2, std::atoi(v.c_str())));

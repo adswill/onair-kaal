@@ -2,9 +2,11 @@
 // Copyright (C) 2026 Kristijonas Adomaitis
 
 // KAAL-Lite push to talk, the sending side as a pure class (docs/KAAL-LITE.md). step(n, mic) takes n samples of the microphone (mono, 48 kHz)
-// and gives n samples of signal (48 kHz, complex). Idle: exact zeros. PTT held: the over starts (preamble), the voice goes out in blocks of 54 frames
-// (3 Supers of 18, 2.16 s), so the sound is heard about 2.5 s later. PTT released: the last block is padded with silence frames and ends the over, then zeros again.
-// A typed text goes as a short burst while idle (without the microphone). The callsign and the text also go along with the voice, 7 bytes in each Super.
+// and gives n samples of signal (48 kHz, complex). Idle: exact zeros. PTT goes down: the over starts AT ONCE (a preamble of about 160 ms that carries
+// the first voice frame's wait, then the training symbol); every 160 ms of voice (4 KAVA frames of 40 ms) is encoded and sent as one frame the moment
+// it is complete, so the sound is heard about 0.35 s later. PTT released: the part-frame is padded with silence, flagged as the end, then zeros again.
+// A typed text goes as a short burst while idle (without the microphone), sent twice. The callsign and the text also go along with the voice,
+// one side byte in each frame (a message of up to 60 bytes comes round every 4 to 16 frames).
 #pragma once
 #include "dect2/narrow/lite.h"
 #include <deque>
@@ -15,8 +17,9 @@
 
 namespace kaalapp {
 
-constexpr size_t kLiteMaxText = 200;   // bytes of the typed text
-constexpr char kLiteSep = '\x1f';      // callsign and text in one message
+constexpr size_t kLiteMaxText = 47;     // bytes of the text that goes along with the voice (callsign 12 + separator + text = the 60 bytes of a side message)
+constexpr size_t kLiteMaxBurst = 200;   // bytes of a typed text burst
+constexpr char kLiteSep = '\x1f';       // callsign and text in one message
 
 class LiteTx {
 public:
@@ -26,7 +29,7 @@ public:
     void setCallsign(const std::string& c);   // up to 12 bytes
     void setText(const std::string& t);       // goes along with the voice (up to kLiteMaxText bytes)
     void sendText(const std::string& t);      // one burst, without the microphone, when idle
-    std::vector<dect2::narrow::cf> step(size_t n, const float* mic);   // mic may be null (silence)
+    std::vector<dect2::narrow::cf> step(size_t n, const float* mic);   // mic may be null (silence). Call it with n = 960 (20 ms) for the lowest delay
     bool inOver() const;                      // the signal is on (an over or a text burst has started and not ended)
     float micLevel() const;                   // peak of the last step, 0 .. 1
     struct Impl;

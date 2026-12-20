@@ -33,7 +33,7 @@ struct KaalmTxSettings {
     int kasaSize = 0;       // KASA: picture size 0 96 x 72, 1 128 x 96, 2 160 x 120
     std::string kasaPicture;   // KASA: the picture file
     std::string kasaValues; // KASA: named values, one "NAME=value" per line (up to 6)
-    int liteSpeed = 0;      // KAAL-Lite: 0 Far (default, for fading), 1 Clear
+    int liteSpeed = 0;      // KAAL-Lite: 0 Far (default), 1 Clear (both low delay), 2 Fading HF (long interleaving, about 2.7 s delay)
     std::string kapsCall;   // KAPS: the callsign (A-Z 0-9 - /, up to 8)
     double kapsLat = 0, kapsLon = 0;   // KAPS: where, degrees
     int kapsIcon = 0, kapsProfile = 1, kapsChannel = 0;   // 0 .. 63; 0 Ultra, 1 Balanced; -5 .. +5
