@@ -109,6 +109,7 @@ int main() {
     kalink::Json st;
     CHECK(cl.wait_json("station", st, 8000, ch), "no station came back");
     CHECK(st["name"].as_str() == "KASI", "station name '%s'", st["name"].as_str().c_str());
+    for (int i = 0; i < 100 && cl.frames_received(kalink::KindAudio) == 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));   // the station is known before the first sound is out
     CHECK(cl.frames_received(kalink::KindAudio) > 0, "no audio came back");
     cl.close_channel(ch);
 
