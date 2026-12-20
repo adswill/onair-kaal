@@ -40,15 +40,19 @@ int main(int argc, char** argv) {
             double e = 0; for (auto& v : x) e += std::norm(v);
             const double pw = e / x.size();
             std::vector<cf> y = spread > 0 ? nt::watterson(x, delay, spread, g) : x;
+            if (std::getenv("LITE_DBG5")) std::fprintf(stderr, "true offset");
             std::vector<cf> z(6000 + y.size() + 12000);
-            const double off = ((double)(g() % 2001) - 1000.0) / 1000.0 * 60.0;
+            const double off = ((double)(g() % 2001) - 1000.0) / 1000.0 * (std::getenv("LITE_OFF") ? std::atof(std::getenv("LITE_OFF")) : 60.0);
+            if (std::getenv("LITE_DBG5")) std::fprintf(stderr, " %.2f\n", off);
             for (size_t i = 0; i < y.size(); i++) { const double ph = 2 * 3.14159265358979 * off * (double)(6000 + i) / 48000.0; z[6000 + i] = y[i] * cf((float)std::cos(ph), (float)std::sin(ph)); }
             const double noise = pw * 48000.0 / 2500.0 / std::pow(10.0, snr / 10.0);
             std::normal_distribution<float> nd(0.f, (float)std::sqrt(noise / 2));
             for (auto& v : z) v += cf(nd(g), nd(g));
+            if (std::getenv("LITE_PAT")) std::printf("\n");
             lite::Receiver rx;
             for (size_t at = 0; at < z.size(); at += 4096) rx.push(&z[at], std::min<size_t>(4096, z.size() - at));
-            for (const auto& e2 : rx.take()) { if (e2.kind == lite::Event::Start) starts++; if (e2.kind == lite::Event::Frame) { snrSum += e2.snrDb; snrN++; if (e2.ok) good++; } }
+            for (const auto& e2 : rx.take()) { if (std::getenv("LITE_PAT")) std::printf("%c", e2.kind == lite::Event::Start ? 'S' : e2.kind == lite::Event::End ? 'E' : e2.kind == lite::Event::Lost ? 'L' : e2.ok ? '+' : '.');
+                if (e2.kind == lite::Event::Start) starts++; if (e2.kind == lite::Event::Frame) { snrSum += e2.snrDb; snrN++; if (e2.ok) good++; } }
         }
         std::printf("%s %s snr %5.1f dB: frames ok %d / %d (%.1f %%), overs found %d / %d, snr estimate %.1f\n", far ? "far" : "clear", mode, snr, good, sent, 100.0 * good / sent, starts, overs, snrN ? snrSum / snrN : 0.0);
         std::fflush(stdout);
