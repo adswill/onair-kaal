@@ -34,3 +34,20 @@ new kind of signal, "KAAL-Lite". Goal: decodes around 2 to 3 dB SNR in 2.5 kHz, 
   app/kaalapp/auto_rx.*, UI words: "KAAL-Lite (voice and text in one SSB channel)".
 - API: kind name "kaallite" in kApiKinds and kApiRxModes (app/kaalapp/api_run.cpp, docs/API.md).
 - Tests: fast round trip at a fixed SNR (under 1 s), threshold sweep at AWGN and HF fading (labelled slow), API round trip.
+
+
+## Push to talk (owner, 2026-12-20)
+
+KAAL-Lite transmits in push-to-talk mode by default.
+
+- **While idle:** the app stays connected to SimTX (or the other output) and keeps "transmitting", but it sends silence: zero samples, no carrier, no beacon. The link and timing stay up, so the first word goes out at once.
+- **Holding PTT:** a big "Hold to talk" button, the space bar while the window is focused, and the API (`/api/talk?on=1` / `on=0`, which already exists for KAAL-M talk-over) all turn the microphone on. The signal starts with its sync and the station name, then voice and text, for as long as PTT is held.
+- **Releasing PTT:** the voice frames already queued are finished, a short end-of-over marker goes out, and the output returns to zero.
+- **Text:** a message typed while idle is sent as its own short burst (one press of Send), without the microphone.
+- **Microphone choice:** the existing input device chooser. A level meter shows the mic only while PTT is held.
+- **Receiver:** it treats each over as a separate transmission: it syncs on the start, plays the voice, shows the name and text, and stops on the end marker or a lost signal.
+- **Tests:**
+  - no PTT → output samples are all zero while the link is running;
+  - PTT down → the signal appears and decodes;
+  - PTT up → zeros again after the end marker;
+  - API talk on/off does the same.
