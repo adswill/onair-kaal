@@ -178,3 +178,4 @@ test_kaalm_pool 6
 kaalapp_pool 60
 kaalapp_slides 15
 kaalapp_kamslane 22
+kaalapp_kamstx 16

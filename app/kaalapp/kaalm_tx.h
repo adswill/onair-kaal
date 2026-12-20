@@ -6,6 +6,7 @@
 // (dect2::makeNetTxSink: complex baseband, written at the pace of its sample rate) or a 16-bit WAV file of the real passband (48 kHz).
 // The sources loop: an end of file continues at its start.
 #pragma once
+#include <deque>
 #include "alert.h"
 #include "app_log.h"
 #include "audio_source.h"
@@ -65,7 +66,8 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7 };   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8 };   // Kams: text chat, KA-NARROW bursts (kams_lane.h), 48 kHz wide link
+//   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
@@ -79,6 +81,9 @@ struct KaalmTxConfig {
     std::shared_ptr<VideoSource> tvVideo;    // KaanTv, tests: the pictures instead of tvFile
     bool tvColour = true;                    // KaanTv: false sends black and white
     int tvShape = 0;                         // KaanTv: 0 follows the video (taller than wide: portrait), 1 landscape, 2 portrait
+    int kamsProfile = 1;                     // Kams: 0 Ultra, 1 Balanced, 2 Fast (dect2::narrow::Profile)
+    double kamsOffsetHz = 0;                 // Kams: where in the 48 kHz band the signal sits (audio offset)
+    std::string kamsCall;                    // Kams: callsign in front of every message ("" none)
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -265,6 +270,11 @@ public:
     void setStationInfo(const std::string& text);
     // A document sent along with the broadcast; empty data: none.
     void setFile(const KaalmFile& f);
+    // KAMS: a message to send (queued, one burst each, silence between); false when it is not running as KAMS or the text is empty
+    bool sendKams(const std::string& text);
+    struct KamsSent { double atSec = 0; std::string call, text; int speed = 0; double offsetHz = 0; };   // atSec: seconds since the epoch when it went on air
+    std::vector<KamsSent> kamsSent() const;
+    int kamsQueued() const;
     void setHfText(const std::string& t);              // KAAL-HF: the message, also while sending ("" none)
     // The station's alert (alert.h), on air within seconds, also while sending; kind None ends the one on air. KAAL-M, the digital part of
     // KAAL-AM and KAAL-FM, and KAAN stereo carry it.
@@ -296,6 +306,7 @@ private:
     int earlyOf_[8] = {-1, -1, -1, -1, -1, -1, -1, -1};   // set by start()
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void produceHf(KaalmTxConfig c);
+    void produceKams(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
     void consume(KaalmTxConfig c);
@@ -316,6 +327,9 @@ private:
     std::vector<dect2::kaalm::Picture> pics_;
     std::string info_;
     std::string hfText_;   // guarded by mu_
+    std::deque<std::string> kamsQ_;   // guarded by mu_
+    std::vector<KamsSent> kamsSent_;   // guarded by mu_
+    std::atomic<bool> kamsOn_{false};
     std::atomic<double> hfRounds_{0};
     dect2::kaalm::Picture file_;   // id 0: none; guarded by mu_
     uint16_t fileSeq_ = 0;
