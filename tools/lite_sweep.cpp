@@ -13,11 +13,13 @@ int main(int argc, char** argv) {
     const char* mode = argc > 2 ? argv[2] : "awgn";
     const int overs = argc > 3 ? std::atoi(argv[3]) : 8;
     std::vector<double> snrs;
-    for (int i = 4; i < argc; i++) snrs.push_back(std::atof(argv[i]));
+    double need = 0;   // --need P: exit 1 when a point is under P % of the superframes (ctest gates)
+    for (int i = 4; i < argc; i++) { if (!std::strcmp(argv[i], "--need") && i + 1 < argc) { need = std::atof(argv[++i]); continue; } snrs.push_back(std::atof(argv[i])); }
     if (snrs.empty()) snrs = {0, 3, 6, 9, 12};
     const int blocks = 6;
     double delay = 0, spread = 0;
     if (!std::strcmp(mode, "f1")) { delay = 1; spread = 1; } else if (!std::strcmp(mode, "f2")) { delay = 2; spread = 1; } else if (!std::strcmp(mode, "f22")) { delay = 2; spread = 2; }
+    int bad = 0;
     for (double snr : snrs) {
         int sent = 0, good = 0, starts = 0;
         for (int o = 0; o < overs; o++) {
@@ -50,5 +52,7 @@ int main(int argc, char** argv) {
         }
         std::printf("%s %s snr %5.1f dB: superframes ok %d / %d (%.0f %%), overs found %d / %d\n", far ? "far" : "clear", mode, snr, good, sent, 100.0 * good / sent, starts, overs);
         std::fflush(stdout);
+        if (100.0 * good / sent < need) bad = 1;
     }
+    return bad;
 }

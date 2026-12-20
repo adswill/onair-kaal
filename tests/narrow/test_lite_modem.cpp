@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// KA-NARROW Lite: Far (one rate 0.375 word over a block of 3 superframes) and Clear (one rate 0.71 word) overs through AWGN at 12 dB and a carrier
+// KA-NARROW Lite: Far (one rate 0.357 word over a block of 3 superframes) and Clear (one rate 0.68 word) overs through AWGN at 12 dB and a carrier
 // offset of 70 Hz come back byte for byte with the right speed and an end flag; a receiver that joins in the middle of an over locks on the next sync
 // burst; fading (Far 2 ms / 1 Hz at 9 dB, Clear 1 ms / 1 Hz at 15 dB, below what the first Lite layout needed) loses at most one block of four; noise
 // alone gives nothing. Fixed seeds. The sweep over all speeds and channels is the slow test lite_sweep_gate.

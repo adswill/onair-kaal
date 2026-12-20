@@ -12,7 +12,7 @@
 namespace dect2::narrow::lite {
 namespace {
 
-constexpr int PSP = 6;                                             // pilot spacing in carriers
+constexpr int PSP = 8;                                             // pilot spacing in carriers
 constexpr bool kAltPilots = true;                                  // the pilot carriers move by half a spacing every 2nd symbol
 constexpr int N = 120, CP = 15, SYM = 135, NC = 48, NP = NC / PSP, ND = NC - NP, SS = 32, DEC = 8;
 constexpr int NSUP = 3;                                            // superframe times in a block
@@ -20,7 +20,7 @@ constexpr int BLK = NSUP * SS;                                     // symbols of
 constexpr int NBITS = 2 * ND * BLK;                                // coded bits of a block: 7680
 constexpr int INFO_BITS = kInfoBytes * 8;                          // 1824 (Clear, per Super)
 constexpr int FAR_INFO_BITS = kFarInfoBytes * 8;                   // 960 (Far, per Super)
-constexpr int FAR_KB = 9, CLEAR_KB = 18, CODE_Z = 320;             // one word per block, n 7680: Far k 2880 (rate 0.375), Clear k 5760 shortened to 5472 (rate 0.71)
+constexpr int FAR_KB = 9, CLEAR_KB = 17, CODE_Z = 336;             // one word per block, n 7680: Far k 2880 (rate 0.375), Clear k 5760 shortened to 5472 (rate 0.71)
 constexpr int RESYNC_BLOCKS = 2;                                   // a preamble + training symbol before every 2nd block
 constexpr int PERIOD = 30, PREREP = 14, PRE = PERIOD * PREREP;     // preamble: 420 samples at 6 kHz
 constexpr int W0 = 12;                                              // the DFT window starts this far into the cyclic prefix
@@ -55,7 +55,7 @@ struct Tables {
 };
 
 inline int pilotSet(int t) { return kAltPilots ? (t & 1) : 0; }
-inline int pilotOffset(int set) { return kAltPilots ? (set ? 4 : 1) : 3; }
+inline int pilotOffset(int set) { return kAltPilots ? (set ? 6 : 2) : 4; }
 inline int pilotCarrier(int j, int set) { return pilotOffset(set) + PSP * j; }
 inline bool isPilot(int kk, int t) { return kk % PSP == pilotOffset(pilotSet(t)); }
 inline double kOf(int kk) { return kk - 24; }

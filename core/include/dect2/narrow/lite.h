@@ -6,16 +6,18 @@
 // with its lower edge at the dial).
 //
 // OFDM at an internal 6 kHz (the air signal is filtered up by 8): 120-sample symbols (50 Hz carrier spacing), a 15-sample cyclic prefix (2.5 ms), 48
-// carriers (300 .. 2650 Hz), every 4th one a pilot (12 pilots, 36 data carriers, QPSK). 135 samples = 22.5 ms per symbol.
-// One block = 64 symbols = 1.44 s = two superframe times, the span of the interleaver. Two speeds, found by the receiver by trying both codes:
-// Far (K1_2 voice, 36 frames of 6 bytes): ONE codeword, kaalm::LdpcLong(10, 192) shortened to k 1824 (n 4608, rate 0.396); Clear (K2_4 voice,
-// 2 x 18 frames of 12 bytes): TWO codewords kaalm::LdpcLong(19, 96) (n 2304, k 1824, rate 19/24). The coded bits of the block are interleaved together.
-// Every 2nd block is preceded by a preamble + training symbol (a late joiner locks on it). Each Super (one per codeword) is: That is 18 voice frames of 40 ms (K2_4: 12 bytes each = 216 bytes) plus 12 bytes: info = [flags][seq][side index][7 side
-// bytes][216 area bytes][CRC-16], 228 bytes, whitened.
+// carriers (300 .. 2650 Hz), QPSK. Pilots on every 8th carrier (6 per symbol, 42 data carriers); the pilot carriers move by half a spacing every 2nd
+// symbol, so two symbols sample the channel every 4th carrier. 135 samples = 22.5 ms per symbol.
+// One block = 96 symbols = 3 superframes = 2.16 s, the span of the interleaver (a random permutation of all 8064 coded bits over every carrier and symbol).
+// A block holds ONE LDPC word and 3 Supers. Two speeds, found by the receiver by trying both codes: Far (K1_2 voice, 18 frames of 6 bytes per Super, a
+// Super is 120 bytes): kaalm::LdpcLong(9, 336), k 3024 shortened to 2880, rate 0.357; Clear (K2_4 voice, 18 frames of 12 bytes, 228 bytes): LdpcLong(17, 336),
+// k 5712 shortened to 5472, rate 0.68. The shortening bits are known zeros that are not sent; the first coded bits are sent twice instead.
+// Every 2nd block is preceded by a preamble + training symbol (a late joiner locks on it). Each Super is: info = [flags][seq][side index][7 side
+// bytes][area bytes][CRC-16], whitened.
 // An over starts with a preamble (14 repeats of a 30-sample sequence, 70 ms: timing and carrier offset up to +-100 Hz), one training symbol (all carriers
 // known), then superframes back to back; the last one has the end flag. Idle = no samples at all.
 // Receiver: finds the preamble (Schmidl-Cox at lag 30 and 120), times the training symbol, then per symbol a DFT of the 48 carriers, a least squares
-// channel model (8 taps, 2 samples apart, from the 12 pilots) smoothed over +-2 symbols, soft QPSK, LDPC, CRC. It follows a carrier offset and the
+// channel model (14 taps, 2 samples apart, from the 6 pilots of a symbol, regularised) smoothed over +-10 symbols, soft QPSK, LDPC, CRC. It follows a carrier offset and the
 // sample clock, and gives up after 4 bad superframes in a row.
 #pragma once
 #include "dect2/narrow/narrow.h"
@@ -52,9 +54,8 @@ public:
     Modulator();
     ~Modulator();
     std::vector<cf> start();                // preamble + training symbol
-    // One block = two superframe times (kBlockSamples samples, plus a sync burst before every 2nd block). One Super: the Far speed (area = 36 K1_2 frames
-    // of 6 bytes, one codeword of rate 0.4 over the whole block). Two Supers: the Clear speed (each area = 18 K2_4 frames, two rate 19/24 codewords
-    // interleaved together over the block). Anything else gives nothing.
+    // One block = 3 Supers (kBlockSamples samples, plus a sync burst before every 2nd block); every Super has the same `far` flag, which picks the speed
+    // (Far: area = 18 K1_2 frames of 6 bytes, kFarAreaBytes; Clear: 18 K2_4 frames of 12 bytes, kAreaBytes). Anything but 3 Supers gives nothing.
     std::vector<cf> block(const std::vector<Super>& s);
     std::vector<cf> finish();               // the tail of the filter (zeros after it)
     struct Impl;
@@ -66,7 +67,7 @@ struct Event {
     enum Kind { Start, Frame, End, Lost } kind = Frame;
     bool ok = false;                        // Frame: CRC passed
     bool far = true;                        // Frame: the speed of the block (also for a lost one: the last speed seen)
-    int half = 0;                           // Frame: which Super of the block (Clear has two, Far one)
+    int half = 0;                           // Frame: which Super of the block (0 .. 2)
     Super s;                                // Frame, ok
     float snrDb = 0;                        // signal over noise in 2500 Hz, from the pilots
     double offsetHz = 0;                    // carrier offset being followed
