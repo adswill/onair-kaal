@@ -227,6 +227,8 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kapsstatus") return k.kapsStatus;
             if (n == "kavlprofile") return std::to_string(k.kavlProfile);
             if (n == "kavlfile") return fileName(k.kavlFile);
+            if (n == "kavlcamera") return std::to_string(k.kavlCamera);
+            if (n == "kavlmic") return std::to_string(k.kavlMic);
             if (n == "kavlloop") return flag(k.kavlLoop);
             if (n == "kavlsource") return apiChoiceName("file|camera", k.kavlSource);
             if (n == "wavfile") return fileName(k.wavPath);
@@ -439,6 +441,8 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kapsuser3") k.kapsUser[2] = num;
     else if (n == "kapsstatus") k.kapsStatus = v;
     else if (n == "kavlprofile") k.kavlProfile = std::max(0, std::min(17, (int)std::lround(std::atof(v.c_str()))));
+    else if (n == "kavlcamera") k.kavlCamera = std::max(-1, std::min(99, (int)std::lround(std::atof(v.c_str()))));
+    else if (n == "kavlmic") k.kavlMic = std::max(-1, std::min(99, (int)std::lround(std::atof(v.c_str()))));
     else if (n == "kavlloop") k.kavlLoop = on;
     else if (n == "kavlsource") {
         const int src = apiChoice("file|camera", v);

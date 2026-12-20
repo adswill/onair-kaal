@@ -376,6 +376,8 @@ These **restart** a running broadcast.
 | `kavlprofile` | 0 to 17 | KAVL (`kind` `kavl`): the video profile (size, frame rate and how wide the signal is); the default 7 is 720p30, 38 kHz wide |
 | `kavlfile` | a file name in the music folder | KAVL: the video |
 | `kavlsource` | `file` or `camera` | KAVL: send the video file (encoded as it is sent, the signal starts within a second or two) or the camera (macOS only; the camera and microphone are chosen in the program) |
+| `kavlcamera` | a number, -1 to 99 | KAVL: the camera's number in the program's list (0 is the first; -1 sends a test picture) |
+| `kavlmic` | a number, -1 to 99 | KAVL: the microphone's number in the program's list (-1 none) |
 | `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |
