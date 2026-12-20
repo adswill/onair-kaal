@@ -66,7 +66,9 @@ parts named in section 6.
       notices of those parts must stay.
    b. Libraries that the program uses but does not contain (for example
       FFmpeg, under the LGPL) stay under their own licences, including the
-      right to replace them with your own build.
+      right to replace them with your own build. You may also change this
+      program and reverse-engineer it as far as needed to debug your changes
+      to those libraries, as their licences require.
    c. The KAVA and KAAN libraries and their headers (kava/, kaan/) are covered
       by LICENSE-KAVA and LICENSE-KAAN.
    d. The KA Link specification and library are in the public domain under
