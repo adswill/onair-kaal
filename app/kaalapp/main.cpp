@@ -3,7 +3,7 @@
 
 // onair-kaal: a small program of its own that sends KAAL to SimTX and (with the receive panel) decodes it. One window, the graphics back end of the
 // main app (app/gfx: Metal on macOS, OpenGL elsewhere) and Dear ImGui.
-// Developer flags: --size W H (window, default 1100 x 700), --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N), --expand (open every collapsed section).
+// Developer flags: --size W H (window, default 1100 x 700), --hidden (window not shown), --shot file.png (save the picture after a few frames and quit), --mute (never open the microphone), --tab N (open on tab N: 0 Broadcast, 2 Listen, 3 Settings, 4 Radio, 5 Chat), --expand (open every collapsed section).
 // ONAIR_KAAL_CONFIG_DIR moves the settings folder (the main app's settings are never touched).
 #include "ui.h"
 #include "rx_panel.h"

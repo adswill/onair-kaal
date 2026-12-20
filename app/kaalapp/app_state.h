@@ -22,7 +22,7 @@ struct AppState {
     TuneRunner tune;            // the tuning tone
     std::string message;        // the last thing worth telling the user (an error from Start)
     std::string rxNote;         // for the receive worker
-    int startTab = -1;          // --tab N: open on tab N (0 Transmit, 1 SimTX link, 2 Receive, 3 Settings), for screenshots
+    int startTab = -1;          // --tab N: open on tab N (0 or 1 Broadcast, 2 Listen, 3 Settings, 4 Radio, 5 Chat), for screenshots
     gfx::Backend* backend = nullptr;   // the window's graphics backend (picture thumbnails); null in tests
     GLFWwindow* window = nullptr;      // the main window (KAAN-TV full screen); null in tests
     bool expandAll = false;     // --expand: every collapsed section starts open (screenshots, the ID test)

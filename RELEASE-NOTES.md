@@ -1,11 +1,16 @@
 # OnAir KAAL 2.7
 
-Everything from 2.6 plays as before. New: KA Link, ham radio support, a new licence.
+Everything from 2.6 plays as before. New: five new modes (chat, satellite, push-to-talk voice, Morse, position beacons), KA Link, ham radio support, a new licence.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
+- **KAMS chat.** Send short messages that still get through far below the noise, at three speeds.
+- **KASA.** Satellite pictures and telemetry, with Doppler tracking so a passing satellite stays in tune.
+- **KAAL-Lite.** Push-to-talk voice and text in one SSB channel, with Far (weak, fading signals) and Clear (good signals) speeds.
+- **KA Morse (KACW).** Morse, Ear (two pitches, easy to read by ear) and Machine (four tones, for computers) in one voice channel.
+- **KAPS position beacons.** Send and see where a station is, in a short beacon.
 - **KA Link.** OnAir KAAL can now work as a KA Link server, so OnAir can take its signal directly. There is a KA Link page in the app to start and stop it.
 - **Ham radio support.** The new Radio tab connects OnAir KAAL to your radio. Send through the sound card into the radio, receive from the radio's sound card, and press **Tune** to set the radio to your frequency.
 - **Sample-rate hint.** The app tells you which sample rate a signal needs, so you can set it in one click.
