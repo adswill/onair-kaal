@@ -996,6 +996,8 @@ void (*gWake)() = nullptr;
 
 }  // namespace
 
+ApiOutcome apiRunRequest(AppState& a, const RemoteRequest& q) { return runRequest(a, panel(a), q); }
+
 void setRemoteWake(void (*fn)()) { gWake = fn; }
 void remoteWakeNow() { if (gWake) gWake(); }
 

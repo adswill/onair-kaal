@@ -27,6 +27,7 @@ struct ApiOutcome {
     bool json(const std::string& object) { raw = true; body = object; return true; }
 };
 
+ApiOutcome apiRunRequest(AppState& a, const RemoteRequest& q);   // one request on the window thread (the link uses it for OnAir's settings)
 std::string jsonText(const char* name, const std::string& v);    // ,"name":"v"
 std::string jsonNumber(const char* name, double v);
 std::string jsonFlag(const char* name, bool v);
