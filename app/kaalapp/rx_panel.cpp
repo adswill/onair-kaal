@@ -406,6 +406,13 @@ void drawRxPanel(kaalapp::AppState& a) {
                 ImGui::PopFont();
                 ImGui::TextDisabled("%s", !on ? "Then tune to a station. The receiver works out the rest by itself."
                                              : !r.view.searchNote.empty() ? r.view.searchNote.c_str() : "Click on a signal below to tune to it.");
+                if (on && a.settings.rx.sampleRateHz < 1.0e6 && a.settings.rx.mode == 14) {   // KAVL: the IQ is 4 times the symbol rate, 540 kS/s and up
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.75f, 0.3f, 1.f));
+                    ImGui::TextWrapped("KAVL needs a sample rate of 1 MS/s or more for most picture sizes (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3);
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
+                }
                 if (on && a.settings.rx.sampleRateHz < 512e3 && (a.settings.rx.mode == 0 || a.settings.rx.mode == 6)) {   // KAAN-TV is 470 kHz wide: it cannot be found at a lower rate
                     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.75f, 0.3f, 1.f));
                     ImGui::TextWrapped("Looking for KAAN-TV? It needs a sample rate above 512 kS/s (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3);
