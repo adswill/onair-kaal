@@ -303,6 +303,10 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         close(fd);
     });
     kavaKbit_ = enc.kavaKbit;
+    if (sound && enc.kavaKbit > 0) {   // known from the start: the receiver learns of the KAVA sound (and its wait) with the first picture, not with the first sound
+        std::lock_guard<std::mutex> lk(m_);
+        head_ = kavasound::config(enc.kavaKbit);
+    }
     ath_ = std::thread([this, fd = ap[0], sound, kava = enc.kavaKbit] {
         if (sound && kava > 0) readPcm(fd, kava);
         else if (sound) readAudio(fd);

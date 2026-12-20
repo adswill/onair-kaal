@@ -79,6 +79,9 @@ private:
     std::atomic<double> startBufMs_{400.0};
     std::atomic<double> frameMs_{0.0};
     std::atomic<bool> kavaSound_{false};
+    // KAVA sound is ready later than the picture (a packet's sound comes out two packets after its first sample): the picture is shown that much later
+    // too, so that sound and picture stay in step (lip sync). soundLagMs_: how far the sound plays behind the video clock; picLagMs_: the picture's wait.
+    std::atomic<double> soundLagMs_{0.0}, picLagMs_{0.0}, picShownLagMs_{0.0};   // picShownLagMs_: the wait the picture loop applied last
     std::atomic<long long> trimUntilNs_{0};   // pictures skipped on purpose by catch-up until then are not counted as late
     double extraMs_ = 0;   // what the back-off has added to the wait, less what catch-up took off again
     // catch-up: the least time to spare (pts - now at arrival) over a window; the window covers one protection group's arrival at least
