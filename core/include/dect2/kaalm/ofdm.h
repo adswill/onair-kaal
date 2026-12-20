@@ -15,6 +15,7 @@
 #include <complex>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace dect2::kaalm {
@@ -116,32 +117,36 @@ public:
     double spacingHz() const { return c_.fs / c_.fftSize; }
     double bandwidthHz() const { return c_.numCarriers * spacingHz(); }
     int coreCarrier() const { return c_.numCarriers / 2 - c_.coreCarriers / 2; }   // the first one, of a signal that has a core
-    int firstBin() const { return firstBin_; }                       // FFT bin of carrier 0
+    int firstBin() const { return t_->firstBin; }                       // FFT bin of carrier 0
     // data symbol s (0..nSymbols-1), carrier k: is it a pilot, and its value
     bool isPilot(int s, int k) const;
     cf pilotValue(int s, int k) const;                              // boosted BPSK
     cf preambleValue(int k) const;                                  // BPSK times preambleBoost; 0 on an empty carrier
     // an empty carrier of the two stripes
     bool isEmpty(int k) const { return c_.stripes && c_.numCarriers >= 400 && ((k >= 24 && k < 48) || (k >= 64 && k < 74)); }
-    int dataCellsInSymbol(int s) const { return (int)dataCarriers_[s].size(); }
-    size_t dataCellsPerFrame() const { return cells_.size(); }
-    size_t bitsPerFrame() const { return cells_.size() * c_.bitsPerCell - (size_t)c_.robustCells * (c_.bitsPerCell - c_.robustBits); }
+    int dataCellsInSymbol(int s) const { return (int)t_->dataCarriers[s].size(); }
+    size_t dataCellsPerFrame() const { return t_->cells.size(); }
+    size_t bitsPerFrame() const { return t_->cells.size() * c_.bitsPerCell - (size_t)c_.robustCells * (c_.bitsPerCell - c_.robustBits); }
     // code cell j: one of OfdmConfig::robustCells, its number of bits, and its first bit in the frame's code bits (cells in code order, without gaps)
-    bool isRobust(size_t j) const { return !robust_.empty() && robust_[j]; }
+    bool isRobust(size_t j) const { return !t_->robust.empty() && t_->robust[j]; }
     int cellBits(size_t j) const { return isRobust(j) ? c_.robustBits : c_.bitsPerCell; }
-    size_t cellBit0(size_t j) const { return robust_.empty() ? j * c_.bitsPerCell : bit0_[j]; }
+    size_t cellBit0(size_t j) const { return t_->robust.empty() ? j * c_.bitsPerCell : t_->bit0[j]; }
     // code cell j -> (symbol, carrier); the interleaver
     struct Cell { uint16_t sym, car; };
-    const std::vector<Cell>& cells() const { return cells_; }
+    const std::vector<Cell>& cells() const { return t_->cells; }
 private:
     OfdmConfig c_;
-    int firstBin_ = 0;
-    std::vector<std::vector<int>> dataCarriers_;   // per symbol, ascending carriers
-    std::vector<Cell> cells_;
-    std::vector<uint8_t> robust_;    // per code cell (empty without robust cells)
-    std::vector<uint32_t> bit0_;     // per code cell, with robust_
-    std::vector<uint8_t> contMask_;
-    std::vector<int8_t> core_;   // signs of the preamble's core carriers (empty without one)
+    // The tables depend on a few fields of the config only, and building them is the cost of a layout: equal ones are built once per process and shared.
+    struct Tables {
+        int firstBin = 0;
+        std::vector<std::vector<int>> dataCarriers;   // per symbol, ascending carriers
+        std::vector<Cell> cells;
+        std::vector<uint8_t> robust;    // per code cell (empty without robust cells)
+        std::vector<uint32_t> bit0;     // per code cell, with robust
+        std::vector<uint8_t> contMask;
+        std::vector<int8_t> core;   // signs of the preamble's core carriers (empty without one)
+    };
+    std::shared_ptr<const Tables> t_;
 };
 
 // ---- modulator ----------------------------------------------------------------------------------------------------

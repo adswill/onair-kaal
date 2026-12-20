@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <mutex>
+#include <tuple>
 #include <numeric>
 #include <stdexcept>
 
@@ -397,26 +399,46 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     if (c_.rings64 && (c_.bitsPerCell != 6 || c_.shaped64)) throw std::invalid_argument("rings");
     if (c_.pilotDy < 1 || c_.pilotDx % c_.pilotDy) throw std::invalid_argument("pilot grid");
     const double df = spacingHz();
-    firstBin_ = (int)std::lround((c_.centerHz - 0.5 * c_.numCarriers * df) / df);
-    if (firstBin_ < 1 || firstBin_ + c_.numCarriers >= c_.fftSize / 2) throw std::invalid_argument("band outside 0..fs/2");
+    const int firstBin = (int)std::lround((c_.centerHz - 0.5 * c_.numCarriers * df) / df);
+    if (firstBin < 1 || firstBin + c_.numCarriers >= c_.fftSize / 2) throw std::invalid_argument("band outside 0..fs/2");
     const int K = c_.numCarriers;
+    if (c_.preambleWord >= 0 && (c_.preambleWord >= kCoreWords || c_.coreCarriers % kCoreWords != 1 || K < c_.coreCarriers || c_.stripes)) throw std::invalid_argument("preamble word");
+    // Everything below depends on these fields only.
+    using Key = std::tuple<double, int, int, double, int, int, int, int, int, int, int, uint32_t, int, int, uint32_t, bool>;
+    const Key key(c_.fs, c_.fftSize, c_.numCarriers, c_.centerHz, c_.nSymbols, c_.pilotDx, c_.pilotDy, c_.contSpacing, c_.bitsPerCell, c_.robustCells, c_.robustBits,
+                  c_.seed, c_.preambleWord, c_.coreCarriers, c_.coreSeed, c_.stripes);
+    static std::mutex mu;
+    static std::map<Key, std::shared_ptr<const Tables>> cache;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        const auto it = cache.find(key);
+        if (it != cache.end()) { t_ = it->second; return; }
+    }
+    const auto w = std::make_shared<Tables>();
+    auto store = [&]() {
+        std::lock_guard<std::mutex> lk(mu);
+        if (cache.size() >= 64) cache.clear();   // holders keep theirs
+        cache.emplace(key, w);
+    };
+    t_ = w;
+    w->firstBin = firstBin;
     if (c_.preambleWord >= 0) {
         if (c_.preambleWord >= kCoreWords || c_.coreCarriers % kCoreWords != 1 || K < c_.coreCarriers || c_.stripes) throw std::invalid_argument("preamble word");
-        core_.assign((size_t)c_.coreCarriers, 1);
+        w->core.assign((size_t)c_.coreCarriers, 1);
         for (int j = 0; j + 1 < c_.coreCarriers; j++)
-            core_[(size_t)j + 1] = (int8_t)(core_[(size_t)j] * coreSign(c_.coreSeed, j) * (std::popcount((unsigned)(c_.preambleWord & (j % kCoreWords))) & 1 ? -1 : 1));
+            w->core[(size_t)j + 1] = (int8_t)(w->core[(size_t)j] * coreSign(c_.coreSeed, j) * (std::popcount((unsigned)(c_.preambleWord & (j % kCoreWords))) & 1 ? -1 : 1));
     }
-    contMask_.assign(K, 0);
-    contMask_[0] = contMask_[K - 1] = 1;
+    w->contMask.assign(K, 0);
+    w->contMask[0] = w->contMask[K - 1] = 1;
     if (c_.contSpacing > 0)
-        for (int k = 0; k < K; k += c_.contSpacing) contMask_[k] = 1;
-    dataCarriers_.resize(c_.nSymbols);
+        for (int k = 0; k < K; k += c_.contSpacing) w->contMask[k] = 1;
+    w->dataCarriers.resize(c_.nSymbols);
     std::vector<std::vector<int>> perm(c_.nSymbols);
     size_t maxD = 0;
     for (int s = 0; s < c_.nSymbols; s++) {
         for (int k = 0; k < K; k++)
-            if (!isPilot(s, k) && !isEmpty(k)) dataCarriers_[s].push_back(k);
-        const int D = (int)dataCarriers_[s].size();
+            if (!isPilot(s, k) && !isEmpty(k)) w->dataCarriers[s].push_back(k);
+        const int D = (int)w->dataCarriers[s].size();
         maxD = std::max<size_t>(maxD, D);
         int a = (int)std::lround(D * 0.6180339887) + (s % 7);
         while (std::gcd(a, D) != 1) a++;
@@ -425,27 +447,28 @@ OfdmLayout::OfdmLayout(const OfdmConfig& c) : c_(c) {
     }
     for (size_t r = 0; r < maxD; r++)   // time interleaver: round robin over symbols
         for (int s = 0; s < c_.nSymbols; s++)
-            if (r < dataCarriers_[s].size()) cells_.push_back({(uint16_t)s, (uint16_t)dataCarriers_[s][perm[s][r]]});
-    if (c_.robustCells == 0) return;
+            if (r < w->dataCarriers[s].size()) w->cells.push_back({(uint16_t)s, (uint16_t)w->dataCarriers[s][perm[s][r]]});
+    if (c_.robustCells == 0) { store(); return; }
     if ((c_.robustBits != 2 && c_.robustBits != 4) || c_.robustBits > c_.bitsPerCell) throw std::invalid_argument("robust cells");
     // Every symbol gets its share n of the robust cells by its data carriers, spread evenly over them from a start that steps through T even phases: the
     // step of 20 phases gives the carriers nearly the same number too.
     std::vector<std::vector<uint8_t>> mask((size_t)c_.nSymbols, std::vector<uint8_t>((size_t)K, 0));
     const long long R = c_.robustCells, T = c_.nSymbols;
-    const long long all = (long long)cells_.size();
+    const long long all = (long long)w->cells.size();
     long long count = 0, before = 0;
     for (int s = 0; s < c_.nSymbols; s++) {
-        const long long D = (long long)dataCarriers_[s].size(), n = (before + D) * R / all - before * R / all, phase = s * 20 % T * D / T;
+        const long long D = (long long)w->dataCarriers[s].size(), n = (before + D) * R / all - before * R / all, phase = s * 20 % T * D / T;
         before += D;
-        for (long long i = 0; i < D; i++) count += mask[s][(size_t)dataCarriers_[s][(size_t)i]] = (i * n + phase) % D < n;
+        for (long long i = 0; i < D; i++) count += mask[s][(size_t)w->dataCarriers[s][(size_t)i]] = (i * n + phase) % D < n;
     }
     if (count != R) throw std::invalid_argument("robust cells");   // more than there are cells
     uint32_t at = 0;
-    for (const Cell& cl : cells_) {
-        robust_.push_back(mask[cl.sym][cl.car]);
-        bit0_.push_back(at);
-        at += robust_.back() ? c_.robustBits : c_.bitsPerCell;
+    for (const Cell& cl : w->cells) {
+        w->robust.push_back(mask[cl.sym][cl.car]);
+        w->bit0.push_back(at);
+        at += w->robust.back() ? c_.robustBits : c_.bitsPerCell;
     }
+    store();
 }
 
 size_t OfdmLayout::countDataCells(const OfdmConfig& c) {
@@ -474,19 +497,19 @@ size_t OfdmLayout::countDataCells(const OfdmConfig& c) {
 
 bool OfdmLayout::isPilot(int s, int k) const {
     if (isEmpty(k)) return false;
-    if (contMask_[k]) return true;
+    if (t_->contMask[k]) return true;
     return k % c_.pilotDx == (s % c_.pilotDy) * (c_.pilotDx / c_.pilotDy);
 }
 
 cf OfdmLayout::pilotValue(int s, int k) const {
-    const bool cont = contMask_[k];
+    const bool cont = t_->contMask[k];
     const uint32_t h = cont ? hash32(c_.seed ^ 1u, (uint32_t)k, 7u) : hash32(c_.seed, (uint32_t)s, (uint32_t)k);
     return cf((h & 1) ? -c_.pilotBoost : c_.pilotBoost, 0.f);
 }
 
 cf OfdmLayout::preambleValue(int k) const {
     if (isEmpty(k)) return cf(0.f, 0.f);
-    if (!core_.empty() && k >= coreCarrier() && k < coreCarrier() + c_.coreCarriers) return cf(core_[(size_t)(k - coreCarrier())] * c_.preambleBoost, 0.f);
+    if (!t_->core.empty() && k >= coreCarrier() && k < coreCarrier() + c_.coreCarriers) return cf(t_->core[(size_t)(k - coreCarrier())] * c_.preambleBoost, 0.f);
     return cf((hash32(c_.seed ^ 2u, (uint32_t)k, 3u) & 1) ? -c_.preambleBoost : c_.preambleBoost, 0.f);
 }
 
