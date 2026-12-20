@@ -1267,7 +1267,7 @@ double AutoReceiver::lastAudibleSec() const {
 void AutoReceiver::retuned(double d) {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);   // feed() starts and releases receivers on its own thread: walking the list without the lock crashed
-    if (std::fabs(d) >= 20.0) { m.hf.configure(m.inRate); m.kams.configure(m.inRate); m.kasa.configure(m.inRate); m.kaps.configure(m.inRate); m.lite.configure(m.inRate); m.kavl.configure(m.inRate); }   // the burst being heard is at another place now; the pieces so far are kept
+    if (std::fabs(d) >= 20.0) { m.hf.configure(m.inRate); m.kams.configure(m.inRate); m.kasa.configure(m.inRate); m.kaps.configure(m.inRate); m.lite.configure(m.inRate); m.kasi.configure(m.inRate); m.kacw.configure(m.inRate); m.kavl.configure(m.inRate); }   // the burst being heard is at another place now; the pieces so far are kept
     m.kw.retuned(d);
     m.tv.retuned(d);
     if (std::fabs(d) >= kKaanRetuneHz) {   // KAAN hears the input as tuned (no auto-centre): looked for again at the new place
