@@ -34,6 +34,8 @@ void linkSync(AppState& s) {
     }
     if (gLink) {   // the KAAL-M width is the one of the user's chosen signal: OnAir gets a new list when it changes
         const double w = signalNow(panel(s).set).widthHz();
+        static int kp = -1;
+        if (kp != panel(s).set.kavlProfile) { kp = panel(s).set.kavlProfile; setLinkKavlProfile(kp); if (gWidth == w) kaLinkRefreshModes(*gLink); }
         if (w != gWidth) { gWidth = w; setLinkKaalmWidth(w); kaLinkRefreshModes(*gLink); }
     }
 }

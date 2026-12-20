@@ -9,6 +9,8 @@
 #include "kaan/stereo.h"
 #include "kaan/tv.h"
 #include "video_file.h"
+#include "kavl/kavl_phy.h"
+#include "kaal_link.h"
 #include "dect2/kaalhf/carousel.h"
 #include "hf_lane.h"
 #include "lite_tx.h"
@@ -313,6 +315,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
                    : k.kind == (int)TxKind::KaanTv ? kaan::kTvChannelHz           // centred, -235 .. +235 kHz
+                   : k.kind == (int)TxKind::Kavl ? 1.02 * kavl::videoProfile(k.kavlProfile).symRate   // centred on the carrier
                    : k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::KaalLite || k.kind == (int)TxKind::Kacw ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::Kams ? 48000.0   // the 48 kHz band the message can sit anywhere in
                    : k.kind == (int)TxKind::Kasa ? kKasaWidthHz
@@ -552,6 +555,39 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
     ImGui::EndDisabled();
 }
 
+// KAVL: the video, how it is sent (picture size and strength), whether it repeats, and the station's name and callsign
+void drawKavlSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
+    ImGui::TextWrapped("Sends a video with its sound as digital television in a narrow channel, up to 1080p30. This app shows it. "
+                       "Pick a smaller picture for a narrower channel or a weaker signal.");
+    ImGui::BeginDisabled(run);
+    ImGui::SeparatorText("Video");
+    if (ImGui::Button("Choose video...")) { const std::string f = pickVideoFile(); if (!f.empty()) k.kavlFile = f; }
+    ImGui::SameLine();
+    inputStr("##kavlfile", k.kavlFile, 500, 360);
+    if (k.kavlFile.empty()) ImGui::TextDisabled("An MP4, MOV or MKV video. Its sound goes with it.");
+    ImGui::Checkbox("Start again when it ends##kavlloop", &k.kavlLoop);
+    ImGui::SeparatorText("Picture and strength");
+    k.kavlProfile = std::max(0, std::min(kavl::kNumVideoProfiles - 1, k.kavlProfile));
+    ImGui::SetNextItemWidth(420);
+    if (ImGui::BeginCombo("##kavlprofile", kavl::videoProfile(k.kavlProfile).name)) {
+        for (int i = 0; i < kavl::kNumVideoProfiles; i++) if (ImGui::Selectable(kavl::videoProfile(i).name, i == k.kavlProfile)) k.kavlProfile = i;
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled("The channel is %.0f kHz wide.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000);
+    ImGui::SeparatorText("Station");
+    ImGui::TextUnformatted("Name");
+    ImGui::SameLine(110);
+    inputStr("##kavlname", k.stationName, 32, 260);
+    ImGui::TextUnformatted("Callsign");
+    ImGui::SameLine(110);
+    inputStr("##kavlcall", s.settings.kaalmSlots[0].callsign, 12, 140);
+    ImGui::EndDisabled();
+    if (run) {   // the encode takes a while before anything is sent
+        const std::string m = P.ctl.status();
+        if (!m.empty()) ImGui::TextDisabled("%s", m.c_str());
+    }
+}
+
 }  // namespace
 
 void startMusic(AppState& s, Panel& P) {
@@ -560,8 +596,9 @@ void startMusic(AppState& s, Panel& P) {
     const bool liteKind = k.kind == (int)TxKind::KaalLite;   // push to talk: no songs
     const bool hfKind = k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::Kasa || k.kind == (int)TxKind::Kacw;   // a message and a file, no songs (KASA: values and a picture)
     const bool tvKind = k.kind == (int)TxKind::KaanTv;   // a video with its own sound
-    if (tvKind && k.tvFile.empty()) { P.msg = "Choose a video first (on the Video page)."; return; }
-    if (!hfKind && !tvKind && !liteKind && playsSongs(P, s.settings.kaalmSlots[0], 0) && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
+    const bool kavlKind = k.kind == (int)TxKind::Kavl;   // the same, digital
+    if ((tvKind && k.tvFile.empty()) || (kavlKind && k.kavlFile.empty())) { P.msg = "Choose a video first (on the Video page)."; return; }
+    if (!hfKind && !tvKind && !kavlKind && !liteKind && playsSongs(P, s.settings.kaalmSlots[0], 0) && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
     KaalmTxConfig c;
     c.kind = (TxKind)k.kind;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
@@ -569,7 +606,7 @@ void startMusic(AppState& s, Panel& P) {
     c.protection = k.protection;
     c.backupSound = k.backupSound;
     c.sharePool = k.sharePool;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kavl || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -651,7 +688,8 @@ void startMusic(AppState& s, Panel& P) {
     if (c.kind == TxKind::Kams) { c.kamsProfile = k.kamsProfile; c.kamsOffsetHz = k.kamsOffsetHz; c.kamsCall = k.kamsCall; }
     if (k.kind == (int)TxKind::Kasa) { c.kasaSpeed = k.kasaSpeed; c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; const std::string e = kasaPush(P.ctl, k); if (!e.empty()) { P.msg = e; return; } }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
-    if (hfKind || tvKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; }
+    if (kavlKind) { c.kavlFile = k.kavlFile; c.kavlProfile = k.kavlProfile; c.kavlLoop = k.kavlLoop; }
+    if (hfKind || tvKind || kavlKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; }
     c.slotB = stations > 1;
     if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself
         auto mic = std::make_shared<LiveAudioSource>();
@@ -815,7 +853,7 @@ void drawKaalmTx(AppState& s) {
     {
         const int n = k.kind == (int)TxKind::KaalFm ? 3 : k.kind == (int)TxKind::KaalM ? k.stations : 1;
         snprintf(musicLabel, sizeof musicLabel, n > 1 ? "Music (%d services)###tmusic" : "Music###tmusic", n);
-        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::Kasa ? "KASA" : k.kind == (int)TxKind::KaalLite ? "KAAL-Lite" : k.kind == (int)TxKind::Kacw ? "KACW" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
+        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::Kavl ? "KAVL" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::Kasa ? "KASA" : k.kind == (int)TxKind::KaalLite ? "KAAL-Lite" : k.kind == (int)TxKind::Kacw ? "KACW" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
         snprintf(signalLabel, sizeof signalLabel, "Signal: %s%s###tsignal", kind, linkOk ? "" : " (!)");
     }
     ImGui::BeginTabBar("##txtabs");
@@ -823,8 +861,10 @@ void drawKaalmTx(AppState& s) {
     const bool hfOnly = k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::Kacw || kasaKind;   // messages and files: no songs, services or pictures
     if (hfOnly && !kasaKind && tab("Message and file###thf", 0, "What is sent, and how fast.")) { drawHfSettings(P, k, run); endTab(); }
     if (kasaKind && tab("Satellite###tkasa", 0, "Callsign, values and picture.")) { drawKasaSettings(P, k, run); endTab(); }
-    const bool tvOnly = k.kind == (int)TxKind::KaanTv;   // a video with its own sound: no song lists
-    if (tvOnly && tab("Video###ttv", 0, "The video, its picture and the station's name.")) { drawTvSettings(s, k, run); endTab(); }
+    const bool kavlOnly = k.kind == (int)TxKind::Kavl;
+    if (kavlOnly && tab("Video###tkavl", 0, "The video, how it is sent and the station's name.")) { drawKavlSettings(s, P, k, run); endTab(); }
+    const bool tvOnly = k.kind == (int)TxKind::KaanTv || kavlOnly;   // a video with its own sound: no song lists
+    if (k.kind == (int)TxKind::KaanTv && tab("Video###ttv", 0, "The video, its picture and the station's name.")) { drawTvSettings(s, k, run); endTab(); }
     const bool liteOnly = k.kind == (int)TxKind::KaalLite;   // push to talk and a text: no songs, services or pictures
     if (liteOnly && tab("Talk###tlite", 0, "Hold to talk, the text and the speed.")) { drawLiteSettings(s, P, k, run); endTab(); }
     if (!hfOnly && !tvOnly && !liteOnly && tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
@@ -1066,6 +1106,7 @@ void drawKaalmTx(AppState& s) {
         ImGui::RadioButton("KAAN (analog, sounds like noise on other radios, this app plays it)", &k.kind, (int)TxKind::Kaan);
         ImGui::RadioButton("KAAN stereo (analog stereo to 15 kHz, the music shows on the waterfall, this app plays it)", &k.kind, (int)TxKind::KaanStereo);
         ImGui::RadioButton("KAAN-TV (analog television with sound, 470 kHz wide, this app shows it)", &k.kind, (int)TxKind::KaanTv);
+        ImGui::RadioButton("KAVL (digital video with sound, up to 1080p30 in a narrow channel, this app shows it)", &k.kind, (int)TxKind::Kavl);
         ImGui::RadioButton("KAAL-HF (messages and files over short wave, no sound)", &k.kind, (int)TxKind::KaalHf);
         ImGui::RadioButton("KAMS (text chat, 2.5 kHz wide, no sound)", &k.kind, (int)TxKind::Kams);
         ImGui::RadioButton("KASA (values and a picture from a satellite or balloon, no sound)", &k.kind, (int)TxKind::Kasa);
@@ -1083,7 +1124,10 @@ void drawKaalmTx(AppState& s) {
                                "stations, one on each side, that this app plays. A service without songs is left off.");
             ImGui::Text("Occupies -%.0f to +%.0f kHz around the carrier.", (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000,
                         (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000);
-        } else if (k.kind == (int)TxKind::KaanTv)
+        } else if (k.kind == (int)TxKind::Kavl)
+            ImGui::TextWrapped("The video on the Video page, with its sound, as digital television in a narrow channel (%.0f kHz for the picture size now chosen). "
+                               "The station's name goes with it. Listeners need OnAir KAAL 2.7 or newer and pick the mode KAVL.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000);
+        else if (k.kind == (int)TxKind::KaanTv)
             ImGui::TextWrapped("The video on the Video page, with its sound in stereo, %.0f kHz wide around the frequency: 20 pictures a second, landscape "
                                "or portrait, colour or black and white. The station's name and picture go with it. On a waterfall it is a flat block. "
                                "Listeners need OnAir KAAL 2.6 or newer, and SimTX's Bandwidth must be 512 kHz or more.", kaan::kTvChannelHz / 1000);
