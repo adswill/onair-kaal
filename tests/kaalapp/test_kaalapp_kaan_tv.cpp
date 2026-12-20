@@ -4,6 +4,7 @@
 // file at 512 kHz. Read back through AutoReceiver (the receiver the Listen page uses), the TV lane must take over, name the station, show the
 // bars (frames through TvFrames) and play both tones. Also: a picture fitted into the TV picture (turned, with bars) and the data blocks.
 #include "auto_rx.h"
+#include "dect2/dsp/resampler.h"
 #include "kaalm_tx.h"
 #include "tv_link.h"
 #include "video_file.h"
@@ -196,6 +197,31 @@ int main(int argc, char** argv) {   // argv[1]: keep the signal there (for kaalm
         const double l1 = level(mono, from, n, 1000), r3 = level(mono, from, n, 3000);
         std::printf("1 kHz %.3f (sent 0.150 in mono), 3 kHz %.3f (sent 0.100)\n", l1, r3);
         CHECK(std::fabs(l1 - 0.15) < 0.03 && std::fabs(r3 - 0.10) < 0.02, "the tones' levels %.3f %.3f", l1, r3);
+    }
+    for (double rate : {768000.0, 960000.0, 1024000.0, 2048000.0, 2400000.0}) {   // the radio runs faster (For KAAN-TV sets 1.024 MS/s), 7 kHz off tune
+        dect2::RationalResampler up;
+        std::vector<dect2::cf32> x;
+        CHECK(up.configure(512000, rate), "resampler to %.0f", rate);
+        up.process(iq.data(), iq.size(), x);
+        double ph = 0;
+        for (auto& s : x) { s *= dect2::cf32((float)std::cos(ph), (float)std::sin(ph)); ph = std::fmod(ph + 2 * kPi * 7000 / rate, 2 * kPi); }
+        AutoReceiver rx2;
+        rx2.setAsync(true);
+        rx2.configure(rate);
+        rx2.setSilent(true);
+        const std::shared_ptr<TvFrames> f2 = rx2.tvFrames();
+        uint64_t s2 = 0, s20 = 0;
+        int n2 = 0;
+        std::vector<uint8_t> y2;
+        kaan::TvShape sh2;
+        const size_t blk = (size_t)(rate * 0.02);
+        for (size_t o = 0; o < x.size(); o += blk) {
+            rx2.feed(x.data() + o, std::min(blk, x.size() - o));
+            if (f2->current(y2, sh2, s2, TvFrames::Clock::now() + std::chrono::hours(1))) { n2 += (int)(s2 - s20); s20 = s2; }
+        }
+        const auto v2 = rx2.viewShared();
+        std::printf("at %.0f Hz: tv %d, SNR %.1f dB, %d pictures\n", rate, v2->tv, v2->snrDb, n2);
+        CHECK(v2->tv && n2 >= 60, "KAAN-TV at %.0f Hz: tv %d, %d pictures", rate, v2->tv, n2);
     }
     if (fails) { std::printf("%d FAILED\n", fails); return 1; }
     std::printf("OK\n");

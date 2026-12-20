@@ -389,6 +389,13 @@ void drawRxPanel(kaalapp::AppState& a) {
                 ImGui::PopFont();
                 ImGui::TextDisabled("%s", !on ? "Then tune to a station. The receiver works out the rest by itself."
                                              : !r.view.searchNote.empty() ? r.view.searchNote.c_str() : "Click on a signal below to tune to it.");
+                if (on && a.settings.rx.sampleRateHz < 512e3) {   // KAAN-TV is 470 kHz wide: it cannot be found at a lower rate
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.75f, 0.3f, 1.f));
+                    ImGui::TextWrapped("Looking for KAAN-TV? It needs a sample rate above 512 kS/s (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3);
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
+                }
                 if (on && (!r.view.hf.texts.empty() || !r.view.hf.file.data.empty())) { ImGui::SeparatorText("Received over KAAL-HF"); kaalapp::drawHfReceived(r.view.hf); ImGui::Separator(); }
                 KAAL_PERF("rx spectrum+waterfall");
                 spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 8.f));
