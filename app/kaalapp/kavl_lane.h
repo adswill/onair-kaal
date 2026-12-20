@@ -22,6 +22,7 @@ struct KavlView {
     long lost = 0, frames = 0;
     double snrDb = 0;
     long shown = 0, skipped = 0;        // pictures put on the screen / skipped for being late
+    double soundMs = 0, soundGapMs = 0, soundLagMs = 0;  // KAVA sound put out / the silence in it while playing
     double delaySec = -1;               // from the transmitter's encoder to the screen (clock packets); -1 = not known
     std::string audioError;
 };

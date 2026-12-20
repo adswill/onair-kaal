@@ -50,6 +50,7 @@ public:
         long shown = 0, late = 0, audioPackets = 0;   // late: pictures skipped because the next was due too
         int srcW = 0, srcH = 0;
         double fps = 0, bufferSec = 0, videoKbps = 0;
+        double soundMs = 0, soundGapMs = 0, soundLagMs = 0;   // KAVA sound put out / the silence in it while playing (the output would have run dry)
         double delaySec = -1;   // from the encoder of the transmitter to the screen (clock packets, kavl_av.h); -1 = not known
     };
     Status status();
@@ -59,6 +60,7 @@ private:
     void videoLoop();
     void audioLoop();
     double nowPts() const;
+    double startWaitMs() const;
 
     Picture pic_;
     std::thread vth_, ath_;
@@ -76,6 +78,7 @@ private:
     std::atomic<bool> haveClock_{false};
     std::atomic<double> startBufMs_{400.0};
     std::atomic<double> frameMs_{0.0};
+    std::atomic<bool> kavaSound_{false};
     std::atomic<long long> trimUntilNs_{0};   // pictures skipped on purpose by catch-up until then are not counted as late
     double extraMs_ = 0;   // what the back-off has added to the wait, less what catch-up took off again
     // catch-up: the least time to spare (pts - now at arrival) over a window; the window covers one protection group's arrival at least

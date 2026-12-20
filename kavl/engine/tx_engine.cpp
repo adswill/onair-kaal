@@ -205,6 +205,8 @@ bool TxEngine::startLiveFeed(const Dest& d, int profile, int fecIdx, int camera,
     enc.soundChannels = vp.soundChannels;
     enc.soundFrameMs = vp.soundFrameMs;
     enc.kavaKbit = vp.kavaKbit;
+    enc.lowDelay = d.lowDelay;
+    enc.airSec = kavl::frameSeconds(vp);
     // low delay: the rate controller overshoots its target (measured +10..20 % on a busy picture with a key frame every second), and a signal that
     // carries less than the encoder makes grows its queue without end: 10 % of the budget stays unused, the queue guard below catches the rest
     const int videoKb = d.lowDelay ? kavl::videoKbps(vp, fecIdx) * 9 / 10 : kavl::videoKbps(vp, fecIdx);

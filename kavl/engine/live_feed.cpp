@@ -233,11 +233,21 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
     // receiver that tunes in shows a picture within about a second.
     const LiveSvt svt = liveSvt(width, height, fps);
     const char* preset = svt.preset;
+    // low delay: a key frame is sent at 1 / fps s per 100 % of a frame's share, so its air time is pct / (100 fps) s: at most 0.3 s (the first picture of a
+    // 98 kbit/s signal waited 0.66 s for its 8 kB key frame), never under the default 300 %
+    const int intraPct = enc.lowDelay ? std::clamp(static_cast<int>(30.0 * fps), 300, 1000) : 1000;
     args.insert(args.end(), vfilter.begin(), vfilter.end());
+    // a receiver needs up to two air frames to lock and its first frame is cut at the start: with an air frame over 0.5 s a key frame every 0.5 s for the
+    // first 3 air frames gives it a picture at once instead of at the next key frame
+    if (enc.lowDelay && enc.airSec > 0.5) {
+        std::string t;
+        for (double s = 0.5; s < 3.0 * enc.airSec; s += 0.5) t += (t.empty() ? "" : ",") + std::to_string(s);
+        args.insert(args.end(), {"-force_key_frames", t});
+    }
     args.insert(args.end(), {"-map", vmap, "-c:v", "libsvtav1", "-preset", preset, "-b:v", bv, "-g", std::to_string(fps * std::max(1, enc.keySec)), "-svtav1-params",
                              // the key frame may take up to 10x a frame's share and the rate buffer is 1 s (the defaults capped a key frame at 3x: at 45 kbit/s
                              // a 360p key frame got 900 bytes and the picture crept up from a blur); measured +5..7 VMAF at the same bit rate
-                             "lp=6:rtc=1:rc=2:max-intra-bitrate-pct=1000:buf-sz=1000:buf-initial-sz=500:buf-optimal-sz=700", "-bufsize", std::to_string(std::max(1, videoKbps)) + "k", "-flush_packets", "1", "-f", "ivf", "pipe:3"});
+                             "lp=6:rtc=1:rc=2:max-intra-bitrate-pct=" + std::to_string(intraPct) + ":buf-sz=1000:buf-initial-sz=500:buf-optimal-sz=700", "-bufsize", std::to_string(std::max(1, videoKbps)) + "k", "-flush_packets", "1", "-f", "ivf", "pipe:3"});
     const bool sound = fileMode_ ? fileHasSound(file) : (camera < 0 || mic >= 0);
     const std::string amap = fileMode_ ? "0:a:0" : camera < 0 ? "1:a" : "0:a";
     if (sound && enc.kavaKbit > 0) {   // KAVA: the raw sound, the codec runs here

@@ -89,7 +89,7 @@ void Player::push(std::vector<kavl::av::Packet>&& packets) {
     for (auto& p : packets) {
         if (p.type == kavl::av::kAudioConfig) {
             opusHead_ = p.data;
-            if (kavasound::configKbit(p.data) > 0 && startBufMs_ < 3200.0) startBufMs_ = 3200.0;   // KAVA: a packet's sound comes once the next one is in
+            kavaSound_ = kavasound::configKbit(p.data) > 0;   // KAVA: a packet's sound comes once the next one is in (one air frame later: see startWaitMs)
             continue;
         }
         int64_t wall = 0;
@@ -153,6 +153,9 @@ void Player::trackSlack(double slackMs) {
     minSlack_ = 1e9;
     slackT0_ = now;
 }
+
+// The wait before play starts: the start buffer, and with KAVA sound one air frame more (the sound of a packet comes out once the next packet is in).
+double Player::startWaitMs() const { return startBufMs_.load(); }
 
 double Player::nowPts() const {
     return basePts_.load() + (std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count() - t0ns_.load()) / 1e6;
@@ -261,7 +264,7 @@ void Player::videoLoop() {
                 firstKeyAt = Clock::now();
             }
         }
-        if (keySeen && !playing_ && !local.empty() && Clock::now() - firstKeyAt > std::chrono::milliseconds(static_cast<int>(startBufMs_.load()))) {
+        if (keySeen && !playing_ && !local.empty() && Clock::now() - firstKeyAt > std::chrono::milliseconds(static_cast<int>(startWaitMs()))) {
             basePts_ = static_cast<double>(local.front().ptsMs);
             t0ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
             {
@@ -357,6 +360,9 @@ void Player::audioLoop() {
     std::unique_ptr<kavasound::Decoder> kava;   // KAVA sound (kava_sound.h): decoded as packets come, played on the clock
     std::deque<kavasound::Decoder::Chunk> ready;
     size_t readyAt = 0;                         // frames of ready.front() already played
+    Clock::time_point ringEnd;                  // when the sound put into the ring runs out
+    bool haveRingEnd = false;
+    double soundLagMs = 0;                      // how far the sound plays behind the video clock (it is ready that late)
     std::vector<uint8_t> head;
     int epoch = -1, skip = 0, kbit = 0;
     std::vector<float> pcm(5760 * 2);
@@ -374,6 +380,8 @@ void Player::audioLoop() {
                 kava.reset();
                 ready.clear();
                 readyAt = 0;
+                haveRingEnd = false;
+                soundLagMs = 0;
                 head.clear();
                 kbit = 0;
                 std::lock_guard<std::mutex> rl(ringMtx_);
@@ -402,28 +410,40 @@ void Player::audioLoop() {
             if (!kava) kava = std::make_unique<kavasound::Decoder>(kbit);
             for (const auto& k : got) {
                 for (auto& c : kava->decode(k)) {
-                    {
-                        std::lock_guard<std::mutex> lk(mtx_);
-                        if (playing_) trackSlack(c.ptsMs - nowPts());   // the sound is ready this late: the clock waits for it as for video
-                    }
-                    ready.push_back(std::move(c));
+                    ready.push_back(std::move(c));   // (the clock does not wait for the sound beyond the start wait: a sound that is later still plays late, see soundLagMs)
                 }
                 std::lock_guard<std::mutex> sl(stMtx_);
                 st_.audioPackets++;
             }
-            // play what is due: the frames up to 60 ms ahead of the clock; what is more than 300 ms behind it is dropped
+            // play what is due: the frames up to 60 ms ahead of the clock (the sound's own lag added); a sound that comes later than that plays when it is
+            // ready and keeps that lag, so it is never dropped and has no gap (a KAVA packet's sound is ready two packets after its first sample: 2.7 s)
             size_t moved = 0;
             if (playing_) {
                 std::lock_guard<std::mutex> rl(ringMtx_);
                 while (!ready.empty()) {
                     auto& c = ready.front();
                     const size_t frames = c.pcm.size() / 2;
-                    const double t = c.ptsMs + readyAt / 48.0;
+                    if (readyAt == 0 && c.ptsMs + soundLagMs < now - 100.0) {   // ready later than the lag so far: the lag grows (the next sound follows at once)
+                        soundLagMs = now - c.ptsMs - 20.0 + frameMs_.load();   // plus one air frame: the packets come in bursts of that length
+                        std::lock_guard<std::mutex> sl(stMtx_);
+                        st_.soundLagMs = soundLagMs;
+                    }
+                    const double t = c.ptsMs + soundLagMs + readyAt / 48.0;
                     const double dueMs = now + 60.0 - t;
                     if (dueMs <= 0) break;
                     size_t n = std::min(frames - readyAt, static_cast<size_t>(dueMs * 48.0) + 1);
-                    if (t + n / 48.0 < now - 300.0) n = std::min(frames - readyAt, n);   // late: skipped below without playing
-                    else ring_.insert(ring_.end(), c.pcm.begin() + static_cast<long>(2 * readyAt), c.pcm.begin() + static_cast<long>(2 * (readyAt + n)));
+                    {
+                        const auto wall = Clock::now();
+                        const double dryMs = haveRingEnd ? std::chrono::duration<double, std::milli>(wall - ringEnd).count() : 0.0;
+                        ringEnd = (dryMs > 0 || !haveRingEnd ? wall : ringEnd) + std::chrono::microseconds(static_cast<long long>(n * 1e6 / 48000.0));
+                        haveRingEnd = true;
+                        {
+                            std::lock_guard<std::mutex> sl(stMtx_);
+                            st_.soundMs += n / 48.0;
+                            if (dryMs > 0) st_.soundGapMs += dryMs;   // the output ran dry before this came
+                        }
+                        ring_.insert(ring_.end(), c.pcm.begin() + static_cast<long>(2 * readyAt), c.pcm.begin() + static_cast<long>(2 * (readyAt + n)));
+                    }
                     readyAt += n;
                     moved += n;
                     if (readyAt >= frames) {

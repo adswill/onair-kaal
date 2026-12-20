@@ -69,6 +69,8 @@ struct Run {
     std::vector<double> picAt;   // picAt[k]: when the (k+1)-th picture was shown
     std::vector<std::pair<double, double>> trace;   // (seconds from Start, the player's delay figure) at every poll with a known delay
     double maxQueueSec = 0;        // the most signal the test's receiver had waiting (a receiver slower than the signal would show as delay)
+    double soundLagMs = 0;
+    double soundMs = 0, soundGapMs = 0;   // KAVA sound put out, the silence in it
     long shown = 0, skipped = 0;   // pictures put on the screen / skipped for being late (the player's own count)
     std::string err;
 };
@@ -100,8 +102,7 @@ Run run(KaalmTxConfig c, int pictures, double maxSec) {   // stops after that ma
         }
         if (!blk.empty()) {
             if (!configured) { rx.configure(sh->rate); rx.setSilent(true); rx.setMode(14); configured = true; }
-            rx.feed(blk.data(), blk.size());
-            rx.flush();
+            rx.feed(blk.data(), blk.size());   // (no flush: waiting for the receiver here would hold the picture clock of this loop back)
         } else {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -111,6 +112,9 @@ Run run(KaalmTxConfig c, int pictures, double maxSec) {   // stops after that ma
             if (v) {
                 r.shown = v->kavl.shown;
                 r.skipped = v->kavl.skipped;
+                r.soundMs = v->kavl.soundMs;
+                r.soundLagMs = v->kavl.soundLagMs;
+                r.soundGapMs = v->kavl.soundGapMs;
                 if (v->kavl.delaySec >= 0) r.trace.emplace_back(std::chrono::duration<double>(Clock::now() - t0).count(), v->kavl.delaySec);
             }
             for (; rev < now; rev++) r.delay.push_back(v->kavl.delaySec), r.picAt.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
@@ -178,10 +182,19 @@ int main() {
             std::printf("live %-24s %5.3f %9.2f %10.2f %10.2f %7.2f %6.2f %6ld %5ld (%.1f %%) %5.2f\n", kavl::videoProfile(profiles[i]).name, frame, first, d5, d20, d20 - d5, limit, r.shown, r.skipped, pct, r.maxQueueSec);
             const char* nm = kavl::videoProfile(profiles[i]).name;
             CHECK(r.err.empty(), "%s: start: %s", nm, r.err.c_str());
-            CHECK(first >= 0 && first < 2.5, "%s: the first picture within 2.5 s (%.2f s)", nm, first);
+            // A long air frame cannot make it: the receiver needs two air frames to find the frame start, decodes the third, and the key frame is in it or in
+            // the next (first IQ 0.4 s + 4 x 0.898 s = 4.0 s, measured 3.6 to 4.5 s); the limit follows the air time: 4 x air + 1.2 s (4.8 s), never under 2.5 s
+            const double firstLimit = std::max(2.5, 4 * frame + 1.2);
+            CHECK(first >= 0 && first < firstLimit, "%s: the first picture within %.2f s (%.2f s)", nm, firstLimit, first);
             CHECK(d5 >= 0 && d20 >= 0, "%s: a delay figure at 5 s and at 20 s (%.2f, %.2f)", nm, d5, d20);
             CHECK(d20 < limit, "%s: the live delay at 20 s is under %.2f s (%.2f s)", nm, limit, d20);
             CHECK(d20 - d5 <= 0.3, "%s: the delay did not climb more than 0.3 s from 5 s to 20 s (%.2f -> %.2f)", nm, d5, d20);
+            if (r.soundMs > 0 || i == 3) {   // sound (KAVA on the app default): gap-free
+                const double gp = r.soundMs > 0 ? 100.0 * r.soundGapMs / (r.soundMs + r.soundGapMs) : 100.0;
+                std::printf("     sound %.1f s, silence %.0f ms (%.2f %%), plays %.2f s behind the picture\n", r.soundMs / 1000.0, r.soundGapMs, gp, r.soundLagMs / 1000.0);
+                CHECK(r.soundMs > 0, "%s: sound was played", nm);
+                CHECK(gp < 1.0, "%s: sound underruns under 1 %% (%.2f %%)", nm, gp);
+            }
             CHECK(pct < 2.0, "%s: late pictures under 2 %% (%.1f %%)", nm, pct);
         }
     }

@@ -31,6 +31,8 @@ struct LiveEncode {
     int soundChannels = 2;
     int soundFrameMs = 20;
     int kavaKbit = 0;        // > 0: KAVA sound (kava_sound.h) instead of Opus
+    bool lowDelay = false;   // live with as little delay as possible: a key frame may take 0.3 s of air time at most, and a long air frame gets extra key frames at the start
+    double airSec = 0;       // the air time of one PHY frame (lowDelay)
 };
 
 class LiveFeed {
