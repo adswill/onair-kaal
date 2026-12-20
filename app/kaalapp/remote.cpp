@@ -606,7 +606,7 @@ std::string localAddress() {
 struct RemoteServer::Impl {
     using Clock = std::chrono::steady_clock;
     static constexpr size_t kMaxClients = 24, kMaxWaiting = 100, kMaxBody = 65536;
-    static constexpr int kPickUpSec = 10;   // the window looks several times a second; this long means it is held up
+    std::atomic<int> pickUpSec{10};   // the window looks several times a second; this long means it is held up (a test shortens it)
 
     dect2::sock_t listener = dect2::kBadSock;
     std::thread th;
@@ -673,7 +673,7 @@ struct RemoteServer::Impl {
         if (wake) wake();
         l.lock();
         auto untaken = [&] { return std::find_if(waiting.begin(), waiting.end(), [&](const RemoteRequest& w) { return w.id == id; }); };
-        cv.wait_for(l, std::chrono::seconds(kPickUpSec), [&] { return quit || answers.count(id) || untaken() == waiting.end(); });
+        cv.wait_for(l, std::chrono::seconds(pickUpSec.load()), [&] { return quit || answers.count(id) || untaken() == waiting.end(); });
         if (const auto it = untaken(); it != waiting.end()) {
             waiting.erase(it);
             if (quit) return remoteError(503, "closing", "the program is closing");
@@ -893,6 +893,7 @@ void RemoteServer::stop() {
 }
 
 bool RemoteServer::running() const { return p_->listener != dect2::kBadSock; }
+void RemoteServer::setPickUpSeconds(int s) { p_->pickUpSec = std::max(1, s); }
 uint64_t RemoteServer::uploads() const { return p_->uploadCount.load(); }
 int RemoteServer::port() const { return p_->port; }
 
