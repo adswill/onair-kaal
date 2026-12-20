@@ -198,6 +198,25 @@ int main(int argc, char** argv) {   // argv[1]: keep the signal there (for kaalm
         std::printf("1 kHz %.3f (sent 0.150 in mono), 3 kHz %.3f (sent 0.100)\n", l1, r3);
         CHECK(std::fabs(l1 - 0.15) < 0.03 && std::fabs(r3 - 0.10) < 0.02, "the tones' levels %.3f %.3f", l1, r3);
     }
+    {   // the mode: KAAL-AM only does not take KAAN-TV; KAAN-TV only does; changing the mode while it plays stops it
+        auto run = [&](int mode, int switchTo) {
+            AutoReceiver m;
+            m.setAsync(true);
+            m.configure(512000);
+            m.setSilent(true);
+            m.setMode(mode);
+            bool before = false;
+            for (size_t o = 0; o < iq.size(); o += 10240) {
+                if (switchTo >= 0 && o >= iq.size() * 2 / 3 && m.mode() != switchTo) { before = m.viewShared()->tv; m.setMode(switchTo); }
+                m.feed(iq.data() + o, std::min<size_t>(10240, iq.size() - o));
+            }
+            return std::make_pair(before, m.viewShared()->tv);
+        };
+        CHECK(!run(2, -1).second, "KAAL-AM only took KAAN-TV");
+        CHECK(run(6, -1).second, "KAAN-TV only did not find it");
+        const auto sw = run(0, 1);
+        CHECK(sw.first && !sw.second, "KAAN-TV played %d, after choosing KAAL-M still %d", sw.first, sw.second);
+    }
     for (double rate : {768000.0, 960000.0, 1024000.0, 2048000.0, 2400000.0}) {   // the radio runs faster (For KAAN-TV sets 1.024 MS/s), 7 kHz off tune
         dect2::RationalResampler up;
         std::vector<dect2::cf32> x;

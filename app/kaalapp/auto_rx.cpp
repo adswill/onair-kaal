@@ -491,6 +491,7 @@ struct AutoReceiver::Impl {
     std::vector<double> lockedFor;          // index 0 unused (it was the voice decoder), 1.. = music
     WidthDetector det;
     uint64_t seenSeq = 0;
+    int mode = 0;                           // setMode(): 0 all kinds, else only that one
     bool newerSeen = false;                 // a receiver met a station this build cannot read (it may be released since): kept until a lock, a reset or a retune
     int rateSeen = 0;                       // ... one that needs this sample rate
     double searchFor = 0;                   // stream seconds with no receiver picked
@@ -790,9 +791,10 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     // Steady state: the picked receiver is locked and the stream carries one signal, so the others (an OFDM acquisition search each) only burn CPU.
     // They are fed again in a short probe window every kProbePeriod, and at once when the lock is lost or the radio retunes.
     bool steady, held, amOn = false, fmOn = false, knOn = false, kwOn = false, tvOn = false, fmSideLocked = false, amBlockLocked = false;
-    int act;
+    int act, mode;
     {
         std::lock_guard<std::mutex> lk(m.mu);
+        mode = m.mode;
         if (m.fmRetuned) { m.fmRetuned = false; m.am.configure(m.inRate); m.setAmBlock(false); m.setFm(false); m.fm.configure(m.inRate); }   // KAAL-AM too: another station
         act = m.active;
         held = (act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active || m.fm.active || m.kn.active || m.kw.active || m.tv.active;
@@ -831,9 +833,10 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         mine = m.shifted.data();
     }
     for (size_t i = 0; i < m.music.size(); i++)
-        if (m.music[i].rx && (!steady || act == (int)i + 1)) m.music[i].rx->feed(mine, n);
+        if (m.music[i].rx && (mode == 0 || mode == 1) && (!steady || act == (int)i + 1)) m.music[i].rx->feed(mine, n);
     const double dt = (double)n / m.inRate;
-    if (!steady || amOn) {   // the KAAL-AM lane hears the input as it is (its carrier is where the radio is tuned)
+    const auto allow = [mode](int k) { return mode == 0 || mode == k; };
+    if (allow(2) && (!steady || amOn)) {   // the KAAL-AM lane hears the input as it is (its carrier is where the radio is tuned)
         m.am.feed(iq, n, dt, amBlockLocked);
         if (m.amBlock) {   // amBlock is replaced only on this thread (and by configure / reset, as fmSide)
             std::vector<dect2::cf32> b;
@@ -844,7 +847,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         { std::lock_guard<std::mutex> lk(m.mu); vol = m.volume; mu = m.muted; si = m.silent; tp = m.tap; }
         if (amOn && !amBlockLocked) m.am.play(vol, mu, si, tp);   // the block decodes: its receiver plays the digital stereo instead
     }
-    if (!steady || fmOn) {   // the KAAL-FM lane too: its carrier is where the radio is tuned, the blocks -+125 kHz from it
+    if (allow(3) && (!steady || fmOn)) {   // the KAAL-FM lane too: its carrier is where the radio is tuned, the blocks -+125 kHz from it
         m.fm.feed(iq, n, dt, fmSideLocked);
         float vol; bool mu, si; int svc; std::function<void(const int16_t*, size_t)> tp;
         { std::lock_guard<std::mutex> lk(m.mu); vol = m.volume; mu = m.muted; si = m.silent; tp = m.tap; svc = m.fmService; }
@@ -857,8 +860,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             }
         }
     }
-    if (!held) m.hf.feed(iq, n);   // KAAL-HF: the input as it is; not while something plays here
-    if (!steady || knOn) {   // the KAAN lane: the input as it is (the channel where the radio is tuned)
+    if (!held && allow(7)) m.hf.feed(iq, n);   // KAAL-HF: the input as it is; not while something plays here
+    if (allow(4) && (!steady || knOn)) {   // the KAAN lane: the input as it is (the channel where the radio is tuned)
         m.kn.feed(iq, n, dt);
         if (knOn) {
             float vol; bool mu, si; std::function<void(const int16_t*, size_t)> tp;
@@ -866,7 +869,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             m.kn.play(vol, mu, si, tp);
         }
     }
-    if (!steady || kwOn) {   // KAAN stereo: the same, but it finds the signal anywhere in the middle 48 kHz
+    if (allow(5) && (!steady || kwOn)) {   // KAAN stereo: the same, but it finds the signal anywhere in the middle 48 kHz
         m.kw.feed(iq, n, dt);
         if (kwOn) {
             float vol; bool mu, si; std::function<void(const int16_t*, size_t)> tp;
@@ -874,7 +877,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             m.kw.play(vol, mu, si, tp);
         }
     }
-    if (!steady || tvOn) {   // KAAN-TV: the input at 512 kHz, as tuned
+    if (allow(6) && (!steady || tvOn)) {   // KAAN-TV: the input at 512 kHz, as tuned
         m.tv.feed(iq, n, dt);
         if (tvOn) {
             float vol; bool mu, si; std::function<void(const int16_t*, size_t)> tp;
@@ -886,8 +889,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     m.streamSec += dt;
     m.heldFor = held ? m.heldFor + dt : 0;
     {   // KAAL-AM takes the speaker when no KAAL-M station plays, and gives it back when it is gone or one does
-        const bool take = !m.am.active && !m.fm.active && m.am.heardFor >= kAmTakeAfter && m.active <= 0;
-        const bool drop = m.am.active && (m.am.lostFor >= kAmLoseAfter || m.active > 0);
+        const bool take = allow(2) && !m.am.active && !m.fm.active && m.am.heardFor >= kAmTakeAfter && m.active <= 0;
+        const bool drop = m.am.active && (m.am.lostFor >= kAmLoseAfter || m.active > 0 || !allow(2));
         if (take || drop) { m.am.active = take; if (take) m.active = -1; m.applyAudio(); }
         // KAAL-AM 1.8: a block receiver while a carrier is held
         const bool want = m.am.carrierFor >= kAmBlockAfter || (m.amBlock && m.am.carrierLostFor < kAmBlockGone);
@@ -897,23 +900,23 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         if (live != m.amBlockLive) { m.amBlockLive = live; m.applyAudio(); }
     }
     {   // KAAL-FM the same way
-        const bool take = !m.fm.active && !m.am.active && m.fm.heardFor >= kFmTakeAfter && m.active <= 0;
-        const bool drop = m.fm.active && (m.fm.lostFor >= kFmLoseAfter || m.active > 0);
+        const bool take = allow(3) && !m.fm.active && !m.am.active && m.fm.heardFor >= kFmTakeAfter && m.active <= 0;
+        const bool drop = m.fm.active && (m.fm.lostFor >= kFmLoseAfter || m.active > 0 || !allow(3));
         if (take || drop) m.setFm(take);
     }
     {   // KAAN: only with nothing else playing; any other lane or station taking over sends it away
-        const bool take = !m.kn.active && !m.am.active && !m.fm.active && m.kn.heardFor >= kKaanTakeAfter && m.active <= 0;
-        const bool drop = m.kn.active && (m.kn.lostFor >= kKaanLoseAfter || m.am.active || m.fm.active || m.active > 0);
+        const bool take = allow(4) && !m.kn.active && !m.am.active && !m.fm.active && m.kn.heardFor >= kKaanTakeAfter && m.active <= 0;
+        const bool drop = m.kn.active && (m.kn.lostFor >= kKaanLoseAfter || !allow(4) || m.am.active || m.fm.active || m.active > 0);
         if (take || drop) { m.kn.setActive(take); if (take) m.active = -1; m.applyAudio(); }
     }
     {   // KAAN stereo the same way
-        const bool take = !m.kw.active && !m.am.active && !m.fm.active && !m.kn.active && m.kw.heardFor >= kKaanWideTakeAfter && m.active <= 0;
-        const bool drop = m.kw.active && (m.kw.lostFor >= kKaanWideLoseAfter || m.am.active || m.fm.active || m.kn.active || m.active > 0);
+        const bool take = allow(5) && !m.kw.active && !m.am.active && !m.fm.active && !m.kn.active && m.kw.heardFor >= kKaanWideTakeAfter && m.active <= 0;
+        const bool drop = m.kw.active && (m.kw.lostFor >= kKaanWideLoseAfter || !allow(5) || m.am.active || m.fm.active || m.kn.active || m.active > 0);
         if (take || drop) { m.kw.setActive(take); if (take) m.active = -1; m.applyAudio(); }
     }
     {   // KAAN-TV the same way
-        const bool take = !m.tv.active && !m.am.active && !m.fm.active && !m.kn.active && !m.kw.active && m.tv.heardFor >= kTvTakeAfter && m.active <= 0;
-        const bool drop = m.tv.active && (m.tv.lostFor >= kTvLoseAfter || m.am.active || m.fm.active || m.kn.active || m.kw.active || m.active > 0);
+        const bool take = allow(6) && !m.tv.active && !m.am.active && !m.fm.active && !m.kn.active && !m.kw.active && m.tv.heardFor >= kTvTakeAfter && m.active <= 0;
+        const bool drop = m.tv.active && (m.tv.lostFor >= kTvLoseAfter || !allow(6) || m.am.active || m.fm.active || m.kn.active || m.kw.active || m.active > 0);
         if (take || drop) { m.tv.setActive(take); if (take) m.active = -1; m.applyAudio(); }
     }
     if (steady && act >= 0) {   // only the picked receiver ran: its lock time and the view still advance, the switching rule has nothing new to compare
@@ -922,7 +925,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         m.lockedFor[(size_t)act] = locked ? m.lockedFor[(size_t)act] + dt : 0;
         m.lostFor = locked ? 0 : m.lostFor + dt;
     }
-    if (!steady) {
+    if (!allow(1) && m.active > 0) { m.active = -1; m.lostFor = 0; m.applyAudio(); }   // another kind was chosen: the KAAL-M station stops
+    if (!steady && allow(1)) {
         std::vector<Cand> c(m.music.size() + 1);   // c[0] stays unlocked: the voice decoder's place, gone
         for (size_t i = 0; i < m.music.size(); i++) { float s = 0; c[i + 1].locked = m.music[i].rx && m.music[i].rx->lockInfo(s); c[i + 1].snr = s; }
         for (size_t i = 0; i < c.size(); i++) { m.lockedFor[i] = c[i].locked ? m.lockedFor[i] + dt : 0; c[i].lockedFor = m.lockedFor[i]; }
@@ -1085,7 +1089,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.searchNote = t;
         bool sync = false;
         for (size_t i = 0; i < m.music.size(); i++) sync = sync || (m.music[i].rx && m.music[i].rx->streamLocked());
-        v.status = sync ? "Found signal, syncing..." : "Searching...";
+        static const char* const kModeNames[] = {"", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF"};
+        v.status = sync ? "Found signal, syncing..." : m.mode > 0 && m.mode < 8 ? std::string("Searching for ") + kModeNames[m.mode] + " only..." : std::string("Searching...");
         const std::string cannot = cannotReadText(m.newerSeen, m.rateSeen);
         if (!cannot.empty()) v.status = cannot;
         else if (!sync && m.det.result().fillsSpan && m.det.result().candidates.empty()) {
@@ -1140,6 +1145,8 @@ int AutoReceiver::slotCount() const { return (int)slots().size(); }
 void AutoReceiver::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->slot = std::max(0, s); p_->applyAudio(); }
 void AutoReceiver::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); p_->volume = v; p_->applyAudio(); }
 void AutoReceiver::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
+void AutoReceiver::setMode(int mode) { std::lock_guard<std::mutex> lk(p_->mu); p_->mode = std::max(0, std::min(7, mode)); }
+int AutoReceiver::mode() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->mode; }
 void AutoReceiver::setSilent(bool s) { std::lock_guard<std::mutex> lk(p_->mu); p_->silent = s; p_->applyAudio(); }
 void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
     std::lock_guard<std::mutex> lk(p_->mu);

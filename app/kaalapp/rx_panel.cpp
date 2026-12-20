@@ -75,6 +75,7 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     r.autoRx = nullptr; r.stations.clear(); r.view = kaalapp::AutoView(); r.viewSnap.reset();
     auto d = std::make_unique<kaalapp::AutoReceiver>();
     d->setAsync(true);
+    d->setMode(a.settings.rx.mode);
     r.data->clear();
     d->setDataSink([out = r.data](int service, const std::vector<uint8_t>& bytes) { out->deliver(service, bytes); });
     r.autoRx = d.get();
@@ -389,7 +390,7 @@ void drawRxPanel(kaalapp::AppState& a) {
                 ImGui::PopFont();
                 ImGui::TextDisabled("%s", !on ? "Then tune to a station. The receiver works out the rest by itself."
                                              : !r.view.searchNote.empty() ? r.view.searchNote.c_str() : "Click on a signal below to tune to it.");
-                if (on && a.settings.rx.sampleRateHz < 512e3) {   // KAAN-TV is 470 kHz wide: it cannot be found at a lower rate
+                if (on && a.settings.rx.sampleRateHz < 512e3 && (a.settings.rx.mode == 0 || a.settings.rx.mode == 6)) {   // KAAN-TV is 470 kHz wide: it cannot be found at a lower rate
                     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.75f, 0.3f, 1.f));
                     ImGui::TextWrapped("Looking for KAAN-TV? It needs a sample rate above 512 kS/s (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3);
                     ImGui::PopStyleColor();
@@ -458,6 +459,13 @@ void drawRxPanel(kaalapp::AppState& a) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("KAAN-TV is 470 kHz wide: it needs 1.024 MS/s (more than 512 kS/s) to be found and shown.");
         }
         newSampleRate(r, a, want);
+        {   // automatic, or one kind of signal only
+            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF"};
+            ImGui::SetNextItemWidth(150);
+            int mode = rs.mode;
+            if (ImGui::Combo("Mode", &mode, kModes, 8) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Automatic finds the kind of signal by itself.\nPick one to listen for only that kind (it also uses less processor).");
+        }
         if (r.zoom > 1.f) { ImGui::SameLine(0, 16); if (ImGui::SmallButton("Zoom out")) r.zoom = 1.f; }
     }
     if (a.expandAll) ImGui::SetNextItemOpen(true);
@@ -525,7 +533,7 @@ struct Draft {
     std::string host;
     int port = 0;
     double mhz = 0, stepKhz = 0, gain = 0, ppm = 0, rate = 0, converter = 0, volume = 0;
-    int sampling = 0, service = -1;
+    int sampling = 0, service = -1, mode = 0;
     bool muted = false, record = false;
     bool hasPosition = false;
     std::string position;
@@ -538,7 +546,7 @@ void loadDraft(const Rx& r, const Settings& g) {
     d = Draft();
     d.on = true;
     d.host = r.host; d.port = r.port; d.mhz = r.mhz; d.stepKhz = r.stepKhz; d.gain = r.gain; d.ppm = r.ppm; d.volume = r.volume; d.muted = r.muted; d.record = r.record;
-    d.rate = g.rx.sampleRateHz; d.converter = g.rx.upconverterMhz; d.sampling = g.rx.directSampling;
+    d.rate = g.rx.sampleRateHz; d.converter = g.rx.upconverterMhz; d.sampling = g.rx.directSampling; d.mode = g.rx.mode;
 }
 
 void applyDraft(AppState& a) {
@@ -559,6 +567,7 @@ void applyDraft(AppState& a) {
     if (d.rate != rs.sampleRateHz) newSampleRate(r, a, d.rate);
     if (d.sampling != rs.directSampling || d.converter != rs.upconverterMhz) { rs.directSampling = d.sampling; rs.upconverterMhz = d.converter; newBand(r, a); }
     const bool still = r.in.connected();
+    if (d.mode != rs.mode) { rs.mode = d.mode; if (r.autoRx) r.autoRx->setMode(rs.mode); }
     if (d.mhz != r.mhz) { r.mhz = d.mhz; tune(r); }
     if ((float)d.gain != r.gain) { r.gain = (float)d.gain; if (still) r.in.setGain(r.gain, e); }
     if ((float)d.ppm != r.ppm) { r.ppm = (float)d.ppm; if (still) r.in.setPpm(r.ppm, e); }
@@ -594,6 +603,7 @@ bool setListen(Rx& r, const Settings& g, const RemoteCommand& c, ApiOutcome& o) 
     else if (n == "ppm") d.ppm = num;
     else if (n == "samplerate") d.rate = num;
     else if (n == "directsampling") d.sampling = apiChoice(kApiSamplings, v);
+    else if (n == "mode") d.mode = apiChoice(kApiRxModes, v);
     else if (n == "converter") d.converter = num;
     else if (n == "volume") d.volume = num / 100;
     else if (n == "mute") d.muted = v == "1";
@@ -651,6 +661,7 @@ std::string rxSetting(AppState& a, const std::string& n) {
     if (n == "ppm") return shortNumber(std::round((double)r.ppm * 100) / 100);
     if (n == "samplerate") return shortNumber(rs.sampleRateHz);
     if (n == "directsampling") return apiChoiceName(kApiSamplings, rs.directSampling);
+    if (n == "mode") return apiChoiceName(kApiRxModes, rs.mode);
     if (n == "converter") return shortNumber(rs.upconverterMhz);
     if (n == "volume") return shortNumber(std::round((double)r.volume * 1000) / 10);
     if (n == "mute") return r.muted ? "1" : "0";

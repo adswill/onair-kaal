@@ -101,6 +101,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"ppm", S::Listen, T::Number, -1000, 1000, "", false, "", "Frequency error of the radio in parts per million"},
         {"samplerate", S::Listen, T::Number, 48000, 20e6, "", false, "app:rxrate", "Sample rate of the radio (connects again)"},
         {"directsampling", S::Listen, T::Choice, 0, 0, kApiSamplings, false, "app:rxds", "Direct sampling for short wave"},
+        {"mode", S::Listen, T::Choice, 0, 0, kApiRxModes, false, "app:rxmode", "The kind of signal to listen for: auto finds it by itself"},
         {"converter", S::Listen, T::Number, 0, 1700, "", false, "app:rxupconv", "Offset of an upconverter in MHz"},
         {"volume", S::Listen, T::Number, 0, 100, "", false, "", "Volume"},
         {"mute", S::Listen, T::OnOff, 0, 0, "", false, "", "Mute"},

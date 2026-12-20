@@ -386,6 +386,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `ppm` | -1000 to 1000 | Frequency error of the radio |
 | `samplerate` | 48000 to 20000000 | Sample rate of the radio (connects again) |
 | `directsampling` | `off`, `i` or `q` | Direct sampling for short wave |
+| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv` or `kaalhf` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
 | `converter` | 0 to 1700 | Offset of an upconverter in MHz |
 | `volume` | 0 to 100 | Volume |
 | `mute` | on / off | Mute |
