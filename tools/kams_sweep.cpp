@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
             const double l = lossAt((Profile)p, s, trials, fade, 100 + (unsigned)p, d);
             std::printf("%s %s snr %.0f loss %.0f%%\n", params((Profile)p).name, fade ? "fading" : "awgn", s, l * 100);
             std::fflush(stdout);
-            if (l <= 0.01) thr = s; else break;
+            if (l <= 0.01) thr = s; else if (!std::getenv("KAMS_FULL")) break;   // KAMS_FULL=1: scan the whole range
         }
         std::printf("=> %s 1%% loss at %.0f dB (2500 Hz), %zu bytes, %.1f s on air\n", params((Profile)p).name, thr, d.size(), burstSeconds((Profile)p, d));
     }
