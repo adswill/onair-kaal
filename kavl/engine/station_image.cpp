@@ -101,8 +101,13 @@ bool decodeStationImage(const std::vector<uint8_t>& av1, int& w, int& h, std::ve
     if (av1.empty()) return false;
     Dav1dSettings s;
     dav1d_default_settings(&s);
+#if DAV1D_API_VERSION_MAJOR >= 6   // dav1d 1.0 and later
     s.n_threads = 1;
     s.max_frame_delay = 1;
+#else                              // dav1d 0.9 (Ubuntu 22.04)
+    s.n_frame_threads = 1;
+    s.n_tile_threads = 1;
+#endif
     Dav1dContext* dec = nullptr;
     if (dav1d_open(&dec, &s) != 0) return false;
     Dav1dData data{};

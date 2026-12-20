@@ -12,6 +12,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <process.h>   // _getpid
 #include <bcrypt.h>
 #include <direct.h>
 #include <process.h>
