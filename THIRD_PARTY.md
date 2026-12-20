@@ -31,6 +31,10 @@ The FFmpeg libraries are LGPL-2.1-or-later and are linked dynamically, so you ca
 
 `kava/include/kava.h` and `kava/lib/<platform>/libkava.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAVA](LICENSE-KAVA).
 
+## KAVL narrow-band video library
+
+`kavl/` (source of the KAVL signal: frames, LDPC, transmitter, receiver, packet layer; the ATSC 3.0 LDPC codes and constellations are from the author's own tables). Copyright (c) 2026 Kristijonas Adomaitis (adswill), the author's own work, also published at https://github.com/adswill/kavl. Licence: the KAVL Source Licence in [kavl/LICENSE](kavl/LICENSE); see [kavl/NOTICE](kavl/NOTICE). Keep the copyright lines in each file.
+
 ## KAAN analog audio mode library
 
 `kaan/include/kaan/kaan.h` with `kaan/lib/<platform>/libkaan.a`, and KAAN stereo: `kaan/include/kaan/stereo.h` with `kaan/lib/<platform>/libkaanstereo.a`. Copyright (C) 2026 Kristijonas Adomaitis, all rights reserved; distributed in object form as part of KAAL. Licence: [LICENSE-KAAN](LICENSE-KAAN).
