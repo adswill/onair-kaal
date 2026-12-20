@@ -299,6 +299,31 @@ static void settingsRoundTrip() {
     CHECK(rigWidthMessage(2700).empty() && !rigWidthMessage(3400).empty());   // a warning, never a refusal
 }
 
+static size_t crossings(const std::vector<float>& v, size_t from) { size_t c = 0; for (size_t i = from + 1; i < v.size(); i++) c += (v[i - 1] < 0) != (v[i] < 0); return c; }
+
+// A signal centred on 0 Hz (KAAL-M): its lower half would fold onto the upper half in the real part. Moved up first, a tone at -3000 Hz comes out at +2000 Hz.
+static void shiftIntoAudio() {
+    clearEvents();
+    FakeServer s; s.start(false);
+    auto r = rigFor(s, RigKind::Rigctld);
+    auto rec = std::make_shared<Rec>();
+    RigTxConfig c; c.leadSec = 0; c.tailSec = 0; c.watchdogSec = 0; c.shiftHz = 5000;
+    auto sink = std::make_unique<RigTxSink>(r, std::make_unique<RecSink>(rec), c);
+    std::string err; dect2::TxTune t; t.sampleRate = 48000;
+    CHECK(sink->open(t, err));
+    std::vector<dect2::cf32> x(48000);
+    for (size_t i = 0; i < x.size(); i++) { const double p = -2 * M_PI * 3000.0 * (double)i / 48000.0; x[i] = dect2::cf32((float)std::cos(p), (float)std::sin(p)); }
+    for (size_t o = 0; o < x.size(); o += 4800) CHECK(sink->write(x.data() + o, 4800, err));   // blocks: the phase carries on
+    sink->close();
+    CHECK(rec->re.size() == 48000);
+    const size_t cr = crossings(rec->re, 0);
+    CHECK(cr > 3900 && cr < 4100);   // 2000 Hz: 4000 crossings a second (folded, it would be 6000 or a constant)
+    const RigSendPlan a = rigSendPlan(true, 2400), b = rigSendPlan(false, 10000), w = rigSendPlan(false, 40000);
+    CHECK(a.shiftHz == 0 && a.rateHz == 48000);
+    CHECK(b.shiftHz > 5000 && b.shiftHz < 5500 && b.rateHz == 48000);
+    CHECK(w.shiftHz > 20000 && w.rateHz == 96000);
+}
+
 int main() {
     auto run = [](const char* n, auto f) { if (getenv("RIG_TEST_VERBOSE")) fprintf(stderr, "%s\n", n); f(); };
     run("freq rigctld", [] { freqAndMode(RigKind::Rigctld); });
@@ -311,6 +336,7 @@ int main() {
     run("tune", tuneTone);
     run("vox", vox);
     run("settings", settingsRoundTrip);
+    run("shift", shiftIntoAudio);
     printf(fails ? "FAILED (%d)\n" : "ok\n", fails);
     return fails ? 1 : 0;
 }

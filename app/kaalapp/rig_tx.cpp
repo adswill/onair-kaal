@@ -16,6 +16,16 @@ bool RigTxSink::silence(double sec, std::string& err) {
     return true;
 }
 
+void RigTxSink::shiftUp(const dect2::cf32* x, size_t n, double shiftHz, double rate, double& phase, std::vector<dect2::cf32>& out) {
+    out.resize(n);
+    const double dph = 2 * M_PI * shiftHz / rate;
+    for (size_t i = 0; i < n; i++, phase += dph) {
+        const float c = (float)std::cos(phase), s = (float)std::sin(phase);
+        out[i] = dect2::cf32(x[i].real() * c - x[i].imag() * s, 0.f);
+    }
+    phase = std::fmod(phase, 2 * M_PI);
+}
+
 bool RigTxSink::write(const dect2::cf32* x, size_t n, std::string& err) {
     bool needKey, trip;
     {
@@ -37,6 +47,7 @@ bool RigTxSink::write(const dect2::cf32* x, size_t n, std::string& err) {
         }
         if (!silence(cfg_.leadSec, err)) { release(); return false; }
     }
+    if (cfg_.shiftHz != 0) { shiftUp(x, n, cfg_.shiftHz, inner_->sampleRate(), shiftPhase_, shifted_); x = shifted_.data(); }
     float pk = 0;
     for (size_t i = 0; i < n; i++) pk = std::max(pk, std::fabs(x[i].real()));
     peak_ = pk;

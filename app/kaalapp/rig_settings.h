@@ -31,6 +31,11 @@ struct RigSettings {
     std::string text() const;     // "rig.key=value" lines
 };
 
+// What a signal needs to go through a sound card: an audio-band signal (USB, KAAL-HF) goes as made; one centred on 0 Hz is moved up by half its width
+// plus a margin so its lower half does not fold, and the sound card runs at the usual rate that holds it.
+struct RigSendPlan { double shiftHz = 0; double rateHz = 48000; };
+RigSendPlan rigSendPlan(bool audioBand, double widthHz);
+
 // The warning for a signal that does not fit a radio's voice filter (about 3 kHz); "" when it fits. Transmitting is never refused.
 std::string rigWidthMessage(double widthHz);
 

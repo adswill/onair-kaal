@@ -64,6 +64,7 @@ class RigService {
 public:
     ~RigService() { stop(); }
     void start(const RigConfig& c);          // connects in the background and keeps trying; polls the radio
+    void startIfChanged(const RigConfig& c);  // start(), unless it already runs with these settings
     void stop();                             // releases PTT, then ends the thread
     RigStatus status() const;
     // asked from any thread, done on the service's thread; never wait

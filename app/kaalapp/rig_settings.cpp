@@ -58,6 +58,16 @@ std::string RigSettings::text() const {
     return o.str();
 }
 
+RigSendPlan rigSendPlan(bool audioBand, double widthHz) {
+    RigSendPlan p;
+    if (audioBand) return p;
+    p.shiftHz = widthHz / 2 + 100;
+    const double need = 2 * (p.shiftHz + widthHz / 2) * 1.05;
+    p.rateHz = 192000;
+    for (double r : {48000.0, 96000.0, 192000.0}) if (r >= need) { p.rateHz = r; break; }
+    return p;
+}
+
 std::string rigWidthMessage(double widthHz) {
     if (widthHz <= 3000) return "";
     char b[200];

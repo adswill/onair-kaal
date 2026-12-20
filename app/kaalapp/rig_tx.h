@@ -12,12 +12,14 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace kaalapp {
 
 struct RigTxConfig {
     double leadSec = 0.15, tailSec = 0.15;   // PTT before the first sound, and after the last
     double watchdogSec = 600;                // PTT is released after this long keyed (0: no watchdog)
+    double shiftHz = 0;                      // a signal centred on 0 Hz (KAAL-M ...): moved up by this much before the real part goes to the sound card, so it does not fold
 };
 
 class RigTxSink : public dect2::TxSink {
@@ -34,6 +36,8 @@ public:
     bool takesIq() const override { return false; }
     bool anyRate() const override { return inner_->anyRate(); }
     bool realtime() const override { return inner_->realtime(); }
+    // the real part of a signal centred on 0 Hz moved up by shiftHz (phase carries on from block to block); what the sound card gets for such a signal
+    static void shiftUp(const dect2::cf32* x, size_t n, double shiftHz, double rate, double& phase, std::vector<dect2::cf32>& out);
     float peak() const { return peak_.load(); }          // the level meter: peak of the last block sent, 0 .. 1
     bool tripped() const { return tripped_.load(); }     // the watchdog released PTT
 private:
@@ -50,6 +54,8 @@ private:
     bool dogStop_ = false;
     std::atomic<bool> tripped_{false};
     std::atomic<float> peak_{0};
+    double shiftPhase_ = 0;
+    std::vector<dect2::cf32> shifted_;
 };
 
 // One steady tone, for the antenna tuner: audio frequency, level (times the sound card's level) and time.

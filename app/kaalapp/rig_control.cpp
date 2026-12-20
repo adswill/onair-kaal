@@ -207,6 +207,11 @@ void RigService::start(const RigConfig& c) {
     th_ = std::thread([this] { run(); });
 }
 
+void RigService::startIfChanged(const RigConfig& c) {
+    if (th_.joinable() && !quit_ && c.kind == cfg_.kind && c.host == cfg_.host && c.port == cfg_.port && c.serialPort == cfg_.serialPort) return;
+    start(c);
+}
+
 void RigService::stop() {
     quit_ = true;
     cv_.notify_all();

@@ -566,6 +566,22 @@ void startMusic(AppState& s, Panel& P) {
     c.net = s.settings.link.net();
     c.reconnect = k.reconnect;
     c.sampleRateHz = linkRateNow(s, P);
+    if (k.toRig) {   // the sound card into the radio: mono, the real part; a signal centred on 0 Hz is moved up into the audio band first
+        const RigSettings rs = s.settings.rig;
+        const bool audioBand = k.kind == (int)TxKind::Usb || k.kind == (int)TxKind::KaalHf;
+        const double w = linkWidthFor(s, P);
+        const RigSendPlan plan = rigSendPlan(audioBand, w);
+        c.toWav = false; c.reconnect = false;
+        c.sampleRateHz = plan.rateHz;
+        s.rig->startIfChanged(rs.config());
+        RigTxConfig tc = rs.tx();
+        tc.shiftHz = plan.shiftHz;
+        std::shared_ptr<RigService> rig = s.rig;
+        c.sinkFactory = [rig, rs, tc] {
+            dect2::TxAudioConfig ac; ac.device = rs.audioDevice; ac.mono = true; ac.level = rs.level;
+            return std::unique_ptr<dect2::TxSink>(new RigTxSink(rig, dect2::makeAudioTxSink(ac), tc));
+        };
+    }
     debugPrint(c, signalSent(s, P), stations);
     if (P.msg.empty()) P.ctl.setPictures(P.pics);   // before the first segment is made
     P.ctl.setStationInfo(k.card().text());
