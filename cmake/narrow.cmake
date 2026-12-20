@@ -39,7 +39,7 @@ if(TARGET narrow)
     set_tests_properties(narrow_sweep_awgn narrow_sweep_fading PROPERTIES LABELS slow TIMEOUT 1800)
   endif()
   if(TARGET kaps_sweep)
-    add_test(NAME kaps_sweep COMMAND kaps_sweep 30)   # loss of beacons against SNR, both profiles (minutes): ctest -L slow
-    set_tests_properties(kaps_sweep PROPERTIES LABELS slow TIMEOUT 1800)
+    add_test(NAME kaps_sweep COMMAND kaps_sweep 30)   # loss of beacons against SNR, both profiles (about 30 minutes): never in CI or the default run, by hand only: ctest -L sweep
+    set_tests_properties(kaps_sweep PROPERTIES LABELS sweep TIMEOUT 3600)
   endif()
 endif()

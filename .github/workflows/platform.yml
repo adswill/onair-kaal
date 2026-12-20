@@ -155,6 +155,6 @@ jobs:
           N="$([ "${{ runner.os }}" = macOS ] && sysctl -n hw.ncpu || nproc)"
           S="$(cat build-kaal/share_${{ matrix.shard }}.txt)"
           # one try each: a test that fails now and then is a fault to look at, in the test or in the program
-          ctest --test-dir build-kaal -R "$S" -LE soak --no-tests=ignore --timeout 600 --output-on-failure -j "$N"
+          ctest --test-dir build-kaal -R "$S" -LE 'soak|sweep' --no-tests=ignore --timeout 600 --output-on-failure -j "$N"
           # the soak tests time the real clock (each alone on the machine): a cloud machine that sleeps late can miss by a few ms, so up to three tries
           ctest --test-dir build-kaal -R "$S" -L soak --no-tests=ignore --timeout 600 --output-on-failure --repeat until-pass:3 -j "$N"

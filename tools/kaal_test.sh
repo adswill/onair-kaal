@@ -12,7 +12,7 @@ CORES=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 [ -f "$B/CMakeCache.txt" ] || cmake -S . -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo > /dev/null
 nice cmake --build "$B" -j "$CORES" > "$B/build.log" 2>&1 || { grep -nE 'error|undefined' "$B/build.log" | head -40; exit 1; }
 case "$1" in
-  --all)  ctest --test-dir "$B" -LE soak -j "$CORES" --output-on-failure ;;
-  --soak) ctest --test-dir "$B" -j "$CORES" --output-on-failure ;;
+  --all)  ctest --test-dir "$B" -LE 'soak|sweep' -j "$CORES" --output-on-failure ;;
+  --soak) ctest --test-dir "$B" -LE sweep -j "$CORES" --output-on-failure ;;
   *)  ctest --test-dir "$B" -L fast -j "$CORES" --timeout 60 --output-on-failure ;;   # the fast tier (tests/fast.txt): every area, a few seconds
 esac
