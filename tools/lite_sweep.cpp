@@ -25,10 +25,10 @@ int main(int argc, char** argv) {
             lite::Modulator mod;
             auto x = mod.start();
             for (int b = 0; b < blocks; b++) {
-                std::vector<lite::Super> sv((size_t)(far ? 1 : 2));
+                std::vector<lite::Super> sv((size_t)lite::kSupersPerBlock);
                 for (size_t k = 0; k < sv.size(); k++) {
                     auto& sf = sv[k];
-                    sf.seq = (uint8_t)(b * 2 + k); sf.end = b == blocks - 1 && k + 1 == sv.size(); sf.area.resize(lite::kAreaBytes);
+                    sf.far = far; sf.seq = (uint8_t)(b * lite::kSupersPerBlock + k); sf.end = b == blocks - 1 && k + 1 == sv.size(); sf.area.resize(far ? lite::kFarAreaBytes : lite::kAreaBytes);
                     for (auto& v : sf.area) v = (uint8_t)g();
                     sent++;
                 }

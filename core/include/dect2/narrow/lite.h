@@ -26,8 +26,10 @@
 namespace dect2::narrow::lite {
 
 constexpr int kVoiceBytes = 12, kVoiceFrames = 18, kAreaBytes = 216, kSideBytes = 7, kInfoBytes = 228;
+constexpr int kFarAreaBytes = 108, kFarInfoBytes = 120;   // Far: 18 K1_2 frames of 6 bytes per Super
 constexpr int kSuperSamples = 34560;
-constexpr int kBlockSamples = 2 * kSuperSamples;       // 48 kHz samples of one superframe (0.72 s)
+constexpr int kSupersPerBlock = 3;
+constexpr int kBlockSamples = kSupersPerBlock * kSuperSamples;   // 48 kHz samples of one block (2.16 s)
 constexpr double kSuperSeconds = 0.72;
 constexpr double kCentreHz = 1500, kLoHz = 300, kHiHz = 2700;
 

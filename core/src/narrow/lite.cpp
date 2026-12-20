@@ -12,15 +12,19 @@
 namespace dect2::narrow::lite {
 namespace {
 
-constexpr int N = 120, CP = 15, SYM = 135, NC = 48, NP = 12, ND = 36, SS = 32, DEC = 8;
-constexpr int BLK = 2 * SS;                                        // symbols of one block (two superframes), the span of the interleaver
-constexpr int NBITS = 2 * ND * BLK;                                // coded bits of a block: 4608
-constexpr int INFO_BITS = kInfoBytes * 8;                          // 1824
-constexpr int FAR_KB = 10, FAR_Z = 192, CLEAR_KB = 19, CLEAR_Z = 96;   // Far: n 4608, k 1920 (shortened to 1824); Clear: n 2304, k 1824, two words
+constexpr int PSP = 6;                                             // pilot spacing in carriers
+constexpr bool kAltPilots = true;                                  // the pilot carriers move by half a spacing every 2nd symbol
+constexpr int N = 120, CP = 15, SYM = 135, NC = 48, NP = NC / PSP, ND = NC - NP, SS = 32, DEC = 8;
+constexpr int NSUP = 3;                                            // superframe times in a block
+constexpr int BLK = NSUP * SS;                                     // symbols of one block, the span of the interleaver
+constexpr int NBITS = 2 * ND * BLK;                                // coded bits of a block: 7680
+constexpr int INFO_BITS = kInfoBytes * 8;                          // 1824 (Clear, per Super)
+constexpr int FAR_INFO_BITS = kFarInfoBytes * 8;                   // 960 (Far, per Super)
+constexpr int FAR_KB = 9, CLEAR_KB = 18, CODE_Z = 320;             // one word per block, n 7680: Far k 2880 (rate 0.375), Clear k 5760 shortened to 5472 (rate 0.71)
 constexpr int RESYNC_BLOCKS = 2;                                   // a preamble + training symbol before every 2nd block
 constexpr int PERIOD = 30, PREREP = 14, PRE = PERIOD * PREREP;     // preamble: 420 samples at 6 kHz
 constexpr int W0 = 12;                                              // the DFT window starts this far into the cyclic prefix
-constexpr int NT = 12, TAU0 = -12, TAUSTEP = 2;                      // channel taps at -8, -6 .. +6 samples
+constexpr int NT = 14, TAU0 = -14, TAUSTEP = 2;                      // channel taps at -8, -6 .. +6 samples
 constexpr int NTAPS_FIR = 129;
 constexpr double PI = 3.14159265358979323846;
 constexpr float kPilotAmp = 1.0f;
@@ -44,13 +48,16 @@ struct Tables {
     uint8_t pilotSign[BLK][NP];
     std::vector<cf> tw;                // e^{-j 2 pi k n / N}, [carrier kk][n]
     std::vector<float> fir;            // the 6 kHz <-> 48 kHz low-pass
-    cf W[NT][NP];                      // LS channel taps from the pilots
+    cf W[2][NT][NP];                   // LS channel taps from the pilots, per pilot set (the set alternates every symbol)
     cf B[NC][NT];                      // taps to carriers
     std::shared_ptr<const kaalm::LdpcLong> codeC, codeF;
     float symAmp;
 };
 
-inline int pilotCarrier(int j) { return 4 * j; }
+inline int pilotSet(int t) { return kAltPilots ? (t & 1) : 0; }
+inline int pilotOffset(int set) { return kAltPilots ? (set ? 4 : 1) : 3; }
+inline int pilotCarrier(int j, int set) { return pilotOffset(set) + PSP * j; }
+inline bool isPilot(int kk, int t) { return kk % PSP == pilotOffset(pilotSet(t)); }
 inline double kOf(int kk) { return kk - 24; }
 
 void symbolTime(const Tables& T, const float* X /*NC real values*/, const cf* Xc, std::vector<cf>& out) {
@@ -121,10 +128,11 @@ const Tables& tables() {
         }
         for (auto& v : t.fir) v = (float)(v / sum);
         // channel model matrices
+        for (int set = 0; set < 2; set++) {
         cd A[NP][NT];
-        for (int j = 0; j < NP; j++) for (int m = 0; m < NT; m++) { const double ph = -2 * PI * kOf(pilotCarrier(j)) * (TAU0 + TAUSTEP * m) / N; A[j][m] = cd(std::cos(ph), std::sin(ph)); }
+        for (int j = 0; j < NP; j++) for (int m = 0; m < NT; m++) { const double ph = -2 * PI * kOf(pilotCarrier(j, set)) * (TAU0 + TAUSTEP * m) / N; A[j][m] = cd(std::cos(ph), std::sin(ph)); }
         cd G[NT][2 * NT];
-        const double lambda = 0.15;
+        const double lambda = 16.0;
         for (int a = 0; a < NT; a++) for (int b = 0; b < NT; b++) {
             cd s = 0; for (int j = 0; j < NP; j++) s += std::conj(A[j][a]) * A[j][b];
             G[a][b] = s + (a == b ? lambda : 0.0); G[a][NT + b] = a == b ? 1.0 : 0.0;
@@ -138,11 +146,12 @@ const Tables& tables() {
         }
         for (int m = 0; m < NT; m++) for (int j = 0; j < NP; j++) {
             cd s = 0; for (int a = 0; a < NT; a++) s += G[m][NT + a] * std::conj(A[j][a]);
-            t.W[m][j] = cf((float)s.real(), (float)s.imag());
+            t.W[set][m][j] = cf((float)s.real(), (float)s.imag());
+        }
         }
         for (int kk = 0; kk < NC; kk++) for (int m = 0; m < NT; m++) { const double ph = -2 * PI * kOf(kk) * (TAU0 + TAUSTEP * m) / N; t.B[kk][m] = cf((float)std::cos(ph), (float)std::sin(ph)); }
-        t.codeC = std::make_shared<kaalm::LdpcLong>(CLEAR_KB, CLEAR_Z, 1u);
-        t.codeF = std::make_shared<kaalm::LdpcLong>(FAR_KB, FAR_Z, 1u);
+        t.codeC = std::make_shared<kaalm::LdpcLong>(CLEAR_KB, CODE_Z, 1u);
+        t.codeF = std::make_shared<kaalm::LdpcLong>(FAR_KB, CODE_Z, 1u);
         return t;
     }();
     return T;
@@ -154,23 +163,26 @@ inline cf cis(double ph) { return cf((float)std::cos(ph), (float)std::sin(ph)); 
 
 // ---------------------------------------------------------------- packing
 std::vector<uint8_t> packSuper(const Super& s) {
-    std::vector<uint8_t> b((size_t)kInfoBytes, 0);
+    const int nb = s.far ? kFarInfoBytes : kInfoBytes, na = nb - 12;
+    std::vector<uint8_t> b((size_t)nb, 0);
     b[0] = (uint8_t)((s.end ? 1 : 0) | (s.voice ? 2 : 0) | ((s.msgId & 63) << 2));
     b[1] = s.seq; b[2] = s.sideIdx;
     for (int i = 0; i < kSideBytes; i++) b[(size_t)(3 + i)] = s.side[i];
-    for (size_t i = 0; i < s.area.size() && i < (size_t)kAreaBytes; i++) b[(size_t)(10 + i)] = s.area[i];
-    const uint16_t c = crc16(b.data(), (size_t)(kInfoBytes - 2));
-    b[kInfoBytes - 2] = (uint8_t)(c >> 8); b[kInfoBytes - 1] = (uint8_t)c;
+    for (size_t i = 0; i < s.area.size() && i < (size_t)na; i++) b[(size_t)(10 + i)] = s.area[i];
+    const uint16_t c = crc16(b.data(), (size_t)(nb - 2));
+    b[(size_t)nb - 2] = (uint8_t)(c >> 8); b[(size_t)nb - 1] = (uint8_t)c;
     return b;
 }
 bool unpackSuper(const std::vector<uint8_t>& b, Super& s) {
-    if (b.size() != (size_t)kInfoBytes) return false;
-    const uint16_t c = crc16(b.data(), (size_t)(kInfoBytes - 2));
-    if (b[kInfoBytes - 2] != (uint8_t)(c >> 8) || b[kInfoBytes - 1] != (uint8_t)c) return false;
+    if (b.size() != (size_t)kInfoBytes && b.size() != (size_t)kFarInfoBytes) return false;
+    const int nb = (int)b.size();
+    const uint16_t c = crc16(b.data(), (size_t)(nb - 2));
+    if (b[(size_t)nb - 2] != (uint8_t)(c >> 8) || b[(size_t)nb - 1] != (uint8_t)c) return false;
+    s.far = nb == kFarInfoBytes;
     s.end = b[0] & 1; s.voice = (b[0] >> 1) & 1; s.msgId = (uint8_t)(b[0] >> 2);
     s.seq = b[1]; s.sideIdx = b[2];
     for (int i = 0; i < kSideBytes; i++) s.side[i] = b[(size_t)(3 + i)];
-    s.area.assign(b.begin() + 10, b.begin() + 10 + kAreaBytes);
+    s.area.assign(b.begin() + 10, b.begin() + (nb - 2));
     return true;
 }
 
@@ -216,28 +228,20 @@ std::vector<cf> Modulator::start() {
 std::vector<cf> Modulator::finish() { return p_->up(std::vector<cf>(17, cf(0, 0))); }
 
 std::vector<cf> Modulator::block(const std::vector<Super>& sv) {
-    if (sv.size() != 1 && sv.size() != 2) return {};
+    if (sv.size() != (size_t)NSUP) return {};
     const Tables& T = tables();
-    const bool far = sv.size() == 1;
-    std::vector<uint8_t> sent((size_t)NBITS);
-    auto infoBits = [&](const Super& s, uint8_t* bits) {
+    const bool far = sv[0].far;
+    const kaalm::LdpcLong& code = far ? *T.codeF : *T.codeC;
+    const int per = far ? FAR_INFO_BITS : INFO_BITS, total = NSUP * per, K = code.k(), pad = K - total;
+    std::vector<uint8_t> bits((size_t)K, 0), cw((size_t)code.n()), sent((size_t)NBITS);
+    for (int c = 0; c < NSUP; c++) {
+        Super s = sv[(size_t)c]; s.far = far;
         const std::vector<uint8_t> info = packSuper(s);
-        for (int i = 0; i < INFO_BITS; i++) bits[i] = (uint8_t)(((info[(size_t)i / 8] >> (7 - i % 8)) & 1) ^ T.white[(size_t)i]);
-    };
-    if (far) {
-        std::vector<uint8_t> bits((size_t)T.codeF->k(), 0), cw((size_t)T.codeF->n());
-        infoBits(sv[0], bits.data());
-        T.codeF->encode(bits.data(), cw.data());
-        // the 96 padding bits (known zeros) are not sent; the first 96 coded bits are sent twice instead
-        for (int s = 0; s < NBITS; s++) sent[(size_t)s] = cw[(size_t)(s < INFO_BITS ? s : s < NBITS - (FAR_KB * FAR_Z - INFO_BITS) ? s + (FAR_KB * FAR_Z - INFO_BITS) : s - (NBITS - (FAR_KB * FAR_Z - INFO_BITS)))];
-    } else {
-        for (int c = 0; c < 2; c++) {
-            std::vector<uint8_t> bits((size_t)T.codeC->k()), cw((size_t)T.codeC->n());
-            infoBits(sv[(size_t)c], bits.data());
-            T.codeC->encode(bits.data(), cw.data());
-            std::copy(cw.begin(), cw.end(), sent.begin() + (long)c * T.codeC->n());
-        }
+        for (int i = 0; i < per; i++) bits[(size_t)(c * per + i)] = (uint8_t)(((info[(size_t)i / 8] >> (7 - i % 8)) & 1) ^ T.white[(size_t)i]);
     }
+    code.encode(bits.data(), cw.data());
+    // the padding bits (known zeros) are not sent; the first coded bits are sent twice instead
+    for (int s = 0; s < NBITS; s++) sent[(size_t)s] = cw[(size_t)(s < total ? s : s < NBITS - pad ? s + pad : s - (NBITS - pad))];
     std::vector<uint8_t> tx((size_t)NBITS);
     for (int i = 0; i < NBITS; i++) tx[(size_t)i] = sent[(size_t)T.perm[(size_t)i]];
     std::vector<cf> x, sym;
@@ -248,7 +252,7 @@ std::vector<cf> Modulator::block(const std::vector<Super>& sv) {
         cf X[NC];
         int d = 0;
         for (int kk = 0; kk < NC; kk++) {
-            if (kk % 4 == 0) X[kk] = cf(T.pilotSign[t][kk / 4] ? kPilotAmp : -kPilotAmp, 0);
+            if (isPilot(kk, t)) X[kk] = cf(T.pilotSign[t][kk / PSP] ? kPilotAmp : -kPilotAmp, 0);
             else {
                 const size_t b = (size_t)(t * ND + d) * 2; d++;
                 X[kk] = cf((1.f - 2.f * tx[b]) * r2, (1.f - 2.f * tx[b + 1]) * r2);
@@ -391,18 +395,19 @@ struct Receiver::Impl {
         const Tables& T = tables();
         const int S = BLK;
         std::vector<std::array<cf, NP>> hp((size_t)S);
-        for (int t = 0; t < S; t++) for (int j = 0; j < NP; j++) hp[(size_t)t][(size_t)j] = Y[(size_t)t][(size_t)pilotCarrier(j)] * (T.pilotSign[t][j] ? 1.f : -1.f);
+        for (int t = 0; t < S; t++) for (int j = 0; j < NP; j++) hp[(size_t)t][(size_t)j] = Y[(size_t)t][(size_t)pilotCarrier(j, pilotSet(t))] * (T.pilotSign[t][j] ? 1.f : -1.f);
         cd acc = 0;
-        for (int t = 1; t < S; t++) for (int j = 0; j < NP; j++) { const cf a = hp[(size_t)t][(size_t)j], b = hp[(size_t)t - 1][(size_t)j]; acc += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
-        const double theta = std::abs(acc) > 1e-9 ? std::atan2(acc.imag(), acc.real()) : 0.0;
+        constexpr int LAG = kAltPilots ? 2 : 1;      // the same pilot carriers come back after LAG symbols
+        for (int t = LAG; t < S; t++) for (int j = 0; j < NP; j++) { const cf a = hp[(size_t)t][(size_t)j], b = hp[(size_t)t - LAG][(size_t)j]; acc += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
+        const double theta = std::abs(acc) > 1e-9 ? std::atan2(acc.imag(), acc.real()) / LAG : 0.0;
         for (int t = 0; t < S; t++) {
             const cf rot = cis(-theta * t);
             for (auto& v : Y[(size_t)t]) v *= rot;
             for (auto& v : hp[(size_t)t]) v *= rot;
         }
         std::vector<std::array<cf, NT>> c((size_t)S), cs((size_t)S);
-        for (int t = 0; t < S; t++) for (int m = 0; m < NT; m++) { cf a(0, 0); for (int j = 0; j < NP; j++) a += T.W[m][j] * hp[(size_t)t][(size_t)j]; c[(size_t)t][(size_t)m] = a; }
-        constexpr int HW = 4;                                    // channel smoothing: triangle over +-4 symbols
+        for (int t = 0; t < S; t++) for (int m = 0; m < NT; m++) { cf a(0, 0); for (int j = 0; j < NP; j++) a += T.W[pilotSet(t)][m][j] * hp[(size_t)t][(size_t)j]; c[(size_t)t][(size_t)m] = a; }
+        constexpr int HW = 10;                                    // channel smoothing: triangle over +-4 symbols
         for (int t = 0; t < S; t++) for (int m = 0; m < NT; m++) {
             cf a(0, 0); float ws = 0;
             for (int u = -HW; u <= HW; u++) { const int q = t + u; if (q < 0 || q >= S) continue; const float w = (float)(HW + 1 - std::abs(u)); a += c[(size_t)q][(size_t)m] * w; ws += w; }
@@ -413,7 +418,7 @@ struct Receiver::Impl {
         std::vector<std::array<cf, NC>> H((size_t)S);
         for (int t = 0; t < S; t++) {
             for (int kk = 0; kk < NC; kk++) { cf a(0, 0); for (int m = 0; m < NT; m++) a += T.B[kk][m] * cs[(size_t)t][(size_t)m]; H[(size_t)t][(size_t)kk] = a; sig += std::norm(a); }
-            for (int j = 0; j < NP; j++) res += std::norm(hp[(size_t)t][(size_t)j] - H[(size_t)t][(size_t)pilotCarrier(j)]);
+            for (int j = 0; j < NP; j++) res += std::norm(hp[(size_t)t][(size_t)j] - H[(size_t)t][(size_t)pilotCarrier(j, pilotSet(t))]);
             for (int m = 0; m < NT; m++) { const double e = std::norm(cs[(size_t)t][(size_t)m]); cen += e * (TAU0 + TAUSTEP * m); cenw += e; }
         }
         double sigma2 = res / (S * NP) * 1.9 + 1e-9;   // the model fit absorbs part of the noise
@@ -423,7 +428,7 @@ struct Receiver::Impl {
         for (int t = 0; t < S; t++) {
             int d = 0;
             for (int kk = 0; kk < NC; kk++) {
-                if (kk % 4 == 0) continue;
+                if (isPilot(kk, t)) continue;
                 const cf yy = Y[(size_t)t][(size_t)kk], h = H[(size_t)t][(size_t)kk];
                 const cf p = yy * std::conj(h);
                 const double k = 2.8284271 / sigma2;
@@ -435,48 +440,34 @@ struct Receiver::Impl {
         // de-interleave
         std::vector<float> sentL((size_t)NBITS);
         for (int i = 0; i < NBITS; i++) sentL[(size_t)T.perm[(size_t)i]] = llr[(size_t)i];
-        auto readInfo = [&](const std::vector<uint8_t>& hard, std::vector<uint8_t>& info) {
-            info.assign((size_t)kInfoBytes, 0);
-            for (int i = 0; i < INFO_BITS; i++) { const uint8_t bb = hard[(size_t)i] ^ T.white[(size_t)i]; info[(size_t)i / 8] |= (uint8_t)(bb << (7 - i % 8)); }
-        };
         std::vector<Event> out;
         int iters = 0;
-        auto tryFar = [&]() -> bool {
-            const int pad = FAR_KB * FAR_Z - INFO_BITS, k = FAR_KB * FAR_Z;
-            std::vector<float> dl((size_t)T.codeF->n(), 0.f);
-            for (int s = 0; s < NBITS; s++) { const int idx = s < INFO_BITS ? s : s < NBITS - pad ? s + pad : s - (NBITS - pad); dl[(size_t)idx] += sentL[(size_t)s]; }
-            for (int i = INFO_BITS; i < k; i++) dl[(size_t)i] = 60.f;   // known zeros
-            std::vector<uint8_t> hard((size_t)T.codeF->n());
-            const auto r2 = T.codeF->decodeFast(dl.data(), nullptr, hard.data(), 50);
+        auto tryCode = [&](bool far) -> bool {
+            const kaalm::LdpcLong& code = far ? *T.codeF : *T.codeC;
+            const int per = far ? FAR_INFO_BITS : INFO_BITS, total = NSUP * per, k = code.k(), pad = k - total;
+            std::vector<float> dl((size_t)code.n(), 0.f);
+            for (int s = 0; s < NBITS; s++) { const int idx = s < total ? s : s < NBITS - pad ? s + pad : s - (NBITS - pad); dl[(size_t)idx] += sentL[(size_t)s]; }
+            for (int i = total; i < k; i++) dl[(size_t)i] = 60.f;   // known zeros
+            std::vector<uint8_t> hard((size_t)code.n());
+            const auto r2 = code.decodeFast(dl.data(), nullptr, hard.data(), 50);
             iters = r2.iterations;
-            std::vector<uint8_t> info; Event e; e.kind = Event::Frame;
             if (!r2.converged) return false;
-            readInfo(hard, info);
-            if (!unpackSuper(info, e.s)) return false;
-            e.ok = true; e.s.far = true; e.far = true; out.push_back(e);
-            return true;
-        };
-        auto tryClear = [&]() -> bool {
             bool any = false;
-            for (int c = 0; c < 2; c++) {
-                std::vector<float> dl(sentL.begin() + (long)c * T.codeC->n(), sentL.begin() + (long)(c + 1) * T.codeC->n());
-                std::vector<uint8_t> hard((size_t)T.codeC->n());
-                const auto r2 = T.codeC->decodeFast(dl.data(), nullptr, hard.data(), 50);
-                iters = std::max(iters, r2.iterations);
-                Event e; e.kind = Event::Frame; e.far = false; e.half = c;
-                std::vector<uint8_t> info;
-                if (r2.converged) { readInfo(hard, info); e.ok = unpackSuper(info, e.s); }
-                e.s.far = false;
+            for (int c = 0; c < NSUP; c++) {
+                std::vector<uint8_t> info((size_t)per / 8, 0);
+                for (int i = 0; i < per; i++) { const uint8_t bb = hard[(size_t)(c * per + i)] ^ T.white[(size_t)i]; info[(size_t)i / 8] |= (uint8_t)(bb << (7 - i % 8)); }
+                Event e; e.kind = Event::Frame; e.far = far; e.half = c;
+                e.ok = unpackSuper(info, e.s);
+                e.s.far = far;
                 any = any || e.ok;
                 out.push_back(e);
             }
             return any;
         };
         bool got;
-        if (lastFar) { got = tryFar(); if (!got) { out.clear(); got = tryClear(); } }
-        else { got = tryClear(); if (!got) { out.clear(); got = tryFar(); } }
-        if (got) lastFar = out.size() == 1;
-        else { out.clear(); const int n = lastFar ? 1 : 2; for (int c = 0; c < n; c++) { Event e; e.kind = Event::Frame; e.far = lastFar; e.half = c; out.push_back(e); } }
+        got = tryCode(lastFar);
+        if (!got) { out.clear(); got = tryCode(!lastFar); if (got) lastFar = !lastFar; }
+        if (!got) { out.clear(); for (int c = 0; c < NSUP; c++) { Event e; e.kind = Event::Frame; e.far = lastFar; e.half = c; out.push_back(e); } }
         bool end = false;
         for (auto& e : out) { e.snrDb = (float)snrDb; e.offsetHz = freq; e.ldpcIterations = iters; if (e.ok && e.s.end) end = true; }
         // follow the carrier and the clock (also when this one was lost, so a fade does not lose the lock)
