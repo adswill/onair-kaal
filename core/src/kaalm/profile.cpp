@@ -532,10 +532,22 @@ BroadcastProfile profileWithLevel(ProfileId id, ProtectionLevel level) {
 
 
 std::vector<LevelInfo> poolLevels(ProfileId id) {
+    // a fixed answer for each id, and the width search asks again for every width it tries: worked out once
+    static std::mutex mu;
+    static std::map<ProfileId, std::vector<LevelInfo>> done;
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        const auto it = done.find(id);
+        if (it != done.end()) return it->second;
+    }
+    std::vector<LevelInfo> r;
     const BroadcastProfile& own = profileById(id);
-    if (!poolRow(own)) return {};
-    const BroadcastProfile p = profileWithLevel(id, ProtectionLevel::StrongPool);
-    return {{ProtectionLevel::StrongPool, "strong, shared", p.widthHz(), (double)profileWithFamily(widthProfileId(own.slots, 0, SignalVariant::Strong), CodeFamily::Strong).fullThresholdDb, p.sampleRate, p.sampleRate == 48000}};
+    if (poolRow(own)) {
+        const BroadcastProfile p = profileWithLevel(id, ProtectionLevel::StrongPool);
+        r = {{ProtectionLevel::StrongPool, "strong, shared", p.widthHz(), (double)profileWithFamily(widthProfileId(own.slots, 0, SignalVariant::Strong), CodeFamily::Strong).fullThresholdDb, p.sampleRate, p.sampleRate == 48000}};
+    }
+    std::lock_guard<std::mutex> lk(mu);
+    return done.emplace(id, std::move(r)).first->second;
 }
 
 size_t poolBytes(const BroadcastProfile& p) { return p.level == ProtectionLevel::StrongPool ? (size_t)(kPoolShare * p.slots * 12240) : 0; }
@@ -653,11 +665,11 @@ std::vector<LevelPlan> levelPlans(const BroadcastProfile& p, size_t cells) {
 }
 
 ProfileBudget computeBudget(const BroadcastProfile& p) {
-    const OfdmLayout lay(ofdmConfigFor(p));
+    const OfdmConfig oc = ofdmConfigFor(p);
     ProfileBudget b;
-    b.dataCells = lay.dataCellsPerFrame();
+    b.dataCells = OfdmLayout::countDataCells(oc);   // what a layout built from oc counts, without building it (the width search asks for hundreds)
     b.pilotCells = (size_t)p.dataSymbols * p.numCarriers - b.dataCells;
-    b.frameSamples = (size_t)lay.frameSamples();
+    b.frameSamples = (size_t)(oc.nSymbols + 1) * (size_t)(oc.fftSize + oc.cpLen);
     const std::vector<uint8_t> so = slotOfCells(b.dataCells, p.slots);
     for (int s = 0; s < p.slots; s++) {
         SlotBudget sb;
