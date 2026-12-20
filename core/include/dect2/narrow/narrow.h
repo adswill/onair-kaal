@@ -14,6 +14,9 @@
 //   frame's payload is the data, one 0x80 byte, then zeros. Info bits are XORed with whiten(), LDPC encoded (dect2::kaalm::LdpcLong(kb, Z, 1)),
 //   permuted by interleaver(), mapped (BPSK 0 -> +1; QPSK Gray, (1-2 b0, 1-2 b1) / sqrt 2), and a BPSK pilot (+-1 from pilotSign()) goes first and after
 //   every (pilotEvery - 1) data symbols, and last.
+// Balanced and Fast (HF echoes): the single pilots are training blocks (Balanced 16 symbols every 64 data symbols, Fast 32 every 192, a fixed sequence
+//   each); the receiver estimates the channel taps by least squares from each block, drops taps below the noise, interpolates between blocks,
+//   follows the carrier from the blocks, and runs an MMSE equaliser per chunk of data symbols (Params train/run/pre/post/mb).
 // Receiver: three decimators, a preamble search over timing and frequency offset (non-coherent over blocks), then frame by frame
 //   with pilot-aided channel estimates, a frequency slope from the pilots per frame (so a slow Doppler drift is followed) and timing tracking.
 #pragma once
@@ -42,6 +45,9 @@ struct Params {
     int ldpcKb, ldpcZ;      // n = 24 Z, k = kb Z
     double searchHz;        // the receiver finds a carrier offset up to this far
     int smoothW;            // pilot estimates are averaged over +-W neighbours
+    int train;              // 1: single pilots (above). More: training blocks of this many symbols, a data run of 'run' symbols between them,
+                            // a channel estimate with 'pre' + 1 + 'post' taps from each block and an MMSE equaliser of 2 'mb' + 1 taps (echoes)
+    int run, pre, post, mb;
 };
 const Params& params(Profile p);
 double widthHz(Profile p);                  // occupied width: rs (1 + alpha)

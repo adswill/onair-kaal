@@ -19,7 +19,7 @@ static double lossAt(Profile p, double snr, int trials, bool fade, unsigned seed
         Receiver rx;
         for (size_t at = 0; at < y.size(); at += 4096) rx.push(&y[at], std::min<size_t>(4096, y.size() - at));
         const auto o = rx.take();
-        if (!(o.size() == 1 && o[0].data == d)) bad++;
+        if (!(o.size() == 1 && o[0].data == d)) { bad++; if (std::getenv("KAMS_VERBOSE")) std::fprintf(stderr, "  lost trial %d: %zu messages\n", t, o.size()); }
     }
     return (double)bad / trials;
 }

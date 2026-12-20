@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// KA-NARROW: every profile through an HF fading channel (fixed seeds, fixed SNR).
+// KA-NARROW: Balanced and Fast through an HF fading channel (two taps 2 ms apart, 1 Hz spread; fixed seeds, fixed SNR, a few dB above the
+// sweep thresholds: Balanced about -5 dB, Fast about +7 dB in 2500 Hz). Ultra weak has a 17 s burst: its fading run is the slow sweep (kams_sweep).
 #include "narrow_test_channel.h"
 #include <cstdio>
 using namespace dect2::narrow;
@@ -14,18 +15,16 @@ static std::vector<RxMessage> hear(const std::vector<cf>& x) {
 }
 int main() {
     std::mt19937 g(5);
-    {   // HF fading (two taps, 2 ms apart, 1 Hz spread): the slow profiles ride it out with a few dB more
-        const struct { Profile p; double snr; } fa[] = {{Profile::Ultra, -8}, {Profile::Balanced, 4}, {Profile::Fast, 14}};
-        for (const auto& f : fa) {
-            int ok = 0;
-            for (int k = 0; k < 4; k++) {
-                const auto sig = nt::watterson(modulate(f.p, bytes("CQ CQ de LY1KA KAMS test")), 2.0, 1.0, g);
-                const auto m = hear(nt::channel(sig, 12000, 12000, 10, f.snr, g));
-                ok += m.size() == 1 && m[0].data == bytes("CQ CQ de LY1KA KAMS test");
-            }
-            CHECK(ok >= 3, "%s fading: %d of 4", params(f.p).name, ok);
-            std::printf("%s fading at %.0f dB: %d of 4\n", params(f.p).name, f.snr, ok);
+    const struct { Profile p; double snr; } fa[] = {{Profile::Balanced, -2}, {Profile::Fast, 11}};
+    for (const auto& f : fa) {
+        int ok = 0;
+        for (int k = 0; k < 8; k++) {
+            const auto sig = nt::watterson(modulate(f.p, bytes("CQ CQ de LY1KA KAMS test")), 2.0, 1.0, g);
+            const auto m = hear(nt::channel(sig, 12000, 12000, 10, f.snr, g));
+            ok += m.size() == 1 && m[0].data == bytes("CQ CQ de LY1KA KAMS test");
         }
+        CHECK(ok == 8, "%s fading at %.0f dB: %d of 8", params(f.p).name, f.snr, ok);
+        std::printf("%s fading at %.0f dB: %d of 8\n", params(f.p).name, f.snr, ok);
     }
     if (fails) { std::printf("%d FAILED\n", fails); return 1; }
     std::printf("all good\n");

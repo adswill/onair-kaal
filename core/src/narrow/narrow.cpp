@@ -14,9 +14,9 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 
 const Params kParams[kProfiles] = {
-    {"Ultra weak", 50, 0.5, 1, 8, 64, 16, 8, 36, 40, 2},
-    {"Balanced", 300, 0.5, 1, 6, 128, 16, 8, 32, 150, 2},
-    {"Fast", 2000, 0.25, 2, 8, 256, 8, 8, 96, 300, 2},
+    {"Ultra weak", 50, 0.5, 1, 8, 64, 16, 8, 36, 40, 2, 1, 0, 0, 0, 0},
+    {"Balanced", 300, 0.5, 1, 6, 128, 16, 8, 32, 150, 2, 16, 64, 3, 3, 6},
+    {"Fast", 2000, 0.25, 2, 8, 256, 8, 8, 96, 300, 2, 32, 192, 6, 6, 10},
 };
 inline int idx(Profile p) { return (int)p; }
 
@@ -41,6 +41,7 @@ struct Lfsr {
 struct Layout {
     int N = 0;
     std::vector<int> pilotAt, dataAt;
+    std::vector<int> blockStart;   // training blocks: where each starts
 };
 std::mutex gMu;
 int fullZ(Profile p) { return kParams[idx(p)].ldpcZ; }
@@ -55,9 +56,20 @@ const Layout& layout(Profile p, int Z = 0) {
         Layout& l = *slot;
         const Params& q = kParams[idx(p)];
         const int nd = 24 * Z / q.bps;
-        l.pilotAt.push_back(0); int k = 1;
-        for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
-        l.N = k;
+        if (q.train > 1) {   // [block] run [block] run ... [block]
+            int k = 0;
+            for (int d = 0; ; ) {
+                l.blockStart.push_back(k);
+                for (int i = 0; i < q.train; i++) l.pilotAt.push_back(k++);
+                if (d >= nd) break;
+                for (int i = 0; i < q.run && d < nd; i++, d++) l.dataAt.push_back(k++);
+            }
+            l.N = k;
+        } else {
+            l.pilotAt.push_back(0); int k = 1;
+            for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
+            l.N = k;
+        }
     }
     return *slot;
 }
@@ -118,6 +130,20 @@ uint8_t whiten(int i) {
         return v;
     }();
     return w[(size_t)i % w.size()];
+}
+// the training block of a profile (fixed, picked for a well-conditioned least-squares channel estimate)
+static const std::vector<float>& trainSeq(Profile p) {
+    static const std::vector<float> a = [] {
+        std::vector<float> v(32);
+        for (int i = 0; i < 32; i++) v[(size_t)i] = ((0x363EEB73u >> i) & 1) ? -1.f : 1.f;
+        return v;
+    }();
+    static const std::vector<float> b = [] {
+        std::vector<float> v(16);
+        for (int i = 0; i < 16; i++) v[(size_t)i] = ((0x00002476u >> i) & 1) ? -1.f : 1.f;
+        return v;
+    }();
+    return p == Profile::Fast ? a : b;
 }
 float pilotSign(int j) {
     static const std::vector<float> w = [] {
@@ -207,7 +233,7 @@ static std::vector<cf> frameSymbolsOf(Profile p, int Z, const std::vector<uint8_
     for (int i = 0; i < n; i++) tx[(size_t)i] = cw[(size_t)perm[(size_t)i]];
     const Layout& L = layout(p, Z);
     std::vector<cf> s((size_t)L.N);
-    for (size_t j = 0; j < L.pilotAt.size(); j++) s[(size_t)L.pilotAt[j]] = cf(pilotSign((int)j), 0);
+    for (size_t j = 0; j < L.pilotAt.size(); j++) s[(size_t)L.pilotAt[j]] = cf(q.train > 1 ? trainSeq(p)[j % (size_t)q.train] : pilotSign((int)j), 0);
     const float r2 = 0.70710678f;
     for (size_t i = 0; i < L.dataAt.size(); i++) {
         if (q.bps == 1) s[(size_t)L.dataAt[i]] = cf(1.f - 2.f * tx[i], 0);
@@ -450,6 +476,173 @@ struct Receiver::Impl {
             r.skipTo(std::max(endIn48, (long)0));
         }
     }
+    // Training-block receiver for one frame (y: symbol-rate samples, carrier offset taken out up to fres). Least-squares channel taps from each
+    // block, interpolated between blocks, an MMSE equaliser per chunk of data symbols, LLRs of the data bits (txl, in transmit order).
+    // The first half of each block against the second gives the carrier slope (updates fres).
+    void equalise(Prx& r, const Layout& lay, std::vector<cf>& y, double& fres, std::vector<float>& txl, double& sig, double& sigma2) {
+        const Params& q = *r.P;
+        const int T = q.train, pre = q.pre, post = q.post, Lc = pre + post + 1, rows = T - pre - post, nB = (int)lay.blockStart.size();
+        const std::vector<float>& a = trainSeq(r.pr);
+        // carrier slope from the halves of the blocks
+        cf S(0, 0);
+        for (int bi = 0; bi < nB; bi++) {
+            cf g1(0, 0), g2(0, 0);
+            for (int k = 0; k < T; k++) (k < T / 2 ? g1 : g2) += y[(size_t)(lay.blockStart[(size_t)bi] + k)] * a[(size_t)k];
+            S += g2 * std::conj(g1);
+        }
+        const double dEst = std::clamp(std::arg(S) / (2 * kPi * (T / 2) / q.rs), -r.fStep, r.fStep) * 0.7;
+        for (size_t k = 0; k < y.size(); k++) { const double ph = -2 * kPi * dEst * (double)k / q.rs; y[k] *= cf((float)std::cos(ph), (float)std::sin(ph)); }
+        fres += dEst;
+        // least-squares matrix (fixed per profile): taps = Pinv * observations
+        static std::map<int, std::vector<std::complex<double>>> pinvCache;
+        std::vector<std::complex<double>>* pinv;
+        {
+            std::lock_guard<std::mutex> lk(gMu);
+            auto& sl = pinvCache[(int)r.pr];
+            if (sl.empty()) {
+                std::vector<std::vector<double>> G((size_t)Lc, std::vector<double>((size_t)(2 * Lc), 0.0));
+                for (int i = 0; i < Lc; i++) for (int j = 0; j < Lc; j++) { double v = 0; for (int k = post; k <= T - 1 - pre; k++) v += (double)a[(size_t)(k - (i - pre))] * a[(size_t)(k - (j - pre))]; G[(size_t)i][(size_t)j] = v; }
+                for (int i = 0; i < Lc; i++) G[(size_t)i][(size_t)(Lc + i)] = 1;
+                for (int cc = 0; cc < Lc; cc++) {
+                    int pv = cc;
+                    for (int rr = cc; rr < Lc; rr++) if (std::fabs(G[(size_t)rr][(size_t)cc]) > std::fabs(G[(size_t)pv][(size_t)cc])) pv = rr;
+                    std::swap(G[(size_t)cc], G[(size_t)pv]);
+                    const double dv = G[(size_t)cc][(size_t)cc];
+                    for (auto& v : G[(size_t)cc]) v /= dv;
+                    for (int rr = 0; rr < Lc; rr++) if (rr != cc) { const double f = G[(size_t)rr][(size_t)cc]; for (int j = 0; j < 2 * Lc; j++) G[(size_t)rr][(size_t)j] -= f * G[(size_t)cc][(size_t)j]; }
+                }
+                sl.assign((size_t)(Lc * rows), 0.0);
+                for (int i = 0; i < Lc; i++) for (int k = 0; k < rows; k++) {
+                    double v = 0;
+                    for (int j = 0; j < Lc; j++) v += G[(size_t)i][(size_t)(Lc + j)] * a[(size_t)(post + k - (j - pre))];
+                    sl[(size_t)(i * rows + k)] = v;
+                }
+            }
+            pinv = &sl;
+        }
+        std::vector<std::vector<cf>> ht((size_t)nB, std::vector<cf>((size_t)Lc));
+        double nres = 0, ptap = 0;
+        int nKept = 0;
+        auto estimate = [&]() {
+        nres = 0; nKept = 0;
+        for (int bi = 0; bi < nB; bi++) {
+            const cf* yb = &y[(size_t)lay.blockStart[(size_t)bi]];
+            for (int i = 0; i < Lc; i++) {
+                std::complex<double> v = 0;
+                for (int k = 0; k < rows; k++) v += (*pinv)[(size_t)(i * rows + k)] * std::complex<double>(yb[post + k].real(), yb[post + k].imag());
+                ht[(size_t)bi][(size_t)i] = cf((float)v.real(), (float)v.imag());
+            }
+            double e = 0;
+            for (int k = post; k <= T - 1 - pre; k++) {
+                cf m(0, 0);
+                for (int i = 0; i < Lc; i++) m += ht[(size_t)bi][(size_t)i] * a[(size_t)(k - (i - pre))];
+                e += std::norm(yb[k] - m);
+            }
+            nres += e / std::max(rows - Lc, 1);
+        }
+        // taps that stay below the estimation noise in every block are noise: drop them (it matters when the channel has one path)
+        {
+            const double tapVar = 0.75 * std::max(nres / nB, 1e-9) / Lc;
+            for (int i = 0; i < Lc; i++) {
+                double m = 0;
+                for (int bi = 0; bi < nB; bi++) m += std::norm(ht[(size_t)bi][(size_t)i]);
+                if (m / nB < 2.5 * tapVar) for (int bi = 0; bi < nB; bi++) ht[(size_t)bi][(size_t)i] = cf(0, 0);
+                else nKept++;
+            }
+        }
+        };
+        estimate();
+        // carrier slope inside the blocks against the fitted model (the echoes make the plain halves wrong by a few Hz)
+        for (int pass = 0; pass < 2 && nKept >= 2; pass++) {   // (one path: the halves above are right already)
+            cf S3(0, 0);
+            for (int bi = 0; bi < nB; bi++) {
+                const cf* yb = &y[(size_t)lay.blockStart[(size_t)bi]];
+                cf u1(0, 0), u2(0, 0);
+                for (int k = post; k <= T - 1 - pre; k++) {
+                    cf m(0, 0);
+                    for (int i = 0; i < Lc; i++) m += ht[(size_t)bi][(size_t)i] * a[(size_t)(k - (i - pre))];
+                    (k < (post + T - pre) / 2 ? u1 : u2) += yb[k] * std::conj(m);
+                }
+                S3 += u2 * std::conj(u1);
+            }
+            const double d3 = std::clamp(std::arg(S3) / (2 * kPi * (rows / 2) / q.rs), -20.0, 20.0) * 0.5;
+            for (size_t k = 0; k < y.size(); k++) { const double ph = -2 * kPi * d3 * (double)k / q.rs; y[k] *= cf((float)std::cos(ph), (float)std::sin(ph)); }
+            fres += d3;
+            estimate();
+        }
+        // finer carrier: the phase of the taps from block to block (the halves leave a few Hz, which is a turn or more between blocks)
+        if (nB >= 2) {
+            cf S2(0, 0);
+            for (int bi = 0; bi + 1 < nB; bi++) {
+                if (lay.blockStart[(size_t)bi + 1] - lay.blockStart[(size_t)bi] != T + q.run) continue;
+                for (int i = 0; i < Lc; i++) S2 += ht[(size_t)bi + 1][(size_t)i] * std::conj(ht[(size_t)bi][(size_t)i]);
+            }
+            const double d2 = std::arg(S2) / (2 * kPi * (T + q.run) / q.rs);
+            for (size_t k = 0; k < y.size(); k++) { const double ph = -2 * kPi * d2 * (double)k / q.rs; y[k] *= cf((float)std::cos(ph), (float)std::sin(ph)); }
+            fres += d2;
+            estimate();
+        }
+        sigma2 = std::max(nres / nB, 1e-9);
+        ptap = 0;
+        for (int bi = 0; bi < nB; bi++) for (int i = 0; i < Lc; i++) ptap += std::norm(ht[(size_t)bi][(size_t)i]);
+        sig = ptap / nB;
+        // equaliser per chunk of data symbols (a run is cut into chunks of T)
+        const int Mb = q.mb, Nw = 2 * Mb + 1, N = (int)y.size();
+        const size_t nd = lay.dataAt.size();
+        size_t i = 0;
+        std::vector<cf> hh((size_t)Lc), R((size_t)Nw * Nw), g((size_t)Nw), wv((size_t)Nw);
+        while (i < nd) {
+            size_t j = i + 1;
+            const int k0 = lay.dataAt[i];
+            while (j < nd && j - i < (size_t)T && lay.dataAt[j] == lay.dataAt[j - 1] + 1) j++;
+            const double kc = 0.5 * (k0 + lay.dataAt[j - 1]);
+            int bi = 0;
+            while (bi + 2 < nB && lay.blockStart[(size_t)bi + 1] <= k0) bi++;
+            const double c0 = lay.blockStart[(size_t)bi] + 0.5 * (T - 1), c1 = lay.blockStart[(size_t)std::min(bi + 1, nB - 1)] + 0.5 * (T - 1);
+            const float u = c1 > c0 ? (float)std::clamp((kc - c0) / (c1 - c0), 0.0, 1.0) : 0.f;
+            for (int t = 0; t < Lc; t++) hh[(size_t)t] = ht[(size_t)bi][(size_t)t] * (1 - u) + ht[(size_t)std::min(bi + 1, nB - 1)][(size_t)t] * u;
+            // R[m1][m2] = sum_d h_d conj(h_(d - (m1 - m2))) + sigma2 delta;  g_m = h_m
+            for (int m1 = 0; m1 < Nw; m1++) for (int m2 = 0; m2 < Nw; m2++) {
+                const int dl = m1 - m2;
+                cf v(0, 0);
+                for (int dd = 0; dd < Lc; dd++) { const int e = dd - dl; if (e >= 0 && e < Lc) v += hh[(size_t)dd] * std::conj(hh[(size_t)e]); }
+                if (dl == 0) v += (float)sigma2;
+                R[(size_t)(m1 * Nw + m2)] = v;
+            }
+            for (int m = 0; m < Nw; m++) { const int dm = (m - Mb) + pre; g[(size_t)m] = (dm >= 0 && dm < Lc) ? hh[(size_t)dm] : cf(0, 0); }
+            // Cholesky R = L L^H, solve R w = g
+            std::vector<cf> Lm = R;
+            bool ok = true;
+            for (int c1i = 0; c1i < Nw && ok; c1i++) {
+                for (int r1 = c1i; r1 < Nw; r1++) {
+                    cf v = Lm[(size_t)(r1 * Nw + c1i)];
+                    for (int k = 0; k < c1i; k++) v -= Lm[(size_t)(r1 * Nw + k)] * std::conj(Lm[(size_t)(c1i * Nw + k)]);
+                    if (r1 == c1i) { if (v.real() <= 1e-12f) { ok = false; break; } Lm[(size_t)(r1 * Nw + c1i)] = cf(std::sqrt(v.real()), 0); }
+                    else Lm[(size_t)(r1 * Nw + c1i)] = v / Lm[(size_t)(c1i * Nw + c1i)].real();
+                }
+            }
+            double mu = 0;
+            if (ok) {
+                std::vector<cf> z((size_t)Nw);
+                for (int m = 0; m < Nw; m++) { cf v = g[(size_t)m]; for (int k = 0; k < m; k++) v -= Lm[(size_t)(m * Nw + k)] * z[(size_t)k]; z[(size_t)m] = v / Lm[(size_t)(m * Nw + m)].real(); }
+                for (int m = Nw - 1; m >= 0; m--) { cf v = z[(size_t)m]; for (int k = m + 1; k < Nw; k++) v -= std::conj(Lm[(size_t)(k * Nw + m)]) * wv[(size_t)k]; wv[(size_t)m] = v / Lm[(size_t)(m * Nw + m)].real(); }
+                cf mc(0, 0);
+                for (int m = 0; m < Nw; m++) mc += std::conj(wv[(size_t)m]) * g[(size_t)m];
+                mu = mc.real();
+            }
+            mu = std::clamp(mu, 1e-3, 0.999);
+            const double vn = (1.0 - mu) / mu;   // noise + residual echo on the normalised output, per complex symbol
+            for (size_t t = i; t < j; t++) {
+                const int k = lay.dataAt[t];
+                cf zz(0, 0);
+                if (ok) for (int m = 0; m < Nw; m++) { const int kk = k + m - Mb; if (kk >= 0 && kk < N) zz += std::conj(wv[(size_t)m]) * y[(size_t)kk]; }
+                zz /= (float)mu;
+                if (q.bps == 1) txl[t] = (float)(4.0 * zz.real() / vn);
+                else { txl[2 * t] = (float)(2.8284271 * zz.real() / vn); txl[2 * t + 1] = (float)(2.8284271 * zz.imag() / vn); }
+            }
+            i = j;
+        }
+    }
     // decodes frames as far as the data goes; true when the burst is over
     bool run(Prx& r) {
         const Params& q = *r.P;
@@ -477,25 +670,17 @@ struct Receiver::Impl {
                 for (int j = 0; j < nP; j++) h[(size_t)j] = yy[(size_t)lay.pilotAt[(size_t)j]] * pilotSign(j);
             };
             std::vector<cf> h;
-            if (r.pr == Profile::Fast) {   // timing: where the pilots add up best (drift of the clocks)
-                double M[3];
-                const double ds[3] = {-0.2, 0.0, 0.2};
-                for (int i = 0; i < 3; i++) {
-                    frameY(tOff + ds[i], y);
-                    pilotObs(y, h);
-                    double m = 0;
-                    for (int j = 0; j + 1 < nP; j++) m += std::norm(h[(size_t)j] + h[(size_t)j + 1]);
-                    M[i] = m;
-                }
-                const double den = M[0] - 2 * M[1] + M[2];
-                if (den < 0) tOff += std::clamp(0.2 * (M[0] - M[2]) / (2 * den), -0.2, 0.2) * 0.7;
-            }
+            std::vector<float> txl((size_t)code.n());
+            double sig = 0, sigma2 = 1e-9;
             frameY(tOff, y);
             // carrier slope from the pilots (the preamble search leaves a fraction of a step)
             auto rotate = [&](double hz) {
                 for (int k = 0; k < N; k++) { const double ph = -2 * kPi * hz * k / rs; y[(size_t)k] *= cf((float)std::cos(ph), (float)std::sin(ph)); }
             };
             rotate(fres);
+            if (q.train > 1) {
+                equalise(r, lay, y, fres, txl, sig, sigma2);
+            } else {
             pilotObs(y, h);
             cf S(0, 0);
             for (int j = 0; j + 2 < nP; j++) S += h[(size_t)j + 1] * std::conj(h[(size_t)j]);
@@ -517,13 +702,9 @@ struct Receiver::Impl {
             }
             double nv = 0; int cnt = 0;
             for (int j = 0; j + 1 < nP; j++) { nv += std::norm(h[(size_t)j + 1] - h[(size_t)j]); cnt++; }
-            double sig = 0;
             for (int j = 0; j < nP; j++) sig += std::norm(hs[(size_t)j]);
             sig /= nP;
-            const double sigma2 = std::max(nv / (2.0 * std::max(cnt, 1)), 1e-9);
-            std::vector<float> llr((size_t)code.n());
-            const std::vector<int>& perm = interleaver(r.pr, Z);
-            std::vector<float> txl((size_t)code.n());
+            sigma2 = std::max(nv / (2.0 * std::max(cnt, 1)), 1e-9);
             int pj = 0;
             for (size_t i = 0; i < lay.dataAt.size(); i++) {
                 const int k = lay.dataAt[i];
@@ -535,6 +716,9 @@ struct Receiver::Impl {
                 if (q.bps == 1) txl[i] = (float)(4.0 * c.real() / sigma2);
                 else { txl[2 * i] = (float)(2.8284271 * c.real() / sigma2); txl[2 * i + 1] = (float)(2.8284271 * c.imag() / sigma2); }
             }
+            }
+            std::vector<float> llr((size_t)code.n());
+            const std::vector<int>& perm = interleaver(r.pr, Z);
             for (int i = 0; i < code.n(); i++) llr[(size_t)perm[(size_t)i]] = txl[(size_t)i];
             std::vector<uint8_t> hard((size_t)code.n());
             code.decodeFast(llr.data(), nullptr, hard.data(), 60);
