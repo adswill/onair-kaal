@@ -21,6 +21,7 @@ struct KavlView {
     std::string station, callsign, profile;
     long lost = 0, frames = 0;
     double snrDb = 0;
+    double delaySec = -1;               // from the transmitter's encoder to the screen (clock packets); -1 = not known
     std::string audioError;
 };
 

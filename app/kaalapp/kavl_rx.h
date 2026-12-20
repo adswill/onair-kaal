@@ -24,6 +24,7 @@ public:
     size_t readAudio(float* out, size_t frames);   // 48 kHz stereo floats; silence for what is missing; returns the real frames
     bool station(RxEngine::StationView& v) { v = eng_.station(); return v.any; }
     RxEngine::Stats stats() { return eng_.stats(); }
+    double delaySec() { return player_.status().delaySec; }   // from the encoder of the transmitter to the screen; -1 = not known
     long lost() { return eng_.stats().lost; }
     long frames() { return eng_.stats().frames; }
     const std::string& error() const { return eng_.error(); }

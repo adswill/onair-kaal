@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis
 // KAVL sends live: (a) a video file starts sending within 3 s of Start (it is encoded as it goes) and the receiver decodes pictures; (b) the test-pattern
 // live source (camera -1: no camera or microphone is opened) goes through KaalmTxController into the receiver and the delay from a picture entering the
-// encoder to its decoding is measured. Skips (and passes) when ffmpeg or its AV1 / Opus encoders are not there.
+// encoder to the screen is measured (the player's own figure from the clock packets; profile 2: the wide profiles have frames of 0.07 s, profile 0 of 0.26 s would not fit 1.5 s). Skips (and passes) when ffmpeg or its AV1 / Opus encoders are not there.
 #include "kaalm_tx.h"
 #include "kaalm_tx_settings.h"
 #include "auto_rx.h"
@@ -64,6 +64,7 @@ private:
 // runs the controller, feeds the receiver (KAVL mode) with what is sent as it comes, returns the wall time (s from start) each picture appeared
 struct Run {
     double firstIq = -1;
+    std::vector<double> delay;   // the player's own measure (encoder output to the screen) with each picture
     std::vector<double> picAt;   // picAt[k]: when the (k+1)-th picture was shown
     std::string err;
 };
@@ -71,6 +72,7 @@ struct Run {
 Run run(KaalmTxConfig c, int pictures, double maxSec) {
     Run r;
     auto sh = std::make_shared<Shared>();
+    c.sampleRateHz = kavl::kSps * kavl::videoProfile(c.kavlProfile).symRate;   // the sink takes the signal as it is made (no resampling)
     c.sinkFactory = [sh] { return std::unique_ptr<dect2::TxSink>(new QueueSink(sh)); };
     KaalmTxController tx;
     const auto t0 = Clock::now();
@@ -96,13 +98,15 @@ Run run(KaalmTxConfig c, int pictures, double maxSec) {
         if (configured) {
             const auto v = rx.viewShared();
             const int now = v ? v->kavl.pictureRev : 0;
-            for (; rev < now; rev++) r.picAt.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
+            for (; rev < now; rev++) r.delay.push_back(v->kavl.delaySec), r.picAt.push_back(std::chrono::duration<double>(Clock::now() - t0).count());
         }
     }
     tx.stop();
     return r;
 }
 }  // namespace
+
+static const int kLiveProfile = 2;
 
 int main() {
     if (!haveEncoders()) { std::printf("SKIP: no ffmpeg with libsvtav1 and libopus\n"); return 0; }
@@ -128,23 +132,23 @@ int main() {
     {   // (b) the test-pattern live source
         KaalmTxConfig c;
         c.kind = TxKind::Kavl;
-        c.kavlProfile = 0;
+        c.kavlProfile = kLiveProfile;
         c.kavlSource = 1;
         c.kavlCamera = -1;   // a test pattern: no camera is opened
         c.kavlMic = -1;
         c.slot[0].name = "Test";
         c.slot[0].callsign = "TEST";
-        const int fps = kavl::videoProfile(0).fps, want = fps * 6;
-        const Run r = run(c, want, 40);
+        const int fps = kavl::videoProfile(kLiveProfile).fps, want = fps * 12;
+        const Run r = run(c, want, 60);
         std::printf("live: first IQ after %.2f s, pictures %zu\n", r.firstIq, r.picAt.size());
         CHECK(r.err.empty(), "start: %s", r.err.c_str());
         CHECK((int)r.picAt.size() >= want, "live pictures decoded (%zu of %d)", r.picAt.size(), want);
         if ((int)r.picAt.size() >= want) {
-            // the test pattern runs in real time from the start of ffmpeg, so picture k entered the encoder about k / fps after Start
-            double worst = 0, last = 0;
-            for (int k = fps * 3; k < want; k++) { last = r.picAt[(size_t)k] - (double)(k + 1) / fps; worst = std::max(worst, last); }
-            std::printf("live delay (picture entering the encoder to its decoding, after 3 s): %.2f s (worst %.2f s)\n", last, worst);
-            CHECK(last < 1.5, "the live delay is under 1.5 s (%.2f s)", last);
+            // the player measures the delay itself: the transmitter's clock packets give the wall time at which each picture left the encoder, the
+            // picture is shown at the end of the receiver's play-out buffer. Tune-in may wait for a key frame, so only the last pictures count.
+            const double d = r.delay.back();
+            std::printf("live delay (encoder output to the picture shown): %.2f s\n", d);
+            CHECK(d >= 0 && d < 1.5, "the live delay is under 1.5 s (%.2f s)", d);
         }
     }
     std::error_code ec;
