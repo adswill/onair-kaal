@@ -30,6 +30,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/app/kaalapp/kaalapp.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/kaalm.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/kaalhf.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/narrow.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/kasa.cmake)
 
 # Where the program finds its FFmpeg libraries in a package: a macOS bundle (Contents/Frameworks), a Linux folder (lib/ next to the program) or, on
 # Windows, the same folder as the .exe (nothing to set). tools/package.sh copies them there.

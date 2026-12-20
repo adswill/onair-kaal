@@ -308,6 +308,9 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `nowplaying` | A fixed now-playing text, when no song information is sent. Add `service=2` (1 to 8) for that service; without it, service 1 | 64 |
 | `sendfile` | A document or picture in the music folder that listeners can save (48 KB at most); empty for none | |
 | `message` | KAAL-HF: the message to send | 1000 |
+| `kasacall` | KASA: the callsign sent | 8 |
+| `kasapicture` | KASA: the picture file to send (a picture in the music folder) | 300 |
+| `kasavalues` | KASA: named values, one `NAME=value` per line (`%0A` in an address), up to 6, each from -327 to 327 | 200 |
 | `broadcastsound` | on / off: even out the volume | |
 | `loudness` | KAAL-AM and USB: 0 natural to 100 loud | |
 | `amsidebands` | on / off: KAAL-AM with its two digital sidebands (on), or plain AM only (off) (from 2.5) | |
@@ -325,7 +328,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv` or `kams` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, from 2.7) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams` or `kasa` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, and `kasa`, satellite pictures and telemetry, from 2.7) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvshape` | `video`, `landscape` or `portrait` | KAAN-TV: the picture's shape; `video` follows the video (from 2.6) |
@@ -344,6 +347,8 @@ These **restart** a running broadcast.
 | `kamsoffset` | a number from -20000 to 20000 | KAMS: where in the 48 kHz band the message goes, Hz from the middle |
 | `kamscall` | text, up to 12 characters | KAMS: your callsign, put in front of every message |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
+| `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |
+| `kasasize` | `small`, `medium` or `large` | KASA: picture size, 96 x 72, 128 x 96 or 160 x 120 |
 | `level` | 0.05 to 1 | Output level |
 | `imprint` | text, up to 10 characters | Text written into the signal so it shows on a waterfall; empty for none |
 | `nowplayingfile` | a file name in the music folder | Read the now-playing text from this text file; empty to stop. Also takes `service=N`. |
@@ -392,7 +397,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `samplerate` | 48000 to 20000000 | Sample rate of the radio (connects again) |
 | `directsampling` | `off`, `i` or `q` | Direct sampling for short wave |
 | `kamslisten` | a number from -20000 to 20000 | KAMS: where the receiver looks, Hz from the middle of the band |
-| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv`, `kaalhf` or `kams` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
+| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv`, `kaalhf`, `kams` or `kasa` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
 | `converter` | 0 to 1700 | Offset of an upconverter in MHz |
 | `volume` | 0 to 100 | Volume |
 | `mute` | on / off | Mute |

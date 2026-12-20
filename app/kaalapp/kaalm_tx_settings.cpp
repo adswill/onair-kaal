@@ -87,6 +87,11 @@ std::string KaalmTxSettings::text() const {
     std::string msg = hfText;
     for (char& ch : msg) if (ch == '\n' || ch == '\r') ch = '\t';   // one line in the file
     o << "kamsProfile=" << kamsProfile << "\nkamsOffsetHz=" << kamsOffsetHz << "\nkamsCall=" << kamsCall << "\n";
+    {
+        std::string kv = kasaValues;
+        for (char& ch : kv) if (ch == '\n' || ch == '\r') ch = '\t';
+        o << "kasaCall=" << kasaCall << "\nkasaSpeed=" << kasaSpeed << "\nkasaSize=" << kasaSize << "\nkasaPicture=" << kasaPicture << "\nkasaValues=" << kv << "\n";
+    }
     o << "hfSpeed=" << hfSpeed << "\nhfText=" << msg << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     o << "usbClean=" << (usbClean ? 1 : 0) << "\n";
@@ -147,13 +152,18 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "spotifyToken") s.spotifyToken = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
-        else if (k == "kind") s.kind = std::max(0, std::min(8, std::atoi(v.c_str())));
+        else if (k == "kind") s.kind = std::max(0, std::min(10, std::atoi(v.c_str())));
         else if (k == "kamsProfile") s.kamsProfile = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kamsOffsetHz") s.kamsOffsetHz = std::isfinite(std::atof(v.c_str())) ? std::max(-20000.0, std::min(20000.0, std::atof(v.c_str()))) : 0.0;
         else if (k == "kamsCall") s.kamsCall = v.substr(0, 12);
         else if (k == "tvFile") s.tvFile = v;
         else if (k == "tvColour") s.tvColour = v == "1";
         else if (k == "tvShape") s.tvShape = std::max(0, std::min(2, std::atoi(v.c_str())));
+        else if (k == "kasaCall") s.kasaCall = v;
+        else if (k == "kasaSpeed") s.kasaSpeed = std::max(0, std::min(1, std::atoi(v.c_str())));
+        else if (k == "kasaSize") s.kasaSize = std::max(0, std::min(2, std::atoi(v.c_str())));
+        else if (k == "kasaPicture") s.kasaPicture = v;
+        else if (k == "kasaValues") { s.kasaValues = v; for (char& ch : s.kasaValues) if (ch == '\t') ch = '\n'; }
         else if (k == "hfSpeed") s.hfSpeed = std::max(0, std::min(3, std::atoi(v.c_str())));
         else if (k == "hfText") { s.hfText = v; for (char& ch : s.hfText) if (ch == '\t') ch = '\n'; }
         else if (k == "broadcastSound") s.broadcastSound = v == "1";

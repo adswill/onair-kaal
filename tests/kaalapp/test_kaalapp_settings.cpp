@@ -67,7 +67,8 @@ int main() {
         KaalmTxSettings t; t.kind = 8; t.kamsProfile = 2; t.kamsOffsetHz = 1500; t.kamsCall = "LY1KA";
         const KaalmTxSettings tb = KaalmTxSettings::parse(t.text());
         CHECK(tb.kind == 8 && tb.kamsProfile == 2 && tb.kamsOffsetHz == 1500 && tb.kamsCall == "LY1KA");
-        t.kind = 99; t.kamsProfile = 9; CHECK(KaalmTxSettings::parse("kind=99\nkamsProfile=9\nkamsOffsetHz=-9e9\n").kind == 8);
+        t.kind = 99; t.kamsProfile = 9; CHECK(KaalmTxSettings::parse("kind=99\nkamsProfile=9\nkamsOffsetHz=-9e9\n").kind == 10);
+        CHECK(KaalmTxSettings::parse("kind=10\n").kind == 10 && Settings::parse("rxmode=10\n").rx.mode == 10);   // KASA
     }
     {   // the request the generator takes
         Settings s;

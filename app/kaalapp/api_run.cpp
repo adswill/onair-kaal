@@ -116,6 +116,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::KaalM) { num(k.stations); num(k.profile); num(k.oldSignal); num(k.protection); num(k.backupSound); }
     if ((TxKind)k.kind == TxKind::KaalHf) num(k.hfSpeed);
     if ((TxKind)k.kind == TxKind::Kams) { num(k.kamsProfile); num(k.kamsOffsetHz); add(k.kamsCall); }
+    if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
     for (int i = 0; i < sentServices(k); i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
         const std::string from = sourceOf(P, sc, i);
@@ -185,6 +186,11 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kamsprofile") return apiChoiceName("ultra|balanced|fast", k.kamsProfile);
             if (n == "kamsoffset") return number(k.kamsOffsetHz);
             if (n == "kamscall") return k.kamsCall;
+            if (n == "kasacall") return k.kasaCall;
+            if (n == "kasaspeed") return apiChoiceName(kApiKasaSpeeds, k.kasaSpeed);
+            if (n == "kasasize") return apiChoiceName(kApiKasaSizes, k.kasaSize);
+            if (n == "kasapicture") return k.kasaPicture;
+            if (n == "kasavalues") return k.kasaValues;
             if (n == "output") return apiChoiceName(kApiOutputs, k.toRig ? 2 : k.toWav ? 1 : 0);
             if (n == "wavfile") return fileName(k.wavPath);
             if (n == "wavseconds") return std::to_string(k.wavSeconds);
@@ -363,6 +369,11 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kamsprofile") k.kamsProfile = apiChoice("ultra|balanced|fast", v);
     else if (n == "kamsoffset") k.kamsOffsetHz = atof(v.c_str());
     else if (n == "kamscall") k.kamsCall = v;
+    else if (n == "kasacall") { k.kasaCall = v; kasaPush(P.ctl, k); }
+    else if (n == "kasaspeed") k.kasaSpeed = apiChoice(kApiKasaSpeeds, v);
+    else if (n == "kasasize") { k.kasaSize = apiChoice(kApiKasaSizes, v); kasaPush(P.ctl, k); }
+    else if (n == "kasapicture") { k.kasaPicture = v; kasaPush(P.ctl, k); }
+    else if (n == "kasavalues") { k.kasaValues = v; kasaPush(P.ctl, k); }
     else if (n == "output") { k.toWav = v == "wav"; k.toRig = v == "rig"; }
     else if (n == "wavfile") {
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");

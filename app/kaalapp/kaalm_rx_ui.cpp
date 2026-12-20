@@ -483,6 +483,47 @@ static void drawFile(const KaalmFile& file) {
     if (!saved.empty() && savedName == file.name) ImGui::TextDisabled("%s", saved.c_str());
 }
 
+void drawKasaReceived(const KasaView& k) {
+    const auto& v = k.v;
+    if (v.packets <= 0) return;
+    Ui& u = U();
+    ImGui::Text("%s   %d packets, %s%s", v.callsign.empty() ? "KASA" : v.callsign.c_str(), v.packets, v.profile == dect2::narrow::Profile::Fast ? "Fast" : "Balanced", v.locked ? ", following the signal" : "");
+    if (!v.tm.empty() && ImGui::BeginTable("##kasatm", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg, ImVec2(360, 0))) {
+        for (const auto& r : v.tm) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(r.name.c_str());
+            ImGui::TableNextColumn(); ImGui::Text("%.2f", (double)r.value);
+            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", r.unit.c_str());
+        }
+        ImGui::EndTable();
+    }
+    const int w = v.pp.width(), h = v.pp.height();
+    static std::unique_ptr<gfx::Image> img;
+    static int iw = 0, ih = 0, irev = -1;
+    if (v.total > 0 && v.rgb.size() == (size_t)w * h * 3 && u.backend) {
+        if (!img || iw != w || ih != h) { img.reset(u.backend->createImage(w, h, 0xff000000u)); iw = w; ih = h; irev = -1; }
+        if (img && irev != v.pictureRev) {
+            std::vector<uint32_t> px((size_t)w * h);
+            for (size_t i = 0; i < px.size(); i++) px[i] = 0xff000000u | ((uint32_t)v.rgb[i * 3 + 2] << 16) | ((uint32_t)v.rgb[i * 3 + 1] << 8) | v.rgb[i * 3];
+            img->update(0, 0, w, h, px.data());
+            irev = v.pictureRev;
+        }
+        if (img) ImGui::Image((ImTextureID)img->texture(), ImVec2((float)w * 3.f, (float)h * 3.f));
+        ImGui::SameLine();
+        ImGui::BeginGroup();
+        ImGui::Text("Picture %d of %d pieces", v.have, v.total);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const int per = 24;
+        for (size_t i = 0; i < v.chunkMap.size(); i++) {
+            const float x = p.x + (float)(i % per) * 9.f, y = p.y + (float)(i / per) * 9.f;
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + 7.f, y + 7.f), v.chunkMap[i] ? IM_COL32(90, 200, 120, 255) : IM_COL32(70, 70, 70, 255));
+        }
+        ImGui::Dummy(ImVec2((float)per * 9.f, (float)((v.chunkMap.size() + per - 1) / per) * 9.f + 4.f));
+        ImGui::EndGroup();
+    }
+}
+
 void drawHfReceived(const KaalHfView& h) {
     if (h.texts.empty() && h.file.data.empty() && h.need == 0) return;
     ImGui::PushTextWrapPos(0);

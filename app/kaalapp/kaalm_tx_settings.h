@@ -21,13 +21,18 @@ struct KaalmSlotSettings {
 };
 
 struct KaalmTxSettings {
-    int kind = 0;           // what is sent (TxKind): 0 KAAL-M, 1 KAAL-AM, 2 USB, 3 KAAL-FM, 4 KAAN, 5 KAAL-HF, 6 KAAN stereo, 7 KAAN-TV, 8 KAMS
+    int kind = 0;           // what is sent (TxKind): 0 KAAL-M, 1 KAAL-AM, 2 USB, 3 KAAL-FM, 4 KAAN, 5 KAAL-HF, 6 KAAN stereo, 7 KAAN-TV, 8 KAMS, 10 KASA
     std::string tvFile;     // KAAN-TV: the video (MP4, MOV, ...)
     bool tvColour = true;   // KAAN-TV: colour (off: black and white)
     int tvShape = 0;        // KAAN-TV: 0 follows the video, 1 landscape, 2 portrait
     int kamsProfile = 1;    // KAMS: speed, 0 Ultra, 1 Balanced, 2 Fast
     double kamsOffsetHz = 0;   // KAMS: where in the 48 kHz band the signal sits, Hz from the middle (-20000 .. 20000)
     std::string kamsCall;   // KAMS: the callsign in front of every message (up to 12 characters, none: empty)
+    std::string kasaCall;   // KASA: the callsign sent
+    int kasaSpeed = 0;      // KASA: 0 Balanced, 1 Fast
+    int kasaSize = 0;       // KASA: picture size 0 96 x 72, 1 128 x 96, 2 160 x 120
+    std::string kasaPicture;   // KASA: the picture file
+    std::string kasaValues; // KASA: named values, one "NAME=value" per line (up to 6)
     int hfSpeed = 1;        // KAAL-HF: 0 very weak .. 3 fast
     std::string hfText;     // KAAL-HF: the message, up to 1000 bytes (the file is sendFile)
     int profile = 0;        // dect2::kaalm::ProfileId as a number: a width variant (rate, stations, strong / weak) or an old id 5..10

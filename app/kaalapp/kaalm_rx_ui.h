@@ -24,6 +24,7 @@ std::vector<StationView> kaalmRxDemoStations();          // the demo as tuned st
 void setPicture(const unsigned char* rgba, int w, int h);   // the picture area (null: the placeholder)
 void drawSignalLine(const AutoView& v, bool on);        // one line under the spectrum: locked / searching, quality, signalText(), "You have M dB"
 void drawOnAir(const AutoView& v, OnAirIO& io, OnAirOut& out);   // what is playing: cover, title, progress, lyrics (nothing while searching)
+void drawKasaReceived(const KasaView& k);                          // KASA: values, the picture so far and which pieces came (nothing when nothing came)
 void drawHfReceived(const KaalHfView& h);                         // KAAL-HF: messages, the file, what is still arriving (nothing when nothing came)
 bool saveReceivedFile(const KaalmFile& f, std::string& path);      // into the downloads folder of the settings folder; path: where it is
 std::string myListenPosition();                                   // "latitude, longitude" of the listener, "" when not given

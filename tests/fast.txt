@@ -56,3 +56,7 @@ kaalapp_rig
 test_narrow_fading
 test_narrow_modem
 test_narrow_textpack
+kaalapp_kasa_lane
+test_kasa_doppler
+test_kasa_packets
+test_kasa_relock

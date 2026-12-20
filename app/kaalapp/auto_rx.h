@@ -9,6 +9,7 @@
 #include "send_file.h"
 #include "hf_lane.h"
 #include "kams_lane.h"
+#include "kasa_lane.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
 #include <memory>
@@ -63,6 +64,7 @@ struct AutoView {
     KaalmFile file;                 // the newest document received
     KamsView kams;                  // KAMS (mode 8 only): the messages heard
     KaalHfView hf;                  // KAAL-HF: what was received stays here after the signal is gone
+    KasaView kasa;                  // KASA: telemetry and the picture so far, also after the signal is gone
     uint64_t pictureSeq = 0;
     bool tv = false, tvPortrait = false, tvColour = true;   // KAAN-TV: the pictures come through AutoReceiver::tvFrames()
     bool recording = false;
@@ -102,7 +104,7 @@ public:
     void setVolume(float v) override;
     void setMuted(bool m) override;
     void setSilent(bool s) override;
-    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS: only that kind is looked for
+    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS, 9 KAPS (not yet), 10 KASA: only that kind is looked for
     void setMode(int mode);
     int mode() const;
     void setKamsCentre(double hz);   // KAMS: the middle of the search, Hz from the middle of the input band (0 default)

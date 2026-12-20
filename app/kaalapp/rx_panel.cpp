@@ -401,6 +401,7 @@ void drawRxPanel(kaalapp::AppState& a) {
                     if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
                 }
                 if (on && (!r.view.hf.texts.empty() || !r.view.hf.file.data.empty())) { ImGui::SeparatorText("Received over KAAL-HF"); kaalapp::drawHfReceived(r.view.hf); ImGui::Separator(); }
+                if (on && r.view.kasa.v.packets > 0) { ImGui::SeparatorText("Received over KASA"); kaalapp::drawKasaReceived(r.view.kasa); ImGui::Separator(); }
                 KAAL_PERF("rx spectrum+waterfall");
                 spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 8.f));
             } else if (r.view.tv && r.autoRx) {   // KAAN-TV: the picture, as large as the column allows
@@ -463,7 +464,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         newSampleRate(r, a, want);
         {   // automatic, or one kind of signal only
-            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS"};
+            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA"};
             ImGui::SetNextItemWidth(150);
             int mode = rs.mode;
             if (ImGui::Combo("Mode", &mode, kModes, 9) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }

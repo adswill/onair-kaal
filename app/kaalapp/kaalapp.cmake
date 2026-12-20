@@ -25,7 +25,7 @@ if(APPLE)
 else()
   list(APPEND KL_CORE_SRC ${KL}/core/src/tx/tx_activity_other.cpp ${KL}/core/src/audio/audioout_native.cpp ${KL}/core/src/audio/audioout_miniaudio.cpp ${KL}/core/src/audio/audioin_miniaudio.cpp)
 endif()
-add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL}/app/kaalapp/hf_lane.cpp ${KL}/app/kaalapp/kams_lane.cpp ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/aac_linux.cpp ${KL}/app/kaalapp/live_audio_source.cpp ${KL}/app/kaalapp/rig_control.cpp ${KL}/app/kaalapp/rig_tx.cpp ${KL}/app/kaalapp/rig_settings.cpp ${KL}/app/kaalapp/rig_rx.cpp)
+add_library(kaal_lean STATIC ${KL_KAAL_SRC} ${KL}/app/kaalapp/hf_lane.cpp ${KL}/app/kaalapp/kams_lane.cpp ${KL}/app/kaalapp/kasa_lane.cpp ${KL}/app/kaalapp/kaalm_rx.cpp ${KL}/app/kaalapp/auto_rx.cpp ${KL}/app/kaalapp/kaalm_tx.cpp ${KL}/app/kaalapp/kaalm_tx_settings.cpp ${KL}/app/kaalapp/station_info.cpp ${KL}/app/kaalapp/cover_art.cpp ${KL_CORE_SRC} ${KL}/app/kaalapp/settings.cpp ${KL}/app/kaalapp/stations_logic.cpp ${KL}/app/kaalapp/playlist.cpp ${KL}/app/kaalapp/playlist_source.cpp ${KL}/app/kaalapp/aac_linux.cpp ${KL}/app/kaalapp/live_audio_source.cpp ${KL}/app/kaalapp/rig_control.cpp ${KL}/app/kaalapp/rig_tx.cpp ${KL}/app/kaalapp/rig_settings.cpp ${KL}/app/kaalapp/rig_rx.cpp)
 include(CheckCXXCompilerFlag)
 check_cxx_compiler_flag(-fcx-limited-range KL_PLAIN_COMPLEX)   # complex products and quotients without the special handling of infinities: no library call for each
 if(KL_PLAIN_COMPLEX)
@@ -57,7 +57,7 @@ pkg_check_modules(KL_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec liba
 target_link_libraries(kaal_lean PUBLIC PkgConfig::KL_FFMPEG)
 find_package(Threads REQUIRED)
 target_link_libraries(kaal_lean PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
-target_link_libraries(kaal_lean PUBLIC kaalhf kaalm kava kaan narrow)
+target_link_libraries(kaal_lean PUBLIC kaalhf kaalm kava kaan narrow kasa)
 if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings folder; as in the main app
   target_link_libraries(kaal_lean PUBLIC ws2_32 iphlpapi shell32 crypt32 winhttp advapi32 winmm ole32 oleaut32 bcrypt wtsapi32 mfplat mfuuid mfreadwrite)   # mfplat: AAC through Media Foundation (aac_mf.cpp); mfreadwrite: KAAN-TV videos (video_file_win.cpp)
   target_compile_definitions(kaal_lean PUBLIC _USE_MATH_DEFINES NOMINMAX)
@@ -67,7 +67,7 @@ if(WIN32)   # sockets (SimTX link, rtl_tcp), the sound back end, the settings fo
 endif()
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kamslane kamstx kaalam_rx kaalfm kaalfmauto nowplaying version kalink rig rigrx)
+foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kamslane kamstx kasa_lane kasa_tx kaalam_rx kaalfm kaalfmauto nowplaying version kalink rig rigrx)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)

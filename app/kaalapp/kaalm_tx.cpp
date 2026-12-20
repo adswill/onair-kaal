@@ -29,6 +29,9 @@
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/kaalhf/carousel.h"
 #include "hf_lane.h"
+#include "dect2/kasa/kasa.h"
+#include "kaalm_tx_settings.h"
+#include <sstream>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -640,6 +643,59 @@ bool KaalmTxController::sendKams(const std::string& text) {
 std::vector<KaalmTxController::KamsSent> KaalmTxController::kamsSent() const { std::lock_guard<std::mutex> l(mu_); return kamsSent_; }
 int KaalmTxController::kamsQueued() const { std::lock_guard<std::mutex> l(mu_); return (int)kamsQ_.size(); }
 
+const KasaSize& kasaSize(int i) {
+    static const KasaSize s[3] = {{12, 9, "96 x 72"}, {16, 12, "128 x 96"}, {20, 15, "160 x 120"}};
+    return s[std::max(0, std::min(2, i))];
+}
+
+bool kasaLoadPicture(const std::string& path, int size, KasaSend& out, std::string& err) {
+    Bitmap src;
+    if (!loadImage(path, src, err)) return false;
+    const KasaSize& z = kasaSize(size);
+    const int w = z.w8 * 8, h = z.h8 * 8;
+    const Bitmap b = resample(src, cropRect(src.w, src.h, w, h), w, h);
+    if (b.empty()) { err = "this picture cannot be used"; return false; }
+    out.w8 = z.w8; out.h8 = z.h8;
+    out.rgb.resize((size_t)w * h * 3);
+    for (size_t i = 0; i < (size_t)w * h; i++) for (int c = 0; c < 3; c++) out.rgb[i * 3 + (size_t)c] = b.px[i * 4 + (size_t)c];
+    return true;
+}
+
+double kasaPassSeconds(const KasaSend& d, int speed) {
+    if (d.rgb.empty()) return 0;
+    dect2::kasa::Sender tx(speed ? dect2::kasa::Profile::Fast : dect2::kasa::Profile::Balanced);
+    dect2::kasa::PictureParams pp; pp.w8 = d.w8; pp.h8 = d.h8;
+    return tx.setPicture(d.rgb.data(), pp) ? tx.picturePassSeconds() : 0;
+}
+
+std::string kasaPush(KaalmTxController& ctl, const KaalmTxSettings& k) {
+    KasaSend d;
+    d.callsign = k.kasaCall;
+    std::istringstream in(k.kasaValues);
+    std::string line;
+    while (std::getline(in, line) && d.values.size() < (size_t)kKasaMaxValues) {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        d.values.push_back({line.substr(0, eq), (float)std::atof(line.c_str() + eq + 1)});
+    }
+    std::string err;
+    if (!k.kasaPicture.empty() && !kasaLoadPicture(k.kasaPicture, k.kasaSize, d, err)) {
+        d.rgb.clear();
+        ctl.setKasa(d);
+        return err;
+    }
+    ctl.setKasa(d);
+    return err;
+}
+
+void KaalmTxController::setKasa(const KasaSend& d) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (d.rgb != kasa_.rgb || d.w8 != kasa_.w8 || d.h8 != kasa_.h8) kasaPicRev_++;
+    kasa_ = d;
+    if (kasa_.values.size() > (size_t)kKasaMaxValues) kasa_.values.resize((size_t)kKasaMaxValues);
+    kasaRev_++;
+}
+
 void KaalmTxController::setHfText(const std::string& t) {
     std::lock_guard<std::mutex> l(mu_);
     hfText_ = t;
@@ -852,6 +908,11 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
         any = true;
         hfRounds_ = 0;
     }
+    if (c.kind == TxKind::Kasa) {
+        std::lock_guard<std::mutex> l(mu_);
+        if (kasa_.rgb.empty() && kasa_.values.empty()) { err = "add a picture or a value first"; return false; }
+        any = true;
+    }
     if (!any) { err = tv ? "choose a video first" : analog ? "choose songs or an input for service A" : "choose an audio file for slot A"; return false; }
     if (c.toWav && c.wavPath.empty()) { err = "choose where to save the WAV file"; return false; }
     if (c.toWav && c.seconds <= 0) { err = "a WAV file needs a length in seconds"; return false; }
@@ -860,16 +921,16 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     const bool fm = c.kind == TxKind::KaalFm;
     const double genRate = tv ? kaan::kTvFs : fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : c.kind == TxKind::Kasa ? std::string("KASA") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::kTvChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::kTvChannelHz : c.kind == TxKind::KaalHf ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
-    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::Kams) produceKams(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
+    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::Kams) produceKams(c); else if (c.kind == TxKind::Kasa) produceKasa(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
     cons_ = std::thread([this, c] { consume(c); });
     return true;
 }
@@ -1615,6 +1676,91 @@ void KaalmTxController::produceHf(KaalmTxConfig c) {
         }
     } catch (const std::exception& e) {
         fail(std::string("the KAAL-HF encoder stopped: ") + e.what());
+    }
+    prodDone_ = true;
+    prodAlive_ = false;
+    cv_.notify_all();
+}
+
+// KASA: bursts of telemetry and picture chunks (dect2/kasa/kasa.h) one after the other, 0.1 s apart, centred on the carrier; no sound.
+// A changed callsign, value or picture is taken from the next burst on.
+void KaalmTxController::produceKasa(KaalmTxConfig c) {
+    raiseThreadPriority();
+    namespace ks = dect2::kasa;
+    try {
+        dect2::RationalResampler rs;
+        const double linkRate = rate_.load();
+        if (!c.toWav && linkRate != 48000.0 && !rs.configure(48000.0, linkRate)) {
+            fail("this sample rate cannot be made");
+            prodDone_ = true; prodAlive_ = false; cv_.notify_all();
+            return;
+        }
+        ks::Sender tx(c.kasaSpeed ? ks::Profile::Fast : ks::Profile::Balanced);
+        const size_t frames = 48000;
+        constexpr size_t kGap = 4800;
+        std::vector<dect2::cf32> air, iq, resampled;
+        size_t at = 0;
+        double elapsed = 0;
+        uint64_t seenRev = 0, seenPic = 0;
+        bool first = true;
+        while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+            {
+                std::unique_lock<std::mutex> l(mu_);
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                if (stopReq_) break;
+            }
+            const auto t0 = std::chrono::steady_clock::now();
+            iq.clear();
+            while (iq.size() < frames) {
+                if (at >= air.size()) {
+                    KasaSend d;
+                    uint64_t rev, pic;
+                    { std::lock_guard<std::mutex> l(mu_); d = kasa_; rev = kasaRev_; pic = kasaPicRev_; }
+                    if (first || rev != seenRev) {
+                        tx.setCallsign(d.callsign.empty() ? c.slot[0].callsign : d.callsign);
+                        tx.clearChannels();
+                        int id = 16;
+                        for (const auto& v : d.values) { tx.setChannel(id, v.second); tx.setLabel(id, v.first); id++; }
+                        seenRev = rev;
+                    }
+                    if (first || pic != seenPic) {
+                        if (d.rgb.empty()) tx.clearPicture();
+                        else { ks::PictureParams pp; pp.w8 = d.w8; pp.h8 = d.h8; tx.setPicture(d.rgb.data(), pp); }
+                        seenPic = pic;
+                    }
+                    first = false;
+                    air = tx.nextBurst();
+                    float pk = 1e-6f;
+                    for (const auto& x : air) pk = std::max(pk, std::abs(x));
+                    for (auto& x : air) x *= 0.98f / pk;
+                    air.resize(air.size() + kGap);
+                    at = 0;
+                }
+                const size_t n = std::min(frames - iq.size(), air.size() - at);
+                iq.insert(iq.end(), air.begin() + (long)at, air.begin() + (long)(at + n));
+                at += n;
+            }
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall : wall;
+            Segment seg;
+            if (c.toWav) {
+                seg.real.resize(2 * iq.size());
+                for (size_t i = 0; i < iq.size(); i++) { seg.real[2 * i] = iq[i].real(); seg.real[2 * i + 1] = iq[i].imag(); }
+            } else {
+                if (!rs.passthrough()) { resampled.clear(); rs.process(iq.data(), iq.size(), resampled); seg.iq.swap(resampled); }
+                else seg.iq.swap(iq);
+                for (auto& x : seg.iq) {
+                    x *= c.level;
+                    x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                }
+            }
+            elapsed += 1.0;
+            produced_ = elapsed;
+            { std::lock_guard<std::mutex> l(mu_); queue_.push_back(std::move(seg)); }
+            cv_.notify_all();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the KASA sender stopped: ") + e.what());
     }
     prodDone_ = true;
     prodAlive_ = false;

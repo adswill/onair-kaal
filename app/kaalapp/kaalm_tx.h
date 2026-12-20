@@ -66,8 +66,30 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8 };   // Kams: text chat, KA-NARROW bursts (kams_lane.h), 48 kHz wide link
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kasa = 10 };   // 9 is Kaps (reserved)
+//   // Kams: text chat, KA-NARROW bursts (kams_lane.h), 48 kHz wide link
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
+//   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
+// KASA: what a satellite or balloon sends. values: up to kKasaMaxValues named values (name up to 8 characters, -327 .. 327, two decimals);
+// rgb: w8*8 x h8*8 pixels, 3 bytes each (empty: no picture)
+constexpr int kKasaMaxValues = 6;
+constexpr double kKasaWidthHz = 16000;     // the link the signal needs: the tone sits 6 kHz above the middle, the Doppler shift is the receiver's business
+struct KasaSend {
+    std::string callsign;
+    std::vector<std::pair<std::string, float>> values;
+    std::vector<uint8_t> rgb;
+    int w8 = 12, h8 = 9;
+};
+struct KaalmTxSettings;
+struct KasaSize { int w8, h8; const char* label; };
+const KasaSize& kasaSize(int i);           // 0 96 x 72, 1 128 x 96, 2 160 x 120 (i is kept in range)
+// Loads the picture at path, crops it to the size's shape and scales it; false and err (plain words) on failure
+bool kasaLoadPicture(const std::string& path, int size, KasaSend& out, std::string& err);
+// Seconds one round of the picture takes at this speed (0 without a picture)
+double kasaPassSeconds(const KasaSend& d, int speed);
+class KaalmTxController;
+// Hands the KASA fields of the settings to the controller (callsign, named values, picture); "" when it worked, else the reason in plain words
+std::string kasaPush(KaalmTxController& ctl, const KaalmTxSettings& k);
 struct KaalmTxConfig {
     TxKind kind = TxKind::KaalM;            // KaalAm / Usb / Kaan: service A's sound only (stereo; Kaan sends it in mono), at 48 kHz; the KAAL-M fields below are not used
                                             // KaalFm: slot 0 = A (FM, its name and now playing as RDS), slot 1 = C (left block), slot 2 = D (right
@@ -84,6 +106,7 @@ struct KaalmTxConfig {
     int kamsProfile = 1;                     // Kams: 0 Ultra, 1 Balanced, 2 Fast (dect2::narrow::Profile)
     double kamsOffsetHz = 0;                 // Kams: where in the 48 kHz band the signal sits (audio offset)
     std::string kamsCall;                    // Kams: callsign in front of every message ("" none)
+    int kasaSpeed = 0;                       // Kasa: 0 Balanced (works down to about -10 dB), 1 Fast. It sends setKasa(), no sound
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -275,6 +298,7 @@ public:
     struct KamsSent { double atSec = 0; std::string call, text; int speed = 0; double offsetHz = 0; };   // atSec: seconds since the epoch when it went on air
     std::vector<KamsSent> kamsSent() const;
     int kamsQueued() const;
+    void setKasa(const KasaSend& d);                   // KASA: callsign, named values and picture, also while sending
     void setHfText(const std::string& t);              // KAAL-HF: the message, also while sending ("" none)
     // The station's alert (alert.h), on air within seconds, also while sending; kind None ends the one on air. KAAL-M, the digital part of
     // KAAL-AM and KAAL-FM, and KAAN stereo carry it.
@@ -309,6 +333,7 @@ private:
     void produceKams(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
+    void produceKasa(KaalmTxConfig c);     // KASA
     void consume(KaalmTxConfig c);
     // iq: finished for the link (resampled to the link rate, level applied, clipped): the sender only copies it to the sink
     // real: the WAV file's samples (KAAL-M: the real passband; KAAL-AM, USB and KAAL-FM: I and Q interleaved)
@@ -330,6 +355,8 @@ private:
     std::deque<std::string> kamsQ_;   // guarded by mu_
     std::vector<KamsSent> kamsSent_;   // guarded by mu_
     std::atomic<bool> kamsOn_{false};
+    KasaSend kasa_;        // guarded by mu_
+    uint64_t kasaRev_ = 0, kasaPicRev_ = 0;   // what changed since the sender last looked; guarded by mu_
     std::atomic<double> hfRounds_{0};
     dect2::kaalm::Picture file_;   // id 0: none; guarded by mu_
     uint16_t fileSeq_ = 0;
