@@ -63,6 +63,7 @@ void Settings::sanitize() {
     remotePort = clampv(remotePort, 1024, 65535);
     for (SlotConfig& sc : slots) sc.sanitize();
     for (SlotConfig& sc : kaalmSlots) sc.sanitize();
+    rig.sanitize();
     rx.directSampling = clampv(rx.directSampling, 0, 2);
     rx.port = clampv(rx.port, 1, 65535);
     rx.mode = clampv(rx.mode, 0, 7);
@@ -95,7 +96,7 @@ std::string Settings::text() const {
           << p << "count=" << sc.tracks.size() << "\n";
         for (size_t k = 0; k < sc.tracks.size(); k++) o << p << "t" << k << "=" << flat(sc.tracks[k]) << "\n";
     }
-    std::string out = o.str();
+    std::string out = o.str() + rig.text();
     return out;
 }
 
@@ -152,6 +153,16 @@ Settings Settings::parse(const std::string& src) {
             const auto it = kv.find(p + "t" + std::to_string(k));
             if (it != kv.end() && !it->second.empty()) sc.tracks.push_back(it->second);
         }
+    }
+    {   // the radio
+        RigSettings& g = s.rig;
+        whole("rigkind", g.kind); str("righost", g.host); whole("rigport", g.port); str("rigserial", g.serialPort); str("rigaudio", g.audioDevice); str("rigin", g.inputDevice);
+        num("riglead", g.leadSec); num("rigtail", g.tailSec); num("rigwatchdog", g.watchdogSec); num("rigtonehz", g.tuneHz); num("rigtoneseconds", g.tuneSeconds);
+        double lv = g.level; num("riglevel", lv); g.level = (float)lv;
+        lv = g.tuneLevel; num("rigtonelevel", lv); g.tuneLevel = (float)lv;
+        flag("rigcentre", g.centre);
+        const auto it = kv.find("rigpresets");
+        if (it != kv.end()) g.presets = RigSettings::parsePresets(it->second);
     }
     s.sanitize();
     return s;

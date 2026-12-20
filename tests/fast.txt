@@ -52,3 +52,4 @@ kaalapp_art
 test_kaalm_decoder
 kaalapp_kaalm_tx_wav
 kaalapp_levels_smoke
+kaalapp_rig

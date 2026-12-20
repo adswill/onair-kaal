@@ -6,6 +6,7 @@
 // request() turns them into the TxRequest the KAAL generator takes (dect2::makeKaalTxGenerator).
 #pragma once
 #include "playlist.h"
+#include "rig_settings.h"
 #include "dect2/tx/tx.h"
 #include "dect2/tx/tx_netsink.h"
 #include <string>
@@ -55,6 +56,7 @@ struct Settings {
     TxSettings tx;
     RxSettings rx;
     LinkConfig link;
+    RigSettings rig;            // the transceiver (rig_settings.h)
     SlotConfig slots[kSlotCount];   // A (today's KAAL) and B (KAAL-M); the song list of slot A feeds the file source
     SlotConfig kaalmSlots[kKaalmStationSlots];   // the stations of the KAAL-M music panel (up to 8): song list, service name, callsign
     int uiScalePercent = 100;   // 75 .. 200

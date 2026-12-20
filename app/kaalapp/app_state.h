@@ -5,6 +5,8 @@
 #pragma once
 #include "settings.h"
 #include "tx_runner.h"
+#include "rig_tx.h"
+#include <memory>
 #include <string>
 
 namespace gfx { struct Backend; }
@@ -15,6 +17,9 @@ namespace kaalapp {
 struct AppState {
     Settings settings;          // saved to <configDir()>/settings.txt whenever it changes (ui.cpp)
     TxRunner tx;
+    std::shared_ptr<RigService> rig = std::make_shared<RigService>();   // the transceiver next to the computer (rig_control.h); started from the Rig panel or by Start with output=rig
+    std::shared_ptr<std::atomic<float>> rigMeter = std::make_shared<std::atomic<float>>(0.f);   // peak of what goes to the radio, 0 .. 1
+    TuneRunner tune;            // the tuning tone
     std::string message;        // the last thing worth telling the user (an error from Start)
     std::string rxNote;         // for the receive worker
     int startTab = -1;          // --tab N: open on tab N (0 Transmit, 1 SimTX link, 2 Receive, 3 Settings), for screenshots

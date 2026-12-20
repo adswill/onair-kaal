@@ -105,7 +105,7 @@ std::string KaalmTxSettings::text() const {
     for (int i = 0; i < 8; i++) if (serviceTheme[i]) o << "serviceTheme" << i + 1 << "=" << serviceTheme[i] << "\n";
     for (int i = 0; i < 8; i++) if (liveInput[i]) o << "liveInput" << i + 1 << "=1\n";
     o << "nowPlaying=" << nowPlaying << "\nbio=" << bio << "\ncountry=" << country << "\nlanguage=" << language << "\n"
-      << "toWav=" << (toWav ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
+      << "toWav=" << (toWav ? 1 : 0) << "\ntoRig=" << (toRig ? 1 : 0) << "\nwavPath=" << wavPath << "\nwavSeconds=" << wavSeconds << "\nlevel=" << level << "\n";
     return o.str();
 }
 
@@ -170,6 +170,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "country") s.country = v;
         else if (k == "language") s.language = v;
         else if (k == "toWav") { if (num(v, d)) s.toWav = d != 0; }
+        else if (k == "toRig") s.toRig = v == "1";
         else if (k == "wavPath") s.wavPath = v;
         else if (k == "wavSeconds") { if (num(v, d)) s.wavSeconds = (int)std::max(-2e9, std::min(2e9, d)); }
         else if (k == "level") { if (num(v, d)) s.level = (float)d; }
