@@ -26,6 +26,7 @@ kaalapp_kaalam_tx 3
 kaalapp_kaalfm 14
 kaalapp_kaalfmauto 13
 kaalapp_kaalhf 45
+kaalapp_lite 10
 kaalapp_kaalm_rx 15
 kaalapp_kaalm_tx_clicks 3
 kaalapp_kaalm_tx_lag 31 alone

@@ -66,7 +66,7 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kasa = 10 };   // 9 is Kaps (reserved)
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kasa = 10, KaalLite = 11 };   // 9 is Kaps (reserved)
 //   // Kams: text chat, KA-NARROW bursts (kams_lane.h), 48 kHz wide link
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
@@ -107,6 +107,7 @@ struct KaalmTxConfig {
     double kamsOffsetHz = 0;                 // Kams: where in the 48 kHz band the signal sits (audio offset)
     std::string kamsCall;                    // Kams: callsign in front of every message ("" none)
     int kasaSpeed = 0;                       // Kasa: 0 Balanced (works down to about -10 dB), 1 Fast. It sends setKasa(), no sound
+    bool liteFar = true;                     // KaalLite: Far (K1_2 voice, for fading) else Clear (K2_4). Push to talk: setTalking(), the microphone is c.mic; the callsign is slot 0's
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
@@ -299,6 +300,10 @@ public:
     std::vector<KamsSent> kamsSent() const;
     int kamsQueued() const;
     void setKasa(const KasaSend& d);                   // KASA: callsign, named values and picture, also while sending
+    void setLiteText(const std::string& t);            // KAAL-Lite: the text that goes with the voice, also while sending
+    void sendLiteText(const std::string& t);           // KAAL-Lite: one burst without the microphone (when not talking)
+    int liteState() const { return liteState_.load(); }      // KAAL-Lite: 0 idle, 1 talking, 2 finishing (the end of the over is still going out)
+    float liteMicLevel() const { return liteMic_.load(); }   // KAAL-Lite: microphone peak 0 .. 1
     void setHfText(const std::string& t);              // KAAL-HF: the message, also while sending ("" none)
     // The station's alert (alert.h), on air within seconds, also while sending; kind None ends the one on air. KAAL-M, the digital part of
     // KAAL-AM and KAAL-FM, and KAAN stereo carry it.
@@ -331,6 +336,7 @@ private:
     void produceAnalog(KaalmTxConfig c);   // KAAL-AM and USB
     void produceHf(KaalmTxConfig c);
     void produceKams(KaalmTxConfig c);
+    void produceLite(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
     void produceKasa(KaalmTxConfig c);     // KASA
@@ -358,6 +364,10 @@ private:
     KasaSend kasa_;        // guarded by mu_
     uint64_t kasaRev_ = 0, kasaPicRev_ = 0;   // what changed since the sender last looked; guarded by mu_
     std::atomic<double> hfRounds_{0};
+    std::string liteText_, liteSend_;   // guarded by mu_
+    bool liteTextNew_ = false, liteSendNew_ = false;
+    std::atomic<float> liteMic_{0};
+    std::atomic<int> liteState_{0};
     dect2::kaalm::Picture file_;   // id 0: none; guarded by mu_
     uint16_t fileSeq_ = 0;
     Alert alert_;                       // what was asked for; guarded by mu_

@@ -98,7 +98,7 @@ std::string broadcastState(Panel& P) {
 // How many services this kind of signal carries; KAAL-HF has none
 int sentServices(const KaalmTxSettings& k) {
     const TxKind kind = (TxKind)k.kind;
-    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams ? 0 : 1;
+    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams || kind == TxKind::Kasa || kind == TxKind::KaalLite ? 0 : 1;
 }
 
 std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
@@ -117,6 +117,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::KaalHf) num(k.hfSpeed);
     if ((TxKind)k.kind == TxKind::Kams) { num(k.kamsProfile); num(k.kamsOffsetHz); add(k.kamsCall); }
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
+    if ((TxKind)k.kind == TxKind::KaalLite) num(k.liteSpeed);
     for (int i = 0; i < sentServices(k); i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
         const std::string from = sourceOf(P, sc, i);
@@ -182,6 +183,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "alerttext") return P.ctl.alert().text;
             if (n == "microphone") return flag(P.mic != nullptr);
             if (n == "message") return k.hfText;
+            if (n == "litespeed") return apiChoiceName(kApiLiteSpeeds, k.liteSpeed);
             if (n == "hfspeed") return apiChoiceName(kApiHfSpeeds, k.hfSpeed);
             if (n == "kamsprofile") return apiChoiceName("ultra|balanced|fast", k.kamsProfile);
             if (n == "kamsoffset") return number(k.kamsOffsetHz);
@@ -364,7 +366,8 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
         P.mic = mic;
         P.wantMic = true;
     }
-    else if (n == "message") { k.hfText = v; P.ctl.setHfText(v); }
+    else if (n == "message") { k.hfText = v; P.ctl.setHfText(v); P.ctl.setLiteText(v); }
+    else if (n == "litespeed") k.liteSpeed = apiChoice(kApiLiteSpeeds, v);
     else if (n == "hfspeed") k.hfSpeed = apiChoice(kApiHfSpeeds, v);
     else if (n == "kamsprofile") k.kamsProfile = apiChoice("ultra|balanced|fast", v);
     else if (n == "kamsoffset") k.kamsOffsetHz = atof(v.c_str());

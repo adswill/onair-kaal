@@ -189,7 +189,7 @@ A request with several settings (`/api/set?weather=Sunny&website=...`) is done w
 | `/api/widen` | none | Picks the narrowest signal that holds the bit rates the services ask for (restarts). |
 | `/api/kams/send` | `text`, `speed` | KAMS (kind `kams`, from 2.7): queue a text message, up to 400 bytes. `speed` (`ultra`, `balanced`, `fast`) must match the running speed; change it with `/api/set?kamsprofile=`. |
 | `/api/kams/messages` | none | KAMS: the messages the receiver has heard (mode `kams`): `call`, `text`, `speed`, `snr`, `offset`, `heard`. |
-| `/api/talk` | `on`, `for` | `on=1` lets the microphone be heard over the music until `on=0`, or for `for=` seconds. Needs `/api/set?microphone=on` first. |
+| `/api/talk` | `on`, `for` | `on=1` lets the microphone be heard over the music until `on=0`, or for `for=` seconds. Needs `/api/set?microphone=on` first. With `kind=kaallite` it is the push-to-talk button: the voice goes out in one SSB channel (from 2.7). |
 
 ### Songs
 
@@ -308,6 +308,8 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `nowplaying` | A fixed now-playing text, when no song information is sent. Add `service=2` (1 to 8) for that service; without it, service 1 | 64 |
 | `sendfile` | A document or picture in the music folder that listeners can save (48 KB at most); empty for none | |
 | `message` | KAAL-HF: the message to send | 1000 |
+| `message` | KAAL-HF: the message to send; KAAL-Lite: the text that goes with the voice (200 bytes) | 1000 |
+| `litespeed` | `far` or `clear` | KAAL-Lite: `far` for weak or fading signals (default), `clear` for good ones (from 2.7) |
 | `kasacall` | KASA: the callsign sent | 8 |
 | `kasapicture` | KASA: the picture file to send (a picture in the music folder) | 300 |
 | `kasavalues` | KASA: named values, one `NAME=value` per line (`%0A` in an address), up to 6, each from -327 to 327 | 200 |
@@ -328,7 +330,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams` or `kasa` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, and `kasa`, satellite pictures and telemetry, from 2.7) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kasa` or `kaallite` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvshape` | `video`, `landscape` or `portrait` | KAAN-TV: the picture's shape; `video` follows the video (from 2.6) |
@@ -397,7 +399,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `samplerate` | 48000 to 20000000 | Sample rate of the radio (connects again) |
 | `directsampling` | `off`, `i` or `q` | Direct sampling for short wave |
 | `kamslisten` | a number from -20000 to 20000 | KAMS: where the receiver looks, Hz from the middle of the band |
-| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv`, `kaalhf`, `kams` or `kasa` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
+| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv`, `kaalhf`, `kams`, `kasa` or `kaallite` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
 | `converter` | 0 to 1700 | Offset of an upconverter in MHz |
 | `volume` | 0 to 100 | Volume |
 | `mute` | on / off | Mute |
@@ -408,7 +410,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 `/api/listen` answers with, among others: `state` (`off`, `connecting`, `searching`, `receiving`, `disconnecting`), `message`, `station`, `bio`,
 `info` (website, weather, schedule, ...), `nowPlaying`, `alert` and `alertText` (the station's alert: none, emergency, traffic, weather or announcement), `guide` (the song, how far it is, what comes next), `lyric` and `lyrics`, `services`,
 `snrDb` and `needDb` (the signal-to-noise there is and that it needs), `soundGaps` (how often the sound broke since it locked, from 2.3), `skip` (`possible` says whether `/api/listen/skip` works now), `pictures` (each with `for`, `bytes` and, from 2.4, `slide`), `file`,
-`hf` (messages received over KAAL-HF), `data`, `recording`, `recordFile` and `settings`.
+`hf` (messages received over KAAL-HF), `lite` (KAAL-Lite: `on`, `voice`, `speed`, `callsign`, `messages`), `data`, `recording`, `recordFile` and `settings`.
 
 ## The program: /api/app
 
