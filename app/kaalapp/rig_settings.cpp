@@ -87,6 +87,10 @@ RigSendPlan rigSendPlan(bool audioBand, double widthHz) {
     return p;
 }
 
+double rigAudioCentreHz(bool audioBand, const RigSendPlan& p) { return audioBand ? kRigAudioCentreHz : p.shiftHz; }
+double rigShownHz(double dialHz, double offsetHz, bool centre) { return centre ? dialHz + offsetHz : dialHz; }
+double rigDialFor(double shownHz, double offsetHz, bool centre) { return centre ? shownHz - offsetHz : shownHz; }
+
 std::string rigWidthMessage(double widthHz) {
     if (widthHz <= 3000) return "";
     char b[200];

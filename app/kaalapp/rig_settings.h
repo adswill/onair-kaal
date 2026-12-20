@@ -42,4 +42,11 @@ RigSendPlan rigSendPlan(bool audioBand, double widthHz);
 // The warning for a signal that does not fit a radio's voice filter (about 3 kHz); "" when it fits. Transmitting is never refused.
 std::string rigWidthMessage(double widthHz);
 
+// Where the signal sits above the dial: an audio-band signal (USB, KAAL-HF) about in the middle of the voice channel, a centred one at its shift.
+constexpr double kRigAudioCentreHz = 1600;
+double rigAudioCentreHz(bool audioBand, const RigSendPlan& p);
+// The frequency the Radio tab shows: the dial, or the signal's centre (dial + offset); and the dial for a typed frequency.
+double rigShownHz(double dialHz, double offsetHz, bool centre);
+double rigDialFor(double shownHz, double offsetHz, bool centre);
+
 }  // namespace kaalapp
