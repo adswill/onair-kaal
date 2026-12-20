@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// KAMS (text chat) in the app's receiver: the input is brought to 48 kHz and a bank of KA-NARROW receivers (all three speeds each) listens on a raster
-// of 80 Hz around the middle of the band (the Ultra receiver follows only 40 Hz either side). Own thread in async mode. A message heard by two
+// KAMS (text chat) in the app's receiver: the input is brought to 48 kHz and three banks of KA-NARROW receivers listen +-1200 Hz around a centre
+// (default the middle of the band): Ultra on a raster of 80 Hz (it follows only 40 Hz either side), Balanced on 240 Hz, Fast on 480 Hz, each bank
+// only its own speed (less processor). Own thread in async mode. A message heard by two
 // neighbouring receivers comes out once, from the one with the best SNR.
 #pragma once
 #include "dect2/common/ring.h"
@@ -13,8 +14,7 @@
 
 namespace kaalapp {
 
-constexpr double kKamsRasterHz = 80;
-constexpr int kKamsSteps = 15;            // receivers: -kKamsSteps .. +kKamsSteps rasters around the band middle: +-1200 Hz
+constexpr double kKamsSpanHz = 1200;      // how far from the centre a signal is looked for
 
 struct KamsMsg {
     std::string text;                     // without the callsign
@@ -39,6 +39,7 @@ class KamsLane {
 public:
     KamsLane();
     ~KamsLane();
+    void setCentre(double hz);              // the middle of the search, Hz from the middle of the input band (+-20 kHz); starts the receivers over
     void configure(double inputRateHz);     // starts the receivers over; the messages heard stay
     void clear();                           // forgets the messages too
     void setAsync(bool on);

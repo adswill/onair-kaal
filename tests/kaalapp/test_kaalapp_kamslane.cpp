@@ -34,10 +34,11 @@ static std::vector<dect2::cf32> upsample(const std::vector<dect2::cf32>& x, int 
     for (size_t i = 0; i < y.size(); i++) { const size_t j = i / (size_t)k; const float u = (float)(i % (size_t)k) / (float)k; y[i] = x[j] * (1 - u) + x[std::min(j + 1, x.size() - 1)] * u; }
     return y;
 }
-static AutoView hear(const std::vector<dect2::cf32>& x, double rate, int mode, bool async) {
+static AutoView hear(const std::vector<dect2::cf32>& x, double rate, int mode, bool async, double centre = 0) {
     AutoReceiver rx;
     rx.setSilent(true);
     rx.setMode(mode);
+    rx.setKamsCentre(centre);
     rx.setAsync(async);
     rx.configure(rate);
     for (size_t at = 0; at < x.size(); at += 4096) {
@@ -68,6 +69,14 @@ int main() {
     check(hear(y, 240000, 8, true), "240 kHz");
     const std::vector<dect2::cf32> head(x.begin(), x.begin() + 48000 * 5);
     CHECK(hear(head, 48000, 0, false).kams.count() == 0, "automatic mode listened for KAMS");
+    {   // a signal 12 kHz from the middle: heard only when the search is centred there
+        std::vector<dect2::cf32> z(48000 * 6);
+        const auto s = nr::modulateText(nr::Profile::Balanced, kamsWire("LY1KA", "far away"));
+        for (size_t i = 0; i < s.size() && 24000 + i < z.size(); i++) { const double ph = 2 * 3.14159265358979 * 12000.0 * (double)(24000 + i) / 48000.0; z[24000 + i] = 0.25f * s[i] * dect2::cf32((float)std::cos(ph), (float)std::sin(ph)); }
+        CHECK(hear(z, 48000, 8, false, 0).kams.count() == 0, "heard a signal 12 kHz away from the middle");
+        const AutoView v = hear(z, 48000, 8, false, 12000);
+        CHECK(v.kams.count() == 1 && v.kams.msgs->at(0).text == "far away" && std::fabs(v.kams.msgs->at(0).freqHz - 12000) < 40, "centred search: %zu messages", v.kams.count());
+    }
     std::printf(fails ? "FAILED\n" : "ok\n");
     return fails ? 1 : 0;
 }

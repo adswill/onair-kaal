@@ -177,4 +177,4 @@ test_kaalm_widths 7
 test_kaalm_pool 6
 kaalapp_pool 60
 kaalapp_slides 15
-kaalapp_kamslane 40
+kaalapp_kamslane 22

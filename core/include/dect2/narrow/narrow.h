@@ -97,7 +97,7 @@ struct RxMessage {
 // Streams: push() any block size of 48 kHz complex samples, take() what was decoded. Only whole, CRC-checked messages come out.
 class Receiver {
 public:
-    Receiver();
+    explicit Receiver(unsigned speedMask = 7);   // bit 0 Ultra, 1 Balanced, 2 Fast: only those speeds are listened for (less processor)
     ~Receiver();
     void push(const cf* x, size_t n);
     std::vector<RxMessage> take();

@@ -1153,6 +1153,7 @@ void AutoReceiver::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); 
 void AutoReceiver::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
 void AutoReceiver::setMode(int mode) { std::lock_guard<std::mutex> lk(p_->mu); p_->mode = std::max(0, std::min(8, mode)); }
 int AutoReceiver::mode() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->mode; }
+void AutoReceiver::setKamsCentre(double hz) { p_->kams.setCentre(hz); }
 void AutoReceiver::setSilent(bool s) { std::lock_guard<std::mutex> lk(p_->mu); p_->silent = s; p_->applyAudio(); }
 void AutoReceiver::setAudioTap(std::function<void(const int16_t*, size_t)> cb) {
     std::lock_guard<std::mutex> lk(p_->mu);

@@ -105,6 +105,7 @@ public:
     // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS: only that kind is looked for
     void setMode(int mode);
     int mode() const;
+    void setKamsCentre(double hz);   // KAMS: the middle of the search, Hz from the middle of the input band (0 default)
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
     // The audio of the picked receiver with its sample rate (48000); the receivers that are not picked deliver nothing.
     void setRatedTap(std::function<void(const int16_t*, size_t, int)> cb);

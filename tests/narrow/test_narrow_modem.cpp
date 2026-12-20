@@ -55,6 +55,17 @@ int main() {
             CHECK(r.size() == 1 && r[0].data == e, "%zu bytes through Balanced: %zu messages", n, r.size());
         }
     }
+    {   // a receiver told to listen for one speed hears that speed and nothing else
+        const auto fast = modulate(Profile::Fast, bytes("only fast"));
+        std::vector<cf> y(12000 + fast.size() + 12000);
+        for (size_t i = 0; i < fast.size(); i++) y[12000 + i] = fast[i];
+        for (unsigned mask : {4u, 3u}) {
+            Receiver rx(mask);
+            for (size_t at = 0; at < y.size(); at += 4096) rx.push(&y[at], std::min<size_t>(4096, y.size() - at));
+            const auto r = rx.take();
+            CHECK(mask == 4 ? (r.size() == 1 && r[0].data == bytes("only fast")) : r.empty(), "speed mask %u: %zu messages", mask, r.size());
+        }
+    }
     {   // two frames, and noise alone
         const std::vector<uint8_t> big(100, 'x');
         const auto m = hear(nt::channel(modulate(Profile::Fast, big), 9000, 9000, -200, 10, g));

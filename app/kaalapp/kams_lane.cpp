@@ -4,6 +4,7 @@
 #include "dect2/dsp/resampler.h"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -31,7 +32,9 @@ struct KamsLane::Impl {
     std::vector<dect2::cf32> b48;
 
     std::mutex work;                        // the receivers
-    std::vector<std::unique_ptr<dect2::narrow::Receiver>> rx;
+    struct Rx { std::unique_ptr<dect2::narrow::Receiver> r; double f; };   // f: where it listens, from the centre
+    std::vector<Rx> rx;
+    double centre = 0;
     uint64_t fed = 0;                       // samples at 48 kHz since the start
     struct Pending { dect2::narrow::RxMessage m; double freq, start, seen; };
     std::vector<Pending> pending;
@@ -50,7 +53,12 @@ struct KamsLane::Impl {
     void fresh() {
         std::lock_guard<std::mutex> l(work);
         rx.clear();
-        for (int i = 0; i < 2 * kKamsSteps + 1; i++) rx.push_back(std::make_unique<dect2::narrow::Receiver>());
+        // Ultra follows +-40 Hz, Balanced +-150, Fast +-300: the rasters leave a little overlap
+        const double raster[3] = {80, 240, 480};
+        for (int s = 0; s < 3; s++) {
+            const int steps = (int)std::ceil((kKamsSpanHz - (s == 0 ? 40 : s == 1 ? 150 : 300)) / raster[s]);
+            for (int i = -steps; i <= steps; i++) rx.push_back({std::make_unique<dect2::narrow::Receiver>(1u << s), i * raster[s]});
+        }
         pending.clear();
         fed = 0;
     }
@@ -59,14 +67,15 @@ struct KamsLane::Impl {
         std::vector<dect2::cf32> y(x.size());
         const double now0 = (double)fed / 48000.0;
         for (size_t r = 0; r < rx.size(); r++) {
-            const double f = ((int)r - kKamsSteps) * kKamsRasterHz;
+            const double f = centre + rx[r].f;
             if (f == 0) y = x;
-            else for (size_t i = 0; i < x.size(); i++) {
-                const double ph = -2 * 3.14159265358979 * std::fmod(f * (double)(fed + i) / 48000.0, 1.0);
-                y[i] = x[i] * dect2::cf32((float)std::cos(ph), (float)std::sin(ph));
+            else {   // a rotating phasor, started exactly for this block
+                const double p0 = -2 * 3.14159265358979 * std::fmod(f * (double)fed / 48000.0, 1.0), dp = -2 * 3.14159265358979 * f / 48000.0;
+                std::complex<double> w(std::cos(p0), std::sin(p0)); const std::complex<double> st(std::cos(dp), std::sin(dp));
+                for (size_t i = 0; i < x.size(); i++) { y[i] = x[i] * dect2::cf32((float)w.real(), (float)w.imag()); w *= st; }
             }
-            rx[r]->push(y.data(), y.size());
-            for (auto& m : rx[r]->take()) pending.push_back({m, f + m.offsetHz, m.startSec, now0});
+            rx[r].r->push(y.data(), y.size());
+            for (auto& m : rx[r].r->take()) pending.push_back({m, f + m.offsetHz, m.startSec, now0});
         }
         fed += x.size();
         const double now = (double)fed / 48000.0;
@@ -133,6 +142,12 @@ void KamsLane::configure(double r) {
     m.b48.clear();
     m.usable = r >= 8000 && m.rs.configure(r, 48000);
     m.rs.reset();
+    m.fresh();
+}
+void KamsLane::setCentre(double hz) {
+    Impl& m = *p_;
+    hz = std::max(-20000.0, std::min(20000.0, hz));
+    { std::lock_guard<std::mutex> l(m.work); if (hz == m.centre) return; m.centre = hz; }
     m.fresh();
 }
 void KamsLane::clear() {

@@ -456,7 +456,7 @@ struct Receiver::Impl {
     std::vector<RxMessage> out;
     std::vector<cf> tmp;
 
-    Impl() { for (int i = 0; i < kProfiles; i++) { prx[i] = std::make_unique<Prx>((Profile)i); } }
+    explicit Impl(unsigned mask) { for (int i = 0; i < kProfiles; i++) if (mask & (1u << i)) prx[i] = std::make_unique<Prx>((Profile)i); }
 
     cf evalSym(Prx& r, double t) {
         const long m0 = (long)std::floor(t) - 15, m1 = (long)std::floor(t) + 16;
@@ -479,6 +479,7 @@ struct Receiver::Impl {
         b = Burst();
         active = -1;
         for (int i = 0; i < kProfiles; i++) {
+            if (!prx[i]) continue;
             Prx& r = *prx[i];
             // a profile that took no part skips to the end; the one that did carries on after the burst
             r.skipTo(std::max(endIn48, (long)0));
@@ -774,7 +775,7 @@ struct Receiver::Impl {
     }
 };
 
-Receiver::Receiver() : p_(new Impl) {}
+Receiver::Receiver(unsigned speedMask) : p_(new Impl(speedMask & 7u)) {}
 Receiver::~Receiver() = default;
 int Receiver::busyProfile() const { return p_->active; }
 std::vector<RxMessage> Receiver::take() { std::vector<RxMessage> o; o.swap(p_->out); return o; }
@@ -783,6 +784,7 @@ void Receiver::push(const cf* in, size_t n) {
     Impl& m = *p_;
     const long end = m.total + (long)n;
     for (int i = 0; i < kProfiles; i++) {
+        if (!m.prx[i]) continue;
         Prx& r = *m.prx[i];
         r.dec.process(in, n, r.x);
         if (m.active >= 0 && m.active != i && r.x.size() > 400000) r.skipTo(end);   // a long burst of another profile: do not buffer for ever
@@ -791,6 +793,7 @@ void Receiver::push(const cf* in, size_t n) {
     for (int guard = 0; guard < 8; guard++) {
         if (m.active < 0) {
             for (int i = 0; i < kProfiles && m.active < 0; i++) {
+                if (!m.prx[i]) continue;
                 Prx& r = *m.prx[i];
                 double tau, f;
                 if (!r.detect(tau, f)) continue;
@@ -811,7 +814,7 @@ void Receiver::push(const cf* in, size_t n) {
         r.nextPos = std::max(r.nextPos, (long)std::ceil(endX));
         r.cand = Prx::Cand();
         // a burst that gave frames is over for the others too; a false alarm (nothing decoded) leaves their search where it was
-        if (gave) for (int j = 0; j < kProfiles; j++) if (j != a) m.prx[j]->skipTo(end);
+        if (gave) for (int j = 0; j < kProfiles; j++) if (j != a && m.prx[j]) m.prx[j]->skipTo(end);
     }
 }
 
