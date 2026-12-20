@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// KA-NARROW Lite: voice superframes lost against SNR (in 2500 Hz).
-// Usage: lite_sweep far|clear awgn|f1|f2|f22 [overs] [snr ...]   (f1: 1 ms / 1 Hz, f2: 2 ms / 1 Hz, f22: 2 ms / 2 Hz Watterson-like, two paths)
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
+// KA-NARROW Lite 2: frames lost against SNR (in 2500 Hz).
+// Usage: lite_sweep far|clear awgn|f1|f2|f22 [overs] [snr ...] [--need P] [--fec 0|1]   (f1: 1 ms / 1 Hz, f2: 2 ms / 1 Hz, f22: 2 ms / 2 Hz, two paths)
 #include "../tests/narrow/narrow_test_channel.h"
 #include "dect2/narrow/lite.h"
 #include <cstdio>
@@ -13,28 +13,28 @@ int main(int argc, char** argv) {
     const char* mode = argc > 2 ? argv[2] : "awgn";
     const int overs = argc > 3 ? std::atoi(argv[3]) : 8;
     std::vector<double> snrs;
-    double need = 0;   // --need P: exit 1 when a point is under P % of the superframes (ctest gates)
-    for (int i = 4; i < argc; i++) { if (!std::strcmp(argv[i], "--need") && i + 1 < argc) { need = std::atof(argv[++i]); continue; } snrs.push_back(std::atof(argv[i])); }
+    double need = 0;
+    for (int i = 4; i < argc; i++) {
+        if (!std::strcmp(argv[i], "--need") && i + 1 < argc) { need = std::atof(argv[++i]); continue; }
+        if (!std::strcmp(argv[i], "--fec") && i + 1 < argc) { lite::detail::fecKind = std::atoi(argv[++i]); continue; }
+        snrs.push_back(std::atof(argv[i]));
+    }
     if (snrs.empty()) snrs = {0, 3, 6, 9, 12};
-    const int blocks = 6;
+    const int frames = 40;
     double delay = 0, spread = 0;
     if (!std::strcmp(mode, "f1")) { delay = 1; spread = 1; } else if (!std::strcmp(mode, "f2")) { delay = 2; spread = 1; } else if (!std::strcmp(mode, "f22")) { delay = 2; spread = 2; }
     int bad = 0;
     for (double snr : snrs) {
-        int sent = 0, good = 0, starts = 0;
+        int sent = 0, good = 0, starts = 0; double snrSum = 0; int snrN = 0;
         for (int o = 0; o < overs; o++) {
             std::mt19937 g(100 + o);
             lite::Modulator mod;
-            auto x = mod.start();
-            for (int b = 0; b < blocks; b++) {
-                std::vector<lite::Super> sv((size_t)lite::kSupersPerBlock);
-                for (size_t k = 0; k < sv.size(); k++) {
-                    auto& sf = sv[k];
-                    sf.far = far; sf.seq = (uint8_t)(b * lite::kSupersPerBlock + k); sf.end = b == blocks - 1 && k + 1 == sv.size(); sf.area.resize(far ? lite::kFarAreaBytes : lite::kAreaBytes);
-                    for (auto& v : sf.area) v = (uint8_t)g();
-                    sent++;
-                }
-                const auto y = mod.block(sv); x.insert(x.end(), y.begin(), y.end());
+            auto x = mod.start(far);
+            for (int b = 0; b < frames; b++) {
+                lite::Frame f; f.far = far; f.seq = (uint8_t)b; f.end = b == frames - 1; f.data.resize(far ? lite::kFarData : lite::kClearData);
+                for (auto& v : f.data) v = (uint8_t)g();
+                sent++;
+                const auto y = mod.frame(f); x.insert(x.end(), y.begin(), y.end());
             }
             const auto t = mod.finish(); x.insert(x.end(), t.begin(), t.end());
             double e = 0; for (auto& v : x) e += std::norm(v);
@@ -48,9 +48,9 @@ int main(int argc, char** argv) {
             for (auto& v : z) v += cf(nd(g), nd(g));
             lite::Receiver rx;
             for (size_t at = 0; at < z.size(); at += 4096) rx.push(&z[at], std::min<size_t>(4096, z.size() - at));
-            for (const auto& e2 : rx.take()) { if (e2.kind == lite::Event::Start) starts++; if (e2.kind == lite::Event::Frame && e2.ok) good++; }
+            for (const auto& e2 : rx.take()) { if (e2.kind == lite::Event::Start) starts++; if (e2.kind == lite::Event::Frame) { snrSum += e2.snrDb; snrN++; if (e2.ok) good++; } }
         }
-        std::printf("%s %s snr %5.1f dB: superframes ok %d / %d (%.0f %%), overs found %d / %d\n", far ? "far" : "clear", mode, snr, good, sent, 100.0 * good / sent, starts, overs);
+        std::printf("%s %s snr %5.1f dB: frames ok %d / %d (%.1f %%), overs found %d / %d, snr estimate %.1f\n", far ? "far" : "clear", mode, snr, good, sent, 100.0 * good / sent, starts, overs, snrN ? snrSum / snrN : 0.0);
         std::fflush(stdout);
         if (100.0 * good / sent < need) bad = 1;
     }

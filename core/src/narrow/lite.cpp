@@ -1,7 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+// SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
+// Copyright (C) 2026 Kristijonas Adomaitis
 
-// KA-NARROW Lite profile (KAAL-Lite). See lite.h for the design.
+// KA-NARROW Lite 2 (KAAL-Lite). See lite.h for the design.
 #include "dect2/narrow/lite.h"
 #include "dect2/kaalm/ldpc_long.h"
 #include <algorithm>
@@ -10,58 +10,128 @@
 #include <deque>
 
 namespace dect2::narrow::lite {
+namespace detail { int fecKind = 0; }
 namespace {
 
 constexpr int PSP = 8;                                             // pilot spacing in carriers
-constexpr bool kAltPilots = true;                                  // the pilot carriers move by half a spacing every 2nd symbol
-constexpr int N = 120, CP = 15, SYM = 135, NC = 48, NP = NC / PSP, ND = NC - NP, SS = 32, DEC = 8;
-constexpr int NSUP = 3;                                            // superframe times in a block
-constexpr int BLK = NSUP * SS;                                     // symbols of one block, the span of the interleaver
-constexpr int NBITS = 2 * ND * BLK;                                // coded bits of a block: 7680
-constexpr int INFO_BITS = kInfoBytes * 8;                          // 1824 (Clear, per Super)
-constexpr int FAR_INFO_BITS = kFarInfoBytes * 8;                   // 960 (Far, per Super)
-constexpr int FAR_KB = 9, CLEAR_KB = 17, CODE_Z = 336;             // one word per block, n 7680: Far k 2880 (rate 0.375), Clear k 5760 shortened to 5472 (rate 0.71)
-constexpr int RESYNC_BLOCKS = 2;                                   // a preamble + training symbol before every 2nd block
-constexpr int PERIOD = 30, PREREP = 14, PRE = PERIOD * PREREP;     // preamble: 420 samples at 6 kHz
-constexpr int W0 = 12;                                              // the DFT window starts this far into the cyclic prefix
-constexpr int NT = 14, TAU0 = -14, TAUSTEP = 2;                      // channel taps at -8, -6 .. +6 samples
+constexpr int N = 96, CP = 19, SYM = 115, NC = 39, NP = 5, ND = NC - NP, DEC = 8;
+constexpr int FS = kFrameSymbols;                                  // symbols per frame
+constexpr int NBITS = 2 * ND * FS;                                 // coded bits of a frame: 544
+constexpr int FAR_BITS = 224, CLEAR_BITS = 416;                    // info bits (28 and 52 bytes)
+constexpr int PERIOD = 24, PREREP = 15, PRE = PERIOD * PREREP;     // preamble: 360 samples at 6 kHz
+constexpr int W0 = CP - 3;                                         // the DFT window starts this far into the cyclic prefix
+constexpr int NT = 14, TAU0 = -14, TAUSTEP = 2;                    // channel taps at -14, -12 .. +12 samples
 constexpr int NTAPS_FIR = 129;
 constexpr double PI = 3.14159265358979323846;
-constexpr float kPilotAmp = 1.0f;
-constexpr int kBadLimit = 4;
-
+constexpr int HW = 8;                                              // channel smoothing: triangle over +-HW symbols (not into the future of the frame)
+constexpr double kLambda = 12.0;
+constexpr double kSigmaFudge = 1.9, kSnrCal = 0.0;
 
 struct Rng {
     uint32_t s;
     explicit Rng(uint32_t seed) : s(seed ? seed : 1u) {}
     uint32_t next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
 };
-
 using cd = std::complex<double>;
+
+// ---------------------------------------------------------------- forward error correction
+// 0: tail-biting convolutional code, K 7, rate 1/3 (Far) or 1/2 (Clear), punctured evenly to 544 bits, soft Viterbi around the circle
+constexpr int kG[3] = {0133, 0171, 0165};
+inline int par(unsigned v) { return __builtin_popcount(v) & 1; }
+struct ConvCode {
+    int L, R, M;                      // info bits, outputs per bit, mother bits
+    std::vector<int> keep;            // mother index of each sent bit
+    ConvCode(int l, int r) : L(l), R(r), M(l * r) {
+        keep.resize((size_t)NBITS);
+        for (int i = 0; i < NBITS; i++) keep[(size_t)i] = (int)(((long)i * M + M / 2) / NBITS);
+    }
+    void encode(const uint8_t* u, uint8_t* sent) const {
+        std::vector<uint8_t> m((size_t)M);
+        unsigned st = 0;
+        for (int k = 0; k < 6; k++) st |= (unsigned)u[L - 1 - k] << (5 - k);
+        for (int i = 0; i < L; i++) {
+            const unsigned reg = ((unsigned)u[i] << 6) | st;
+            for (int g = 0; g < R; g++) m[(size_t)(i * R + g)] = (uint8_t)par(reg & (unsigned)kG[g]);
+            st = reg >> 1;
+        }
+        for (int i = 0; i < NBITS; i++) sent[i] = m[(size_t)keep[(size_t)i]];
+    }
+    bool decode(const float* llr, uint8_t* u) const {
+        std::vector<float> m((size_t)M, 0.f);
+        for (int i = 0; i < NBITS; i++) m[(size_t)keep[(size_t)i]] = llr[i];
+        const int W = std::min(L, 48), steps = L + 2 * W;
+        std::vector<uint8_t> dec((size_t)steps * 64);
+        float pm[64] = {}, nm[64];
+        for (int s = 0; s < steps; s++) {
+            const int i = ((s - W) % L + L) % L;
+            for (int x = 0; x < 64; x++) nm[x] = -1e30f;
+            for (unsigned st = 0; st < 64; st++) for (unsigned b = 0; b < 2; b++) {
+                const unsigned reg = (b << 6) | st, ns = reg >> 1;
+                float br = 0;
+                for (int g = 0; g < R; g++) { const float l = m[(size_t)(i * R + g)]; br += par(reg & (unsigned)kG[g]) ? -l : l; }
+                const float v = pm[st] + br;
+                if (v > nm[ns]) { nm[ns] = v; dec[(size_t)s * 64 + ns] = (uint8_t)(st & 1u) | (uint8_t)(b << 1); }   // the dropped oldest bit and the input
+            }
+            float mx = -1e30f; for (int x = 0; x < 64; x++) mx = std::max(mx, nm[x]);
+            for (int x = 0; x < 64; x++) pm[x] = nm[x] - mx;
+        }
+        int bs = 0; for (int x = 1; x < 64; x++) if (pm[x] > pm[bs]) bs = x;
+        std::vector<uint8_t> path((size_t)steps);
+        unsigned st = (unsigned)bs;
+        for (int s = steps - 1; s >= 0; s--) {
+            const uint8_t d = dec[(size_t)s * 64 + st];
+            path[(size_t)s] = (d >> 1) & 1;
+            st = ((st << 1) & 63u) | (d & 1u);
+        }
+        for (int i = 0; i < L; i++) u[i] = path[(size_t)(W + i)];
+        return true;
+    }
+};
+// 1: short LDPC (Z 24, n 576): info shortened with known zeros, the last 16 parity bits punctured, 544 sent
+struct LdpcFec {
+    int L, kb, K;
+    std::shared_ptr<const kaalm::LdpcLong> code;
+    LdpcFec(int l, int b) : L(l), kb(b), K(b * 24), code(std::make_shared<kaalm::LdpcLong>(b, 24, 1u)) {}
+    void encode(const uint8_t* u, uint8_t* sent) const {
+        std::vector<uint8_t> in((size_t)K, 0), cw((size_t)code->n());
+        for (int i = 0; i < L; i++) in[(size_t)i] = u[i];
+        code->encode(in.data(), cw.data());
+        for (int i = 0; i < NBITS; i++) sent[i] = cw[(size_t)(i < L ? i : i - L + K)];
+    }
+    bool decode(const float* llr, uint8_t* u) const {
+        std::vector<float> dl((size_t)code->n(), 0.f);
+        for (int i = 0; i < NBITS; i++) dl[(size_t)(i < L ? i : i - L + K)] = llr[i];
+        for (int i = L; i < K; i++) dl[(size_t)i] = 60.f;
+        std::vector<uint8_t> hard((size_t)code->n());
+        const auto r = code->decodeFast(dl.data(), nullptr, hard.data(), 50);
+        for (int i = 0; i < L; i++) u[i] = hard[(size_t)i];
+        return r.converged;
+    }
+};
 
 struct Tables {
     std::vector<cf> pre;               // one period of the preamble, unit power
-    std::vector<cf> train;             // the training symbol with prefix, SYM samples
-    std::vector<float> trainX;         // its carriers (BPSK)
-    std::vector<int> perm;             // interleaver of the superframe's coded bits
-    std::vector<uint8_t> white;        // whitening of the info bits
-    uint8_t pilotSign[BLK][NP];
+    std::vector<cf> train[2];          // the training symbols with prefix (0 Far, 1 Clear), SYM samples
+    std::vector<float> trainX[2];
+    std::vector<int> perm;
+    std::vector<uint8_t> white;
+    uint8_t pilotSign[FS][NP];
     std::vector<cf> tw;                // e^{-j 2 pi k n / N}, [carrier kk][n]
-    std::vector<float> fir;            // the 6 kHz <-> 48 kHz low-pass
-    cf W[2][NT][NP];                   // LS channel taps from the pilots, per pilot set (the set alternates every symbol)
-    cf B[NC][NT];                      // taps to carriers
-    std::shared_ptr<const kaalm::LdpcLong> codeC, codeF;
+    std::vector<float> fir;
+    cf W[2][NT][2 * NP];               // LS channel taps from the pilots of this symbol (cur set s) and the previous one, per s
+    cf B[NC][NT];
+    ConvCode convF{FAR_BITS, 3}, convC{CLEAR_BITS, 2};
+    LdpcFec ldpcF{FAR_BITS, 10}, ldpcC{CLEAR_BITS, 18};
     float symAmp;
 };
 
-inline int pilotSet(int t) { return kAltPilots ? (t & 1) : 0; }
-inline int pilotOffset(int set) { return kAltPilots ? (set ? 6 : 2) : 4; }
+inline int setOf(int t) { return ((t % 2) + 2) % 2; }
+inline int pilotOffset(int set) { return set ? 6 : 2; }
 inline int pilotCarrier(int j, int set) { return pilotOffset(set) + PSP * j; }
-inline bool isPilot(int kk, int t) { return kk % PSP == pilotOffset(pilotSet(t)); }
-inline double kOf(int kk) { return kk - 24; }
+inline bool isPilot(int kk, int t) { return kk % PSP == pilotOffset(setOf(t)); }
+inline double kOf(int kk) { return kk - 19; }
 
-void symbolTime(const Tables& T, const float* X /*NC real values*/, const cf* Xc, std::vector<cf>& out) {
-    // out: SYM samples (prefix + N); X (real, BPSK) or Xc (complex) holds the NC carriers
+void symbolTime(float amp, const float* X, const cf* Xc, std::vector<cf>& out) {
     std::vector<cf> z((size_t)N);
     for (int n = 0; n < N; n++) {
         cd a = 0;
@@ -71,7 +141,7 @@ void symbolTime(const Tables& T, const float* X /*NC real values*/, const cf* Xc
             const double ph = 2 * PI * kOf(kk) * n / N;
             a += cd(x.real(), x.imag()) * cd(std::cos(ph), std::sin(ph));
         }
-        z[(size_t)n] = cf((float)a.real() * T.symAmp, (float)a.imag() * T.symAmp);
+        z[(size_t)n] = cf((float)a.real() * amp, (float)a.imag() * amp);
     }
     out.resize((size_t)SYM);
     for (int i = 0; i < CP; i++) out[(size_t)i] = z[(size_t)(N - CP + i)];
@@ -81,43 +151,34 @@ void symbolTime(const Tables& T, const float* X /*NC real values*/, const cf* Xc
 const Tables& tables() {
     static const Tables T = [] {
         Tables t;
-        t.symAmp = 1.0f / std::sqrt((float)ND + (float)NP * kPilotAmp * kPilotAmp);
-        // preamble period: 12 lines 200 Hz apart, quadratic phases, unit power
+        t.symAmp = 1.0f / std::sqrt((float)NC);
         t.pre.assign((size_t)PERIOD, cf(0, 0));
         double pw = 0;
         for (int n = 0; n < PERIOD; n++) {
             cd a = 0;
-            for (int j = -6; j < 6; j++) { const double ph = PI * j * j / 12.0 + 2 * PI * j * n / PERIOD; a += cd(std::cos(ph), std::sin(ph)); }
+            for (int j = -4; j <= 4; j++) { const double ph = PI * j * j / 9.0 + 2 * PI * j * n / PERIOD; a += cd(std::cos(ph), std::sin(ph)); }
             t.pre[(size_t)n] = cf((float)a.real(), (float)a.imag());
             pw += std::norm(a);
         }
         const float g = (float)(1.0 / std::sqrt(pw / PERIOD));
         for (auto& v : t.pre) v *= g;
-        // training symbol
-        Rng r(0x7a11u);
-        t.trainX.resize((size_t)NC);
-        for (int i = 0; i < NC; i++) t.trainX[(size_t)i] = (r.next() >> 7) & 1 ? 1.f : -1.f;
-        {
-            // all 48 carriers at unit amplitude: scale to unit power
-            std::vector<cf> z;
-            Tables tmp; tmp.symAmp = 1.0f / std::sqrt((float)NC);
-            symbolTime(tmp, t.trainX.data(), nullptr, z);
-            t.train = z;
+        for (int w = 0; w < 2; w++) {
+            Rng r(w ? 0x51a7u : 0x7a11u);
+            t.trainX[w].resize((size_t)NC);
+            for (int i = 0; i < NC; i++) t.trainX[w][(size_t)i] = (r.next() >> 7) & 1 ? 1.f : -1.f;
+            symbolTime(t.symAmp, t.trainX[w].data(), nullptr, t.train[w]);
         }
-        // interleaver and whitening
-        const int nCoded = NBITS;
-        t.perm.resize((size_t)nCoded);
-        for (int i = 0; i < nCoded; i++) t.perm[(size_t)i] = i;
+        t.perm.resize((size_t)NBITS);
+        for (int i = 0; i < NBITS; i++) t.perm[(size_t)i] = i;
         Rng rp(0xc0debeefu);
-        for (int i = nCoded - 1; i > 0; i--) std::swap(t.perm[(size_t)i], t.perm[rp.next() % (uint32_t)(i + 1)]);
-        t.white.resize((size_t)INFO_BITS);
+        for (int i = NBITS - 1; i > 0; i--) std::swap(t.perm[(size_t)i], t.perm[rp.next() % (uint32_t)(i + 1)]);
+        t.white.resize((size_t)CLEAR_BITS);
         Rng rw(0x5eed1234u);
         for (auto& b : t.white) b = (uint8_t)((rw.next() >> 9) & 1);
         Rng rs(0xa5a5u);
-        for (int s = 0; s < BLK; s++) for (int j = 0; j < NP; j++) t.pilotSign[s][j] = (uint8_t)((rs.next() >> 11) & 1);
+        for (int s = 0; s < FS; s++) for (int j = 0; j < NP; j++) t.pilotSign[s][j] = (uint8_t)((rs.next() >> 11) & 1);
         t.tw.resize((size_t)NC * N);
         for (int kk = 0; kk < NC; kk++) for (int n = 0; n < N; n++) { const double ph = -2 * PI * kOf(kk) * n / N; t.tw[(size_t)kk * N + n] = cf((float)std::cos(ph), (float)std::sin(ph)); }
-        // FIR
         t.fir.resize((size_t)NTAPS_FIR);
         const double fc = 2900.0 / 48000.0; double sum = 0;
         for (int j = 0; j < NTAPS_FIR; j++) {
@@ -127,31 +188,31 @@ const Tables& tables() {
             t.fir[(size_t)j] = (float)(s * w); sum += s * w;
         }
         for (auto& v : t.fir) v = (float)(v / sum);
-        // channel model matrices
         for (int set = 0; set < 2; set++) {
-        cd A[NP][NT];
-        for (int j = 0; j < NP; j++) for (int m = 0; m < NT; m++) { const double ph = -2 * PI * kOf(pilotCarrier(j, set)) * (TAU0 + TAUSTEP * m) / N; A[j][m] = cd(std::cos(ph), std::sin(ph)); }
-        cd G[NT][2 * NT];
-        const double lambda = 16.0;
-        for (int a = 0; a < NT; a++) for (int b = 0; b < NT; b++) {
-            cd s = 0; for (int j = 0; j < NP; j++) s += std::conj(A[j][a]) * A[j][b];
-            G[a][b] = s + (a == b ? lambda : 0.0); G[a][NT + b] = a == b ? 1.0 : 0.0;
-        }
-        for (int c = 0; c < NT; c++) {   // Gauss-Jordan
-            int pv = c; for (int r2 = c + 1; r2 < NT; r2++) if (std::abs(G[r2][c]) > std::abs(G[pv][c])) pv = r2;
-            for (int k = 0; k < 2 * NT; k++) std::swap(G[c][k], G[pv][k]);
-            const cd d = G[c][c];
-            for (int k = 0; k < 2 * NT; k++) G[c][k] /= d;
-            for (int r2 = 0; r2 < NT; r2++) if (r2 != c) { const cd f = G[r2][c]; for (int k = 0; k < 2 * NT; k++) G[r2][k] -= f * G[c][k]; }
-        }
-        for (int m = 0; m < NT; m++) for (int j = 0; j < NP; j++) {
-            cd s = 0; for (int a = 0; a < NT; a++) s += G[m][NT + a] * std::conj(A[j][a]);
-            t.W[set][m][j] = cf((float)s.real(), (float)s.imag());
-        }
+            cd A[2 * NP][NT];
+            for (int j = 0; j < 2 * NP; j++) for (int m = 0; m < NT; m++) {
+                const int car = j < NP ? pilotCarrier(j, set) : pilotCarrier(j - NP, 1 - set);
+                const double ph = -2 * PI * kOf(car) * (TAU0 + TAUSTEP * m) / N;
+                A[j][m] = cd(std::cos(ph), std::sin(ph));
+            }
+            cd G[NT][2 * NT];
+            for (int a = 0; a < NT; a++) for (int b = 0; b < NT; b++) {
+                cd s = 0; for (int j = 0; j < 2 * NP; j++) s += std::conj(A[j][a]) * A[j][b];
+                G[a][b] = s + (a == b ? kLambda : 0.0); G[a][NT + b] = a == b ? 1.0 : 0.0;
+            }
+            for (int c = 0; c < NT; c++) {
+                int pv = c; for (int r2 = c + 1; r2 < NT; r2++) if (std::abs(G[r2][c]) > std::abs(G[pv][c])) pv = r2;
+                for (int k = 0; k < 2 * NT; k++) std::swap(G[c][k], G[pv][k]);
+                const cd d = G[c][c];
+                for (int k = 0; k < 2 * NT; k++) G[c][k] /= d;
+                for (int r2 = 0; r2 < NT; r2++) if (r2 != c) { const cd f = G[r2][c]; for (int k = 0; k < 2 * NT; k++) G[r2][k] -= f * G[c][k]; }
+            }
+            for (int m = 0; m < NT; m++) for (int j = 0; j < 2 * NP; j++) {
+                cd s = 0; for (int a = 0; a < NT; a++) s += G[m][NT + a] * std::conj(A[j][a]);
+                t.W[set][m][j] = cf((float)s.real(), (float)s.imag());
+            }
         }
         for (int kk = 0; kk < NC; kk++) for (int m = 0; m < NT; m++) { const double ph = -2 * PI * kOf(kk) * (TAU0 + TAUSTEP * m) / N; t.B[kk][m] = cf((float)std::cos(ph), (float)std::sin(ph)); }
-        t.codeC = std::make_shared<kaalm::LdpcLong>(CLEAR_KB, CODE_Z, 1u);
-        t.codeF = std::make_shared<kaalm::LdpcLong>(FAR_KB, CODE_Z, 1u);
         return t;
     }();
     return T;
@@ -159,38 +220,75 @@ const Tables& tables() {
 
 inline cf cis(double ph) { return cf((float)std::cos(ph), (float)std::sin(ph)); }
 
+void fecEncode(bool far, const uint8_t* u, uint8_t* sent) {
+    const Tables& T = tables();
+    if (detail::fecKind == 1) (far ? T.ldpcF : T.ldpcC).encode(u, sent); else (far ? T.convF : T.convC).encode(u, sent);
+}
+bool fecDecode(bool far, const float* llr, uint8_t* u) {
+    const Tables& T = tables();
+    return detail::fecKind == 1 ? (far ? T.ldpcF : T.ldpcC).decode(llr, u) : (far ? T.convF : T.convC).decode(llr, u);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- packing
-std::vector<uint8_t> packSuper(const Super& s) {
-    const int nb = s.far ? kFarInfoBytes : kInfoBytes, na = nb - 12;
+std::vector<uint8_t> packFrame(const Frame& f) {
+    const int nd = f.far ? kFarData : kClearData, nb = nd + 4;
     std::vector<uint8_t> b((size_t)nb, 0);
-    b[0] = (uint8_t)((s.end ? 1 : 0) | (s.voice ? 2 : 0) | ((s.msgId & 63) << 2));
-    b[1] = s.seq; b[2] = s.sideIdx;
-    for (int i = 0; i < kSideBytes; i++) b[(size_t)(3 + i)] = s.side[i];
-    for (size_t i = 0; i < s.area.size() && i < (size_t)na; i++) b[(size_t)(10 + i)] = s.area[i];
+    b[0] = (uint8_t)((f.end ? 1 : 0) | (f.voice ? 2 : 0) | ((f.seq & 63) << 2));
+    b[1] = f.side;
+    for (size_t i = 0; i < f.data.size() && i < (size_t)nd; i++) b[2 + i] = f.data[i];
     const uint16_t c = crc16(b.data(), (size_t)(nb - 2));
     b[(size_t)nb - 2] = (uint8_t)(c >> 8); b[(size_t)nb - 1] = (uint8_t)c;
     return b;
 }
-bool unpackSuper(const std::vector<uint8_t>& b, Super& s) {
-    if (b.size() != (size_t)kInfoBytes && b.size() != (size_t)kFarInfoBytes) return false;
+bool unpackFrame(const std::vector<uint8_t>& b, Frame& f) {
+    if (b.size() != (size_t)kFarData + 4 && b.size() != (size_t)kClearData + 4) return false;
     const int nb = (int)b.size();
     const uint16_t c = crc16(b.data(), (size_t)(nb - 2));
     if (b[(size_t)nb - 2] != (uint8_t)(c >> 8) || b[(size_t)nb - 1] != (uint8_t)c) return false;
-    s.far = nb == kFarInfoBytes;
-    s.end = b[0] & 1; s.voice = (b[0] >> 1) & 1; s.msgId = (uint8_t)(b[0] >> 2);
-    s.seq = b[1]; s.sideIdx = b[2];
-    for (int i = 0; i < kSideBytes; i++) s.side[i] = b[(size_t)(3 + i)];
-    s.area.assign(b.begin() + 10, b.begin() + (nb - 2));
+    f.far = nb == kFarData + 4;
+    f.end = b[0] & 1; f.voice = (b[0] >> 1) & 1; f.seq = (uint8_t)(b[0] >> 2);
+    f.side = b[1];
+    f.data.assign(b.begin() + 2, b.begin() + (nb - 2));
+    return true;
+}
+
+// ---------------------------------------------------------------- side carousel
+uint8_t sideByte(const std::string& msg, uint8_t msgId, uint8_t seq) {
+    const int len = (int)std::min<size_t>(msg.size(), 60);
+    const int last = std::max(0, (len + 14) / 15 - 1);
+    const int pos = seq & 15, page = ((seq >> 4) & 3) % (last + 1);
+    if (pos == 0) return (uint8_t)(((msgId & 15) << 4) | (last << 2));
+    const int i = page * 15 + pos - 1;
+    return i < len ? (uint8_t)msg[(size_t)i] : (uint8_t)0;
+}
+void SideReader::reset() { *this = SideReader(); }
+bool SideReader::push(uint8_t seq, uint8_t side) {
+    const int pos = seq & 15, pg = (seq >> 4) & 3;
+    if (pos == 0) {
+        const int id = side >> 4;
+        if (id != id_) { id_ = id; done_ = false; msg_.clear(); for (auto& m : mask_) m = 0; }
+        last_ = (side >> 2) & 3;
+    } else if (id_ >= 0) {
+        const int page = pg % (last_ + 1);
+        page_[page][pos - 1] = side; mask_[page] |= (uint16_t)(1u << (pos - 1));
+    } else return false;
+    if (done_) return false;
+    for (int p = 0; p <= last_; p++) if (mask_[p] != 0x7fff) return false;
+    msg_.clear();
+    for (int p = 0; p <= last_; p++) for (int i = 0; i < 15; i++) msg_ += (char)page_[p][i];
+    while (!msg_.empty() && msg_.back() == 0) msg_.pop_back();
+    done_ = true;
     return true;
 }
 
 // ---------------------------------------------------------------- transmitter
 struct Modulator::Impl {
     std::deque<cf> hist;        // the last 17 inputs at 6 kHz, newest first
-    uint64_t idx = 0;           // 48 kHz sample counter for the 1500 Hz mixer
-    int blocks = 0;             // blocks sent in this over
+    uint64_t idx = 0;
+    int frames = 0;
+    bool far = true;
     Impl() { hist.assign(17, cf(0, 0)); }
     std::vector<cf> up(const std::vector<cf>& x) {
         const Tables& T = tables();
@@ -209,82 +307,78 @@ struct Modulator::Impl {
         return o;
     }
 };
-// preamble + training symbol (6 kHz samples): at the start of an over and again before every `RESYNC_BLOCKS`th block, for a late joiner
-static std::vector<cf> syncBurst() {
-    const Tables& T = tables();
-    std::vector<cf> x;
-    for (int r = 0; r < PREREP; r++) x.insert(x.end(), T.pre.begin(), T.pre.end());
-    x.insert(x.end(), T.train.begin(), T.train.end());
-    return x;
-}
 Modulator::Modulator() : p_(std::make_unique<Impl>()) { tables(); }
 Modulator::~Modulator() = default;
 
-std::vector<cf> Modulator::start() {
-    p_->blocks = 0;
-    return p_->up(syncBurst());
+std::vector<cf> Modulator::start(bool far) {
+    const Tables& T = tables();
+    p_->frames = 0; p_->far = far;
+    std::vector<cf> x;
+    for (int r = 0; r < PREREP; r++) x.insert(x.end(), T.pre.begin(), T.pre.end());
+    x.insert(x.end(), T.train[far ? 0 : 1].begin(), T.train[far ? 0 : 1].end());
+    return p_->up(x);
 }
-
 std::vector<cf> Modulator::finish() { return p_->up(std::vector<cf>(17, cf(0, 0))); }
 
-std::vector<cf> Modulator::block(const std::vector<Super>& sv) {
-    if (sv.size() != (size_t)NSUP) return {};
+std::vector<cf> Modulator::frame(const Frame& fin) {
     const Tables& T = tables();
-    const bool far = sv[0].far;
-    const kaalm::LdpcLong& code = far ? *T.codeF : *T.codeC;
-    const int per = far ? FAR_INFO_BITS : INFO_BITS, total = NSUP * per, K = code.k(), pad = K - total;
-    std::vector<uint8_t> bits((size_t)K, 0), cw((size_t)code.n()), sent((size_t)NBITS);
-    for (int c = 0; c < NSUP; c++) {
-        Super s = sv[(size_t)c]; s.far = far;
-        const std::vector<uint8_t> info = packSuper(s);
-        for (int i = 0; i < per; i++) bits[(size_t)(c * per + i)] = (uint8_t)(((info[(size_t)i / 8] >> (7 - i % 8)) & 1) ^ T.white[(size_t)i]);
-    }
-    code.encode(bits.data(), cw.data());
-    // the padding bits (known zeros) are not sent; the first coded bits are sent twice instead
-    for (int s = 0; s < NBITS; s++) sent[(size_t)s] = cw[(size_t)(s < total ? s : s < NBITS - pad ? s + pad : s - (NBITS - pad))];
-    std::vector<uint8_t> tx((size_t)NBITS);
+    const bool far = p_->far;
+    Frame f = fin; f.far = far;
+    const std::vector<uint8_t> info = packFrame(f);
+    const int L = far ? FAR_BITS : CLEAR_BITS;
+    std::vector<uint8_t> u((size_t)L), sent((size_t)NBITS), tx((size_t)NBITS);
+    for (int i = 0; i < L; i++) u[(size_t)i] = (uint8_t)(((info[(size_t)i / 8] >> (7 - i % 8)) & 1) ^ T.white[(size_t)i]);
+    fecEncode(far, u.data(), sent.data());
     for (int i = 0; i < NBITS; i++) tx[(size_t)i] = sent[(size_t)T.perm[(size_t)i]];
     std::vector<cf> x, sym;
-    if (p_->blocks > 0 && p_->blocks % RESYNC_BLOCKS == 0) x = syncBurst();
-    p_->blocks++;
+    if (p_->frames > 0 && p_->frames % kFramesPerSync == 0) {   // the sync pair: a periodic symbol, then the training symbol
+        std::vector<cf> per((size_t)SYM);
+        for (int i = 0; i < SYM; i++) per[(size_t)i] = T.pre[(size_t)(i % PERIOD)];
+        x = per;
+        x.insert(x.end(), T.train[far ? 0 : 1].begin(), T.train[far ? 0 : 1].end());
+    }
+    p_->frames++;
     const float r2 = 0.70710678f;
-    for (int t = 0; t < BLK; t++) {
+    for (int t = 0; t < FS; t++) {
         cf X[NC];
         int d = 0;
         for (int kk = 0; kk < NC; kk++) {
-            if (isPilot(kk, t)) X[kk] = cf(T.pilotSign[t][kk / PSP] ? kPilotAmp : -kPilotAmp, 0);
+            if (isPilot(kk, t)) X[kk] = cf(T.pilotSign[t][kk / PSP] ? 1.f : -1.f, 0);
             else {
                 const size_t b = (size_t)(t * ND + d) * 2; d++;
                 X[kk] = cf((1.f - 2.f * tx[b]) * r2, (1.f - 2.f * tx[b + 1]) * r2);
             }
         }
-        symbolTime(T, nullptr, X, sym);
+        symbolTime(T.symAmp, nullptr, X, sym);
         x.insert(x.end(), sym.begin(), sym.end());
     }
     return p_->up(x);
 }
 
 // ---------------------------------------------------------------- receiver
+namespace {
+struct Entry { cf v[NP]; cf alt[NP]; bool hasAlt = false; };   // pilot carriers of a symbol times their known signs; alt: the other set (training symbol)
+}
+
 struct Receiver::Impl {
-    // front end
     std::vector<cf> ring = std::vector<cf>((size_t)NTAPS_FIR, cf(0, 0));
     size_t rp = 0; uint64_t n48 = 0;
-    // 6 kHz stream
-    std::vector<cf> r; long base = 0;     // r[0] is sample index base
+    std::vector<cf> r; long base = 0;
     long avail() const { return base + (long)r.size(); }
     cf at(long i) const { return i < base || i >= avail() ? cf(0, 0) : r[(size_t)(i - base)]; }
-    // state
     enum St { Search, Fine, Track } st = Search;
-    long t0 = 0;                           // search restarts here: samples before it count as silence
-    long tpos = 0;                         // next sample the search looks at
-    cd P = 0; double E = 0;
-    double Mbest = 0; long nBest = 0, tBest = 0; cd Pbest = 0;
+    long t0 = 0, tpos = 0;
+    // two Schmidl-Cox detectors at lag 24: short (91 products, the sync pair) and long (288, the preamble)
+    struct Det { int lw; double thr; int edge; cd P = 0; double E = 0, Mmax = 0; long tLast = 0, tAt = 0; cd Pmax = 0; bool on = false; };
+    Det det[2] = {{91, 0.20, 27}, {288, 0.04, 84}};
+    long eEst = 0; double fEst = 0; bool longPre = false;
     // tracking
     long symStart = 0; double freq = 0; int bad = 0; double tauAvg = 0, tauRef = 0; bool tauInit = false;
-    double lastSnr = 0;
-    std::vector<std::array<cf, NC>> Y;     // symbols of the superframe being collected
-    uint8_t seqLast = 0;
-    bool lastFar = true; int blocksSince = 0;
+    bool far = true; int frameNo = 0;
+    std::vector<std::array<cf, NC>> Y;
+    std::vector<Entry> cur;
+    std::deque<Entry> hist;
+    uint64_t lastSnrDummy = 0;
     std::vector<Event> ev;
 
     void pushSample(cf x) {
@@ -298,65 +392,86 @@ struct Receiver::Impl {
             r.push_back(a);
         }
     }
-
     void trim(long keepFrom) {
         if (keepFrom > base + 4096) { const long d = std::min<long>(keepFrom - base, (long)r.size()); keepFrom = base + d; r.erase(r.begin(), r.begin() + d); base = keepFrom; }
     }
 
-    // ---- search: Schmidl-Cox at lag 30 over a window of 390 products
+    void resetDet() { for (auto& d : det) { d.P = 0; d.E = 0; d.Mmax = 0; d.on = false; } }
     void search() {
-        constexpr int L = PRE - PERIOD;
         while (tpos < avail()) {
             const long t = tpos;
             auto rr = [&](long i) { return i < t0 ? cf(0, 0) : at(i); };
-            const cf a = rr(t), b = rr(t - PERIOD), c = rr(t - L), d = rr(t - PRE);
-            P += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())) - cd(c.real(), c.imag()) * std::conj(cd(d.real(), d.imag()));
-            E += std::norm(a) - std::norm(c);
             tpos++;
-            if (E < 1e-9) { P = 0; E = 0; Mbest = 0; continue; }
-            const double M = std::norm(P) / (E * E);
-            if (M > 0.05 && M > Mbest) { Mbest = M; nBest = t - (PRE - 1); tBest = t; Pbest = P; }
-            if (Mbest > 0 && t - tBest > 100) {
-                st = Fine;
-                return;
+            const cf a = rr(t), b = rr(t - PERIOD);
+            for (int k = 0; k < 2; k++) {
+                Det& d = det[k];
+                const cf c = rr(t - d.lw), e = rr(t - d.lw - PERIOD);
+                d.P += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())) - cd(c.real(), c.imag()) * std::conj(cd(e.real(), e.imag()));
+                d.E += 0.5 * (std::norm(a) + std::norm(b) - std::norm(c) - std::norm(e));
+                if (d.E < 1e-9) { d.P = 0; d.E = 0; d.on = false; d.Mmax = 0; continue; }
+                const double M = std::norm(d.P) / (d.E * d.E);
+                if (M > d.thr) {
+                    if (!d.on) { d.on = true; d.Mmax = 0; }
+                    if (M > d.Mmax) { d.Mmax = M; d.Pmax = d.P; }
+                    if (M >= 0.5 * d.Mmax) d.tLast = t;
+                }
+                if (d.on && t - d.tLast > 12) {
+                    eEst = d.tLast - d.edge;
+                    fEst = std::atan2(d.Pmax.imag(), d.Pmax.real()) / (2 * PI * PERIOD / 6000.0);
+                    longPre = k == 1;
+                    st = Fine; return;
+                }
             }
         }
-        trim(tpos - PRE - 64);
+        trim(tpos - 600);
+    }
+    void restartSearch(long from) { st = Search; t0 = from; tpos = from; resetDet(); Y.clear(); cur.clear(); hist.clear(); }
+
+    // DFT of the symbol that starts at s (prefix included), derotated by f
+    void dft(long s, double f, std::array<cf, NC>& y) const {
+        const Tables& T = tables();
+        std::vector<cf> z((size_t)N);
+        const long ws = s + W0;
+        cd rot = std::polar(1.0, -2 * PI * f * (double)ws / 6000.0); const cd step = std::polar(1.0, -2 * PI * f / 6000.0);
+        for (int n = 0; n < N; n++) { const cf v = at(ws + n); z[(size_t)n] = cf((float)(v.real() * rot.real() - v.imag() * rot.imag()), (float)(v.real() * rot.imag() + v.imag() * rot.real())); rot *= step; }
+        for (int kk = 0; kk < NC; kk++) { cf a(0, 0); const cf* w = &T.tw[(size_t)kk * N]; for (int n = 0; n < N; n++) a += z[(size_t)n] * w[n]; y[(size_t)kk] = a; }
+    }
+    Entry trainEntry(const std::array<cf, NC>& y, int which) const {
+        const Tables& T = tables();
+        Entry e; e.hasAlt = true;
+        for (int j = 0; j < NP; j++) { e.v[j] = y[(size_t)pilotCarrier(j, 1)] * T.trainX[which][(size_t)pilotCarrier(j, 1)]; e.alt[j] = y[(size_t)pilotCarrier(j, 0)] * T.trainX[which][(size_t)pilotCarrier(j, 0)]; }
+        return e;
     }
 
-    void restartSearch(long from) {
-        st = Search; t0 = from; tpos = from; P = 0; E = 0; Mbest = 0; Y.clear();
-    }
-
-    // ---- fine timing from the training symbol, carrier offset from two lags
     void fine() {
         const Tables& T = tables();
-        const long need = nBest + PRE + 60 + SYM + 8;
-        if (avail() < need) return;
-        double f0 = std::atan2(Pbest.imag(), Pbest.real()) / (2 * PI * PERIOD / 6000.0);
-        double bestC = -1; long bestS = 0;
-        double Et = 0; for (const cf& v : T.train) Et += std::norm(v);
+        const long s0 = eEst + 1;
+        if (avail() < s0 + 50 + SYM + 8) return;
+        double f0 = fEst;
+        double bestC = -1; long bestS = 0; int which = 0;
         auto derot = [&](long i, double f) { return at(i) * cis(-2 * PI * f * (double)i / 6000.0); };
-        for (long s = nBest + PRE - 50; s <= nBest + PRE + 50; s++) {
-            cd c = 0; double er = 0;
-            for (int m = 0; m < SYM; m++) { const cf v = derot(s + m, f0); c += cd(v.real(), v.imag()) * std::conj(cd(T.train[(size_t)m].real(), T.train[(size_t)m].imag())); er += std::norm(v); }
-            const double C = std::norm(c) / (Et * er + 1e-12);
-            if (C > bestC) { bestC = C; bestS = s; }
+        for (int w = 0; w < 2; w++) {
+            double Et = 0; for (const cf& v : T.train[w]) Et += std::norm(v);
+            for (long s = s0 - 50; s <= s0 + 50; s++) {
+                cd c = 0; double er = 0;
+                for (int m = 0; m < SYM; m++) { const cf v = derot(s + m, f0); c += cd(v.real(), v.imag()) * std::conj(cd(T.train[w][(size_t)m].real(), T.train[w][(size_t)m].imag())); er += std::norm(v); }
+                const double C = std::norm(c) / (Et * er + 1e-12);
+                if (C > bestC) { bestC = C; bestS = s; which = w; }
+            }
         }
-        if (bestC < 0.08) { restartSearch(tpos); return; }
-        // finer carrier offset: lag 120 on the preamble
-        const long pre0 = bestS - PRE;
-        cd q = 0;
-        for (long u = pre0 + 150; u < pre0 + PRE - 8; u++) { const cf a = derot(u, f0), b = derot(u - 120, f0); q += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
-        f0 += std::atan2(q.imag(), q.real()) / (2 * PI * 120 / 6000.0);
-        // centre the window on the delay profile of the training symbol (all carriers known): in a two-path channel the correlation peak can sit on the late path
+        if (bestC < 0.10) { restartSearch(tpos); return; }
+        if (longPre) {
+            const long pre0 = bestS - PRE;
+            cd q = 0;
+            for (long u = pre0 + 150; u < pre0 + PRE - 8; u++) { const cf a = derot(u, f0), b = derot(u - 120, f0); q += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
+            f0 += std::atan2(q.imag(), q.real()) / (2 * PI * 120 / 6000.0);
+        }
+        // centre the window on the delay profile of the training symbol (all carriers known)
         long shift = 0;
         {
-            std::vector<cf> zt((size_t)N);
-            cd rot0 = std::polar(1.0, -2 * PI * f0 * (double)(bestS + W0) / 6000.0); const cd st0 = std::polar(1.0, -2 * PI * f0 / 6000.0);
-            for (int n = 0; n < N; n++) { const cf v = at(bestS + W0 + n); zt[(size_t)n] = cf((float)(v.real() * rot0.real() - v.imag() * rot0.imag()), (float)(v.real() * rot0.imag() + v.imag() * rot0.real())); rot0 *= st0; }
+            std::array<cf, NC> yk; dft(bestS, f0, yk);
             std::array<cd, NC> Hk{};
-            for (int kk = 0; kk < NC; kk++) { cd a = 0; const cf* w = &T.tw[(size_t)kk * N]; for (int n = 0; n < N; n++) a += cd(zt[(size_t)n].real(), zt[(size_t)n].imag()) * cd(w[n].real(), w[n].imag()); Hk[(size_t)kk] = a * (double)T.trainX[(size_t)kk]; }
+            for (int kk = 0; kk < NC; kk++) Hk[(size_t)kk] = cd(yk[(size_t)kk].real(), yk[(size_t)kk].imag()) * (double)T.trainX[which][(size_t)kk];
             double sw = 0, sc = 0, pmax = 0; std::array<double, 33> pw{};
             for (int tau = -16; tau <= 16; tau++) {
                 cd a = 0; for (int kk = 0; kk < NC; kk++) { const double ph = 2 * PI * kOf(kk) * tau / N; a += Hk[(size_t)kk] * cd(std::cos(ph), std::sin(ph)); }
@@ -367,139 +482,135 @@ struct Receiver::Impl {
             shift = std::clamp<long>(shift, -12, 12);
         }
         bestS += shift;
-        freq = f0; symStart = bestS + SYM; bad = 0; blocksSince = 0; tauInit = false; tauAvg = 0; seqLast = 0; Y.clear();
-        Event e; e.kind = Event::Start; e.offsetHz = freq; ev.push_back(e);
+        std::array<cf, NC> yt; dft(bestS, f0, yt);
+        far = which == 0;
+        hist.clear(); hist.push_back(trainEntry(yt, which));
+        freq = f0; symStart = bestS + SYM; bad = 0; frameNo = 0; tauInit = false; tauAvg = 0; Y.clear(); cur.clear();
+        Event e; e.kind = Event::Start; e.far = far; e.offsetHz = freq; e.sample = n48; ev.push_back(e);
         st = Track;
     }
 
-    // ---- tracking
+    // the next symbol of the frame being collected
     bool symbol() {
         const Tables& T = tables();
-        const long ws = symStart + (long)Y.size() * SYM + W0;
-        if (avail() < ws + N + 2) return false;
-        std::array<cf, NC> y{};
-        std::vector<cf> z((size_t)N);
-        cd rot = std::polar(1.0, -2 * PI * freq * (double)ws / 6000.0);
-        const cd step = std::polar(1.0, -2 * PI * freq / 6000.0);
-        for (int n = 0; n < N; n++) { const cf v = at(ws + n); z[(size_t)n] = cf((float)(v.real() * rot.real() - v.imag() * rot.imag()), (float)(v.real() * rot.imag() + v.imag() * rot.real())); rot *= step; }
-        for (int kk = 0; kk < NC; kk++) {
-            cf a(0, 0); const cf* w = &T.tw[(size_t)kk * N];
-            for (int n = 0; n < N; n++) a += z[(size_t)n] * w[n];
-            y[(size_t)kk] = a;
+        if (Y.empty() && frameNo > 0 && frameNo % kFramesPerSync == 0 && !syncDone) {
+            // the sync pair: skip the periodic symbol, take the training symbol as a channel sample
+            if (avail() < symStart + 2 * SYM + W0 + N + 4) return false;
+            std::array<cf, NC> yt; dft(symStart + SYM, freq, yt);
+            hist.clear(); hist.push_back(trainEntry(yt, far ? 0 : 1));
+            symStart += 2 * SYM; syncDone = true;
         }
+        const int t = (int)Y.size();
+        const long s = symStart + (long)t * SYM;
+        if (avail() < s + W0 + N + 2) return false;
+        std::array<cf, NC> y; dft(s, freq, y);
         Y.push_back(y);
+        Entry e;
+        for (int j = 0; j < NP; j++) e.v[j] = y[(size_t)pilotCarrier(j, setOf(t))] * (T.pilotSign[t][j] ? 1.f : -1.f);
+        cur.push_back(e);
         return true;
     }
+    bool syncDone = false;
 
-    void decodeBlock() {
+    void decodeFrame() {
         const Tables& T = tables();
-        const int S = BLK;
-        std::vector<std::array<cf, NP>> hp((size_t)S);
-        for (int t = 0; t < S; t++) for (int j = 0; j < NP; j++) hp[(size_t)t][(size_t)j] = Y[(size_t)t][(size_t)pilotCarrier(j, pilotSet(t))] * (T.pilotSign[t][j] ? 1.f : -1.f);
+        const int h = (int)hist.size();
+        std::vector<const Entry*> E;
+        for (auto& e : hist) E.push_back(&e);
+        for (auto& e : cur) E.push_back(&e);
+        const int total = (int)E.size();
+        auto lt = [&](int i) { return i - h; };
         cd acc = 0;
-        constexpr int LAG = kAltPilots ? 2 : 1;      // the same pilot carriers come back after LAG symbols
-        for (int t = LAG; t < S; t++) for (int j = 0; j < NP; j++) { const cf a = hp[(size_t)t][(size_t)j], b = hp[(size_t)t - LAG][(size_t)j]; acc += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
-        const double theta = std::abs(acc) > 1e-9 ? std::atan2(acc.imag(), acc.real()) / LAG : 0.0;
-        for (int t = 0; t < S; t++) {
-            const cf rot = cis(-theta * t);
-            for (auto& v : Y[(size_t)t]) v *= rot;
-            for (auto& v : hp[(size_t)t]) v *= rot;
+        for (int i = 2; i < total; i++) for (int j = 0; j < NP; j++) { const cf a = E[(size_t)i]->v[j], b = E[(size_t)i - 2]->v[j]; acc += cd(a.real(), a.imag()) * std::conj(cd(b.real(), b.imag())); }
+        const double theta = std::abs(acc) > 1e-9 ? std::atan2(acc.imag(), acc.real()) / 2 : 0.0;
+        // taps per entry (valid from the second, or the first when it carries both sets)
+        std::vector<std::array<cf, NT>> c((size_t)total);
+        std::vector<bool> ok((size_t)total, false);
+        for (int i = 0; i < total; i++) {
+            const Entry& e = *E[(size_t)i];
+            cf vv[2 * NP];
+            const cf rot = cis(-theta * lt(i));
+            for (int j = 0; j < NP; j++) vv[j] = e.v[j] * rot;
+            if (e.hasAlt) for (int j = 0; j < NP; j++) vv[NP + j] = e.alt[j] * rot;
+            else if (i > 0) { const cf rp2 = cis(-theta * lt(i - 1)); for (int j = 0; j < NP; j++) vv[NP + j] = E[(size_t)i - 1]->v[j] * rp2; }
+            else continue;
+            const int set = setOf(lt(i));
+            for (int m = 0; m < NT; m++) { cf a(0, 0); for (int j = 0; j < 2 * NP; j++) a += T.W[set][m][j] * vv[j]; c[(size_t)i][(size_t)m] = a; }
+            ok[(size_t)i] = true;
         }
-        std::vector<std::array<cf, NT>> c((size_t)S), cs((size_t)S);
-        for (int t = 0; t < S; t++) for (int m = 0; m < NT; m++) { cf a(0, 0); for (int j = 0; j < NP; j++) a += T.W[pilotSet(t)][m][j] * hp[(size_t)t][(size_t)j]; c[(size_t)t][(size_t)m] = a; }
-        constexpr int HW = 10;                                    // channel smoothing: triangle over +-4 symbols
-        for (int t = 0; t < S; t++) for (int m = 0; m < NT; m++) {
-            cf a(0, 0); float ws = 0;
-            for (int u = -HW; u <= HW; u++) { const int q = t + u; if (q < 0 || q >= S) continue; const float w = (float)(HW + 1 - std::abs(u)); a += c[(size_t)q][(size_t)m] * w; ws += w; }
-            cs[(size_t)t][(size_t)m] = a / ws;
-        }
-        // noise from the pilots, signal from the channel, timing from its centre of mass
         double res = 0, sig = 0, cen = 0, cenw = 0;
-        std::vector<std::array<cf, NC>> H((size_t)S);
-        for (int t = 0; t < S; t++) {
-            for (int kk = 0; kk < NC; kk++) { cf a(0, 0); for (int m = 0; m < NT; m++) a += T.B[kk][m] * cs[(size_t)t][(size_t)m]; H[(size_t)t][(size_t)kk] = a; sig += std::norm(a); }
-            for (int j = 0; j < NP; j++) res += std::norm(hp[(size_t)t][(size_t)j] - H[(size_t)t][(size_t)pilotCarrier(j, pilotSet(t))]);
-            for (int m = 0; m < NT; m++) { const double e = std::norm(cs[(size_t)t][(size_t)m]); cen += e * (TAU0 + TAUSTEP * m); cenw += e; }
+        std::vector<std::array<cf, NC>> H((size_t)FS);
+        for (int t = 0; t < FS; t++) {
+            std::array<cf, NT> cs{};
+            float ws = 0;
+            for (int u = -HW; u <= HW; u++) {
+                const int q = h + t + u;
+                if (q < 0 || q > h + FS - 1 || !ok[(size_t)q]) continue;
+                const float w = (float)(HW + 1 - std::abs(u));
+                for (int m = 0; m < NT; m++) cs[(size_t)m] += c[(size_t)q][(size_t)m] * w;
+                ws += w;
+            }
+            if (ws > 0) for (auto& v : cs) v /= ws;
+            for (int kk = 0; kk < NC; kk++) { cf a(0, 0); for (int m = 0; m < NT; m++) a += T.B[kk][m] * cs[(size_t)m]; H[(size_t)t][(size_t)kk] = a; sig += std::norm(a); }
+            const cf rot = cis(-theta * t);
+            for (int j = 0; j < NP; j++) res += std::norm(cur[(size_t)t].v[j] * rot - H[(size_t)t][(size_t)pilotCarrier(j, setOf(t))]);
+            for (int m = 0; m < NT; m++) { const double e = std::norm(cs[(size_t)m]); cen += e * (TAU0 + TAUSTEP * m); cenw += e; }
         }
-        double sigma2 = res / (S * NP) * 1.9 + 1e-9;   // the model fit absorbs part of the noise
-        const double sigPow = sig / (S * NC);
-        const double snrDb = 10 * std::log10(std::max(1e-9, sigPow / sigma2)) - 0.18 + 6.2;   // calibrated against AWGN at 12 dB: the pilots read the noise high (model fit, band edges)
+        const double sigma2 = res / (FS * NP) * kSigmaFudge + 1e-9;
+        const double sigPow = sig / (FS * NC);
+        const double snrDb = 10 * std::log10(std::max(1e-9, sigPow / sigma2)) + kSnrCal;
         std::vector<float> llr((size_t)NBITS);
-        for (int t = 0; t < S; t++) {
+        for (int t = 0; t < FS; t++) {
             int d = 0;
+            const cf rot = cis(-theta * t);
             for (int kk = 0; kk < NC; kk++) {
                 if (isPilot(kk, t)) continue;
-                const cf yy = Y[(size_t)t][(size_t)kk], h = H[(size_t)t][(size_t)kk];
-                const cf p = yy * std::conj(h);
+                const cf p = Y[(size_t)t][(size_t)kk] * rot * std::conj(H[(size_t)t][(size_t)kk]);
                 const double k = 2.8284271 / sigma2;
                 const size_t b = (size_t)(t * ND + d) * 2; d++;
                 llr[b] = (float)std::clamp(k * p.real(), -30.0, 30.0);
                 llr[b + 1] = (float)std::clamp(k * p.imag(), -30.0, 30.0);
             }
         }
-        // de-interleave
         std::vector<float> sentL((size_t)NBITS);
         for (int i = 0; i < NBITS; i++) sentL[(size_t)T.perm[(size_t)i]] = llr[(size_t)i];
-        std::vector<Event> out;
-        int iters = 0;
-        auto tryCode = [&](bool far) -> bool {
-            const kaalm::LdpcLong& code = far ? *T.codeF : *T.codeC;
-            const int per = far ? FAR_INFO_BITS : INFO_BITS, total = NSUP * per, k = code.k(), pad = k - total;
-            std::vector<float> dl((size_t)code.n(), 0.f);
-            for (int s = 0; s < NBITS; s++) { const int idx = s < total ? s : s < NBITS - pad ? s + pad : s - (NBITS - pad); dl[(size_t)idx] += sentL[(size_t)s]; }
-            for (int i = total; i < k; i++) dl[(size_t)i] = 60.f;   // known zeros
-            std::vector<uint8_t> hard((size_t)code.n());
-            const auto r2 = code.decodeFast(dl.data(), nullptr, hard.data(), 50);
-            iters = r2.iterations;
-            if (!r2.converged) return false;
-            bool any = false;
-            for (int c = 0; c < NSUP; c++) {
-                std::vector<uint8_t> info((size_t)per / 8, 0);
-                for (int i = 0; i < per; i++) { const uint8_t bb = hard[(size_t)(c * per + i)] ^ T.white[(size_t)i]; info[(size_t)i / 8] |= (uint8_t)(bb << (7 - i % 8)); }
-                Event e; e.kind = Event::Frame; e.far = far; e.half = c;
-                e.ok = unpackSuper(info, e.s);
-                e.s.far = far;
-                any = any || e.ok;
-                out.push_back(e);
-            }
-            return any;
-        };
-        bool got;
-        got = tryCode(lastFar);
-        if (!got) { out.clear(); got = tryCode(!lastFar); if (got) lastFar = !lastFar; }
-        if (!got) { out.clear(); for (int c = 0; c < NSUP; c++) { Event e; e.kind = Event::Frame; e.far = lastFar; e.half = c; out.push_back(e); } }
-        bool end = false;
-        for (auto& e : out) { e.snrDb = (float)snrDb; e.offsetHz = freq; e.ldpcIterations = iters; if (e.ok && e.s.end) end = true; }
-        // follow the carrier and the clock (also when this one was lost, so a fade does not lose the lock)
+        const int L = far ? FAR_BITS : CLEAR_BITS;
+        std::vector<uint8_t> u((size_t)L);
+        fecDecode(far, sentL.data(), u.data());
+        std::vector<uint8_t> info((size_t)L / 8, 0);
+        for (int i = 0; i < L; i++) { const uint8_t bb = u[(size_t)i] ^ T.white[(size_t)i]; info[(size_t)i / 8] |= (uint8_t)(bb << (7 - i % 8)); }
+        Event e; e.kind = Event::Frame; e.far = far; e.snrDb = (float)snrDb; e.offsetHz = freq; e.sample = n48;
+        e.ok = unpackFrame(info, e.f);
+        if (e.ok) e.f.far = far;
+        // follow the carrier and the clock, also when this frame was lost
         freq += 0.6 * theta / (2 * PI * SYM / 6000.0);
         const double centroid = cenw > 0 ? cen / cenw : 0.0;
         if (!tauInit) { tauAvg = tauRef = centroid; tauInit = true; } else tauAvg = 0.6 * tauAvg + 0.4 * centroid;
-        long next = symStart + (long)BLK * SYM;
+        long next = symStart + (long)FS * SYM;
         if (tauAvg - tauRef > 1.5) { next++; tauAvg -= 1; } else if (tauAvg - tauRef < -1.5) { next--; tauAvg += 1; }
-        // the transmitter puts a preamble and a training symbol before every RESYNC_BLOCKS-th block: step over it
-        if (++blocksSince % RESYNC_BLOCKS == 0) next += PRE + SYM;
         symStart = next;
-        Y.clear();
-        lastSnr = snrDb;
-        for (auto& e : out) ev.push_back(e);
-        if (got) {
+        for (auto& x : cur) hist.push_back(x);
+        while ((int)hist.size() > HW + 1) hist.pop_front();
+        cur.clear(); Y.clear();
+        frameNo++; syncDone = false;
+        ev.push_back(e);
+        if (e.ok) {
             bad = 0;
-            if (end) { Event en; en.kind = Event::End; ev.push_back(en); restartSearch(symStart); }
+            if (e.f.end) { Event en; en.kind = Event::End; en.far = far; en.sample = n48; ev.push_back(en); restartSearch(symStart); }
         } else if (++bad >= kBadLimit) {
-            Event lo; lo.kind = Event::Lost; ev.push_back(lo); restartSearch(symStart);
+            Event lo; lo.kind = Event::Lost; lo.far = far; lo.sample = n48; ev.push_back(lo); restartSearch(symStart);
         }
     }
 
     void run() {
         for (;;) {
-            if (st == Search) { const size_t before = ev.size(); (void)before; search(); if (st == Search) return; }
+            if (st == Search) { search(); if (st == Search) return; }
             else if (st == Fine) { fine(); if (st == Fine) return; }
             else {
-                bool got = false;
-                while (Y.size() < (size_t)BLK && symbol()) got = true;
-                (void)got;
-                if (Y.size() < (size_t)BLK) { trim(symStart - 64); return; }
-                decodeBlock();
+                bool more = true;
+                while ((int)Y.size() < FS && (more = symbol())) {}
+                if ((int)Y.size() < FS) { trim(symStart - 64); return; }
+                decodeFrame();
             }
         }
     }
