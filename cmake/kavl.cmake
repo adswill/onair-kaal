@@ -16,3 +16,17 @@ if(NOT TARGET kavlcore)
     target_compile_definitions(kavlcore PUBLIC _USE_MATH_DEFINES NOMINMAX)
   endif()
 endif()
+
+# The app side of KAVL (kavl/engine): the transmit and receive engines, the player (AV1 with dav1d, Opus with libopus), the sound of KAVA, the pictures.
+# ffmpeg is not linked: the engine runs the user's own ffmpeg program (found next to the app, else on PATH). dav1d and libopus come from the system
+# (pkg-config: Homebrew, apt libdav1d-dev libopus-dev, MSYS2 mingw-w64-ucrt-x86_64-dav1d / -opus).
+if(NOT TARGET kavlengine)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(KAVL_DAV1D REQUIRED IMPORTED_TARGET dav1d)
+  pkg_check_modules(KAVL_OPUS REQUIRED IMPORTED_TARGET opus)
+  set(KAVL_ENGINE_DIR ${CMAKE_CURRENT_LIST_DIR}/../kavl/engine)
+  add_library(kavlengine STATIC ${KAVL_ENGINE_DIR}/process.cpp ${KAVL_ENGINE_DIR}/tx_engine.cpp ${KAVL_ENGINE_DIR}/rx_engine.cpp ${KAVL_ENGINE_DIR}/player.cpp
+    ${KAVL_ENGINE_DIR}/kava_sound.cpp ${KAVL_ENGINE_DIR}/station_image.cpp ${KAVL_ENGINE_DIR}/live_feed.cpp)
+  target_include_directories(kavlengine PUBLIC ${KAVL_ENGINE_DIR})
+  target_link_libraries(kavlengine PUBLIC kavlcore kava PkgConfig::KAVL_DAV1D PkgConfig::KAVL_OPUS)
+endif()
