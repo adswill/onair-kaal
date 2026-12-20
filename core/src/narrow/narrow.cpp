@@ -1,0 +1,564 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
+#include "dect2/narrow/narrow.h"
+#include "dect2/kaalm/ldpc_long.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace dect2::narrow {
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+
+const Params kParams[kProfiles] = {
+    {"Ultra weak", 50, 0.5, 1, 5, 128, 16, 8, 36, 40, 2},
+    {"Balanced", 300, 0.5, 1, 6, 128, 16, 8, 32, 150, 2},
+    {"Fast", 2000, 0.25, 2, 8, 256, 8, 8, 96, 300, 2},
+};
+inline int idx(Profile p) { return (int)p; }
+
+struct Xs {
+    uint32_t s;
+    uint32_t next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+};
+
+// Fibonacci LFSR of n bits, one bit per call: s[t+n] = xor of s[t+i] for the bits i set in mask (the polynomial x^n + sum x^i, primitive)
+struct Lfsr {
+    uint32_t r;
+    int n;
+    uint32_t mask;
+    int next() {
+        const int out = (int)(r & 1);
+        const uint32_t fb = (uint32_t)__builtin_parity(r & mask);
+        r = (r >> 1) | (fb << (n - 1));
+        return out;
+    }
+};
+
+struct Layout {
+    int N = 0;
+    std::vector<int> pilotAt, dataAt;
+};
+const Layout& layout(Profile p) {
+    static const Layout L[kProfiles] = {[] {
+        Layout l; const Params& q = kParams[0];
+        const int nd = 24 * q.ldpcZ / q.bps;
+        l.pilotAt.push_back(0); int k = 1;
+        for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
+        l.N = k; return l; }(), [] {
+        Layout l; const Params& q = kParams[1];
+        const int nd = 24 * q.ldpcZ / q.bps;
+        l.pilotAt.push_back(0); int k = 1;
+        for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
+        l.N = k; return l; }(), [] {
+        Layout l; const Params& q = kParams[2];
+        const int nd = 24 * q.ldpcZ / q.bps;
+        l.pilotAt.push_back(0); int k = 1;
+        for (int d = 0; d < nd;) { for (int i = 0; i < q.pilotEvery - 1 && d < nd; i++, d++) l.dataAt.push_back(k++); l.pilotAt.push_back(k++); }
+        l.N = k; return l; }()};
+    return L[idx(p)];
+}
+
+const kaalm::LdpcLong& ldpc(Profile p) {
+    static const std::shared_ptr<const kaalm::LdpcLong> c[kProfiles] = {
+        std::make_shared<kaalm::LdpcLong>(kParams[0].ldpcKb, kParams[0].ldpcZ, 1u),
+        std::make_shared<kaalm::LdpcLong>(kParams[1].ldpcKb, kParams[1].ldpcZ, 1u),
+        std::make_shared<kaalm::LdpcLong>(kParams[2].ldpcKb, kParams[2].ldpcZ, 1u)};
+    return *c[idx(p)];
+}
+}  // namespace
+
+const Params& params(Profile p) { return kParams[idx(p)]; }
+double widthHz(Profile p) { return params(p).rs * (1 + params(p).alpha); }
+int frameInfoBytes(Profile p) { return params(p).ldpcKb * params(p).ldpcZ / 8; }
+int framePayloadBytes(Profile p) { return frameInfoBytes(p) - 3; }
+int frameSymbols(Profile p) { return layout(p).N; }
+int framesFor(Profile p, size_t n) { return (int)((n + 1 + framePayloadBytes(p) - 1) / framePayloadBytes(p)); }
+double burstSeconds(Profile p, size_t n) {
+    return (double)(8 + params(p).preamble + (long)framesFor(p, n) * frameSymbols(p)) / params(p).rs;
+}
+
+uint16_t crc16(const uint8_t* p, size_t n) {
+    uint16_t c = 0xFFFF;
+    for (size_t i = 0; i < n; i++) {
+        c ^= (uint16_t)(p[i] << 8);
+        for (int b = 0; b < 8; b++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+    }
+    return c;
+}
+uint8_t whiten(int i) {
+    static const std::vector<uint8_t> w = [] {
+        Lfsr l{0xACE1u, 16, 0xA011u};   // x^16 + x^15 + x^13 + x^4 + 1
+        std::vector<uint8_t> v(8192);
+        for (auto& b : v) b = (uint8_t)l.next();
+        return v;
+    }();
+    return w[(size_t)i % w.size()];
+}
+float pilotSign(int j) {
+    static const std::vector<float> w = [] {
+        Lfsr l{0x1D2Bu, 15, 0x4001u};   // x^15 + x^14 + 1
+        std::vector<float> v(2048);
+        for (auto& b : v) b = l.next() ? -1.f : 1.f;
+        return v;
+    }();
+    return w[(size_t)j % w.size()];
+}
+const std::vector<int>& interleaver(Profile p) {
+    static const std::vector<int> v[kProfiles] = {[] {
+        const int n = 24 * kParams[0].ldpcZ; std::vector<int> a(n); for (int i = 0; i < n; i++) a[i] = i;
+        Xs r{0x9E3779B1u}; for (int i = n - 1; i > 0; i--) std::swap(a[i], a[r.next() % (uint32_t)(i + 1)]); return a; }(), [] {
+        const int n = 24 * kParams[1].ldpcZ; std::vector<int> a(n); for (int i = 0; i < n; i++) a[i] = i;
+        Xs r{0x7F4A7C15u}; for (int i = n - 1; i > 0; i--) std::swap(a[i], a[r.next() % (uint32_t)(i + 1)]); return a; }(), [] {
+        const int n = 24 * kParams[2].ldpcZ; std::vector<int> a(n); for (int i = 0; i < n; i++) a[i] = i;
+        Xs r{0x2545F491u}; for (int i = n - 1; i > 0; i--) std::swap(a[i], a[r.next() % (uint32_t)(i + 1)]); return a; }()};
+    return v[idx(p)];
+}
+std::vector<float> preambleSymbols(Profile p) {
+    Lfsr l = p == Profile::Ultra ? Lfsr{1, 7, 0x41u} : p == Profile::Balanced ? Lfsr{1, 7, 0x09u} : Lfsr{1, 8, 0x1Du};   // x^7+x^6+1, x^7+x^3+1, x^8+x^4+x^3+x^2+1
+    const int period = p == Profile::Fast ? 255 : 127;
+    std::vector<float> m(period);
+    for (auto& b : m) b = l.next() ? -1.f : 1.f;
+    std::vector<float> s(params(p).preamble);
+    for (size_t i = 0; i < s.size(); i++) s[i] = m[i % period];
+    return s;
+}
+
+double rrc(double t, double a) {
+    if (std::fabs(t) < 1e-9) return 1 - a + 4 * a / kPi;
+    if (std::fabs(std::fabs(t) - 1 / (4 * a)) < 1e-9)
+        return a / std::sqrt(2.0) * ((1 + 2 / kPi) * std::sin(kPi / (4 * a)) + (1 - 2 / kPi) * std::cos(kPi / (4 * a)));
+    const double u = 4 * a * t;
+    return (std::sin(kPi * t * (1 - a)) + u * std::cos(kPi * t * (1 + a))) / (kPi * t * (1 - u * u));
+}
+
+// ---------------------------------------------------------------- transmitter
+std::vector<std::vector<uint8_t>> frames(Profile p, const std::vector<uint8_t>& data) {
+    const int pb = framePayloadBytes(p), ib = frameInfoBytes(p);
+    std::vector<uint8_t> d = data;
+    d.push_back(0x80);
+    while (d.size() % (size_t)pb) d.push_back(0);
+    const size_t nf = d.size() / (size_t)pb;
+    std::vector<std::vector<uint8_t>> out;
+    if (nf > 128) return out;
+    for (size_t f = 0; f < nf; f++) {
+        std::vector<uint8_t> b((size_t)ib);
+        b[0] = (uint8_t)(f | (f + 1 == nf ? 0x80 : 0));
+        std::copy(d.begin() + (long)(f * pb), d.begin() + (long)((f + 1) * pb), b.begin() + 1);
+        const uint16_t c = crc16(b.data(), (size_t)ib - 2);
+        b[(size_t)ib - 2] = (uint8_t)(c >> 8);
+        b[(size_t)ib - 1] = (uint8_t)c;
+        out.push_back(std::move(b));
+    }
+    return out;
+}
+
+static std::vector<cf> frameSymbolsOf(Profile p, const std::vector<uint8_t>& info) {
+    const Params& q = params(p);
+    const kaalm::LdpcLong& code = ldpc(p);
+    const int k = code.k(), n = code.n();
+    std::vector<uint8_t> bits((size_t)k), cw((size_t)n);
+    for (int i = 0; i < k; i++) bits[(size_t)i] = (uint8_t)(((info[(size_t)i / 8] >> (7 - i % 8)) & 1) ^ whiten(i));
+    code.encode(bits.data(), cw.data());
+    const std::vector<int>& perm = interleaver(p);
+    std::vector<uint8_t> tx((size_t)n);
+    for (int i = 0; i < n; i++) tx[(size_t)i] = cw[(size_t)perm[(size_t)i]];
+    const Layout& L = layout(p);
+    std::vector<cf> s((size_t)L.N);
+    for (size_t j = 0; j < L.pilotAt.size(); j++) s[(size_t)L.pilotAt[j]] = cf(pilotSign((int)j), 0);
+    const float r2 = 0.70710678f;
+    for (size_t i = 0; i < L.dataAt.size(); i++) {
+        if (q.bps == 1) s[(size_t)L.dataAt[i]] = cf(1.f - 2.f * tx[i], 0);
+        else s[(size_t)L.dataAt[i]] = cf((1.f - 2.f * tx[2 * i]) * r2, (1.f - 2.f * tx[2 * i + 1]) * r2);
+    }
+    return s;
+}
+
+std::vector<cf> modulate(Profile p, const std::vector<uint8_t>& data) {
+    const Params& q = params(p);
+    const auto fr = frames(p, data);
+    if (fr.empty()) return {};
+    std::vector<cf> sym;
+    for (float v : preambleSymbols(p)) sym.push_back(cf(v, 0));
+    for (const auto& f : fr) { const auto s = frameSymbolsOf(p, f); sym.insert(sym.end(), s.begin(), s.end()); }
+    const int sps = (int)std::lround(kFsAir / q.rs), span = 4;
+    std::vector<float> H((size_t)(2 * span * sps + 1));
+    for (int i = -span * sps; i <= span * sps; i++) H[(size_t)(i + span * sps)] = (float)rrc((double)i / sps, q.alpha);
+    std::vector<cf> out((sym.size() + 8) * (size_t)sps);
+    for (size_t k = 0; k < sym.size(); k++) {
+        const long c = (long)(k + 4) * sps;
+        for (int i = -span * sps; i <= span * sps; i++) out[(size_t)(c + i)] += sym[k] * H[(size_t)(i + span * sps)];
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- receiver
+namespace {
+
+// complex input at 48 kHz -> every D-th output of a real low-pass FIR; output j is centred on input sample j D
+struct Decim {
+    int D = 1, M = 0;
+    std::vector<float> h;
+    std::vector<cf> buf;
+    long base = 0, nextJ = 0;
+    void design(int d, double passHz, double stopHz) {
+        D = d;
+        const double fc = 0.5 * kFsAir / D, tw = stopHz - passHz;
+        M = (int)std::ceil(5.5 * kFsAir / tw / 2);
+        h.assign((size_t)(2 * M + 1), 0.f);
+        double sum = 0;
+        for (int i = -M; i <= M; i++) {
+            const double x = 2 * fc / kFsAir * i;
+            const double s = i == 0 ? 1.0 : std::sin(kPi * x) / (kPi * x);
+            const double w = 0.42 + 0.5 * std::cos(kPi * i / (M + 1)) + 0.08 * std::cos(2 * kPi * i / (M + 1));
+            h[(size_t)(i + M)] = (float)(s * w);
+            sum += s * w;
+        }
+        for (auto& v : h) v = (float)(v / sum);
+        start();
+    }
+    void start() { buf.assign((size_t)M, cf(0, 0)); base = -M; nextJ = 0; }
+    void reset(long inIndex) { buf.clear(); base = inIndex; nextJ = (inIndex + M + D - 1) / D; }
+    void process(const cf* in, size_t n, std::vector<cf>& out) {
+        buf.insert(buf.end(), in, in + n);
+        while (nextJ * D + M < base + (long)buf.size()) {
+            const cf* p = &buf[(size_t)(nextJ * D - M - base)];
+            float re = 0, im = 0;
+            for (int i = 0; i <= 2 * M; i++) { re += h[(size_t)i] * p[i].real(); im += h[(size_t)i] * p[i].imag(); }
+            out.emplace_back(re, im);
+            nextJ++;
+        }
+        const long keep = nextJ * D - M;
+        if (keep > base && keep - base < (long)buf.size()) { buf.erase(buf.begin(), buf.begin() + (keep - base)); base = keep; }
+    }
+};
+
+struct Prx {
+    Profile pr;
+    const Params* P;
+    int D;
+    Decim dec;
+    std::vector<cf> x;           // decimated stream, 4 samples per symbol
+    long xBase = 0;
+    long nextPos = 0;
+    // preamble search
+    int L = 0, NB = 0, nF = 0;
+    std::vector<cf> w;
+    std::vector<double> fHz;
+    std::vector<std::vector<cf>> rot;
+    double fStep = 0, thr = 0;
+    struct Cand { bool valid = false; long tau = 0; int fi = 0; double T = 0; } cand;
+    std::vector<cf> u;
+    std::vector<double> eb;
+
+    explicit Prx(Profile p) : pr(p), P(&params(p)) {
+        const double rs = P->rs;
+        D = (int)std::lround(kFsAir / (kSps * rs));
+        const double pass = rs * (1 + P->alpha) / 2 + P->searchHz;
+        dec.design(D, pass, kSps * rs - pass);
+        const std::vector<float> a = preambleSymbols(p);
+        L = kSps * P->preamble;
+        NB = P->preamble / P->block;
+        w.assign((size_t)L, cf(0, 0));
+        for (int n = 0; n < L; n++) {
+            const double t = n / (double)kSps;
+            float s = 0;
+            for (int k = std::max(0, (int)std::ceil(t - 4)); k <= std::min(P->preamble - 1, (int)std::floor(t + 4)); k++) s += a[(size_t)k] * (float)rrc(t - k, P->alpha);
+            w[(size_t)n] = cf(s, 0);
+        }
+        fStep = rs / (2.0 * P->block);
+        for (double f = -P->searchHz; f <= P->searchHz + 1e-9; f += fStep) fHz.push_back(f);
+        nF = (int)fHz.size();
+        rot.resize((size_t)nF);
+        const double fs = kSps * rs;
+        for (int i = 0; i < nF; i++) {
+            rot[(size_t)i].resize((size_t)L);
+            for (int n = 0; n < L; n++) rot[(size_t)i][(size_t)n] = cf((float)std::cos(2 * kPi * fHz[(size_t)i] * n / fs), (float)-std::sin(2 * kPi * fHz[(size_t)i] * n / fs));
+        }
+        thr = NB + 8.0 * std::sqrt((double)NB) + 6;
+        u.resize((size_t)L);
+        eb.resize((size_t)NB);
+    }
+    long avail() const { return xBase + (long)x.size(); }
+    void prepare(long tau) {
+        const int bl = kSps * P->block;
+        for (int b = 0; b < NB; b++) {
+            double e = 0;
+            for (int n = b * bl; n < (b + 1) * bl; n++) {
+                const cf r = x[(size_t)(tau + n - xBase)];
+                u[(size_t)n] = r * std::conj(w[(size_t)n]);
+                e += std::norm(r);
+            }
+            eb[(size_t)b] = e;
+        }
+    }
+    double scoreRot(const cf* rt) const {
+        const int bl = kSps * P->block;
+        double T = 0;
+        for (int b = 0; b < NB; b++) {
+            float re = 0, im = 0;
+            for (int n = b * bl; n < (b + 1) * bl; n++) {
+                const cf z = u[(size_t)n] * rt[n];
+                re += z.real(); im += z.imag();
+            }
+            if (eb[(size_t)b] > 1e-30) T += ((double)re * re + (double)im * im) / eb[(size_t)b];
+        }
+        return T;
+    }
+    double scoreAt(long tau, double f) {
+        prepare(tau);
+        std::vector<cf> rt((size_t)L);
+        const double fs = kSps * P->rs;
+        for (int n = 0; n < L; n++) rt[(size_t)n] = cf((float)std::cos(2 * kPi * f * n / fs), (float)-std::sin(2 * kPi * f * n / fs));
+        return scoreRot(rt.data());
+    }
+    void trim() {
+        long keep = nextPos - 8;
+        if (cand.valid) keep = std::min(keep, cand.tau - 8);
+        if (keep - xBase > 2048) { x.erase(x.begin(), x.begin() + (keep - xBase)); xBase = keep; }
+    }
+    void skipTo(long inIndex) {
+        dec.reset(inIndex);
+        x.clear();
+        xBase = dec.nextJ;
+        nextPos = xBase;
+        cand = Cand();
+    }
+    // finds a preamble in the data so far; true with the burst start (fractional x index) and carrier offset
+    bool detect(double& tauOut, double& fOut) {
+        for (;;) {
+            if (cand.valid && nextPos > cand.tau + L + 12) break;
+            if (nextPos + L + 3 > avail()) { trim(); return false; }
+            const long tau = nextPos;
+            prepare(tau);
+            double best = 0; int bi = 0;
+            for (int i = 0; i < nF; i++) { const double T = scoreRot(rot[(size_t)i].data()); if (T > best) { best = T; bi = i; } }
+            if (best > thr && (!cand.valid || best > cand.T)) { cand.valid = true; cand.tau = tau; cand.fi = bi; cand.T = best; }
+            nextPos += 2;
+        }
+        // refine: timing to a fraction of a sample, then the carrier
+        double f = fHz[(size_t)cand.fi];
+        long c = cand.tau;
+        double T[5];
+        for (int i = 0; i < 5; i++) T[i] = scoreAt(c + i - 2, f);
+        int mi = (int)(std::max_element(T, T + 5) - T);
+        mi = std::clamp(mi, 1, 3);
+        const double den = T[mi - 1] - 2 * T[mi] + T[mi + 1];
+        double dt = den < 0 ? 0.5 * (T[mi - 1] - T[mi + 1]) / den : 0;
+        dt = std::clamp(dt, -0.5, 0.5);
+        c = c + mi - 2;
+        double F[9], bf = -1; int bk = 4;
+        for (int i = 0; i < 9; i++) { F[i] = scoreAt(c, f + (i - 4) * fStep / 4); if (F[i] > bf) { bf = F[i]; bk = i; } }
+        double df = (bk - 4) * fStep / 4;
+        if (bk > 0 && bk < 8) { const double d2 = F[bk - 1] - 2 * F[bk] + F[bk + 1]; if (d2 < 0) df += 0.5 * (F[bk - 1] - F[bk + 1]) / d2 * fStep / 4; }
+        tauOut = (double)c + dt;
+        fOut = f + df;
+        cand = Cand();
+        return true;
+    }
+};
+
+struct Burst {
+    bool on = false;
+    double tau = 0, f0 = 0, fres = 0, tOff = 0;
+    int frame = 0;
+    std::vector<uint8_t> data;
+    std::vector<cf> xm;           // x mixed down by f0, parallel to x
+    double sumEs = 0, sumN0 = 0;
+    int nObs = 0;
+};
+
+}  // namespace
+
+struct Receiver::Impl {
+    std::unique_ptr<Prx> prx[kProfiles];
+    Burst b;
+    int active = -1;
+    long total = 0;
+    std::vector<RxMessage> out;
+    std::vector<cf> tmp;
+
+    Impl() { for (int i = 0; i < kProfiles; i++) { prx[i] = std::make_unique<Prx>((Profile)i); } }
+
+    cf evalSym(Prx& r, double t) {
+        const long m0 = (long)std::floor(t) - 15, m1 = (long)std::floor(t) + 16;
+        float re = 0, im = 0;
+        for (long m = m0; m <= m1; m++) {
+            const float h = (float)rrc((m - t) / kSps, r.P->alpha);
+            const cf v = b.xm[(size_t)(m - r.xBase)];
+            re += h * v.real(); im += h * v.imag();
+        }
+        return cf(re, im) * (1.f / kSps);
+    }
+    void mixTo(Prx& r, long end) {
+        const double fs = kSps * r.P->rs;
+        for (long m = r.xBase + (long)b.xm.size(); m < end; m++) {
+            const double ph = -2 * kPi * std::fmod(b.f0 * (double)m / fs, 1.0);
+            b.xm.push_back(r.x[(size_t)(m - r.xBase)] * cf((float)std::cos(ph), (float)std::sin(ph)));
+        }
+    }
+    void release(long endIn48) {
+        b = Burst();
+        active = -1;
+        for (int i = 0; i < kProfiles; i++) {
+            Prx& r = *prx[i];
+            // a profile that took no part skips to the end; the one that did carries on after the burst
+            r.skipTo(std::max(endIn48, (long)0));
+        }
+    }
+    // decodes frames as far as the data goes; true when the burst is over
+    bool run(Prx& r) {
+        const Params& q = *r.P;
+        const Layout& lay = layout(r.pr);
+        const kaalm::LdpcLong& code = ldpc(r.pr);
+        const int N = lay.N;
+        for (;;) {
+            const double t0 = b.tau + kSps * (double)(q.preamble + (long)b.frame * N);
+            const long need = (long)std::floor(t0 + kSps * (N + 2.0)) + 20;
+            if (need >= r.avail()) return false;
+            mixTo(r, need + 1);
+            const double rs = q.rs;
+            auto frameY = [&](double toff, std::vector<cf>& y) {
+                y.resize((size_t)N);
+                for (int k = 0; k < N; k++) y[(size_t)k] = evalSym(r, t0 + kSps * (k + toff));
+            };
+            std::vector<cf> y;
+            const int nP = (int)lay.pilotAt.size();
+            auto pilotObs = [&](const std::vector<cf>& yy, std::vector<cf>& h) {
+                h.resize((size_t)nP);
+                for (int j = 0; j < nP; j++) h[(size_t)j] = yy[(size_t)lay.pilotAt[(size_t)j]] * pilotSign(j);
+            };
+            std::vector<cf> h;
+            if (r.pr == Profile::Fast) {   // timing: where the pilots add up best (drift of the clocks)
+                double M[3];
+                const double ds[3] = {-0.2, 0.0, 0.2};
+                for (int i = 0; i < 3; i++) {
+                    frameY(b.tOff + ds[i], y);
+                    pilotObs(y, h);
+                    double m = 0;
+                    for (int j = 0; j + 1 < nP; j++) m += std::norm(h[(size_t)j] + h[(size_t)j + 1]);
+                    M[i] = m;
+                }
+                const double den = M[0] - 2 * M[1] + M[2];
+                if (den < 0) b.tOff += std::clamp(0.2 * (M[0] - M[2]) / (2 * den), -0.2, 0.2) * 0.7;
+            }
+            frameY(b.tOff, y);
+            // carrier slope from the pilots (the preamble search leaves a fraction of a step)
+            auto rotate = [&](double hz) {
+                for (int k = 0; k < N; k++) { const double ph = -2 * kPi * hz * k / rs; y[(size_t)k] *= cf((float)std::cos(ph), (float)std::sin(ph)); }
+            };
+            rotate(b.fres);
+            pilotObs(y, h);
+            cf S(0, 0);
+            for (int j = 0; j + 2 < nP; j++) S += h[(size_t)j + 1] * std::conj(h[(size_t)j]);
+            const double dEst = std::clamp(std::arg(S) / (2 * kPi * q.pilotEvery / rs), -r.fStep, r.fStep) * 0.5;
+            rotate(dEst);
+            b.fres += dEst;
+            pilotObs(y, h);
+            // smoothed channel at the pilots, then linear in between
+            std::vector<cf> hs((size_t)nP);
+            for (int j = 0; j < nP; j++) {
+                cf a(0, 0); float ws = 0;
+                for (int m = -q.smoothW; m <= q.smoothW; m++) {
+                    const int jj = j + m;
+                    if (jj < 0 || jj >= nP) continue;
+                    const float wt = (float)(q.smoothW + 1 - std::abs(m));
+                    a += wt * h[(size_t)jj]; ws += wt;
+                }
+                hs[(size_t)j] = a / ws;
+            }
+            double nv = 0; int cnt = 0;
+            for (int j = 0; j + 1 < nP; j++) { nv += std::norm(h[(size_t)j + 1] - h[(size_t)j]); cnt++; }
+            double sig = 0;
+            for (int j = 0; j < nP; j++) sig += std::norm(hs[(size_t)j]);
+            sig /= nP;
+            const double sigma2 = std::max(nv / (2.0 * std::max(cnt, 1)), 1e-9);
+            std::vector<float> llr((size_t)code.n());
+            const std::vector<int>& perm = interleaver(r.pr);
+            std::vector<float> txl((size_t)code.n());
+            int pj = 0;
+            for (size_t i = 0; i < lay.dataAt.size(); i++) {
+                const int k = lay.dataAt[i];
+                while (pj + 1 < nP && lay.pilotAt[(size_t)pj + 1] < k) pj++;
+                const int k0 = lay.pilotAt[(size_t)pj], k1 = lay.pilotAt[(size_t)std::min(pj + 1, nP - 1)];
+                const float u = k1 > k0 ? (float)(k - k0) / (float)(k1 - k0) : 0.f;
+                const cf hk = hs[(size_t)pj] * (1 - u) + hs[(size_t)std::min(pj + 1, nP - 1)] * u;
+                const cf c = y[(size_t)k] * std::conj(hk);
+                if (q.bps == 1) txl[i] = (float)(4.0 * c.real() / sigma2);
+                else { txl[2 * i] = (float)(2.8284271 * c.real() / sigma2); txl[2 * i + 1] = (float)(2.8284271 * c.imag() / sigma2); }
+            }
+            for (int i = 0; i < code.n(); i++) llr[(size_t)perm[(size_t)i]] = txl[(size_t)i];
+            std::vector<uint8_t> hard((size_t)code.n());
+            code.decodeFast(llr.data(), nullptr, hard.data(), 60);
+            const int ib = frameInfoBytes(r.pr);
+            std::vector<uint8_t> info((size_t)ib, 0);
+            for (int i = 0; i < code.k(); i++) info[(size_t)i / 8] |= (uint8_t)((hard[(size_t)i] ^ whiten(i)) << (7 - i % 8));
+            const uint16_t c = crc16(info.data(), (size_t)ib - 2);
+            const bool good = c == (uint16_t)((info[(size_t)ib - 2] << 8) | info[(size_t)ib - 1]) && (info[0] & 0x7F) == b.frame;
+            if (!good) return true;   // a lost frame loses the message
+            b.sumEs += sig; b.sumN0 += sigma2; b.nObs++;
+            b.data.insert(b.data.end(), info.begin() + 1, info.begin() + ib - 2);
+            b.frame++;
+            if (info[0] & 0x80) {
+                while (!b.data.empty() && b.data.back() == 0) b.data.pop_back();
+                if (!b.data.empty() && b.data.back() == 0x80) {
+                    b.data.pop_back();
+                    RxMessage m;
+                    m.profile = r.pr; m.data = b.data; m.frames = b.frame;
+                    const double es = b.sumEs / std::max(b.sumN0, 1e-12);
+                    m.esn0Db = (float)(10 * std::log10(std::max(es, 1e-9)));
+                    m.snrDb = (float)(10 * std::log10(std::max(es * q.rs / 2500.0, 1e-9)));
+                    m.offsetHz = b.f0 + b.fres;
+                    m.startSec = (b.tau * r.D) / kFsAir;
+                    out.push_back(std::move(m));
+                }
+                return true;
+            }
+            if (b.frame >= 128) return true;
+        }
+    }
+};
+
+Receiver::Receiver() : p_(new Impl) {}
+Receiver::~Receiver() = default;
+int Receiver::busyProfile() const { return p_->active; }
+std::vector<RxMessage> Receiver::take() { std::vector<RxMessage> o; o.swap(p_->out); return o; }
+
+void Receiver::push(const cf* in, size_t n) {
+    Impl& m = *p_;
+    const long end = m.total + (long)n;
+    for (int i = 0; i < kProfiles; i++) {
+        Prx& r = *m.prx[i];
+        r.dec.process(in, n, r.x);
+        if (m.active >= 0 && m.active != i && r.x.size() > 400000) r.skipTo(end);   // a long burst of another profile: do not buffer for ever
+    }
+    m.total = end;
+    for (int guard = 0; guard < 8; guard++) {
+        if (m.active < 0) {
+            for (int i = 0; i < kProfiles && m.active < 0; i++) {
+                Prx& r = *m.prx[i];
+                double tau, f;
+                if (!r.detect(tau, f)) continue;
+                m.active = i;
+                m.b = Burst();
+                m.b.on = true; m.b.tau = tau; m.b.f0 = f;
+            }
+            if (m.active < 0) return;
+        }
+        Prx& r = *m.prx[m.active];
+        if (!m.run(r)) return;
+        // burst over: everybody resumes after the burst (its last frame's end), the active one keeps the samples it has
+        const double endX = m.b.tau + kSps * (double)(r.P->preamble + (long)std::max(m.b.frame, 1) * layout(r.pr).N);
+        const int a = m.active;
+        const bool gave = m.b.frame > 0;
+        m.b = Burst();
+        m.active = -1;
+        r.nextPos = std::max(r.nextPos, (long)std::ceil(endX));
+        r.cand = Prx::Cand();
+        // a burst that gave frames is over for the others too; a false alarm (nothing decoded) leaves their search where it was
+        if (gave) for (int j = 0; j < kProfiles; j++) if (j != a) m.prx[j]->skipTo(end);
+    }
+}
+
+}  // namespace dect2::narrow
