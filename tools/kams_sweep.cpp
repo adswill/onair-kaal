@@ -15,7 +15,7 @@ static double lossAt(Profile p, double snr, int trials, bool fade, unsigned seed
     for (int t = 0; t < trials; t++) {
         auto s = sig;
         if (fade) s = nt::watterson(s, 2.0, 1.0, g);
-        const auto y = nt::channel(s, 12000, 12000, (double)((int)(g() % 2000) - 1000) * 0.05 * params(p).searchHz / 50.0, snr, g);
+        const auto y = nt::channel(s, 12000, 12000, ((double)(g() % 2001) - 1000.0) / 1000.0 * 0.8 * params(p).searchHz, snr, g);
         Receiver rx;
         for (size_t at = 0; at < y.size(); at += 4096) rx.push(&y[at], std::min<size_t>(4096, y.size() - at));
         const auto o = rx.take();
