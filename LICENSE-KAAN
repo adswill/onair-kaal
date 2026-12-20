@@ -2,10 +2,10 @@ KAAN analog audio mode library
 Copyright (C) 2026 Kristijonas Adomaitis. All rights reserved.
 
 This licence covers the headers kaan/include/kaan/kaan.h,
-kaan/include/kaan/stereo.h and kaan/include/kaan/tv.h and the compiled libraries under kaan/lib/. They are
+kaan/include/kaan/stereo.h, kaan/include/kaan/tv.h and kaan/include/kaan/kasi.h and the compiled libraries under kaan/lib/. They are
 not covered by the GNU General Public License.
 
-The compiled libraries (libkaan, libkaanstereo, libkaantv) and their headers may be
+The compiled libraries (libkaan, libkaanstereo, libkaantv, libkasi) and their headers may be
 distributed, free of charge, as part of KAAL. This does not grant any right to
 the source code, to use the libraries in other software, or to distribute them
 on their own.
