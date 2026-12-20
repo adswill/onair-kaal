@@ -95,6 +95,10 @@ std::string KaalmTxSettings::text() const {
     o << "liteSpeed=" << liteSpeed << "\n";
     o << "hfSpeed=" << hfSpeed << "\nhfText=" << msg << "\n";
     o << "kacwMode=" << kacwMode << "\nkacwWpm=" << kacwWpm << "\nkacwPitch=" << kacwPitch << "\nkacwRepeat=" << (kacwRepeat ? 1 : 0) << "\n";
+    o << "kapsCall=" << kapsCall << "\nkapsLat=" << kapsLat << "\nkapsLon=" << kapsLon << "\nkapsIcon=" << kapsIcon << "\nkapsProfile=" << kapsProfile
+      << "\nkapsChannel=" << kapsChannel << "\nkapsInterval=" << kapsInterval << "\nkapsMotion=" << (kapsMotion ? 1 : 0) << "\nkapsTelemetry=" << (kapsTelemetry ? 1 : 0)
+      << "\nkapsAlt=" << kapsAlt << "\nkapsSpeed=" << kapsSpeed << "\nkapsHeading=" << kapsHeading << "\nkapsBattery=" << kapsBattery << "\nkapsTemp=" << kapsTemp
+      << "\nkapsUser1=" << kapsUser[0] << "\nkapsUser2=" << kapsUser[1] << "\nkapsUser3=" << kapsUser[2] << "\nkapsStatus=" << kapsStatus << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     o << "usbClean=" << (usbClean ? 1 : 0) << "\n";
     o << "amSides=" << (amSides ? 1 : 0) << "\n";
@@ -158,6 +162,24 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "kamsProfile") s.kamsProfile = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kamsOffsetHz") s.kamsOffsetHz = std::isfinite(std::atof(v.c_str())) ? std::max(-20000.0, std::min(20000.0, std::atof(v.c_str()))) : 0.0;
         else if (k == "kamsCall") s.kamsCall = v.substr(0, 12);
+        else if (k == "kapsCall") s.kapsCall = v;
+        else if (k == "kapsLat") s.kapsLat = std::max(-90.0, std::min(90.0, std::atof(v.c_str())));
+        else if (k == "kapsLon") s.kapsLon = std::max(-180.0, std::min(180.0, std::atof(v.c_str())));
+        else if (k == "kapsIcon") s.kapsIcon = std::max(0, std::min(63, std::atoi(v.c_str())));
+        else if (k == "kapsProfile") s.kapsProfile = std::max(0, std::min(1, std::atoi(v.c_str())));
+        else if (k == "kapsChannel") s.kapsChannel = std::max(-5, std::min(5, std::atoi(v.c_str())));
+        else if (k == "kapsInterval") s.kapsInterval = std::max(5, std::min(3600, std::atoi(v.c_str())));
+        else if (k == "kapsMotion") s.kapsMotion = v == "1";
+        else if (k == "kapsTelemetry") s.kapsTelemetry = v == "1";
+        else if (k == "kapsAlt") s.kapsAlt = std::max(-400, std::min(65000, std::atoi(v.c_str())));
+        else if (k == "kapsSpeed") s.kapsSpeed = std::max(0, std::min(511, std::atoi(v.c_str())));
+        else if (k == "kapsHeading") s.kapsHeading = std::max(0, std::min(359, std::atoi(v.c_str())));
+        else if (k == "kapsBattery") s.kapsBattery = std::max(0, std::min(100, std::atoi(v.c_str())));
+        else if (k == "kapsTemp") s.kapsTemp = std::max(-60.0, std::min(67.5, std::atof(v.c_str())));
+        else if (k == "kapsUser1") s.kapsUser[0] = std::max(0, std::min(255, std::atoi(v.c_str())));
+        else if (k == "kapsUser2") s.kapsUser[1] = std::max(0, std::min(255, std::atoi(v.c_str())));
+        else if (k == "kapsUser3") s.kapsUser[2] = std::max(0, std::min(255, std::atoi(v.c_str())));
+        else if (k == "kapsStatus") s.kapsStatus = v;
         else if (k == "tvFile") s.tvFile = v;
         else if (k == "tvColour") s.tvColour = v == "1";
         else if (k == "tvShape") s.tvShape = std::max(0, std::min(2, std::atoi(v.c_str())));

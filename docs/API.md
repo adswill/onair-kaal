@@ -330,7 +330,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kasa`, `kaallite` or `kacw` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kaps`, `kasa`, `kaallite` or `kacw` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, `kaps`, position beacons, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvshape` | `video`, `landscape` or `portrait` | KAAN-TV: the picture's shape; `video` follows the video (from 2.6) |
@@ -352,6 +352,24 @@ These **restart** a running broadcast.
 | `kacwwpm` | 5 to 40 | KACW: words a minute |
 | `kacwpitch` | 300 to 2400 | KACW: the (lower) tone in Hz above the dial |
 | `kacwrepeat` | `on` or `off` | KACW: again and again, or once |
+| `kapscall` | text | KAPS: the callsign, letters, digits, - and / |
+| `kapslat` | a number from -90 to 90 | KAPS: latitude in degrees, north positive |
+| `kapslon` | a number from -180 to 180 | KAPS: longitude in degrees, east positive |
+| `kapsicon` | a number from 0 to 63 | KAPS: the symbol on the map, 0 to 63 |
+| `kapsprofile` | `ultra` or `balanced` | KAPS: ultra gets through the weakest signals, balanced is faster |
+| `kapschannel` | a number from -5 to 5 | KAPS: channel, 4 kHz apart around the frequency |
+| `kapsinterval` | a number from 5 to 3600 | KAPS: seconds between beacons |
+| `kapsmotion` | `on` or `off` | KAPS: send altitude, speed and heading |
+| `kapstelemetry` | `on` or `off` | KAPS: send battery, temperature and three values |
+| `kapsalt` | a number from -400 to 65000 | KAPS: altitude in metres |
+| `kapsspeed` | a number from 0 to 511 | KAPS: speed in km/h |
+| `kapsheading` | a number from 0 to 359 | KAPS: heading in degrees, 0 north |
+| `kapsbattery` | a number from 0 to 100 | KAPS: battery in percent |
+| `kapstemp` | a number from -60 to 67.5 | KAPS: temperature in degrees Celsius |
+| `kapsuser1` | a number from 0 to 255 | KAPS: your own value 1 |
+| `kapsuser2` | a number from 0 to 255 | KAPS: your own value 2 |
+| `kapsuser3` | a number from 0 to 255 | KAPS: your own value 3 |
+| `kapsstatus` | text | KAPS: a short text, 60 characters |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |
 | `kasasize` | `small`, `medium` or `large` | KASA: picture size, 96 x 72, 128 x 96 or 160 x 120 |

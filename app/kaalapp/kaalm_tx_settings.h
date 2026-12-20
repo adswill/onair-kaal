@@ -21,7 +21,7 @@ struct KaalmSlotSettings {
 };
 
 struct KaalmTxSettings {
-    int kind = 0;           // what is sent (TxKind): 0 KAAL-M, 1 KAAL-AM, 2 USB, 3 KAAL-FM, 4 KAAN, 5 KAAL-HF, 6 KAAN stereo, 7 KAAN-TV, 8 KAMS, 10 KASA
+    int kind = 0;           // what is sent (TxKind): 0 KAAL-M, 1 KAAL-AM, 2 USB, 3 KAAL-FM, 4 KAAN, 5 KAAL-HF, 6 KAAN stereo, 7 KAAN-TV, 8 KAMS, 9 KAPS, 10 KASA
     std::string tvFile;     // KAAN-TV: the video (MP4, MOV, ...)
     bool tvColour = true;   // KAAN-TV: colour (off: black and white)
     int tvShape = 0;        // KAAN-TV: 0 follows the video, 1 landscape, 2 portrait
@@ -34,6 +34,14 @@ struct KaalmTxSettings {
     std::string kasaPicture;   // KASA: the picture file
     std::string kasaValues; // KASA: named values, one "NAME=value" per line (up to 6)
     int liteSpeed = 0;      // KAAL-Lite: 0 Far (default, for fading), 1 Clear
+    std::string kapsCall;   // KAPS: the callsign (A-Z 0-9 - /, up to 8)
+    double kapsLat = 0, kapsLon = 0;   // KAPS: where, degrees
+    int kapsIcon = 0, kapsProfile = 1, kapsChannel = 0;   // 0 .. 63; 0 Ultra, 1 Balanced; -5 .. +5
+    int kapsInterval = 60;  // KAPS: seconds between beacons, 5 .. 3600
+    bool kapsMotion = false, kapsTelemetry = false;   // send altitude, speed and heading / battery, temperature and three user values
+    int kapsAlt = 0, kapsSpeed = 0, kapsHeading = 0, kapsBattery = 100, kapsUser[3] = {0, 0, 0};
+    double kapsTemp = 20;
+    std::string kapsStatus; // up to 60 characters
     int hfSpeed = 1;        // KAAL-HF: 0 very weak .. 3 fast
     int kacwMode = 0;       // KACW (kind 12): 0 Morse, 1 Ear, 2 Machine; the text is hfText
     int kacwWpm = 20;       // KACW: 5 .. 40

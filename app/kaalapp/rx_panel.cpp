@@ -13,6 +13,7 @@
 #include "auto_rx.h"
 #include "settings.h"
 #include "kaalm_rx_ui.h"
+#include "kaps_ui.h"
 #include "christmas.h"
 #include "rx_view.h"
 #include "perf_timers.h"
@@ -400,7 +401,10 @@ void drawRxPanel(kaalapp::AppState& a) {
     ImGui::BeginChild("##rxmain", ImVec2(wide ? ImGui::GetContentRegionAvail().x * 0.60f : 0.f, bodyH), false);
     {
             if (on && r.view.lite.on) drawLiteBox(r.view.lite);
-            if (searching) {   // nothing locked yet: say what to do and show where the signals are
+            if (a.settings.rx.mode == 9) {   // KAPS: the stations heard and the map
+                KAAL_PERF("rx kaps");
+                kaalapp::drawKaps(r.view.kaps, on);
+            } else if (searching) {   // nothing locked yet: say what to do and show where the signals are
                 ImGui::PushFont(nullptr, 22.f);
                 ImGui::TextWrapped("%s", !on ? "Press Connect to start listening" : r.view.status.empty() ? "Searching..." : r.view.status.c_str());
                 ImGui::PopFont();

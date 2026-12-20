@@ -477,6 +477,7 @@ struct AutoReceiver::Impl {
     HfLane hf;     // KAAL-HF: no sound, so it never takes the speaker; shown when nothing plays
     KamsLane kams; // KAMS (mode 8 only): text messages, no sound
     KasaLane kasa; // KASA: the same, no sound
+    KapsLane kaps; // KAPS (mode 9 only): position beacons, no sound
     std::string amName, amCall;   // the KAAL-AM block's station name and callsign, last seen (view thread only)
     std::unique_ptr<KaalmRx> fmSide[2];   // KAAL-FM services 2 and 3 (blocks C and D), only while the lane plays; fed and released on the feeding thread
     bool fmSeen[2] = {false, false};      // that block has been decoded since the lane took over
@@ -765,6 +766,7 @@ void AutoReceiver::configure(double r) {
     m.kasa.configure(r);
     m.lite.configure(r);
     m.kacw.configure(r);
+    m.kaps.configure(r);
     for (auto& k : m.music) if (k.rx) k.rx->configure(r);
     m.det.configure(r);
 }
@@ -788,6 +790,8 @@ void AutoReceiver::reset() {
     m.lite.clear();
     m.kacw.configure(m.inRate);
     m.kacw.clear();
+    m.kaps.configure(m.inRate);
+    m.kaps.clear();
     for (size_t i = 0; i < m.music.size(); i++) {
         if (m.music[i].variant) m.release(i); else m.music[i].rx->reset();
     }
@@ -886,6 +890,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     if (mode == 12) m.kacw.feed(iq, n);   // KACW: only when chosen, no other lane runs then
     if (!held && allow(7)) m.hf.feed(iq, n);   // KAAL-HF: the input as it is; not while something plays here
     if (!held && allow(10)) m.kasa.feed(iq, n); // KASA: the same (it follows the tone of each burst itself)
+    if (mode == 9) m.kaps.feed(iq, n);          // KAPS: only when asked for
     if (allow(4) && (!steady || knOn)) {   // the KAAN lane: the input as it is (the channel where the radio is tuned)
         m.kn.feed(iq, n, dt);
         if (knOn) {
@@ -1094,6 +1099,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     v.kams = m.kams.view();
     v.kasa = m.kasa.view();
     v.kacw = m.kacw.view();
+    v.kaps = m.kaps.view();
     if (v.kind == AutoKind::Searching && v.hf.on) {
         v.kind = AutoKind::Music;
         v.stationName = v.broadcastName = !v.hf.station.empty() ? v.hf.station : !v.hf.callsign.empty() ? v.hf.callsign : std::string("KAAL-HF");
@@ -1140,6 +1146,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         for (size_t i = 0; i < m.music.size(); i++) sync = sync || (m.music[i].rx && m.music[i].rx->streamLocked());
         static const char* const kModeNames[] = {"", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA", "KAAL-Lite", "KACW"};
         v.status = sync ? "Found signal, syncing..." : m.mode > 0 && m.mode <= 12 ? std::string("Searching for ") + kModeNames[m.mode] + " only..." : std::string("Searching...");
+        if (m.mode == 9) { v.status = v.kaps.count() ? "Hearing KAPS beacons" : "Listening for KAPS beacons..."; v.searchNote.clear(); }   // not a search: the beacons come when their stations send
         const std::string cannot = cannotReadText(m.newerSeen, m.rateSeen);
         if (!cannot.empty()) v.status = cannot;
         else if (!sync && m.det.result().fillsSpan && m.det.result().candidates.empty()) {
@@ -1235,7 +1242,7 @@ double AutoReceiver::lastAudibleSec() const {
 void AutoReceiver::retuned(double d) {
     Impl& m = *p_;
     std::lock_guard<std::mutex> lk(m.mu);   // feed() starts and releases receivers on its own thread: walking the list without the lock crashed
-    if (std::fabs(d) >= 20.0) { m.hf.configure(m.inRate); m.kams.configure(m.inRate); m.kasa.configure(m.inRate); m.lite.configure(m.inRate); }   // the burst being heard is at another place now; the pieces so far are kept
+    if (std::fabs(d) >= 20.0) { m.hf.configure(m.inRate); m.kams.configure(m.inRate); m.kasa.configure(m.inRate); m.kaps.configure(m.inRate); m.lite.configure(m.inRate); }   // the burst being heard is at another place now; the pieces so far are kept
     m.kw.retuned(d);
     m.tv.retuned(d);
     if (std::fabs(d) >= kKaanRetuneHz) {   // KAAN hears the input as tuned (no auto-centre): looked for again at the new place
@@ -1270,6 +1277,7 @@ void AutoReceiver::setAsync(bool on) {
     m.kams.setAsync(on);
     m.kasa.setAsync(on);
     m.lite.setAsync(on);
+    m.kaps.setAsync(on);
 }
 void AutoReceiver::flush() {
     for (auto& k : p_->music) if (k.rx) k.rx->flush();
@@ -1280,6 +1288,7 @@ void AutoReceiver::flush() {
     p_->kasa.flush();
     p_->lite.flush();
     p_->kacw.flush();
+    p_->kaps.flush();
 }
 std::shared_ptr<const AutoView> AutoReceiver::viewShared() const { std::lock_guard<std::mutex> lk(p_->vmu); return p_->snap; }
 std::string lockedStatus(const KaalmRxView& k) {
