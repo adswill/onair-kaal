@@ -524,8 +524,9 @@ void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::EndDisabled();
     ImGui::SeparatorText("Speed");
     ImGui::BeginDisabled(run);
-    ImGui::RadioButton("Far (weak or fading signals)##lite", &k.liteSpeed, 0);
-    ImGui::RadioButton("Clear (good signals, better sound)##lite", &k.liteSpeed, 1);
+    ImGui::RadioButton("Instant, far (weak signals)##lite", &k.liteSpeed, 0);
+    ImGui::RadioButton("Instant, clear (good signals, better sound)##lite", &k.liteSpeed, 1);
+    ImGui::RadioButton("Fading HF (long-distance HF, about 3 s delay)##lite", &k.liteSpeed, 2);
     ImGui::EndDisabled();
 }
 
@@ -678,7 +679,7 @@ void startMusic(AppState& s, Panel& P) {
     if (c.kind == TxKind::Kams) { c.kamsProfile = k.kamsProfile; c.kamsOffsetHz = k.kamsOffsetHz; c.kamsCall = k.kamsCall; }
     if (k.kind == (int)TxKind::Kasa) { c.kasaSpeed = k.kasaSpeed; c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; const std::string e = kasaPush(P.ctl, k); if (!e.empty()) { P.msg = e; return; } }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
-    if (hfKind || tvKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; }
+    if (hfKind || tvKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.liteHf = k.liteSpeed == 2; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; }
     c.slotB = stations > 1;
     if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself
         auto mic = std::make_shared<LiveAudioSource>();

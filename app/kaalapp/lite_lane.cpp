@@ -133,6 +133,7 @@ struct LiteLane::Impl {
     void frame(const lite::Event& e) {
         { std::lock_guard<std::mutex> g(mu); heardAt = (double)fed / 48000.0; v.speed = e.far ? "Far" : "Clear"; v.snrDb = e.snrDb; }
         if (e.ok) {
+            { std::lock_guard<std::mutex> g(mu); v.lastOk = (double)fed / 48000.0; }
             if (e.f.voice) { if (side.push(e.f.seq, e.f.side)) publish(side.message()); }
             else { textChunk(e.f); return; }   // a text burst has no sound
         }
@@ -239,6 +240,7 @@ LiteView LiteLane::view() const {
     std::lock_guard<std::mutex> g(p_->mu);
     LiteView v = p_->v;
     v.on = p_->now - p_->heardAt <= kHoldSec;
+    v.lastHeard = p_->heardAt;
     if (!v.on) v.speed.clear();
     return v;
 }

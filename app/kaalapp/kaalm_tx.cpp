@@ -33,6 +33,7 @@
 #include "kaalm_tx_settings.h"
 #include <sstream>
 #include "lite_tx.h"
+#include "lite_hf_tx.h"
 #include "kacw_lane.h"
 #include "dect2/kacw/kacw.h"
 #include <algorithm>
@@ -1855,7 +1856,85 @@ void KaalmTxController::sendLiteText(const std::string& t) { std::lock_guard<std
 // within one step of the key going down. The queue to the link holds 3 steps (the link takes 2 before it starts); the sender is paced by the link:
 // when the microphone runs ahead by more than 100 ms (a sound card a little fast, or the link stalled) 20 ms of microphone are dropped, and when it
 // is short while the link is about to run dry its missing part is silence: the air is never empty in the middle of an over.
+// KAAL-Lite, the Fading HF speed: the old sender (lite_hf_tx.h), 1 s steps; the voice goes out in blocks of 2.16 s, so it is heard about 2.7 s later.
+void KaalmTxController::produceLiteHf(KaalmTxConfig c) {
+    raiseThreadPriority();
+    try {
+        dect2::RationalResampler rs;
+        const double linkRate = rate_.load();
+        if (!c.toWav && linkRate != 48000.0 && !rs.configure(48000.0, linkRate)) {
+            fail("this sample rate cannot be made");
+            prodDone_ = true; prodAlive_ = false; cv_.notify_all();
+            return;
+        }
+        LiteHfTx lite;
+        std::vector<dect2::cf32> iq, resampled;
+        double elapsed = 0;
+        const size_t frames = 48000;
+        std::shared_ptr<IAudioSource> mic = c.mic;
+        const bool live = mic && mic->isLive();
+        if (mic) mic->beginLive();
+        while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+            {
+                std::unique_lock<std::mutex> l(mu_);
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                if (stopReq_) break;
+            }
+            if (live) {   // a live input: wait for a second of sound (a device that stopped delivering is given 2 s extra, then silence goes out)
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+                while (!stopReq_ && mic->readySeconds() < 1.0 && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                if (stopReq_) break;
+            }
+            if (c.beforeSegment) c.beforeSegment(elapsed);
+            const auto t0 = std::chrono::steady_clock::now();
+            std::string text, send, call; bool newText = false, newSend = false;
+            {
+                std::lock_guard<std::mutex> l(mu_);
+                call = haveText_ ? text_.callsign[0] : c.slot[0].callsign;
+                newText = liteTextNew_; text = liteText_; liteTextNew_ = false;
+                newSend = liteSendNew_; send = liteSend_; liteSendNew_ = false;
+            }
+            lite.setCallsign(call);
+            if (newText) lite.setText(text);
+            if (newSend) lite.sendText(send);
+            const bool talk = talking_.load() && mic;
+            lite.setPtt(talk);
+            std::vector<float> voice;
+            if (mic) voice = pull(*mic, frames, 1);   // read every step: the meter moves and the next over starts with fresh sound
+            const std::vector<dect2::narrow::cf> air = lite.step(frames, talk ? voice.data() : nullptr);
+            liteMic_ = lite.micLevel();
+            liteState_ = talk ? 1 : lite.inOver() ? 2 : 0;
+            iq.assign(air.begin(), air.end());
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            cpu_ = cpu_.load() > 0 ? 0.7 * cpu_.load() + 0.3 * wall : wall;
+            Segment seg;
+            if (c.toWav) {
+                seg.real.resize(2 * iq.size());
+                for (size_t i = 0; i < iq.size(); i++) { seg.real[2 * i] = iq[i].real(); seg.real[2 * i + 1] = iq[i].imag(); }
+            } else {
+                if (!rs.passthrough()) { resampled.clear(); rs.process(iq.data(), iq.size(), resampled); seg.iq.swap(resampled); }
+                else seg.iq.swap(iq);
+                for (auto& x : seg.iq) {
+                    x *= c.level;
+                    x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                }
+            }
+            elapsed += 1.0;
+            produced_ = elapsed;
+            { std::lock_guard<std::mutex> l(mu_); queue_.push_back(std::move(seg)); }
+            cv_.notify_all();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the KAAL-Lite sender stopped: ") + e.what());
+    }
+    if (c.mic) c.mic->endLive();
+    prodDone_ = true;
+    prodAlive_ = false;
+    cv_.notify_all();
+}
+
 void KaalmTxController::produceLite(KaalmTxConfig c) {
+    if (c.liteHf) { produceLiteHf(c); return; }   // the Fading HF speed has its own sender and 1 s steps
     raiseThreadPriority();
     try {
         dect2::RationalResampler rs;

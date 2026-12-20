@@ -33,7 +33,7 @@ struct KaalmTxSettings {
     int kasaSize = 0;       // KASA: picture size 0 96 x 72, 1 128 x 96, 2 160 x 120
     std::string kasaPicture;   // KASA: the picture file
     std::string kasaValues; // KASA: named values, one "NAME=value" per line (up to 6)
-    int liteSpeed = 0;      // KAAL-Lite: 0 Far (default, for fading), 1 Clear
+    int liteSpeed = 0;      // KAAL-Lite: 0 Far (default), 1 Clear (both low delay), 2 Fading HF (long interleaving, about 2.7 s delay)
     int hfSpeed = 1;        // KAAL-HF: 0 very weak .. 3 fast
     int kacwMode = 0;       // KACW (kind 12): 0 Morse, 1 Ear, 2 Machine; the text is hfText
     int kacwWpm = 20;       // KACW: 5 .. 40

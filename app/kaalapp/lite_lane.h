@@ -23,6 +23,8 @@ struct LiteView {
     std::string callsign, text;             // of the newest message
     std::vector<std::string> texts;         // newest first, at most 5
     int overs = 0;                          // overs heard since the last clear()
+    double lastOk = -1e9;                   // the same, for the last frame that passed its CRC (a lane that locked on another speed's signal never has one)
+    double lastHeard = -1e9;                // input seconds fed when it was heard (the lanes of one receiver share the clock): which lane heard last
 };
 
 class LiteLane {

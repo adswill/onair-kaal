@@ -11,6 +11,7 @@
 #include "kams_lane.h"
 #include "kasa_lane.h"
 #include "lite_lane.h"
+#include "lite_hf_lane.h"
 #include "kacw_lane.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"

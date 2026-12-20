@@ -309,7 +309,7 @@ These change on air, without a restart. Longer text is cut to the limit.
 | `sendfile` | A document or picture in the music folder that listeners can save (48 KB at most); empty for none | |
 | `message` | KAAL-HF: the message to send | 1000 |
 | `message` | KAAL-HF: the message to send; KAAL-Lite: the text that goes with the voice (200 bytes) | 1000 |
-| `litespeed` | `far` or `clear` | KAAL-Lite: `far` for weak or fading signals (default), `clear` for good ones (from 2.7) |
+| `litespeed` | `far`, `clear` or `hf` | KAAL-Lite: `far` for weak signals (default) and `clear` for good ones, both with almost no delay; `hf` for long-distance HF with fading (about 3 s delay, the long-interleaved mode). Receivers hear all three on their own (from 2.7) |
 | `kasacall` | KASA: the callsign sent | 8 |
 | `kasapicture` | KASA: the picture file to send (a picture in the music folder) | 300 |
 | `kasavalues` | KASA: named values, one `NAME=value` per line (`%0A` in an address), up to 6, each from -327 to 327 | 200 |

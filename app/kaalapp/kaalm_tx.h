@@ -107,6 +107,7 @@ struct KaalmTxConfig {
     double kamsOffsetHz = 0;                 // Kams: where in the 48 kHz band the signal sits (audio offset)
     std::string kamsCall;                    // Kams: callsign in front of every message ("" none)
     int kasaSpeed = 0;                       // Kasa: 0 Balanced (works down to about -10 dB), 1 Fast. It sends setKasa(), no sound
+    bool liteHf = false;                     // KaalLite: the Fading HF speed (LiteHfTx: Far voice, long interleaving, about 2.7 s delay; liteFar is ignored)
     bool liteFar = true;                     // KaalLite: Far (K1_2 voice, for fading) else Clear (K2_4). Push to talk: setTalking(), the microphone is c.mic; the callsign is slot 0's
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     int kacwMode = 0;                        // Kacw: 0 Morse, 1 Ear, 2 Machine
@@ -341,6 +342,7 @@ private:
     void produceHf(KaalmTxConfig c);
     void produceKams(KaalmTxConfig c);
     void produceLite(KaalmTxConfig c);
+    void produceLiteHf(KaalmTxConfig c);
     void produceKacw(KaalmTxConfig c);
     void produceFm(KaalmTxConfig c);       // KAAL-FM
     void produceTv(KaalmTxConfig c);       // KAAN-TV
