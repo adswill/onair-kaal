@@ -22,6 +22,18 @@ int main() {
         {Profile::Ultra, -12, 17, "CQ CQ de LY1KA KAMS test"},
     };
     std::mt19937 g(5);
+    {   // loopback without a channel, then with the carrier offset only: every profile
+        for (int pi = 0; pi < kProfiles; pi++) {
+            const Profile p = (Profile)pi;
+            const auto sig = modulate(p, bytes("CQ CQ de LY1KA KAMS test"));
+            for (double off : {0.0, 0.8 * params(p).searchHz}) {
+                std::vector<cf> y(12000 + sig.size() + 12000);
+                for (size_t i = 0; i < sig.size(); i++) { const double ph = 2 * 3.14159265358979 * off * (double)(12000 + i) / 48000.0; y[12000 + i] = sig[i] * cf((float)std::cos(ph), (float)std::sin(ph)); }
+                const auto m = hear(y);
+                CHECK(m.size() == 1 && m[0].data == bytes("CQ CQ de LY1KA KAMS test") && m[0].profile == p && std::fabs(m[0].offsetHz - off) < 1.0, "%s loopback offset %.1f: %zu messages", params(p).name, off, m.size());
+            }
+        }
+    }
     for (const C& c : cases) {
         const auto sig = modulate(c.p, bytes(c.msg));
         const auto m = hear(nt::channel(sig, 24000, 24000, c.off, c.snr, g));
