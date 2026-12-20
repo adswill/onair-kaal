@@ -181,6 +181,7 @@ size_t kava_music4_decoder_read(kava_music4_decoder* d, float* out, size_t cap);
 #define KAVA_VOICE_HQ16 4
 #define KAVA_VOICE_K3_2 5
 #define KAVA_VOICE_K1_2 6 /* 48 bits per 40 ms frame (frame_ms 40 only), parametric */
+#define KAVA_VOICE_K2_4 7 /* 96 bits per 40 ms frame (frame_ms 40 only), parametric, clearer than K1_2 */
 
 #define KAVA_VOICE_SPEECH 0
 #define KAVA_VOICE_SID 1
