@@ -73,6 +73,8 @@ enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf
 // KASA: what a satellite or balloon sends. values: up to kKasaMaxValues named values (name up to 8 characters, -327 .. 327, two decimals);
 // rgb: w8*8 x h8*8 pixels, 3 bytes each (empty: no picture)
 constexpr int kKasaMaxValues = 6;
+// Audio-band signals (made as 300 to 2700 Hz upper-sideband audio): the radio gets them as they are, no shift up. Everything else is centred on 0 Hz.
+inline bool txKindIsAudioBand(int kind) { return kind == (int)TxKind::Usb || kind == (int)TxKind::KaalHf || kind == (int)TxKind::KaalLite || kind == (int)TxKind::Kacw || kind == (int)TxKind::Kasi; }
 constexpr double kKasaWidthHz = 16000;     // the link the signal needs: the tone sits 6 kHz above the middle, the Doppler shift is the receiver's business
 struct KasaSend {
     std::string callsign;

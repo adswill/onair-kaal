@@ -325,7 +325,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
 // What the Radio tab needs to know about the signal: where it sits above the dial and how wide it is (an audio-band signal's link width is twice its top edge).
 RigSignal rigSignalNow(const AppState& s, Panel& P) {
     RigSignal g;
-    g.audioBand = P.set.kind == (int)TxKind::Usb || P.set.kind == (int)TxKind::KaalHf || P.set.kind == (int)TxKind::Kasi;
+    g.audioBand = txKindIsAudioBand(P.set.kind);
     const double lw = linkWidthFor(s, P);
     g.widthHz = g.audioBand ? lw / 2 : lw;
     g.centreHz = rigAudioCentreHz(g.audioBand, rigSendPlan(g.audioBand, g.widthHz));
@@ -702,7 +702,7 @@ void startMusic(AppState& s, Panel& P) {
     if (P.sinkOverride) { c.sinkFactory = P.sinkOverride; c.sampleRateHz = P.sinkRate; c.toWav = false; c.seconds = 0; }   // KA Link
     if (k.toRig) {   // the sound card into the radio: mono, the real part; a signal centred on 0 Hz is moved up into the audio band first
         const RigSettings rs = s.settings.rig;
-        const bool audioBand = k.kind == (int)TxKind::Usb || k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::Kasi;
+        const bool audioBand = txKindIsAudioBand(k.kind);
         const double w = linkWidthFor(s, P);
         const RigSendPlan plan = rigSendPlan(audioBand, w);
         c.toWav = false; c.reconnect = false;

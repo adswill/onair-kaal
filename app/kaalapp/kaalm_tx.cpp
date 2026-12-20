@@ -1880,7 +1880,7 @@ void KaalmTxController::produceKasi(KaalmTxConfig c) {
         const size_t frames = 48000;
         std::vector<dect2::cf32> iq, resampled;
         size_t at = 0;
-        bool once = false, last = false;
+        bool last = false;
         double elapsed = 0;
         while (!stopReq_ && !last && (c.seconds <= 0 || elapsed < c.seconds)) {
             {
@@ -1891,8 +1891,8 @@ void KaalmTxController::produceKasi(KaalmTxConfig c) {
             iq.clear();
             while (iq.size() < frames) {
                 if (at >= air.size()) {
-                    if (once && !c.kasiRepeat) { iq.resize(frames); last = true; break; }
-                    at = 0; once = true;
+                    if (!c.kasiRepeat) { iq.resize(frames); last = true; break; }   // once: the picture was sent whole
+                    at = 0;
                 }
                 const size_t n = std::min(frames - iq.size(), air.size() - at);
                 iq.insert(iq.end(), air.begin() + (long)at, air.begin() + (long)(at + n));

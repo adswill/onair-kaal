@@ -25,6 +25,7 @@ test_kaalm_codegain
 kaalapp_updater
 kaalapp_picture
 kaalapp_rtl
+kaalapp_kasi_lane
 test_kaalm_phy_basic
 kaalapp_ui_ids
 test_kaalm_stoponfail
