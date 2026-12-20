@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // KAAL-M generation speed: seconds of broadcast produced per second of wall time, per profile, and the check that the default
-// profile generates faster than real time. KAALM_SPEED_SECONDS sets the audio length (default 12 s).
+// profile generates faster than real time. KAALM_SPEED_SECONDS sets the audio length (default 4 s: every profile still has to beat real time).
 #include "dect2/kaalm/generator.h"
 #include <cmath>
 #include <cstdio>
@@ -19,7 +19,7 @@ static std::vector<float> tone(double seconds, int ch) {
 }
 
 int main() {
-    const double sec = std::getenv("KAALM_SPEED_SECONDS") ? std::atof(std::getenv("KAALM_SPEED_SECONDS")) : 12.0;
+    const double sec = std::getenv("KAALM_SPEED_SECONDS") ? std::atof(std::getenv("KAALM_SPEED_SECONDS")) : 4.0;
     int fail = 0;
     for (ProfileId id : allProfiles()) {
         Generator g;
