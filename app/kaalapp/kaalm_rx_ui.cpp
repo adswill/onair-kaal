@@ -524,6 +524,31 @@ void drawKasaReceived(const KasaView& k) {
     }
 }
 
+void drawKasiReceived(const KasiView& k) {
+    Ui& u = U();
+    if (k.pictures.empty()) { ImGui::TextDisabled(k.on ? "Listening for a picture..." : "Waiting for sound..."); return; }
+    static std::vector<std::unique_ptr<gfx::Image>> imgs(4);
+    static int revs[4] = {-1, -1, -1, -1}, ws[4] = {}, hs[4] = {};
+    for (size_t i = 0; i < k.pictures.size(); i++) {
+        const KasiPicture& p = k.pictures[i];
+        if (u.backend && p.w > 0 && p.rgb.size() == (size_t)p.w * p.h * 3) {
+            if (!imgs[i] || ws[i] != p.w || hs[i] != p.h) { imgs[i].reset(u.backend->createImage(p.w, p.h, 0xff000000u)); ws[i] = p.w; hs[i] = p.h; revs[i] = -1; }
+            if (imgs[i] && revs[i] != p.rev) {
+                std::vector<uint32_t> px((size_t)p.w * p.h);
+                for (size_t j = 0; j < px.size(); j++) px[j] = 0xff000000u | ((uint32_t)p.rgb[j * 3 + 2] << 16) | ((uint32_t)p.rgb[j * 3 + 1] << 8) | p.rgb[j * 3];
+                imgs[i]->update(0, 0, p.w, p.h, px.data());
+                revs[i] = p.rev;
+            }
+            const float sc = i == 0 ? std::min(2.f, 480.f / (float)p.w) : std::min(1.f, 160.f / (float)p.w);
+            if (imgs[i]) ImGui::Image((ImTextureID)imgs[i]->texture(), ImVec2((float)p.w * sc, (float)p.h * sc));
+        }
+        ImGui::Text("%s  %s  %d x %d  signal %.0f dB", p.callsign.empty() ? "(no callsign)" : p.callsign.c_str(), p.mode.c_str(), p.w, p.h, p.snrDb);
+        char b[40]; snprintf(b, sizeof b, "Save picture##kasi%zu", i);
+        if (ImGui::Button(b)) saveKasiPicture(p, "kasi_" + (p.callsign.empty() ? std::string("picture") : p.callsign) + "_" + std::to_string(p.rev) + ".png");
+        ImGui::Separator();
+    }
+}
+
 void drawKacwReceived(const KacwView& k) {
     ImGui::PushTextWrapPos(0);
     if (!k.on && k.morse.empty() && k.ear.empty() && k.machine.empty()) ImGui::TextDisabled("Listening for Morse, Ear and Machine text...");

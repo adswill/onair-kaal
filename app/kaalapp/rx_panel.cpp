@@ -413,6 +413,7 @@ void drawRxPanel(kaalapp::AppState& a) {
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
                 }
+                if (on && rs.mode == 13) { ImGui::SeparatorText("Received over KASI"); kaalapp::drawKasiReceived(r.view.kasi); ImGui::Separator(); }
                 if (on && rs.mode == 12) { ImGui::SeparatorText("Received over KACW"); kaalapp::drawKacwReceived(r.view.kacw); ImGui::Separator(); }
                 if (on && (!r.view.hf.texts.empty() || !r.view.hf.file.data.empty())) { ImGui::SeparatorText("Received over KAAL-HF"); kaalapp::drawHfReceived(r.view.hf); ImGui::Separator(); }
                 if (on && r.view.kasa.v.packets > 0) { ImGui::SeparatorText("Received over KASA"); kaalapp::drawKasaReceived(r.view.kasa); ImGui::Separator(); }
@@ -478,7 +479,7 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         newSampleRate(r, a, want);
         {   // automatic, or one kind of signal only
-            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA", "KAAL-Lite", "KACW"};
+            static const char* const kModes[] = {"Automatic", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA", "KAAL-Lite", "KACW", "KASI"};
             ImGui::SetNextItemWidth(150);
             int mode = rs.mode;
             if (ImGui::Combo("Mode", &mode, kModes, 13) && mode != rs.mode) { rs.mode = mode; if (r.autoRx) r.autoRx->setMode(mode); }
