@@ -25,6 +25,7 @@ struct KaalmTxSettings {
     std::string tvFile;     // KAAN-TV: the video (MP4, MOV, ...)
     bool tvColour = true;   // KAAN-TV: colour (off: black and white)
     int tvShape = 0;        // KAAN-TV: 0 follows the video, 1 landscape, 2 portrait
+    int liteSpeed = 0;      // KAAL-Lite: 0 Far (default, for fading), 1 Clear
     int hfSpeed = 1;        // KAAL-HF: 0 very weak .. 3 fast
     std::string hfText;     // KAAL-HF: the message, up to 1000 bytes (the file is sendFile)
     int profile = 0;        // dect2::kaalm::ProfileId as a number: a width variant (rate, stations, strong / weak) or an old id 5..10

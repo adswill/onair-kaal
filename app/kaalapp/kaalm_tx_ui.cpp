@@ -453,10 +453,11 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
+    const bool liteKind = k.kind == (int)TxKind::KaalLite;   // push to talk: no songs
     const bool hfKind = k.kind == (int)TxKind::KaalHf;   // a message and a file, no songs
     const bool tvKind = k.kind == (int)TxKind::KaanTv;   // a video with its own sound
     if (tvKind && k.tvFile.empty()) { P.msg = "Choose a video first (on the Video page)."; return; }
-    if (!hfKind && !tvKind && playsSongs(P, s.settings.kaalmSlots[0], 0) && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
+    if (!hfKind && !tvKind && !liteKind && playsSongs(P, s.settings.kaalmSlots[0], 0) && s.settings.kaalmSlots[0].tracks.empty()) { P.msg = "Add some songs to service A first."; return; }
     KaalmTxConfig c;
     c.kind = (TxKind)k.kind;
     c.profile = (dect2::kaalm::ProfileId)k.profile;
@@ -544,7 +545,7 @@ void startMusic(AppState& s, Panel& P) {
         c.slot[0].songFn = [f, old] { const std::string p = f->coverSong(); return !p.empty() ? p : old ? old() : std::string(); };
     }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
-    if (hfKind || tvKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; }
+    if (hfKind || tvKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; }
     c.slotB = stations > 1;
     c.mic = P.mic;
     kaalmFitEarlyCopies(c);   // as planNow() shows it: an early copy that does not fit is left out; Start makes room for the others

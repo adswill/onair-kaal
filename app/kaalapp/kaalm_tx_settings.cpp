@@ -85,6 +85,7 @@ std::string KaalmTxSettings::text() const {
     o << "tvFile=" << tvFile << "\ntvColour=" << (tvColour ? 1 : 0) << "\ntvShape=" << tvShape << "\n";
     std::string msg = hfText;
     for (char& ch : msg) if (ch == '\n' || ch == '\r') ch = '\t';   // one line in the file
+    o << "liteSpeed=" << liteSpeed << "\n";
     o << "hfSpeed=" << hfSpeed << "\nhfText=" << msg << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     o << "usbClean=" << (usbClean ? 1 : 0) << "\n";
@@ -145,10 +146,11 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "spotifyToken") s.spotifyToken = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
-        else if (k == "kind") s.kind = std::max(0, std::min(7, std::atoi(v.c_str())));
+        else if (k == "kind") s.kind = std::max(0, std::min(8, std::atoi(v.c_str())));
         else if (k == "tvFile") s.tvFile = v;
         else if (k == "tvColour") s.tvColour = v == "1";
         else if (k == "tvShape") s.tvShape = std::max(0, std::min(2, std::atoi(v.c_str())));
+        else if (k == "liteSpeed") s.liteSpeed = std::max(0, std::min(1, std::atoi(v.c_str())));
         else if (k == "hfSpeed") s.hfSpeed = std::max(0, std::min(3, std::atoi(v.c_str())));
         else if (k == "hfText") { s.hfText = v; for (char& ch : s.hfText) if (ch == '\t') ch = '\n'; }
         else if (k == "broadcastSound") s.broadcastSound = v == "1";

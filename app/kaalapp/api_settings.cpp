@@ -57,6 +57,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"usbclean", S::Station, T::OnOff, 0, 0, "", false, "tx:usbClean", "USB: cleanest sound, for SDR++ with AGC Attack and AGC Decay at 1"},
         {"microphone", S::Station, T::OnOff, 0, 0, "", true, "", "Open the presenter's microphone, for /api/talk"},
         {"message", S::Station, T::Text, 0, 1000, "", false, "tx:hfText", "KAAL-HF: the message"},
+        {"litespeed", S::Station, T::Choice, 0, 0, kApiLiteSpeeds, true, "tx:liteSpeed", "KAAL-Lite: far (weak, fading signals) or clear (good signals)"},
         {"hfspeed", S::Station, T::Choice, 0, 0, kApiHfSpeeds, true, "tx:hfSpeed", "KAAL-HF: how fast, from very weak signals to strong ones"},
         {"output", S::Station, T::Choice, 0, 0, kApiOutputs, true, "tx:toWav", "Send to SimTX, or write a WAV file"},
         {"wavfile", S::Station, T::Text, 0, 180, "", true, "tx:wavPath", "Name of the WAV file to write in the music folder"},
