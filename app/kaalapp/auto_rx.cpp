@@ -1194,7 +1194,7 @@ int AutoReceiver::slotCount() const { return (int)slots().size(); }
 void AutoReceiver::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->slot = std::max(0, s); p_->applyAudio(); }
 void AutoReceiver::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); p_->volume = v; p_->applyAudio(); }
 void AutoReceiver::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
-void AutoReceiver::setMode(int mode) { std::lock_guard<std::mutex> lk(p_->mu); p_->mode = std::max(0, std::min(12, mode)); }
+void AutoReceiver::setMode(int mode) { std::lock_guard<std::mutex> lk(p_->mu); p_->mode = std::max(0, std::min(14, mode)); }
 int AutoReceiver::mode() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->mode; }
 void AutoReceiver::setKamsCentre(double hz) { p_->kams.setCentre(hz); }
 void AutoReceiver::setSilent(bool s) { std::lock_guard<std::mutex> lk(p_->mu); p_->silent = s; p_->applyAudio(); }

@@ -98,7 +98,7 @@ std::string broadcastState(Panel& P) {
 // How many services this kind of signal carries; KAAL-HF has none
 int sentServices(const KaalmTxSettings& k) {
     const TxKind kind = (TxKind)k.kind;
-    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams || kind == TxKind::Kasa || kind == TxKind::KaalLite || kind == TxKind::Kacw ? 0 : 1;
+    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams || kind == TxKind::Kasa || kind == TxKind::KaalLite || kind == TxKind::Kacw || kind == TxKind::Kavl ? 0 : 1;
 }
 
 std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
@@ -118,6 +118,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::Kams) { num(k.kamsProfile); num(k.kamsOffsetHz); add(k.kamsCall); }
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
     if ((TxKind)k.kind == TxKind::KaalLite) num(k.liteSpeed);
+    if ((TxKind)k.kind == TxKind::Kavl) { num(k.kavlProfile); add(k.kavlFile); num(k.kavlLoop); }
     if ((TxKind)k.kind == TxKind::Kacw) { num(k.kacwMode); num(k.kacwWpm); num(k.kacwPitch); num(k.kacwRepeat); }
     for (int i = 0; i < sentServices(k); i++) {
         const SlotConfig& sc = s.settings.kaalmSlots[i];
@@ -199,6 +200,9 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kacwwpm") return std::to_string(k.kacwWpm);
             if (n == "kacwpitch") return std::to_string(k.kacwPitch);
             if (n == "kacwrepeat") return flag(k.kacwRepeat);
+            if (n == "kavlprofile") return std::to_string(k.kavlProfile);
+            if (n == "kavlfile") return fileName(k.kavlFile);
+            if (n == "kavlloop") return flag(k.kavlLoop);
             if (n == "wavfile") return fileName(k.wavPath);
             if (n == "wavseconds") return std::to_string(k.wavSeconds);
             if (n == "host") return l.host;
@@ -387,6 +391,15 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kacwwpm") k.kacwWpm = (int)std::lround(std::atof(v.c_str()));
     else if (n == "kacwpitch") k.kacwPitch = (int)std::lround(std::atof(v.c_str()));
     else if (n == "kacwrepeat") k.kacwRepeat = on;
+    else if (n == "kavlprofile") k.kavlProfile = std::max(0, std::min(17, (int)std::lround(std::atof(v.c_str()))));
+    else if (n == "kavlloop") k.kavlLoop = on;
+    else if (n == "kavlfile") {
+        if (v.empty()) { k.kavlFile.clear(); return true; }
+        if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
+        if (v.find('/') != std::string::npos || v.find('\\') != std::string::npos || v == "." || v == "..") return r.refuse(400, "bad_value", "A file name from the music folder, without a folder.");
+        if (!exists(dir + "/" + v)) return r.refuse(404, "not_found", "There is no file '" + v + "' in the music folder.");
+        k.kavlFile = dir + "/" + v;
+    }
     else if (n == "wavfile") {
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
         if (safeUploadName(v) != v || ending(v) != "wav") return r.refuse(400, "bad_request", "wavfile is a name that ends in .wav, without a path");

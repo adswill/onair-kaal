@@ -330,7 +330,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kasa`, `kaallite` or `kacw` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kasa`, `kaallite`, `kacw` or `kavl` | The kind of signal (`kavl`, video in a narrow channel, from 2.7; (`kaantv` from 2.6; `kams`, text chat, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvshape` | `video`, `landscape` or `portrait` | KAAN-TV: the picture's shape; `video` follows the video (from 2.6) |
@@ -352,6 +352,9 @@ These **restart** a running broadcast.
 | `kacwwpm` | 5 to 40 | KACW: words a minute |
 | `kacwpitch` | 300 to 2400 | KACW: the (lower) tone in Hz above the dial |
 | `kacwrepeat` | `on` or `off` | KACW: again and again, or once |
+| `kavlprofile` | 0 to 17 | KAVL (`kind` `kavl`): the video profile (size, frame rate and how wide the signal is); the default 7 is 720p30, 38 kHz wide |
+| `kavlfile` | a file name in the music folder | KAVL: the video |
+| `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |
 | `kasasize` | `small`, `medium` or `large` | KASA: picture size, 96 x 72, 128 x 96 or 160 x 120 |

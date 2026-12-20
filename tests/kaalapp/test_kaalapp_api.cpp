@@ -135,7 +135,7 @@ static void keptFromLastTime(const std::string& dir, const std::string& music) {
 // Sets every setting to several values and reads each back, from the answer and from /api/settings.
 static void everySettingReadsBack() {
     const std::map<std::string, std::vector<std::string>> special = {
-        {"position", {"25.2048, 55.2708", ""}}, {"schedule", {"07:00 Morning\n19:30 Evening"}}, {"sendfile", {"info.txt", ""}}, {"nowplayingfile", {"info.txt", ""}}, {"tvfile", {"info.txt", ""}}, {"bitrate", {"8", "32", "16"}},
+        {"position", {"25.2048, 55.2708", ""}}, {"schedule", {"07:00 Morning\n19:30 Evening"}}, {"sendfile", {"info.txt", ""}}, {"nowplayingfile", {"info.txt", ""}}, {"tvfile", {"info.txt", ""}}, {"kavlfile", {"info.txt", ""}}, {"bitrate", {"8", "32", "16"}},
         {"profile", {"19"}}, {"wavfile", {"out.wav"}}, {"skip", {"same", "off"}}, {"url", {"http://127.0.0.1:1/x", ""}}, {"source", {"data", "songs"}}, {"microphone", {"0"}}, {"device", {""}},
         {"songinfo", {"computer", "songs"}}, {"output", {"simtx"}}, {"dataport", {"6000"}}, {"myposition", {"1.5, 2.5", ""}}, {"stations", {"2", "1"}}, {"host", {"127.0.0.1"}}, {"protection", {"strong", "weak"}},
         {"backupsound", {"1", "0"}}, {"service", {"2", "1"}},
