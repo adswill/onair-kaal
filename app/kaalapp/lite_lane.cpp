@@ -62,7 +62,10 @@ struct LiteLane::Impl {
     ~Impl() { for (auto* d : dec) if (d) kava_voice_decoder_destroy(d); }
     // both voice decoders made and run once now: the first frame of the first over then needs no set-up (a cold decoder cost about 50 ms)
     void warmDecoders() {
-        lite::Receiver::warm();   // the channel-estimate matrices: the first frame of the first over would build them (about 40 ms)
+        // the channel-estimate matrices (shared by the process, about 1 s of work): built once on a thread of their own, so opening a receiver
+        // never waits for them (a KA Link "open" must answer within 5 s on a slow machine); a frame that needs one before then builds it itself
+        struct Warmer { std::thread t{[] { lite::Receiver::warm(); }}; ~Warmer() { if (t.joinable()) t.join(); } };
+        static Warmer warmer;   // started by the first receiver, joined when the program ends
         std::lock_guard<std::mutex> l(work);
         std::vector<int16_t> pcm(320);
         for (int far = 0; far < 2; far++)

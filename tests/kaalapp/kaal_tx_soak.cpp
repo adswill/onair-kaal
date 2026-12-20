@@ -10,6 +10,7 @@
 #include "loopback_simtx.h"
 #include "playlist_source.h"
 #include <cmath>
+#include <unistd.h>   // getpid (MinGW too)
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>

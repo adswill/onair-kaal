@@ -492,8 +492,8 @@ struct Receiver::Impl {
     // shared by every receiver (one set of matrices for the process): built once, by Receiver::warm() at the latest before the first over
     const std::pair<std::vector<Obs>, std::vector<cf>>& entry(int t, int gi) { return entryFor(ctxKind, t, gi); }
     static const std::pair<std::vector<Obs>, std::vector<cf>>& entryFor(int ctxKind, int t, int gi) {
-        static std::mutex mtx;
-        static std::map<int, std::pair<std::vector<Obs>, std::vector<cf>>> w2;
+        static std::mutex& mtx = *new std::mutex;   // never destroyed: Receiver::warm() may still run on its own thread while the program exits
+        static auto& w2 = *new std::map<int, std::pair<std::vector<Obs>, std::vector<cf>>>;
         std::lock_guard<std::mutex> lk(mtx);
         const int key = (ctxKind * FS + t) * NG + gi;
         auto it = w2.find(key);
