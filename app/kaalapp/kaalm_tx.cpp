@@ -1560,6 +1560,7 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
                 cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
                 if (stopReq_) break;
             }
+            if (c.beforeSegment) c.beforeSegment(elapsed);
             const auto t0 = std::chrono::steady_clock::now();
             std::string text, send, call; bool newText = false, newSend = false;
             {
