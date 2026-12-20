@@ -596,7 +596,7 @@ void startMusic(AppState& s, Panel& P) {
     c.protection = k.protection;
     c.backupSound = k.backupSound;
     c.sharePool = k.sharePool;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa ? 0 : 1;   // KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa || c.kind == TxKind::KaalLite ? 0 : 1;   // KAAL-Lite: the microphone only, no songs. KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();

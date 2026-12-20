@@ -37,6 +37,14 @@ public:
     int sampleRate() const override { return 48000; }
     int channels() const override { return 1; }
 };
+// like the app's microphone: live, and silent until a broadcast starts it with beginLive()
+class FakeLiveMic : public FakeMic {
+public:
+    bool on = false;
+    size_t read(float* x, size_t frames) override { if (!on) { for (size_t i = 0; i < frames; i++) x[i] = 0; return frames; } return FakeMic::read(x, frames); }
+    bool isLive() const override { return true; }
+    void beginLive() override { on = true; }
+};
 
 int main() {
     LiteTx tx(true);
@@ -119,12 +127,13 @@ int main() {
         c.liteFar = true;
         c.slot[0].callsign = "KAAL3";
         c.slot[0].name = "Lite";
-        c.mic = std::make_shared<FakeMic>();
+        c.mic = std::make_shared<FakeLiveMic>();
         c.toWav = true;
         c.wavPath = (dir / "out.wav").string();
         c.seconds = 16;
         KaalmTxController ctl;
-        c.beforeSegment = [&ctl](double t) { ctl.setTalking(t >= 2 && t < 8); };
+        float micPeak = 0;
+        c.beforeSegment = [&ctl, &micPeak](double t) { ctl.setTalking(t >= 2 && t < 8); micPeak = std::max(micPeak, ctl.liteMicLevel()); };
         std::string err;
         const bool started = ctl.start(c, err);
         CHECK(started, "start: %s", err.c_str());
@@ -138,6 +147,7 @@ int main() {
         CHECK(x.size() >= 15 * 48000, "wav of %zu samples", x.size());
         CHECK(allZero(x, 0, 2 * 48000), "not silent before the button");
         CHECK(!allZero(x, 3 * 48000, 8 * 48000), "nothing sent while talking");
+        CHECK(micPeak > 0.1f, "the microphone gave nothing (peak %.3f): a live input must be started", micPeak);
         LiteLane l3;
         l3.configure(48000);
         l3.keepVoice(true);

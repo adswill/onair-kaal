@@ -1869,6 +1869,7 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
         std::shared_ptr<IAudioSource> mic = c.mic;
         std::vector<IAudioSource*> lives;
         if (mic) lives.push_back(mic.get());
+        for (IAudioSource* a : lives) a->beginLive();   // a live input buffers nothing until the broadcast starts it
         while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
             {
                 std::unique_lock<std::mutex> l(mu_);
@@ -1890,9 +1891,11 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
             const bool talk = talking_.load() && mic;
             lite.setPtt(talk);
             std::vector<float> voice;
-            if (talk) voice = pull(*mic, frames, 1);
+            if (mic) voice = pull(*mic, frames, 1);   // read every second, talking or not: the meter moves and the next over starts with fresh sound
+            float pk = 0;
+            for (float v : voice) pk = std::max(pk, std::fabs(v));
             const std::vector<dect2::narrow::cf> air = lite.step(frames, talk ? voice.data() : nullptr);
-            liteMic_ = lite.micLevel();
+            liteMic_ = pk;
             liteState_ = talk ? 1 : lite.inOver() ? 2 : 0;
             iq.assign(air.begin(), air.end());
             const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -1917,6 +1920,7 @@ void KaalmTxController::produceLite(KaalmTxConfig c) {
     } catch (const std::exception& e) {
         fail(std::string("the KAAL-Lite sender stopped: ") + e.what());
     }
+    if (c.mic) c.mic->endLive();
     prodDone_ = true;
     prodAlive_ = false;
     cv_.notify_all();
