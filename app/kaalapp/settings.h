@@ -46,6 +46,7 @@ struct RxSettings {
     double upconverterMhz = 0;  // the radio is tuned to the shown frequency + this
     std::string host = "127.0.0.1";   // the rtl_tcp server last used on the Listen page
     int port = 1234;
+    double kamsOffsetHz = 0;    // KAMS: where the receiver looks, Hz from the middle of the input band (-20000 .. 20000)
     int mode = 0;               // which kind of signal to listen for: 0 automatic, 1 KAAL-M ... 7 KAAL-HF, 8 KAMS (AutoReceiver::setMode)
     // the shown frequency range, MHz: 0.1 .. 28.8 with direct sampling, 0.01 .. (1766 - offset) with an upconverter, else the tuner's 24 .. 1766
     void range(double& loMhz, double& hiMhz) const;

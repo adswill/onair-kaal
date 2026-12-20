@@ -76,6 +76,7 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     auto d = std::make_unique<kaalapp::AutoReceiver>();
     d->setAsync(true);
     d->setMode(a.settings.rx.mode);
+    d->setKamsCentre(a.settings.rx.kamsOffsetHz);
     r.data->clear();
     d->setDataSink([out = r.data](int service, const std::vector<uint8_t>& bytes) { out->deliver(service, bytes); });
     r.autoRx = d.get();
@@ -534,6 +535,7 @@ struct Draft {
     int port = 0;
     double mhz = 0, stepKhz = 0, gain = 0, ppm = 0, rate = 0, converter = 0, volume = 0;
     int sampling = 0, service = -1, mode = 0;
+    double kamsOffset = 0;
     bool muted = false, record = false;
     bool hasPosition = false;
     std::string position;
@@ -546,7 +548,7 @@ void loadDraft(const Rx& r, const Settings& g) {
     d = Draft();
     d.on = true;
     d.host = r.host; d.port = r.port; d.mhz = r.mhz; d.stepKhz = r.stepKhz; d.gain = r.gain; d.ppm = r.ppm; d.volume = r.volume; d.muted = r.muted; d.record = r.record;
-    d.rate = g.rx.sampleRateHz; d.converter = g.rx.upconverterMhz; d.sampling = g.rx.directSampling; d.mode = g.rx.mode;
+    d.rate = g.rx.sampleRateHz; d.converter = g.rx.upconverterMhz; d.sampling = g.rx.directSampling; d.mode = g.rx.mode; d.kamsOffset = g.rx.kamsOffsetHz;
 }
 
 void applyDraft(AppState& a) {
@@ -567,6 +569,7 @@ void applyDraft(AppState& a) {
     if (d.rate != rs.sampleRateHz) newSampleRate(r, a, d.rate);
     if (d.sampling != rs.directSampling || d.converter != rs.upconverterMhz) { rs.directSampling = d.sampling; rs.upconverterMhz = d.converter; newBand(r, a); }
     const bool still = r.in.connected();
+    if (d.kamsOffset != rs.kamsOffsetHz) { rs.kamsOffsetHz = d.kamsOffset; if (r.autoRx) r.autoRx->setKamsCentre(rs.kamsOffsetHz); }
     if (d.mode != rs.mode) { rs.mode = d.mode; if (r.autoRx) r.autoRx->setMode(rs.mode); }
     if (d.mhz != r.mhz) { r.mhz = d.mhz; tune(r); }
     if ((float)d.gain != r.gain) { r.gain = (float)d.gain; if (still) r.in.setGain(r.gain, e); }
@@ -604,6 +607,7 @@ bool setListen(Rx& r, const Settings& g, const RemoteCommand& c, ApiOutcome& o) 
     else if (n == "samplerate") d.rate = num;
     else if (n == "directsampling") d.sampling = apiChoice(kApiSamplings, v);
     else if (n == "mode") d.mode = apiChoice(kApiRxModes, v);
+    else if (n == "kamslisten") d.kamsOffset = num;
     else if (n == "converter") d.converter = num;
     else if (n == "volume") d.volume = num / 100;
     else if (n == "mute") d.muted = v == "1";
@@ -662,6 +666,7 @@ std::string rxSetting(AppState& a, const std::string& n) {
     if (n == "samplerate") return shortNumber(rs.sampleRateHz);
     if (n == "directsampling") return apiChoiceName(kApiSamplings, rs.directSampling);
     if (n == "mode") return apiChoiceName(kApiRxModes, rs.mode);
+    if (n == "kamslisten") return shortNumber(rs.kamsOffsetHz);
     if (n == "converter") return shortNumber(rs.upconverterMhz);
     if (n == "volume") return shortNumber(std::round((double)r.volume * 1000) / 10);
     if (n == "mute") return r.muted ? "1" : "0";
@@ -697,6 +702,13 @@ bool rxRun(AppState& a, const RemoteCommand& c, ApiOutcome& o) {
         const auto& j = r.view.pictures[(size_t)c.song].jpeg;
         o.raw = true; o.type = "image/jpeg"; o.body.assign(j.begin(), j.end());
         return true;
+    }
+    if (n == "listen/kams") {
+        std::string list;
+        for (const auto& m : r.view.kams.msgs ? *r.view.kams.msgs : std::vector<kaalapp::KamsMsg>())
+            list += (list.empty() ? "" : ",") + object(jsonText("call", m.call) + jsonText("text", m.text) + jsonNumber("speed", m.speed) + jsonNumber("snr", std::round(m.snrDb * 10) / 10) + jsonNumber("offset", std::round(m.freqHz)) + jsonNumber("heard", std::round(m.heardSec * 10) / 10));
+        o.fields += jsonRaw("messages", "[" + list + "]");
+        return o.say(std::to_string(r.view.kams.count()) + " messages heard");
     }
     if (n == "listen/file") {
         const KaalmFile& f = receivedFile(r.view);

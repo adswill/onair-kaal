@@ -175,6 +175,8 @@ const ApiDoc kApi[] = {
     {"data", "/api/data?service=2&on=1&port=5001", "Turn a service into a data stream, or back (on=0)"},
     {"send", "/api/send?service=2&text=hello", "Send text over a data service that is on air"},
     {"picture", "/api/picture?add=cover.jpg&for=1   ?picture=2&to=up   ?picture=2&logo=on   ?remove=1", "Add, order, assign or remove the pictures the station sends"},
+    {"kams/send", "/api/kams/send?text=CQ+CQ&speed=balanced", "KAMS: send a text message (speed= must match the running speed; change it with /api/set?kamsprofile=)"},
+    {"kams/messages", "/api/kams/messages", "KAMS: the messages the receiver has heard"},
     {"talk", "/api/talk?on=1&for=20", "Talk over the music: the microphone is heard until on=0, or for= seconds (needs microphone=on)"},
     {"widen", "/api/widen", "Pick the narrowest signal that holds the bit rates the services ask for"},
     {"testlink", "/api/testlink", "Check that SimTX can be reached"},
@@ -383,6 +385,20 @@ bool parseApiRequest(const std::string& command, const std::string& params, std:
             add("dataport", *v);
         }
         add("datamode", on ? "1" : "0");
+        return true;
+    }
+    if (command == "kams/messages") { if (!only({})) return false; add("listen/kams"); return true; }
+    if (command == "kams/send") {
+        if (!only({"text", "speed"})) return false;
+        const std::string* t = find("text");
+        if (!t || t->empty() || t->size() > 400) { error = "kams/send needs text=, up to 400 bytes"; return false; }
+        if (const std::string* sp = find("speed")) {
+            const int i = apiChoice("ultra|balanced|fast", *sp);
+            if (i < 0) { error = "speed must be ultra, balanced or fast"; return false; }
+            add("kamssend", *t).key = *sp;
+            return true;
+        }
+        add("kamssend", *t);
         return true;
     }
     if (command == "send") {
