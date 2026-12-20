@@ -21,7 +21,7 @@ using namespace dect2::narrow;
 constexpr double kHoldSec = 20.0;           // after an over the view still says so
 constexpr size_t kMaxQueued = 48000 * 20;
 constexpr size_t kPiece = 480;              // radio samples handled at a time (10 ms at 48 kHz)
-constexpr double kJitterSec = 0.040;        // the jitter buffer of the first frame of an over; later frames follow the one before
+constexpr double kJitterSec = 0.020;        // the jitter buffer of the first frame of an over; later frames follow the one before
 constexpr int kTextChunk = lite::kFarData;  // bytes of a text burst's chunk (24)
 
 struct LiteLane::Impl {
@@ -95,7 +95,7 @@ struct LiteLane::Impl {
         for (int i = 0; i <= lastIdx; i++) { auto it = chunks.find(i); if (it == chunks.end()) return; m += it->second; }
         publish(m);
     }
-    // 8 kHz voice of one frame: scheduled at max(end of the sound before, now + 40 ms for the first frame of an over / now), written at once
+    // 8 kHz voice of one frame: scheduled at max(end of the sound before, now + 20 ms for the first frame of an over / now), written at once
     void speak(const std::vector<int16_t>& pcm8) {
         if (pcm8.empty()) return;
         const double t = clockNow();
@@ -125,8 +125,8 @@ struct LiteLane::Impl {
         out->setStartThreshold(960);
         out->setVolume(vol); out->setMuted(mt);
         if (out->bufferedFrames() > 48000) out->flush();
-        std::vector<float> st((n48 + (first ? 1920 : 0)) * 2, 0.f);   // the jitter buffer of an over's first frame is 40 ms of silence in front
-        const size_t o = first ? 1920 : 0;
+        const size_t o = first ? (size_t)std::lround(kJitterSec * 48000) : 0;   // the jitter buffer of an over's first frame: silence in front
+        std::vector<float> st((n48 + o) * 2, 0.f);
         for (size_t i = 0; i < n48; i++) st[2 * (o + i)] = st[2 * (o + i) + 1] = p48[i] / 32768.f;
         out->write(st.data(), (int)(st.size() / 2));
     }

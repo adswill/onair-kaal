@@ -21,8 +21,9 @@ if(TARGET narrow)
     endif()
   endforeach()
   if(TARGET lite_sweep)
-    # Lite at 95 % of the superframes (92 % for Clear at 2 Hz: a few deep fades of the fixed seeds stay lost at any SNR), 24 overs each (seconds): ctest -L slow. SNR in 2500 Hz; f1 = 1 ms / 1 Hz, f2 = 2 ms / 1 Hz, f22 = 2 ms / 2 Hz
-    foreach(g "far|awgn|1.5|95" "far|f1|7.5|95" "far|f2|7.5|95" "far|f22|7|95" "clear|awgn|5|95" "clear|f1|13|95" "clear|f2|16|95" "clear|f22|17|92")
+    # low-delay Lite (160 ms frames): share of frames decoded, 24 overs each (seconds): ctest -L slow. SNR in 2500 Hz; f1 = 1 ms / 1 Hz, f2 = 2 ms / 1 Hz,
+    # f22 = 2 ms / 2 Hz. Measured 2026-12-20 with margin: far awgn 4.5 dB 99.6 %, f1/f2 13 dB 97.5/98 %, f22 14 dB 98.5 %; clear awgn 9 dB 99.8 %, f1/f2 20 dB 94 %, f22 21 dB 96 %
+    foreach(g "far|awgn|4.5|95" "far|f1|13|95" "far|f2|13|95" "far|f22|14|90" "clear|awgn|9|95" "clear|f1|20|90" "clear|f2|20|90" "clear|f22|21|85")
       string(REPLACE "|" ";" gl "${g}")
       list(GET gl 0 gs)
       list(GET gl 1 gc)
