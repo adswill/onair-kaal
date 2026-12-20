@@ -7,6 +7,7 @@
 #include "dect2/narrow/lite.h"
 #include "kava.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -19,6 +20,9 @@ using namespace dect2::narrow;
 
 constexpr double kHoldSec = 20.0;           // after an over the view still says so
 constexpr size_t kMaxQueued = 48000 * 20;
+constexpr size_t kPiece = 480;              // radio samples handled at a time (10 ms at 48 kHz)
+constexpr double kJitterSec = 0.040;        // the jitter buffer of the first frame of an over; later frames follow the one before
+constexpr int kTextChunk = lite::kFarData;  // bytes of a text burst's chunk (24)
 
 struct LiteLane::Impl {
     std::mutex in;
@@ -30,8 +34,13 @@ struct LiteLane::Impl {
     std::unique_ptr<lite::Receiver> rx;
     kava_voice_decoder* dec[2] = {nullptr, nullptr};   // 0 Far (K1_2), 1 Clear (K2_4)
     uint64_t fed = 0;
-    std::map<int, std::string> chunks;      // of the message being collected
-    int msgId = -1, lastIdx = -1, chunkLen = 0;
+    lite::SideReader side;                  // the message of the over's voice frames
+    std::map<int, std::string> chunks;      // of a text burst
+    int lastIdx = -1;
+    bool firstFrame = true;                 // the next voice frame is the first of an over
+    double playEnd = -1e9;                  // clock time the scheduled sound ends
+    std::function<double()> clock;
+    std::function<void(double, size_t, bool)> hook;
     std::unique_ptr<dect2::AudioOut> out;
 
     mutable std::mutex mu;
@@ -51,7 +60,12 @@ struct LiteLane::Impl {
 
     Impl() { fresh(); }
     ~Impl() { for (auto* d : dec) if (d) kava_voice_decoder_destroy(d); }
-    void fresh() { std::lock_guard<std::mutex> l(work); rx = std::make_unique<lite::Receiver>(); chunks.clear(); msgId = -1; }
+    void fresh() { std::lock_guard<std::mutex> l(work); rx = std::make_unique<lite::Receiver>(); resetOver(); playEnd = -1e9; }
+    void resetOver() { side.reset(); chunks.clear(); lastIdx = -1; firstFrame = true; }
+    double clockNow() const {
+        if (clock) return clock();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
     kava_voice_decoder* decoder(bool far) {
         kava_voice_decoder*& d = dec[far ? 0 : 1];
         if (!d) {
@@ -62,16 +76,7 @@ struct LiteLane::Impl {
         return d;
     }
     static std::string clean(const std::string& t) { std::string o; for (unsigned char c : t) if ((c >= 32 && c != 127) || c == '\n' || c >= 128) o += (char)c; return o; }
-    void message(const lite::Super& s, int chunkBytes) {
-        const int idx = s.sideIdx & 0x7f;
-        if (s.msgId != msgId) { chunks.clear(); msgId = s.msgId; lastIdx = -1; }
-        chunkLen = chunkBytes;
-        std::string c = chunkBytes == 7 ? std::string((const char*)s.side, 7) : std::string(s.area.begin(), s.area.begin() + std::min<size_t>(s.area.size(), (size_t)chunkBytes));
-        chunks[idx] = c;
-        if (s.sideIdx & 0x80) lastIdx = idx;
-        if (lastIdx < 0 || (int)chunks.size() != lastIdx + 1) return;
-        std::string m;
-        for (int i = 0; i <= lastIdx; i++) { if (!chunks.count(i)) return; m += chunks[i]; }
+    void publish(std::string m) {
         while (!m.empty() && m.back() == 0) m.pop_back();
         const size_t sep = m.find(kLiteSep);
         if (sep == std::string::npos) return;
@@ -81,59 +86,84 @@ struct LiteLane::Impl {
         v.text = t;
         if (!t.empty() && (v.texts.empty() || v.texts.front() != t)) { v.texts.insert(v.texts.begin(), t); if (v.texts.size() > 5) v.texts.pop_back(); }
     }
+    void textChunk(const lite::Frame& f) {
+        const int idx = f.side & 0x7f;
+        chunks[idx] = std::string((const char*)f.data.data(), std::min<size_t>(f.data.size(), (size_t)kTextChunk));
+        if (f.side & 0x80) lastIdx = idx;
+        if (lastIdx < 0 || (int)chunks.size() != lastIdx + 1) return;
+        std::string m;
+        for (int i = 0; i <= lastIdx; i++) { auto it = chunks.find(i); if (it == chunks.end()) return; m += it->second; }
+        publish(m);
+    }
+    // 8 kHz voice of one frame: scheduled at max(end of the sound before, now + 40 ms for the first frame of an over / now), written at once
     void speak(const std::vector<int16_t>& pcm8) {
         if (pcm8.empty()) return;
+        const double t = clockNow();
+        double at = std::max(playEnd, firstFrame ? t + kJitterSec : t);
+        const bool first = firstFrame;
+        firstFrame = false;
+        const size_t n48 = pcm8.size() * 6;
+        playEnd = at + (double)n48 / 48000.0;
         float pk = 0;
         for (int16_t x : pcm8) pk = std::max(pk, std::fabs(x / 32768.f));
-        std::function<void(const int16_t*, size_t)> t; float vol; bool mt, si;
+        std::function<void(const int16_t*, size_t)> tp; float vol; bool mt, si;
         {
             std::lock_guard<std::mutex> g(mu);
-            v.level = pk; t = tap; vol = volume; mt = muted; si = silent;
+            v.level = pk; tp = tap; vol = volume; mt = muted; si = silent;
             if (keep) kept.insert(kept.end(), pcm8.begin(), pcm8.end());
         }
-        if (!t && si) return;
-        std::vector<int16_t> p48(pcm8.size() * 6);
+        if (hook) hook(at, n48, first);
+        if (!tp && si) return;
+        std::vector<int16_t> p48(n48);
         for (size_t i = 0; i < pcm8.size(); i++) {
             const float a = pcm8[i], b = i + 1 < pcm8.size() ? pcm8[i + 1] : a;
             for (int k = 0; k < 6; k++) p48[i * 6 + (size_t)k] = (int16_t)std::lround(a + (b - a) * k / 6.f);
         }
-        if (t) t(p48.data(), p48.size());
+        if (tp) tp(p48.data(), p48.size());
         if (si) return;
-        if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); out->setStartThreshold(9600); }
+        if (!out) { out = std::make_unique<dect2::AudioOut>(); out->start(48000); }
+        out->setStartThreshold(960);
         out->setVolume(vol); out->setMuted(mt);
-        if (out->bufferedFrames() > 48000 * 2) out->flush();
-        std::vector<float> st(p48.size() * 2);
-        for (size_t i = 0; i < p48.size(); i++) st[2 * i] = st[2 * i + 1] = p48[i] / 32768.f;
-        out->write(st.data(), (int)p48.size());
+        if (out->bufferedFrames() > 48000) out->flush();
+        std::vector<float> st((n48 + (first ? 1920 : 0)) * 2, 0.f);   // the jitter buffer of an over's first frame is 40 ms of silence in front
+        const size_t o = first ? 1920 : 0;
+        for (size_t i = 0; i < n48; i++) st[2 * (o + i)] = st[2 * (o + i) + 1] = p48[i] / 32768.f;
+        out->write(st.data(), (int)(st.size() / 2));
     }
-    void run(const std::vector<dect2::cf32>& x) {
-        std::lock_guard<std::mutex> l(work);
-        rx->push(x.data(), x.size());
-        fed += x.size();
+    void frame(const lite::Event& e) {
+        { std::lock_guard<std::mutex> g(mu); heardAt = (double)fed / 48000.0; v.speed = e.far ? "Far" : "Clear"; v.snrDb = e.snrDb; }
+        if (e.ok) {
+            if (e.f.voice) { if (side.push(e.f.seq, e.f.side)) publish(side.message()); }
+            else { textChunk(e.f); return; }   // a text burst has no sound
+        }
+        const int fb = e.far ? lite::kFarBytes : lite::kClearBytes;
+        kava_voice_decoder* d = decoder(e.far);
+        if (!d) return;
+        std::vector<int16_t> pcm((size_t)lite::kVoicePerFrame * 320);
+        for (int f = 0; f < lite::kVoicePerFrame; f++) {
+            if (e.ok && (size_t)(f + 1) * (size_t)fb <= e.f.data.size()) kava_voice_decode(d, KAVA_VOICE_SPEECH, e.f.data.data() + f * fb, (size_t)fb, &pcm[(size_t)f * 320], 0);
+            else kava_voice_decode(d, KAVA_VOICE_SPEECH, nullptr, 0, &pcm[(size_t)f * 320], 0);   // lost: concealed, never a gap
+        }
+        speak(pcm);
+    }
+    void piece(const dect2::cf32* x, size_t n) {
+        rx->push(x, n);
+        fed += n;
         for (const lite::Event& e : rx->take()) {
             if (e.kind == lite::Event::Start) {
                 std::lock_guard<std::mutex> g(mu);
                 v.receiving = true; v.overs++; heardAt = (double)fed / 48000.0;
                 for (auto* d : dec) if (d) kava_voice_decoder_reset(d);
-                chunks.clear(); msgId = -1;
+                resetOver();
             } else if (e.kind == lite::Event::End || e.kind == lite::Event::Lost) {
                 std::lock_guard<std::mutex> g(mu);
                 v.receiving = false; v.level = 0;
-            } else if (e.kind == lite::Event::Frame) {
-                { std::lock_guard<std::mutex> g(mu); heardAt = (double)fed / 48000.0; v.speed = e.far ? "Far" : "Clear"; v.snrDb = e.snrDb; }
-                if (e.ok) message(e.s, e.s.voice ? 7 : lite::kFarAreaBytes);
-                if (e.ok && !e.s.voice) continue;   // a text burst has no sound
-                const int fb = e.far ? 6 : lite::kVoiceBytes;
-                kava_voice_decoder* d = decoder(e.far);
-                if (!d) continue;
-                std::vector<int16_t> pcm((size_t)lite::kVoiceFrames * 320);
-                for (int f = 0; f < lite::kVoiceFrames; f++) {
-                    if (e.ok && (size_t)(f + 1) * (size_t)fb <= e.s.area.size()) kava_voice_decode(d, KAVA_VOICE_SPEECH, e.s.area.data() + f * fb, (size_t)fb, &pcm[(size_t)f * 320], 0);
-                    else kava_voice_decode(d, KAVA_VOICE_SPEECH, nullptr, 0, &pcm[(size_t)f * 320], 0);
-                }
-                speak(pcm);
-            }
+            } else if (e.kind == lite::Event::Frame) frame(e);
         }
+    }
+    void run(const std::vector<dect2::cf32>& x) {
+        std::lock_guard<std::mutex> l(work);
+        for (size_t at = 0; at < x.size(); at += kPiece) piece(&x[at], std::min(kPiece, x.size() - at));
         std::lock_guard<std::mutex> g(mu);
         now = (double)fed / 48000.0;
     }
@@ -178,13 +208,17 @@ void LiteLane::setPlay(float volume, bool muted, bool silent, std::function<void
     std::lock_guard<std::mutex> g(p_->mu);
     p_->volume = volume; p_->muted = muted; p_->silent = silent; p_->tap = std::move(tap);
 }
+void LiteLane::setClock(std::function<double()> c) { std::lock_guard<std::mutex> l(p_->work); p_->clock = std::move(c); }
+void LiteLane::setPlayHook(std::function<void(double, size_t, bool)> h) { std::lock_guard<std::mutex> l(p_->work); p_->hook = std::move(h); }
 void LiteLane::feed(const std::complex<float>* iq, size_t n) {
     Impl& m = *p_;
     std::lock_guard<std::mutex> li(m.in);
     if (!m.usable) return;
     if (m.rs.passthrough()) m.b48.insert(m.b48.end(), iq, iq + n); else m.rs.process(iq, n, m.b48);
-    if (m.b48.size() < 2400) return;
-    std::vector<dect2::cf32> x; x.swap(m.b48);
+    const size_t whole = m.b48.size() / kPiece * kPiece;   // whole 10 ms pieces go on at once, the rest waits for the next call
+    if (!whole) return;
+    std::vector<dect2::cf32> x(m.b48.begin(), m.b48.begin() + (long)whole);
+    m.b48.erase(m.b48.begin(), m.b48.begin() + (long)whole);
     if (!m.async) { m.run(x); return; }
     bool late = false;
     {
