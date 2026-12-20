@@ -65,10 +65,28 @@ static double snrAt1(int mode, double wpm, bool fading, int trials, double hi, d
     return have ? found : 99;
 }
 
+// character error rate against SNR, in white noise and in fading (Morse and Ear; Machine counts the whole frame as right or wrong)
+static void curve(double wpm, int trials, int only) {
+    printf("Character error rate (%%), %.0f WPM, \"%s\", %d trials a point\n", wpm, kMsg.c_str(), trials);
+    printf("%-8s %-7s", "mode", "channel");
+    for (double s = 18; s >= -12; s -= 3) printf(" %6.0f", s);
+    printf("   (SNR dB)\n");
+    const char* names[3] = {"Morse", "Ear", "Machine"};
+    for (int m = 0; m < 3; m++) {
+        if (only >= 0 && m != only) continue;
+        for (int f = 0; f < 2; f++) {
+            printf("%-8s %-7s", names[m], f ? "fading" : "white");
+            for (double s = 18; s >= -12; s -= 3) printf(" %6.1f", 100 * errRate(m, wpm, s, f == 1, trials, 5000 + (unsigned)(s * 10 + 500)));
+            printf("\n");
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     const double wpm = argc > 1 ? atof(argv[1]) : 20;
     const int trials = argc > 2 ? atoi(argv[2]) : 12;
     const bool quick = argc > 3 && !strcmp(argv[3], "quick");
+    if (argc > 3 && !strcmp(argv[3], "curve")) { curve(wpm, trials, argc > 4 ? atoi(argv[4]) : -1); return 0; }
     const char* names[3] = {"Morse", "Ear", "Machine"};
     const double step = quick ? 2 : 1;
     double res[3][2], width[3];

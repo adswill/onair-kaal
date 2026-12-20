@@ -31,6 +31,11 @@ int main() {
         CHECK(b == msg, "ear at %.0f dB: '%s'", snr, b.c_str());
         if (snr == 6.0) CHECK(std::abs(got - snr) < 3.0, "ear snr estimate %.1f", got);
     }
+    // Ear close to the Morse limit: pitch decided by comparing the two tone energies, not by the on/off threshold
+    for (unsigned seed : {21u, 22u, 23u}) {
+        const std::string b = run(kacwtest::awgn(modulateEar(msg, {{20, 0}, 600, 800}), 4, seed), ec);
+        CHECK(b == msg, "ear at 4 dB seed %u: '%s'", seed, b.c_str());
+    }
     // speed found by itself: sent at 25 WPM, first guess 20
     {
         double w = 0;
