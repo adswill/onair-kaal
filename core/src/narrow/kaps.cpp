@@ -182,7 +182,7 @@ struct Bank::Impl {
     void build() {
         pending.clear();
         ch.clear();
-        for (int c = lo; c <= hi; c++) { Chan x; x.channel = c; x.rx = std::make_unique<narrow::Receiver>(); ch.push_back(std::move(x)); }
+        for (int c = lo; c <= hi; c++) { Chan x; x.channel = c; x.rx = std::make_unique<narrow::Receiver>(3u); ch.push_back(std::move(x)); }
     }
 };
 Bank::Bank() : p_(new Impl) { p_->build(); }

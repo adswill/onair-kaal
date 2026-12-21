@@ -300,13 +300,31 @@ struct Decim {
     }
     void start() { buf.assign((size_t)M, cf(0, 0)); base = -M; nextJ = 0; }
     void reset(long inIndex) { buf.clear(); base = inIndex; nextJ = (inIndex + M + D - 1) / D; }
+    // one output: the 2M+1 taps against the samples p[0..2M]. NEON: eight independent partial sums (the plain loop is one long dependent chain of adds)
+    cf dot(const cf* p) const {
+        const int n = 2 * M + 1;
+        int i = 0;
+        float re = 0, im = 0;
+#if defined(__ARM_NEON)
+        float32x4_t ar0 = vdupq_n_f32(0), ai0 = ar0, ar1 = ar0, ai1 = ar0;
+        const float* hp = h.data();
+        const float* xp = reinterpret_cast<const float*>(p);
+        for (; i + 8 <= n; i += 8) {
+            const float32x4x2_t a = vld2q_f32(xp + 2 * i), b = vld2q_f32(xp + 2 * i + 8);
+            const float32x4_t h0 = vld1q_f32(hp + i), h1 = vld1q_f32(hp + i + 4);
+            ar0 = vfmaq_f32(ar0, h0, a.val[0]); ai0 = vfmaq_f32(ai0, h0, a.val[1]);
+            ar1 = vfmaq_f32(ar1, h1, b.val[0]); ai1 = vfmaq_f32(ai1, h1, b.val[1]);
+        }
+        re = vaddvq_f32(vaddq_f32(ar0, ar1)); im = vaddvq_f32(vaddq_f32(ai0, ai1));
+#endif
+        for (; i < n; i++) { re += h[(size_t)i] * p[i].real(); im += h[(size_t)i] * p[i].imag(); }
+        return cf(re, im);
+    }
     void process(const cf* in, size_t n, std::vector<cf>& out) {
         buf.insert(buf.end(), in, in + n);
         while (nextJ * D + M < base + (long)buf.size()) {
             const cf* p = &buf[(size_t)(nextJ * D - M - base)];
-            float re = 0, im = 0;
-            for (int i = 0; i <= 2 * M; i++) { re += h[(size_t)i] * p[i].real(); im += h[(size_t)i] * p[i].imag(); }
-            out.emplace_back(re, im);
+            out.push_back(dot(p));
             nextJ++;
         }
         const long keep = nextJ * D - M;
@@ -319,16 +337,47 @@ struct SmallFft {
     int n = 0;
     std::vector<cf> tw;
     std::vector<int> rev;
+    std::vector<float> st;           // NEON: per stage (len >= 4) the twiddles as (wr, wr) and (-wi, wi) pairs, so one vector op does two butterflies
     explicit SmallFft(int N) : n(N), tw((size_t)N / 2), rev((size_t)N) {
         int lg = 0;
         while ((1 << lg) < N) lg++;
+        for (int len = 4; len <= N; len <<= 1) {
+            const int half = len / 2, step = N / len;
+            for (int j = 0; j < half; j += 2) {
+                float wr[2], wi[2];
+                for (int k = 0; k < 2; k++) { const double a = 2 * kPi * (j + k) * step / N; wr[k] = (float)std::cos(a); wi[k] = (float)-std::sin(a); }
+                st.push_back(wr[0]); st.push_back(wr[0]); st.push_back(wr[1]); st.push_back(wr[1]);
+                st.push_back(-wi[0]); st.push_back(wi[0]); st.push_back(-wi[1]); st.push_back(wi[1]);
+            }
+        }
         for (int i = 0; i < N / 2; i++) tw[(size_t)i] = cf((float)std::cos(2 * kPi * i / N), (float)-std::sin(2 * kPi * i / N));
         for (int i = 0; i < N; i++) { int r = 0; for (int b = 0; b < lg; b++) if (i & (1 << b)) r |= 1 << (lg - 1 - b); rev[(size_t)i] = r; }
     }
     int size() const { return n; }
     void forward(cf* x) const {
         for (int i = 0; i < n; i++) if (i < rev[(size_t)i]) std::swap(x[i], x[rev[(size_t)i]]);
-        for (int len = 2; len <= n; len <<= 1) {
+        int len = 2;
+#if defined(__ARM_NEON)
+        if (n >= 4) {
+            for (int i = 0; i < n; i += 2) { const cf a = x[i], b = x[i + 1]; x[i] = a + b; x[i + 1] = a - b; }
+            const float* s = st.data();
+            float* xf = reinterpret_cast<float*>(x);
+            for (len = 4; len <= n; len <<= 1) {
+                const int half = len / 2;
+                for (int i = 0; i < n; i += len)
+                    for (int j = 0; j < half; j += 2) {
+                        const float32x4_t a = vld1q_f32(xf + 2 * (i + j)), b = vld1q_f32(xf + 2 * (i + j + half));
+                        const float32x4_t wr = vld1q_f32(s + 4 * j), wi = vld1q_f32(s + 4 * j + 4);
+                        const float32x4_t t = vaddq_f32(vmulq_f32(b, wr), vmulq_f32(vrev64q_f32(b), wi));
+                        vst1q_f32(xf + 2 * (i + j), vaddq_f32(a, t));
+                        vst1q_f32(xf + 2 * (i + j + half), vsubq_f32(a, t));
+                    }
+                s += 4 * half;
+            }
+            return;
+        }
+#endif
+        for (; len <= n; len <<= 1) {
             const int half = len / 2, step = n / len;
             for (int i = 0; i < n; i += len)
                 for (int j = 0; j < half; j++) {
