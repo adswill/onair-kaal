@@ -952,7 +952,7 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     for (auto& l : lag_) l = 0;
     occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(2, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
                 : c.kind == TxKind::Kaps ? dect2::kaps::kChannelHz
-                : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
+                : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmEdgeHz : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
     prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::Kams) produceKams(c); else if (c.kind == TxKind::Kaps) produceKaps(c); else if (c.kind == TxKind::Kasa) produceKasa(c); else if (c.kind == TxKind::KaalLite) produceLite(c); else if (c.kind == TxKind::Kacw) produceKacw(c); else if (c.kind == TxKind::Kasi) produceKasi(c); else if (c.kind == TxKind::Kavl) produceKavl(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
@@ -2266,7 +2266,9 @@ void KaalmTxController::produceFm(KaalmTxConfig c) {
             return;
         }
         const auto sidePid = (dect2::kaalm::ProfileId)kKaalFmSideProfile;
-        const auto& sp = dect2::kaalm::profileById(sidePid);
+        const auto& sp = kaalmSignal(sidePid, false, 0);   // the new signal's own row: it carries the new KAVA sound
+        const int sideKava = newSoundKbps(sp, kKaalFmSideKbps);   // 16 kbit/s KAVA music for services 2 and 3; 0: the old sound
+        std::unique_ptr<Music4Feed> feed[3];
         const unsigned sideFlag[3] = {0, kKaalFmSideC, kKaalFmSideD};
         unsigned sides = 0;
         for (int i = 1; i < 3; i++) if (c.slot[i].source) sides |= sideFlag[i];
@@ -2326,16 +2328,31 @@ void KaalmTxController::produceFm(KaalmTxConfig c) {
                 mod.setText(t);
             }
             const auto t0 = std::chrono::steady_clock::now();
+            if (sideKava)   // both services' encoders work side by side
+                for (int i = 1; i < 3; i++) {
+                    if (!c.slot[i].source) continue;
+                    if (!feed[i]) feed[i] = std::make_unique<Music4Feed>(sideKava, raiseThreadPriority, c.beforeMusicPacket, false);
+                    feed[i]->push(pcm[i]);
+                }
             for (int i = 1; i < 3; i++) {
                 if (!c.slot[i].source) continue;
                 dect2::kaalm::Generator g;   // no imprint: KAAL-FM's blocks carry no letters
-                g.setProfile(sidePid);
-                g.setSimpleCodec(true);   // 16x less encoding for 0.6 dB: KAAL-FM stays real time on a small machine (owner's choice, 1.8)
+                if (sp.level != dect2::kaalm::ProtectionLevel::Standard) g.setProfile(sidePid, sp.level); else g.setProfile(sidePid, sp.family);
+                if (!sideKava) g.setSimpleCodec(true);   // old sound: 16x less encoding for 0.6 dB
                 dect2::kaalm::SlotInput in;
                 in.channels = 2;
+                in.kbps = sideKava;
                 in.callsign = c.slot[i].callsign;
                 in.name = c.slot[i].nameFn ? c.slot[i].nameFn() : c.slot[i].name;
                 in.pcm = pcm[i];
+                if (sideKava) {
+                    std::vector<uint8_t> unusedBackup;
+                    int missed = 0;
+                    for (size_t n = frames / dect2::kaalm::kMusic4Frames; n > 0 && !stopReq_; n--)
+                        if (feed[i]->take(in.music4, unusedBackup, [&] { return false; }, [&] { return stopReq_.load(); }) == Music4Feed::Take::Silence) missed++;
+                    if (stopReq_) break;
+                    if (missed) musicGivenUp_ += (uint64_t)missed;
+                }
                 g.setSlot(0, in);
                 dect2::kaalm::StationMetadata m = c.meta;
                 m.stationName = in.name.empty() ? c.slot[i].name : in.name;

@@ -29,7 +29,7 @@ const std::vector<LinkKind>& linkKinds() {
     static const std::vector<LinkKind> k = {
         {TxKind::KaalM, 1, "kaalm", "KAAL-M", "Digital music, 1 to 8 services, with pictures and text."},
         {TxKind::KaalAm, 2, "kaalam", "KAAL-AM", "AM radio with two small digital sidebands."},
-        {TxKind::KaalFm, 3, "kaalfm", "KAAL-FM", "FM stereo with RDS and two small digital blocks."},
+        {TxKind::KaalFm, 3, "kaalfm", "KAAL-FM", "FM stereo with RDS and two hidden digital services."},
         {TxKind::Kaan, 4, "kaan", "KAAN", "Analog sound that sounds like noise on other radios."},
         {TxKind::KaanStereo, 5, "kaanstereo", "KAAN stereo", "KAAN in stereo, 38 kHz wide."},
         {TxKind::KaanTv, 6, "kaantv", "KAAN-TV", "Analog TV with sound, 470 kHz wide."},
@@ -53,7 +53,7 @@ double linkKindWidthHz(TxKind k) {   // the same numbers as linkWidthFor in kaal
         case TxKind::KaanTv: return kaan::kTvChannelHz;
         case TxKind::KaalHf: return 2 * kKaalHfHiHz;
         case TxKind::Kavl: return 1.02 * kavl::videoProfile(gKavlProfile).symRate;
-        case TxKind::KaalFm: return 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2);
+        case TxKind::KaalFm: return 2 * kKaalFmEdgeHz;
         default: { const double w = gKaalmWidth; return w > 0 ? w : kaalmSignal(dect2::kaalm::ProfileId::Layered2x24, true, 0).widthHz(); }
     }
 }

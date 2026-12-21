@@ -331,7 +331,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::Kasi ? 2 * std::max((double)kKaalHfHiHz, kasiTopHz(k.kasiSize, k.kasiQuality, k.kasiReach))   // 4k and 8k reach about 4.4 and 8.4 kHz
                    : k.kind == (int)TxKind::Kams ? 48000.0   // the 48 kHz band the message can sit anywhere in
                    : k.kind == (int)TxKind::Kasa ? kKasaWidthHz
-                   : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
+                   : k.kind == (int)TxKind::KaalFm ? 2 * kKaalFmEdgeHz   // with both blocks: the link always holds them
                    : signalSent(s, P).widthHz();
     return w;
 }
@@ -1309,11 +1309,8 @@ void drawKaalmTx(AppState& s) {
     else if (liteOnly) ImGui::TextDisabled("Your voice and text go out in one voice channel (2.4 kHz). Hold to talk: on the Talk page.");
     else if (analogKind) {
         if (k.kind == (int)TxKind::KaalFm) {
-            const bool sides = fmServiceOn(s, P, 1) || fmServiceOn(s, P, 2);
-            ImGui::TextWrapped("Service 1 as FM stereo: any FM radio plays it and shows its name and song. Services 2 and 3 go out as two small digital "
-                               "stations, one on each side, that this app plays. A service without songs is left off.");
-            ImGui::Text("Occupies -%.0f to +%.0f kHz around the carrier.", (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000,
-                        (sides ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) / 1000);
+            ImGui::TextWrapped("Service 1 as FM stereo: any FM radio plays it. Services 2 and 3 are hidden inside the FM signal; only this app plays them. "
+                               "Occupies \xC2\xB1%.0f kHz like any FM station.", kKaalFmEdgeHz / 1000);
         } else if (k.kind == (int)TxKind::Kavl)
             ImGui::TextWrapped("The video on the Video page, with its sound, as digital television in a narrow channel (%.0f kHz for the picture size now chosen). "
                                "The station's name goes with it. Listeners need OnAir KAAL 2.7 or newer and pick the mode KAVL.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000);

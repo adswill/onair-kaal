@@ -149,12 +149,13 @@ struct AmLane {
 };
 
 
-// KAAL-FM (kaal_fm.h): the input at 456 kHz. Searching costs a resampler and a 1024-point spectrum: the two KAAL-M blocks at -+125 kHz must
-// stand out of the gap next to the FM signal and step down outwards (their stairs); only then the FM demodulator runs, for the pilot. Blocks
+// KAAL-FM (kaal_fm.h): the input at 456 kHz. Searching costs a resampler and a 1024-point spectrum: the FM-shaped RF spectrum (the FM part
+// 10 dB over the gap beyond it) switches the FM demodulator on; the two KAAL-M blocks hidden at 68 and 80 kHz in its multiplex are then found in each block's
+// baseband (flat inside its band, 6 dB over the guard next to it). While playing, a decoded block (sideLocked) keeps it, and 10 s without one gives up. Blocks
 // and pilot heard for kFmTakeAfter with no other station playing: the lane takes the speaker and starts one KAAL-M receiver per block. It drops
 // after kFmLoseAfter with neither the FM (pilot) nor a block, or when a KAAL-M station plays. A plain FM station has no blocks: never taken.
 constexpr double kFmTakeAfter = 1.0, kFmLoseAfter = 2.0;
-constexpr double kFmMinRate = 300000;   // the blocks reach -+134 kHz: a narrower input cannot show them
+constexpr double kFmMinRate = 250000;   // the FM part reaches 100 kHz, the blocks 86 kHz: a narrower input cannot hold it
 constexpr int kFmFft = 1024, kFmLookFrames = 110;   // ~0.25 s of spectrum per decision
 struct FmLane {
     std::mutex mx;   // the feeding thread and configure() / reset() / view building
@@ -162,7 +163,12 @@ struct FmLane {
     KaalFmDemodulator dem;
     dect2::Fft fft{kFmFft};
     std::vector<float> win;
-    std::vector<dect2::cf32> b456, fbuf, sideBb[2];
+    std::vector<dect2::cf32> b456, fbuf, sideBb[2], dbuf[2];
+    dect2::Fft fftD{512};
+    std::vector<double> dacc[2];
+    int dframes = 0;
+    bool fmLike = false, sidesOn = false;   // a wide FM-shaped signal is there: the digital blocks are looked for in its multiplex
+    double giveUp = 0;                       // taken, but no block has decoded: seconds so far
     std::vector<double> acc;
     int frames = 0;
     bool on = false;          // the input is wide enough to look for it
@@ -181,7 +187,7 @@ struct FmLane {
         for (int i = 0; i < kFmFft; i++) win[(size_t)i] = (float)(0.5 - 0.5 * std::cos(6.283185307179586 * i / kFmFft));
         fbuf.clear(); acc.assign(kFmFft, 0.0); frames = 0;
         blocks = false; active = false; cnrDb = 0; heardFor = lostFor = 0; level = 0;
-        sideBb[0].clear(); sideBb[1].clear();
+        sideBb[0].clear(); sideBb[1].clear(); dbuf[0].clear(); dbuf[1].clear(); dacc[0].assign(512, 0.0); dacc[1].assign(512, 0.0); dframes = 0; fmLike = sidesOn = false; giveUp = 0;
         if (out) out->flush();
     }
     double bandDb(double lo, double hi) const {
@@ -192,19 +198,30 @@ struct FmLane {
         }
         return 10 * std::log10(s / std::max(1, k) + 1e-30);
     }
+    // the RF spectrum only says that a wide FM-shaped signal is there (the FM part 10 dB over the gap beyond it); the digital blocks hidden in its
+    // multiplex (kaal_fm.h) are found in the demodulator's baseband for each block: flat inside its band, 8 dB over the guard next to it
     void look() {
-        bool both = true;
-        double gapDb = 0;
-        for (const int sd : {-1, 1}) {
-            auto zone = [&](double a, double b) { return sd > 0 ? bandDb(a, b) : bandDb(-b, -a); };
-            const double gap = zone(104000, 111000), inner = zone(117000, 121000), outer = zone(129000, 133000);
-            both = both && inner - gap >= 6 && inner - outer >= 4;   // design: inner 10 dB over outer, the gap only noise and FM tails
-            gapDb += 0.5 * gap;
-        }
-        blocks = both;
-        cnrDb = (float)std::max(0.0, std::min(60.0, bandDb(-75000, 75000) - gapDb));
+        auto zone = [&](double a, double b) { return 0.5 * (bandDb(a, b) + bandDb(-b, -a)); };
+        cnrDb = (float)std::max(0.0, std::min(60.0, bandDb(-75000, 75000) - zone(140000, 190000)));
+        fmLike = cnrDb >= 10;
         std::fill(acc.begin(), acc.end(), 0.0);
         frames = 0;
+    }
+    void lookBlocks() {
+        bool any = false;
+        for (int k = 0; k < 2; k++) {
+            auto band = [&](double lo, double hi) {
+                double s = 0; int n = 0;
+                for (int i = 0; i < 512; i++) { const double hz = (i < 256 ? i : i - 512) * 48000.0 / 512; if (std::fabs(hz) >= lo && std::fabs(hz) <= hi) { s += dacc[k][(size_t)i]; n++; } }
+                return 10 * std::log10(s / std::max(1, n) + 1e-30);
+            };
+            // the lower block's guard is its low side (above it the neighbour starts), the upper one's its high side; 0.3 kHz inside the band edge
+            const double gLo = 0.5 * kKaalFmSideWidthHz + 300, gHi = gLo + 1800;
+            auto guard = [&](bool neg) { double s = 0; int n = 0; for (int i = 0; i < 512; i++) { const double hz = (i < 256 ? i : i - 512) * 48000.0 / 512; if ((hz < 0) == neg && std::fabs(hz) >= gLo && std::fabs(hz) <= gHi) { s += dacc[k][(size_t)i]; n++; } } return 10 * std::log10(s / std::max(1, n) + 1e-30); };
+            any = any || (band(0, 0.4 * kKaalFmSideWidthHz) - guard(k == 0) >= 6);
+            std::fill(dacc[k].begin(), dacc[k].end(), 0.0);
+        }
+        blocks = any; dframes = 0;
     }
     // feeds; true when KAAL-FM is heard (searching: both blocks and the pilot; playing: the pilot, the blocks or a decoded block)
     bool feed(const dect2::cf32* iq, size_t n, double dt, bool sideLocked) {
@@ -221,10 +238,27 @@ struct FmLane {
             fbuf.clear();
             if (++frames >= kFmLookFrames) look();
         }
-        if (active || blocks) dem.process(b456.data(), b456.size(), lr);   // the demodulator only once the blocks are seen
-        if (active) for (int i = 0; i < 2; i++) dem.takeSide(i ? kKaalFmSideD : kKaalFmSideC, sideBb[i]);
+        const bool run = active || fmLike;
+        if (run != sidesOn) { sidesOn = run; dem.setSides(run ? kKaalFmSideC | kKaalFmSideD : 0); }
+        if (run) dem.process(b456.data(), b456.size(), lr);
+        for (int i = 0; i < 2; i++) {
+            if (!run) break;
+            if (active) { dem.takeSide(i ? kKaalFmSideD : kKaalFmSideC, sideBb[i]); continue; }
+            dem.takeSide(i ? kKaalFmSideD : kKaalFmSideC, dbuf[i]);
+            for (size_t o = 0; o + 512 <= dbuf[i].size(); o += 512) {
+                std::vector<dect2::cf32> f(dbuf[i].begin() + (long)o, dbuf[i].begin() + (long)o + 512);
+                for (int j = 0; j < 512; j++) f[(size_t)j] *= (float)(0.5 - 0.5 * std::cos(6.283185307179586 * j / 512));
+                fftD.forward(f.data());
+                for (int j = 0; j < 512; j++) dacc[i][(size_t)j] += std::norm(f[(size_t)j]);
+                if (i == 0) dframes++;
+            }
+            dbuf[i].erase(dbuf[i].begin(), dbuf[i].begin() + (long)(dbuf[i].size() / 512 * 512));
+        }
+        if (!active && dframes >= 40) lookBlocks();
+        if (!run) { blocks = false; dframes = 0; }
         if (!active) lr.clear();
-        const bool heard = active ? dem.stereo() || blocks || sideLocked : blocks && dem.stereo();
+        giveUp = active && !sideLocked ? giveUp + dt : 0;
+        const bool heard = active ? (dem.stereo() || blocks || sideLocked) && giveUp < 10 : blocks && dem.stereo();
         heardFor = heard ? heardFor + dt : 0;
         lostFor = heard ? 0 : lostFor + dt;
         return heard;
