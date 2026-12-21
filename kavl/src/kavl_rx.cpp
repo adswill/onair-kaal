@@ -117,14 +117,22 @@ struct Receiver::Impl {
         dc = dc * (1.f - a) + mean * a;
         dcInit = true;
         double pr = 0, pi = 0, pw = 0;
-        for (size_t i = 0; i < n; i++) {
-            const cf y = x[i] - dc;
-            const cf z = y - w * std::conj(y);
-            x[i] = z;
-            const cf z2 = z * z;
-            pr += z2.real();
-            pi += z2.imag();
-            pw += std::norm(z);
+        const float dr = dc.real(), di = dc.imag(), wr = w.real(), wi = w.imag();
+        float* p = reinterpret_cast<float*>(x);
+        for (size_t i0 = 0; i0 < n; i0 += 512) {   // sums in float over 512 samples, then into the double totals
+            const size_t i1 = std::min(n, i0 + 512);
+            float sr = 0.f, si = 0.f, sw = 0.f;
+            for (size_t i = i0; i < i1; i++) {
+                const float yr = p[2 * i] - dr, yi = p[2 * i + 1] - di;
+                const float cr = wr * yr + wi * yi, ci = wi * yr - wr * yi;   // w * conj(y)
+                const float zr = yr - cr, zi = yi - ci;
+                p[2 * i] = zr;
+                p[2 * i + 1] = zi;
+                sr += zr * zr - zi * zi;
+                si += 2.f * zr * zi;
+                sw += zr * zr + zi * zi;
+            }
+            pr += sr; pi += si; pw += sw;
         }
         if (pw > 1e-20) {
             const float g = std::min(1.f, static_cast<float>(n) / 100000.f);
@@ -149,11 +157,14 @@ struct Receiver::Impl {
         float* acc = reinterpret_cast<float*>(mf.data()) + 2 * mfDone;
         std::fill(acc, acc + 2 * cnt, 0.f);
         const float* in = reinterpret_cast<const float*>(buf.data());
-        for (long k = 0; k < nt; k++) {
-            const float t = taps[static_cast<size_t>(k)];
-            const long i0 = std::max<long>(0, half - k - mfDone);   // first i - mfDone with j = i - half + k >= 0
-            const float* src = in + 2 * (mfDone - half + k);
-            for (long i = 2 * i0; i < 2 * cnt; i++) acc[i] += t * src[i];
+        for (long c0 = 0; c0 < cnt; c0 += 1024) {   // in tiles that stay in the cache across the taps
+            const long c1 = std::min(cnt, c0 + 1024);
+            for (long k = 0; k < nt; k++) {
+                const float t = taps[static_cast<size_t>(k)];
+                const long i0 = std::max<long>(c0, std::max<long>(0, half - k - mfDone));   // first i - mfDone with j = i - half + k >= 0
+                const float* src = in + 2 * (mfDone - half + k);
+                for (long i = 2 * i0; i < 2 * c1; i++) acc[i] += t * src[i];
+            }
         }
         const long q0 = static_cast<long>(q.size());
         if (avail - kSps > q0) {
@@ -176,12 +187,19 @@ struct Receiver::Impl {
     void computeDetect() {
         for (long i = static_cast<long>(pe.size()); i < mfDone; i++)
             pe.push_back(std::norm(mf[static_cast<size_t>(i)]) + (i >= kSps ? pe[static_cast<size_t>(i - kSps)] : 0.0));
+    }
+    // The correlation is made on demand, one FFT block at a time, from the scan position on: the body of a frame that has been decoded is never searched
+    // for a preamble, so its correlation is skipped (dcor[n] is only read for n >= scan - 1). False while nothing more can be made.
+    bool extendDetect() {
         const long nt = static_cast<long>(dtaps.size());
         const long upto = static_cast<long>(q.size()) - (nt - 1);
-        if (upto <= dDone) return;
-        dcor.resize(static_cast<size_t>(upto));
-        dplan->run(q.data() + dDone, upto - dDone, dcor.data() + dDone);
-        dDone = upto;
+        if (upto <= dDone) return false;
+        const long from = std::max(dDone, scan - 4), to = std::min(upto, from + (dplan->n - (dplan->nt - 1)));
+        if (to <= from) return false;
+        if (dcor.size() < static_cast<size_t>(to)) dcor.resize(static_cast<size_t>(to));
+        dplan->run(q.data() + from, to - from, dcor.data() + from);
+        dDone = to;
+        return true;
     }
 
     // The matched filter output of one frame with the carrier offset removed BEFORE the filter (at roll-off 0.02 the filter's edge is only about 4 kHz
@@ -503,7 +521,8 @@ bool Receiver::Impl::decodeFrame(double t0, double f0, RxFrame& rf, double& endT
         for (int i = 0; i < kDataSyms; i++) {
             const int r = rm.data[static_cast<size_t>(i)];
             const cf gg = gain[static_cast<size_t>(r)];
-            zs[static_cast<size_t>(i)] = std::norm(gg) > 1e-20f ? yRaw[static_cast<size_t>(r)] / gg : cf(0, 0);
+            const float ng = std::norm(gg);   // y / g as y * conj(g) / |g|^2 (the library's complex division is slow)
+            zs[static_cast<size_t>(i)] = ng > 1e-20f ? yRaw[static_cast<size_t>(r)] * std::conj(gg) * (1.f / ng) : cf(0, 0);
         }
     };
     auto decodeBlocks = [&]() {
@@ -646,6 +665,7 @@ std::vector<RxFrame> Receiver::Impl::push(const cf* iq, size_t n) {
 
     const double ratio = (o.inRate > 0 ? o.inRate : kSps * o.symRate) / (kSps * o.symRate);
     for (;;) {
+        while (scan + 16 >= dDone && extendDetect()) {}
         if (scan + 16 >= dDone) break;
         const double m = metric(scan);
         if (m < detThr) {
@@ -653,6 +673,7 @@ std::vector<RxFrame> Receiver::Impl::push(const cf* iq, size_t n) {
             continue;
         }
         // peak within the next 12 samples
+        while (scan + 13 >= dDone && extendDetect()) {}
         if (scan + 13 >= dDone) break;
         long best = scan;
         double bm = m;
