@@ -55,7 +55,7 @@ int main() {
         tx.stop();
         std::printf("pass %d: pictures %ld (%dx%d), level %d, station '%s'\n", pass, rev, w, h, level, name.c_str());
         if (pass == 0) CHECK(rev == 0, "no KAHY-TV pictures in automatic mode");
-        else CHECK(rev >= 30 && w == 768 && h == 432 && name == "KAHY-TV" && level >= 2, "KAHY-TV found by itself in its mode, level 2 or better");
+        else CHECK(rev >= 30 && w == 768 && h == 432 && name == "KAHY-TV" && level >= 3, "KAHY-TV found by itself in its mode, level 3 at 20 dB");
     }
     std::printf(fails ? "FAILED\n" : "OK\n");
     return fails ? 1 : 0;

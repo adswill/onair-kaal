@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstdio>
 #include <deque>
+#include <fcntl.h>
+#include <future>
 #include <mutex>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -27,6 +29,9 @@ std::string findTool(const char* name) {
     }
     return "";
 }
+// The library makes its encoder pipes without close-on-exec, so encoders started later (the next round of the loop) would inherit the write ends of the
+// running round and it could never see end-of-input (its destructor then waits forever). Everything open now is marked close-on-exec.
+void closeOnExec() { const int top = std::min(getdtablesize(), 4096); for (int fd = 3; fd < top; fd++) { const int fl = fcntl(fd, F_GETFD); if (fl >= 0 && !(fl & FD_CLOEXEC)) fcntl(fd, F_SETFD, fl | FD_CLOEXEC); } }
 std::string q(const std::string& s) { std::string r = "'"; for (char c : s) { if (c == '\'') r += "'\\''"; else r += c; } return r + "'"; }
 }  // namespace
 
@@ -39,24 +44,31 @@ struct KahyTx::Impl {
     size_t off = 0;
     std::string msg, tmp;
     std::mutex nm;
-    std::unique_ptr<kk::KahyTx> next; std::vector<float> nextPcm; bool nextReady = false, nextFail = false;
+    std::unique_ptr<kk::KahyTx> next; bool nextReady = false, nextFail = false;
+    std::vector<float> pcm;   // the sound of the clip, decoded once (every round of the loop uses it)
     void setMsg(const std::string& t) { std::lock_guard<std::mutex> l(m); msg = t; }
     std::string ff, svt, clip;
-    bool prepare(std::unique_ptr<kk::KahyTx>& tx, std::vector<float>& pcm, bool first) {
+    // Streaming (default): returns in about a second, the four levels are encoded just ahead of the transmitter. prepareFirst: encodes everything first on all cores.
+    bool prepare(std::unique_ptr<kk::KahyTx>& tx, bool first) {
         kk::TxConfig c; c.soundKbps = kSoundKbit; c.ffmpeg = ff; c.svt = svt; c.workDir = tmp;
+        if (s.prepareFirst) { c.prepareFirst = true; c.threads = 0; }   // threads 0 = all cores
         tx = std::make_unique<kk::KahyTx>(c);
-        const bool ok = tx->prepareFile(clip, 0, s.maxSec, [this, first](double p) { if (first) setMsg("Preparing the video: " + std::to_string((int)(p * 100)) + " %"); });
-        if (!ok) return false;
+        const bool showPct = first && s.prepareFirst;
+        const bool ok = tx->prepareFile(clip, 0, s.maxSec, [this, showPct](double p) { if (showPct) setMsg("Preparing the video: " + std::to_string((int)(p * 100)) + " %"); });
+        closeOnExec();
+        return ok;
+    }
+    void decodePcm() {
         pcm.clear();
         const std::string cmd = q(ff) + " -nostdin -loglevel error -i " + q(clip) + " -t " + std::to_string(s.maxSec) + " -vn -ac 2 -ar 48000 -f f32le - 2>/dev/null";
         if (FILE* p = popen(cmd.c_str(), "r")) { float b[8192]; size_t k; while ((k = fread(b, sizeof(float), 8192, p)) > 0) pcm.insert(pcm.end(), b, b + k); pclose(p); }
-        return true;
     }
     void pump() {
-        std::unique_ptr<kk::KahyTx> tx = std::move(next); std::vector<float> pcm = std::move(nextPcm); next = nullptr; nextReady = false;
+        std::unique_ptr<kk::KahyTx> tx = std::move(next); next = nullptr; nextReady = false;
         bool prepping = false;
-        const auto startNext = [&] { if (!s.loop || prepping) return; prepping = true; if (prep.joinable()) prep.join(); prep = std::thread([this] { std::unique_ptr<kk::KahyTx> t; std::vector<float> p; const bool ok = prepare(t, p, false); std::lock_guard<std::mutex> l(nm); next = std::move(t); nextPcm = std::move(p); nextFail = !ok; nextReady = true; }); };
-        startNext();
+        double vlen = tx->videoSeconds(); if (vlen <= 0 || vlen > s.maxSec) vlen = s.maxSec;
+        const auto startNext = [&] { if (!s.loop || prepping) return; prepping = true; if (prep.joinable()) prep.join(); prep = std::thread([this] { std::unique_ptr<kk::KahyTx> t; const bool ok = prepare(t, false); std::lock_guard<std::mutex> l(nm); next = std::move(t); nextFail = !ok; nextReady = true; }); };
+        if (s.prepareFirst) startNext();   // the whole video was encoded already: the next round is prepared while this one is sent
         std::unique_ptr<kavasound::Encoder> enc; std::vector<uint8_t> bytes; size_t pcmPos = 0; bool encDone = false; double credit = 0;
         const auto newStream = [&] { enc = std::make_unique<kavasound::Encoder>(kSoundKbit); bytes.clear(); pcmPos = 0; encDone = pcm.empty() || !enc->ok(); credit = 0; };
         newStream();
@@ -64,6 +76,7 @@ struct KahyTx::Impl {
         std::vector<std::complex<float>> buf(kk::kGroupSamples);
         while (!quit) {
             const double now = gi * kGroupSec;
+            if (!s.prepareFirst && now > vlen - 8) startNext();   // streaming: the next round starts its encoders shortly before this one ends, so the loop has no gap
             while (!encDone && (double)pcmPos / 96000.0 < now + kPcmLead) {   // 48 kHz stereo floats
                 const size_t frames = 9600, have = (pcm.size() - pcmPos) / 2, k = std::min(frames, have);
                 if (k) { enc->push(pcm.data() + pcmPos, k); pcmPos += 2 * k; }
@@ -79,7 +92,7 @@ struct KahyTx::Impl {
             if (tx->drained() && bytes.empty()) {
                 if (!s.loop) { ended = true; break; }
                 std::lock_guard<std::mutex> l(nm);
-                if (nextReady) { if (nextFail) { setMsg("the video could not be prepared again"); ended = true; break; } tx = std::move(next); pcm = std::move(nextPcm); next = nullptr; nextReady = false; prepping = false; newStream(); gi = 0; startNext(); }
+                if (nextReady) { if (nextFail) { setMsg("the video could not be prepared again"); ended = true; break; } tx = std::move(next); next = nullptr; nextReady = false; prepping = false; vlen = tx->videoSeconds(); if (vlen <= 0 || vlen > s.maxSec) vlen = s.maxSec; newStream(); gi = 0; if (s.prepareFirst) startNext(); }
             }
             std::this_thread::sleep_until(t0 + std::chrono::microseconds((long long)(n * kGroupSec * 1e6) - 400000));
         }
@@ -111,8 +124,11 @@ bool KahyTx::start() {
         const std::string c = q(m.ff) + " -nostdin -loglevel error -f lavfi -i testsrc2=size=768x432:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 10 -c:v libx264 -preset ultrafast -c:a aac " + q(m.clip) + " 2>/dev/null";
         if (std::system(c.c_str()) != 0) { m.setMsg("ffmpeg could not make the test picture"); return false; }
     }
-    m.setMsg("Preparing the video: 0 %");
-    if (!m.prepare(m.next, m.nextPcm, true)) { m.setMsg("the video could not be prepared (is it a video file ffmpeg can read?)"); return false; }
+    m.setMsg(m.s.prepareFirst ? "Preparing the video: 0 %" : "Starting the video");
+    auto snd = std::async(std::launch::async, [&m] { m.decodePcm(); });
+    const bool ok = m.prepare(m.next, true);
+    snd.wait();
+    if (!ok) { m.setMsg("the video could not be prepared (is it a video file ffmpeg can read?)"); return false; }
     m.setMsg("sending four picture levels");
     m.th = std::thread([&m] { m.pump(); });
     return true;

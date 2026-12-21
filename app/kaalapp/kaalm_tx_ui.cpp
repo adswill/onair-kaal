@@ -691,13 +691,15 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
 void drawKahySettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     (void)s; (void)P;
     ImGui::TextWrapped("Sends a video with its sound as digital television, 350 kHz wide. It keeps a picture on a weak signal, where analog TV turns to snow: four picture levels are sent at once and each listener sees the best one the signal allows. "
-                       "This app shows it: listeners pick the mode KAHY-TV and need a radio that runs at 512 kS/s or more. The video is prepared first, which takes a few minutes (about 5 seconds for each second of video), and needs the programs ffmpeg and SvtAv1EncApp.");
+                       "This app shows it: listeners pick the mode KAHY-TV and need a radio that runs at 512 kS/s or more. The video goes on air within a second. It needs the programs ffmpeg and SvtAv1EncApp.");
     ImGui::BeginDisabled(run);
     if (ImGui::Button("Choose video...##kahy")) { const std::string f = pickVideoFile(); if (!f.empty()) k.kahyFile = f; }
     ImGui::SameLine();
     inputStr("##kahyfile", k.kahyFile, 500, 360);
     if (k.kahyFile.empty()) ImGui::TextDisabled("An MP4, MOV or MKV video. Its sound goes with it. Without a video a test picture with a tone is sent.");
     ImGui::Checkbox("Start again when it ends##kahyloop", &k.kahyLoop);
+    ImGui::Checkbox("Prepare first (best picture, takes a moment)##kahyprep", &k.kahyPrepareFirst);
+    ImGui::TextDisabled("Off: the video starts at once and is made while it is sent. On: the whole video is made first using all cores of the computer, which looks a little better.");
     ImGui::EndDisabled();
     ImGui::TextDisabled("The first two minutes of the video are sent, 768 x 432 at 30 pictures a second.");
 }
@@ -888,7 +890,7 @@ void startMusic(AppState& s, Panel& P) {
     }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; c.tvProfile = k.tvProfile; }
     if (kavlKind) { c.kavlFile = k.kavlFile; c.kavlProfile = k.kavlProfile; c.kavlLoop = k.kavlLoop; c.kavlSource = KavlTx::cameraSupported() ? k.kavlSource : 0; c.kavlCamera = k.kavlCamera; c.kavlMic = k.kavlMic; }
-    if (kahyKind) { c.kahyFile = k.kahyFile; c.kahyLoop = k.kahyLoop; }
+    if (kahyKind) { c.kahyFile = k.kahyFile; c.kahyLoop = k.kahyLoop; c.kahyPrepareFirst = k.kahyPrepareFirst; }
     if (hfKind || tvKind || kavlKind || kahyKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.liteHf = k.liteSpeed == 2; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; c.kasiFile = k.kasiPicture; c.kasiSize = k.kasiSize; c.kasiRepeat = k.kasiRepeat; c.kasiQuality = k.kasiQuality; c.kasiReach = k.kasiReach; }
     c.slotB = stations > 1;
     if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself

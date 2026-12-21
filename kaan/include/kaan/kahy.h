@@ -41,10 +41,18 @@ struct SoundChunk { uint32_t pts = 0; std::vector<uint8_t> data; };   // opaque 
 
 struct TxConfig {
     int soundKbps = 8;             // sound rate reserved in the floor layer (a low-rate KAVA stream); the floor video gets the rest, below ~27 kbit/s of video it runs at 15 or 10 fps and the receiver repeats frames
-    bool live = false;             // true: 1-pass real-time encoders (4 ffmpeg/SVT-AV1 processes); false: prepareFile() pre-encodes 2-pass
+    bool live = false;             // true: 1-pass real-time encoders (4 ffmpeg/SVT-AV1 processes) fed by pushFrame; false: file mode (see prepareFile)
     int livePreset = 10;           // SVT-AV1 preset in live mode
     int fileThreads = 2;           // SvtAv1EncApp processes running at once in prepareFile (1 thread each)
-    int filePreset = 4;
+    int filePreset = 4;            // twoPass only
+    // File mode. Default: streaming. prepareFile() returns within 2-3 s and the four levels are encoded just ahead of the transmitter in real time (the file is read
+    // like pushFrame would, no up-front work). prepareFirst: encode the whole video before sending, fast (all levels, 1-pass, split in 8 s pieces run in parallel
+    // on 'threads' cores, fastPreset), better quality than streaming. twoPass (with prepareFirst): the slow best-quality 2-pass preset-filePreset pre-encode of old.
+    bool prepareFirst = false;
+    bool twoPass = false;
+    int threads = 0;               // prepareFirst: cores to use, 0 = all
+    int fastPreset = 10;           // prepareFirst: SVT-AV1 preset (8 best quality .. 12 fastest)
+    int streamPreset[kLevels] = {10, 10, 10, 10};   // streaming: SVT-AV1 preset of each level (real time with margin on 2 threads)
     std::string ffmpeg, svt;       // paths; empty: search PATH and the Homebrew folders
     std::string workDir;           // temporary files of prepareFile (empty: TMPDIR); removed afterwards
 };
@@ -53,8 +61,9 @@ class KahyTx {
 public:
     explicit KahyTx(const TxConfig& cfg = {});
     ~KahyTx();
-    // File mode: decode [startSec, startSec+durSec) of any video file, scale to the four levels, 2-pass encode each (blocking, can take minutes: 4-5 s of
-    // wall time per second of video on 2 threads); progress(0..1). false if a tool is missing or the encode failed. Then read() sends it.
+    // File mode: [startSec, startSec+durSec) of any video file (durSec 0: to the end). Streaming (default): starts the encoders and returns when the first picture of
+    // every level is ready (2-3 s), read() then transmits as the encoders go. prepareFirst: blocks until everything is encoded (about 3 s per minute of video on 10 cores
+    // with fastPreset 10), progress(0..1). false if a tool is missing or the encode failed.
     bool prepareFile(const std::string& path, double startSec = 0, double durSec = 0, const std::function<void(double)>& progress = {});
     // Live mode (cfg.live): one kW x kH I420 frame, 30 per second.
     bool pushFrame(const uint8_t* i420);

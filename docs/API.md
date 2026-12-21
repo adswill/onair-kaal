@@ -381,7 +381,7 @@ These **restart** a running broadcast.
 | `kavlsource` | `file` or `camera` | KAVL: send the video file (encoded as it is sent, the signal starts within a second or two) or the camera (macOS only; the camera and microphone are chosen in the program) |
 | `kavlcamera` | a number, -1 to 99 | KAVL: the camera's number in the program's list (0 is the first; -1 sends a test picture) |
 | `kavlmic` | a number, -1 to 99 | KAVL: the microphone's number in the program's list (-1 none) |
-| `kahyfile` | a file name in the music folder | KAHY-TV (`kind` `kahy`, macOS only for now): the video to send (its first two minutes; it is prepared first, about 5 seconds for each second of video); empty sends a test picture with a tone |
+| `kahyfile` | a file name in the music folder | KAHY-TV (`kind` `kahy`, macOS only for now): the video to send (its first two minutes; it goes on air within a second and is encoded as it is sent); empty sends a test picture with a tone |
 | `kahyloop` | `on` or `off` | KAHY-TV: the video again and again, or once |
 | `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |

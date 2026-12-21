@@ -1655,12 +1655,13 @@ void KaalmTxController::produceKahy(KaalmTxConfig c) {
         KahyTx::Settings ks;
         ks.file = c.kahyFile;
         ks.loop = c.kahyLoop;
+        ks.prepareFirst = c.kahyPrepareFirst;
         KahyTx tx(ks);
         const double genRate = KahyTx::kRate;
         dect2::RationalResampler rs;
         const double linkRate = rate_.load();
         if (!c.toWav && linkRate != genRate && !rs.configure(genRate, linkRate)) return quit("this sample rate cannot be made");
-        setStatus("Preparing the video: 0 %");
+        setStatus(c.kahyPrepareFirst ? "Preparing the video: 0 %" : "Starting the video");
         std::atomic<bool> started{false}, startOk{false};
         std::thread starter([&] { startOk = tx.start(); started = true; });
         while (!started) { setStatus(tx.message()); if (stopReq_) break; std::this_thread::sleep_for(std::chrono::milliseconds(200)); }
