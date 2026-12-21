@@ -8,6 +8,9 @@
 #include <memory>
 #include <vector>
 
+// 8-bit YUV 4:2:0 planes (tightly packed, U and V half size) -> RGB, BT.709 limited range. rgb is resized to w * h * 3.
+void kavlYuvToRgb(const uint8_t* y, const uint8_t* u, const uint8_t* v, int w, int h, std::vector<uint8_t>& rgb);
+
 class KavlRx {
 public:
     // sampleRate: of the IQ pushed in. profile -1: find it from the signal.
