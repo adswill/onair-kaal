@@ -44,7 +44,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"kavlcamera", S::Station, T::Whole, -1, 99, "", true, "tx:kavlCamera", "KAVL: the camera's number in the program's list (0 is the first; -1 a test picture)"},
         {"kavlmic", S::Station, T::Whole, -1, 99, "", true, "tx:kavlMic", "KAVL: the microphone's number in the program's list (0 is the first; -1 none)"},
         {"kavlloop", S::Station, T::OnOff, 0, 0, "", true, "tx:kavlLoop", "KAVL: send the video again and again (off: once)"},
-        {"tvprofile", S::Station, T::Whole, 0, 4, "", true, "tx:tvProfile", "KAAN-TV: the profile, 0 to 4: 470, 235, 117.5, 58 or 30 kHz wide"},
+        {"tvprofile", S::Station, T::Whole, 0, 5, "", true, "tx:tvProfile", "KAAN-TV: the profile, 0 to 5: 470, 235, 117.5, 58, 30 or 440 kHz wide"},
         {"tvshape", S::Station, T::Choice, 0, 0, "video|landscape|portrait", true, "tx:tvShape", "KAAN-TV: the picture's shape; video follows the video"},
         {"stations", S::Station, T::Whole, 1, 8, "", true, "tx:stations", "Number of services (KAAL-M)"},
         {"bitrate", S::Station, T::Whole, 1, 1000, "", true, "tx:profile", "Bit rate of each service in kbit/s; one of rates in /api/state"},
