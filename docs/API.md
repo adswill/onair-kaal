@@ -383,6 +383,7 @@ These **restart** a running broadcast.
 | `kavlmic` | a number, -1 to 99 | KAVL: the microphone's number in the program's list (-1 none) |
 | `kahyfile` | a file name in the music folder | KAHY-TV (`kind` `kahy`, macOS only for now): the video to send (its first two minutes; it goes on air within a second and is encoded as it is sent); empty sends a test picture with a tone |
 | `kahyloop` | `on` or `off` | KAHY-TV: the video again and again, or once |
+| `kahyprep` | `on` or `off` | KAHY-TV: prepare the whole video first for the best picture (`off`, the default, goes on air at once and encodes as it sends) |
 | `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |

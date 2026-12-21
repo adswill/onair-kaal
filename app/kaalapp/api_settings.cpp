@@ -46,6 +46,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"kavlloop", S::Station, T::OnOff, 0, 0, "", true, "tx:kavlLoop", "KAVL: send the video again and again (off: once)"},
         {"kahyfile", S::Station, T::File, 0, 0, "", true, "tx:kahyFile", "KAHY-TV: the video in the music folder (empty: a test picture with a tone)"},
         {"kahyloop", S::Station, T::OnOff, 0, 0, "", true, "tx:kahyLoop", "KAHY-TV: send the video again and again (off: once)"},
+        {"kahyprep", S::Station, T::OnOff, 0, 0, "", true, "tx:kahyPrepareFirst", "KAHY-TV: prepare the whole video first for the best picture (off: on air at once, encoded as it is sent)"},
         {"tvprofile", S::Station, T::Whole, 0, 5, "", true, "tx:tvProfile", "KAAN-TV: the profile, 0 to 5: 470, 235, 117.5, 58, 30 or 440 kHz wide"},
         {"tvshape", S::Station, T::Choice, 0, 0, "video|landscape|portrait", true, "tx:tvShape", "KAAN-TV: the picture's shape; video follows the video"},
         {"stations", S::Station, T::Whole, 1, 8, "", true, "tx:stations", "Number of services (KAAL-M)"},

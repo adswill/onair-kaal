@@ -120,7 +120,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
     if ((TxKind)k.kind == TxKind::KaalLite) num(k.liteSpeed);
     if ((TxKind)k.kind == TxKind::Kasi) { add(k.kasiPicture); num(k.kasiSize); num(k.kasiRepeat); num(k.kasiQuality); num(k.kasiReach); }
-    if ((TxKind)k.kind == TxKind::Kahy) { add(k.kahyFile); num(k.kahyLoop); }
+    if ((TxKind)k.kind == TxKind::Kahy) { add(k.kahyFile); num(k.kahyLoop); num(k.kahyPrepareFirst); }
     if ((TxKind)k.kind == TxKind::Kavl) { num(k.kavlProfile); add(k.kavlFile); num(k.kavlLoop); num(k.kavlSource); num(k.kavlCamera); num(k.kavlMic); }
     if ((TxKind)k.kind == TxKind::Kacw) { num(k.kacwMode); num(k.kacwWpm); num(k.kacwPitch); num(k.kacwRepeat); }
     if ((TxKind)k.kind == TxKind::Kaps) { add(k.kapsCall); num(k.kapsLat); num(k.kapsLon); num(k.kapsIcon); num(k.kapsProfile); num(k.kapsChannel); num(k.kapsInterval); num(k.kapsMotion); num(k.kapsTelemetry);
@@ -231,6 +231,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kapsstatus") return k.kapsStatus;
             if (n == "kahyfile") return fileName(k.kahyFile);
             if (n == "kahyloop") return flag(k.kahyLoop);
+            if (n == "kahyprep") return flag(k.kahyPrepareFirst);
             if (n == "kavlprofile") return std::to_string(k.kavlProfile);
             if (n == "kavlfile") return fileName(k.kavlFile);
             if (n == "kavlcamera") return std::to_string(k.kavlCamera);
@@ -459,6 +460,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
         k.kavlSource = src;
     }
     else if (n == "kahyloop") k.kahyLoop = on;
+    else if (n == "kahyprep") k.kahyPrepareFirst = on;
     else if (n == "kahyfile") {
         if (v.empty()) { k.kahyFile.clear(); return true; }
         if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
