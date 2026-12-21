@@ -160,7 +160,8 @@ static void profileRun(int prof) {
         const size_t from = mono.size() - 2 * n;
         const double l1 = level(mono, from, n, 1000), r3 = level(mono, from, n, 3000);
         std::printf("profile %d: 1 kHz %.3f, 3 kHz %.3f\n", prof, l1, r3);   // both sides mixed down in the output: 0.15 and 0.10 sent
-        CHECK(std::fabs(l1 - 0.15) < 0.04 && std::fabs(r3 - 0.10) < 0.03, "profile %d tones %.3f %.3f", prof, l1, r3);
+        if (prof == 4) CHECK(std::fabs(l1 - 0.15) < 0.04 && r3 < 0.03, "profile %d: 1 kHz %.3f (sent 0.15), 3 kHz %.3f (above the 2.5 kHz sound, must be gone)", prof, l1, r3);
+        else CHECK(std::fabs(l1 - 0.15) < 0.04 && std::fabs(r3 - 0.10) < 0.03, "profile %d tones %.3f %.3f", prof, l1, r3);
     }
 }
 

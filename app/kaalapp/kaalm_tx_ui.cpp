@@ -628,15 +628,15 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
     }
     ImGui::SeparatorText("Profile");
     {
-        static const char* const kTvProfiles[4] = {"470 kHz, 512 x 288", "235 kHz, 384 x 216", "118 kHz, 256 x 144", "58 kHz, 192 x 108"};
-        k.tvProfile = std::max(0, std::min(3, k.tvProfile));
+        static const char* const kTvProfiles[5] = {"470 kHz, 512 x 288", "235 kHz, 384 x 216", "118 kHz, 256 x 144", "58 kHz, 192 x 108", "30 kHz, 192 x 108"};
+        k.tvProfile = std::max(0, std::min(4, k.tvProfile));
         ImGui::SetNextItemWidth(220);
         if (ImGui::BeginCombo("##tvprofile", kTvProfiles[k.tvProfile])) {
-            for (int i = 0; i < 4; i++) if (ImGui::Selectable(kTvProfiles[i], i == k.tvProfile)) k.tvProfile = i;
+            for (int i = 0; i < 5; i++) if (ImGui::Selectable(kTvProfiles[i], i == k.tvProfile)) k.tvProfile = i;
             ImGui::EndCombo();
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", k.tvProfile >= 2 ? "Mono sound. Narrower, a smaller picture." : k.tvProfile == 1 ? "Stereo sound to 7.7 kHz." : "Stereo sound to 15 kHz. The sharpest.");
+        ImGui::TextDisabled("%s", k.tvProfile == 4 ? "Mono sound to 2.5 kHz. The narrowest, 20 pictures a second." : k.tvProfile >= 2 ? "Mono sound. Narrower, a smaller picture." : k.tvProfile == 1 ? "Stereo sound to 7.7 kHz." : "Stereo sound to 15 kHz. The sharpest.");
     }
     ImGui::SeparatorText("Picture");
     ImGui::RadioButton("Follow the video##tvshape", &k.tvShape, 0);

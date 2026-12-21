@@ -185,7 +185,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "tvFile") s.tvFile = v;
         else if (k == "tvColour") s.tvColour = v == "1";
         else if (k == "tvShape") s.tvShape = std::max(0, std::min(2, std::atoi(v.c_str())));
-        else if (k == "tvProfile") s.tvProfile = std::max(0, std::min(3, std::atoi(v.c_str())));
+        else if (k == "tvProfile") s.tvProfile = std::max(0, std::min(4, std::atoi(v.c_str())));
         else if (k == "kasaCall") s.kasaCall = v;
         else if (k == "kasaSpeed") s.kasaSpeed = std::max(0, std::min(1, std::atoi(v.c_str())));
         else if (k == "kasaSize") s.kasaSize = std::max(0, std::min(2, std::atoi(v.c_str())));

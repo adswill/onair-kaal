@@ -356,7 +356,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
         k.tvFile = dir + "/" + v;
     }
     else if (n == "tvcolour") k.tvColour = on;
-    else if (n == "tvprofile") k.tvProfile = std::max(0, std::min(3, (int)std::lround(std::atof(v.c_str()))));
+    else if (n == "tvprofile") k.tvProfile = std::max(0, std::min(4, (int)std::lround(std::atof(v.c_str()))));
     else if (n == "tvshape") k.tvShape = apiChoice("video|landscape|portrait", v);
     else if (n == "stations") { k.stations = num; k.profile = (int)kaalmWithStations(k.profile, num); }
     else if (n == "bitrate") {
