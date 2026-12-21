@@ -114,9 +114,10 @@ constexpr double kPlanSlackDb = 0.5;   // the planner estimate may exceed the ta
 // smallest SNR for the width) that still fits, over QPSK, 16 and 64-QAM labels; a higher order costs a little (BICM loss). Returns the
 // planner's cost in dB (the estimate of the SNR the code needs), NAN when no code fits.
 double planLevels(BroadcastProfile& p) {
-    const std::vector<uint8_t> so = slotOfCells(OfdmLayout::countDataCells(ofdmConfigFor(p)), p.slots);
-    size_t cells = SIZE_MAX;
-    for (int s = 0; s < p.slots; s++) { size_t c = 0; for (uint8_t v : so) c += (v == s); cells = std::min(cells, c); }
+    // The cells of the slot with the fewest: slotOfCells gives every slot one cell of each full run of slots cells, the last partial run only
+    // to some, so it is the floor of the share. (Not built here: for the widest channels it is megabytes, 49 times, and the freed heap stays dirty.)
+    const size_t dataCells = OfdmLayout::countDataCells(ofdmConfigFor(p));
+    const size_t cells = p.slots <= 1 ? dataCells : dataCells / (size_t)p.slots;
     const ProfileInfo pi = profileInfo(codecConfigFor(p, 2));
     size_t need = kControlBytes + (size_t)p.pictureRecordsPerSlot() * kPictureRecordBytes;
     for (int i = 0; i < p.audioLayers; i++) need += (size_t)pi.layerBytes[i] * (size_t)p.groupsPerSuperframe();

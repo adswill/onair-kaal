@@ -73,8 +73,10 @@ static void runRx(int mode, const std::vector<cf32>& iq, double rate, double sec
     const double fp0 = footprintMB();
     kaalapp::AutoReceiver rx;
     rx.setSilent(true);
+    if (getenv("BENCH_STAGES")) fprintf(stderr, "  ctor +%.1f\n", footprintMB() - fp0);
     rx.setMode(mode);
     rx.configure(rate);
+    if (getenv("BENCH_STAGES")) fprintf(stderr, "  configure +%.1f\n", footprintMB() - fp0);
     if (async) rx.setAsync(true);
     const size_t chunk = 16384;
     double stream = 0;
@@ -88,6 +90,7 @@ static void runRx(int mode, const std::vector<cf32>& iq, double rate, double sec
         if (!counting && stream >= warm) { counting = true; c0 = thrCpu(); p0 = procCpu(); w0 = Clock::now(); streamAt0 = stream; }
         const size_t m = std::min(chunk, iq.size() - o);
         rx.feed(iq.data() + o, m);
+        if (getenv("BENCH_STAGES") && o == 0) fprintf(stderr, "  first feed +%.1f\n", footprintMB() - fp0);
         o = (o + m) % iq.size();
         stream += (double)m / rate;
         const double ahead = (stream - streamAt0) - std::chrono::duration<double>(Clock::now() - w0).count();

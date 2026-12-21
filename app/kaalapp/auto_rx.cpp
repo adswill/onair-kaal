@@ -530,7 +530,7 @@ struct AutoReceiver::Impl {
     std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
 
     Impl() {
-        for (ProfileId id : kLegacy) { Music m; m.id = id; m.rx = std::make_unique<KaalmRx>(id); m.rx->setHub(&hub); music.push_back(std::move(m)); }
+        for (ProfileId id : kLegacy) { Music m; m.id = id; music.push_back(std::move(m)); }   // built by ensureMusic() when a KAAL-M mode is on: each one holds several MB
         for (int st = 1; st <= dect2::kaalm::kMaxVariantStations; st++)
             for (ProfileId id : dect2::kaalm::profileList(st)) { Music m; m.id = id; m.variant = true; music.push_back(std::move(m)); }
         lockedFor.assign(music.size() + 1, 0.0);
@@ -613,6 +613,16 @@ struct AutoReceiver::Impl {
         if (dataSink) m.rx->setDataSink(dataSink);
         m.idleFor = 0;
         applyAudio();
+    }
+    // The KAAL-M receivers exist only while the mode listens for KAAL-M (Auto or KAAL-M): the legacy ones are built on the first feed, all
+    // of them are released when another kind is chosen (a station they held stops, as when the kind changes while one plays).
+    void ensureMusic() {
+        for (size_t i = 0; i < music.size(); i++)
+            if (!music[i].variant && !music[i].rx) start(i);
+    }
+    void dropMusic() {
+        for (size_t i = 0; i < music.size(); i++) if (music[i].rx) release(i);
+        if (active > 0) { active = -1; lostFor = 0; applyAudio(); }
     }
     void release(size_t i) {
         if (music[i].rx) { music[i].rx->setActive(false); music[i].rx->setSilent(true); dead.push_back(std::move(music[i].rx)); }
@@ -814,7 +824,7 @@ void AutoReceiver::reset() {
     m.kavl.configure(m.inRate);
     m.kavl.clear();
     for (size_t i = 0; i < m.music.size(); i++) {
-        if (m.music[i].variant) m.release(i); else m.music[i].rx->reset();
+        if (m.music[i].variant) m.release(i); else if (m.music[i].rx) m.music[i].rx->reset();
     }
     m.det.reset();
     m.newerSeen = false; m.rateSeen = 0;
@@ -836,6 +846,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     {
         std::lock_guard<std::mutex> lk(m.mu);
         mode = m.mode;
+        if (mode == 0 || mode == 1) m.ensureMusic(); else m.dropMusic();
         if (m.fmRetuned) { m.fmRetuned = false; m.am.configure(m.inRate); m.setAmBlock(false); m.setFm(false); m.fm.configure(m.inRate); }   // KAAL-AM too: another station
         act = m.active;
         held = (act >= 0 && m.lostFor == 0 && m.lockedFor[(size_t)act] >= kSteadyFor) || m.am.active || m.fm.active || m.kn.active || m.kw.active || m.tv.active;
@@ -985,7 +996,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     }
     if (steady && act >= 0) {   // only the picked receiver ran: its lock time and the view still advance, the switching rule has nothing new to compare
         float s = 0;
-        const bool locked = act > 0 && m.music[(size_t)act - 1].rx->lockInfo(s);
+        const bool locked = act > 0 && m.music[(size_t)act - 1].rx && m.music[(size_t)act - 1].rx->lockInfo(s);
         m.lockedFor[(size_t)act] = locked ? m.lockedFor[(size_t)act] + dt : 0;
         m.lostFor = locked ? 0 : m.lostFor + dt;
     }
@@ -1005,7 +1016,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
             if (!k.rx || !k.rx->cannotRead(nw, rate)) continue;
             m.newerSeen = m.newerSeen || nw; m.rateSeen = std::max(m.rateSeen, rate);
         }
-    m.updateVariants(dt);
+    if (allow(1)) m.updateVariants(dt);
     m.autoCentre();
     {   // feed() runs hundreds of times a second: build the view (a deep copy of pictures, file, lyrics, guide) at most 5 times a second
         // of signal, at once when the playing lane or receiver changes
@@ -1249,7 +1260,17 @@ int AutoReceiver::slotCount() const { return (int)slots().size(); }
 void AutoReceiver::setPlaySlot(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->slot = std::max(0, s); p_->applyAudio(); }
 void AutoReceiver::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); p_->volume = v; p_->applyAudio(); }
 void AutoReceiver::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
-void AutoReceiver::setMode(int mode) { std::lock_guard<std::mutex> lk(p_->mu); p_->mode = std::max(0, std::min(14, mode)); }
+void AutoReceiver::setMode(int mode) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->mode = std::max(0, std::min(14, mode));
+    if (p_->mode != 0 && p_->mode != 1) p_->dropMusic();
+}
+int AutoReceiver::musicReceivers() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    int n = 0;
+    for (const auto& k : p_->music) if (k.rx) n++;
+    return n;
+}
 int AutoReceiver::mode() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->mode; }
 void AutoReceiver::setKamsCentre(double hz) { p_->kams.setCentre(hz); }
 void AutoReceiver::setSilent(bool s) { std::lock_guard<std::mutex> lk(p_->mu); p_->silent = s; p_->applyAudio(); }
