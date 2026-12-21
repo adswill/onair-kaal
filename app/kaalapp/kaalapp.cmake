@@ -245,6 +245,10 @@ target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
 add_executable(kaal_mode_bench ${KL}/tests/kaalapp/kaal_mode_bench.cpp)
 target_link_libraries(kaal_mode_bench PRIVATE kaal_lean)
 
+# developer tool: KAAL-Lite CPU, tx and rx (tests/kaalapp/lite_bench.cpp)
+add_executable(lite_bench ${KL}/tests/kaalapp/lite_bench.cpp)
+target_link_libraries(lite_bench PRIVATE kaal_lean)
+
 # developer tool: how fast the transmit side makes its signal (tests/kaalapp/kaal_tx_bench.cpp)
 add_executable(kaal_tx_bench ${KL}/tests/kaalapp/kaal_tx_bench.cpp)
 target_link_libraries(kaal_tx_bench PRIVATE kaal_lean)
