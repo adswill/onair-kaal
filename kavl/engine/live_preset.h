@@ -8,6 +8,7 @@
 
 struct LiveSvt {
     const char* preset;
+    int lp;   // SVT-AV1 worker threads: the picture is identical for any value (measured), fewer threads spin and wait less, so the same picture costs less CPU
 };
 
 // Two steps faster than the sharpest real-time choice for the big pictures (the owner's call, 2026-11-24): 1440p30 measured 232 % -> 93 % of a core,
@@ -17,12 +18,13 @@ struct LiveSvt {
 // gave no speed and no faster decoding, so they are not used.
 inline LiveSvt liveSvt(int width, int height, int fps) {
     const long px = static_cast<long>(width) * height * fps;
-    if (px <= 854L * 480 * 30) return {"7"};
-    if (px <= 1280L * 720 * 30) return {"8"};
-    if (px <= 1920L * 1080 * 30) return {"8"};
-    if (px <= 1920L * 1080 * 60) return {"9"};
-    if (px <= 2560L * 1440 * 60) return {"10"};
-    return {"11"};
+    // lp: 720p30 at preset 8 encodes 4x real time on one thread (CPU 5.4 s -> 3.5 s per 15 s clip against lp=6), 1080p30 1.7x on one and 3x on two threads
+    if (px <= 854L * 480 * 30) return {"7", 1};
+    if (px <= 1280L * 720 * 30) return {"8", 1};
+    if (px <= 1920L * 1080 * 30) return {"8", 2};
+    if (px <= 1920L * 1080 * 60) return {"9", 3};
+    if (px <= 2560L * 1440 * 60) return {"10", 4};
+    return {"11", 6};
 }
 
 // Picture buffers handed back instead of freed: a 1080p picture is 3 MB, and one was allocated and freed 30 times a second.
