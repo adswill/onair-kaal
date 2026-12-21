@@ -4,7 +4,9 @@
 # Release packages of OnAir KAAL for macOS (arm64), Linux (x86_64) and Windows (x86_64).
 #   - push of a tag vX.Y: build the three packages, then create a DRAFT release (nothing is public until you publish it)
 #   - manual run (Actions > Release > Run workflow): build and upload the three packages as workflow artifacts;
-#     tick "draft_release" to also create the draft release for v<version of CMakeLists.txt>
+#     tick "draft_release" to also create the draft release for v<version of CMakeLists.txt>;
+#     tick "mac_local" when the macOS package is built and tested on the owner's Mac (tools/package.sh): no macOS runner, and the draft
+#     holds Linux and Windows until the Mac zip is added (gh release upload, then SHA256SUMS again)
 # Only actions published by GitHub (actions/*) are used, everything else is the runners' own tools and the gh CLI.
 name: Release
 
@@ -15,6 +17,10 @@ on:
     inputs:
       draft_release:
         description: 'Also create the draft release (tag v<version> is created when you publish it)'
+        type: boolean
+        default: false
+      mac_local:
+        description: 'The macOS package is built on the Mac by hand: skip the macOS runner'
         type: boolean
         default: false
 
@@ -55,6 +61,7 @@ jobs:
   macos:
     name: macOS arm64
     needs: prepare
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.mac_local) }}
     uses: ./.github/workflows/platform.yml
     with:
       runner: macos-15
@@ -85,7 +92,7 @@ jobs:
   release:
     name: Draft release
     needs: [prepare, macos, linux, windows]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.draft_release)
+    if: ${{ always() && needs.prepare.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' && (needs.macos.result == 'success' || (needs.macos.result == 'skipped' && inputs.mac_local)) && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.draft_release)) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
@@ -93,6 +100,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.prepare.outputs.version }}
+      WANT: ${{ (github.event_name == 'workflow_dispatch' && inputs.mac_local) && 2 || 3 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,7 +114,7 @@ jobs:
         run: |
           cd assets
           ls -l
-          [ "$(ls onair-kaal-"$VERSION"-macos-* onair-kaal-"$VERSION"-linux-* onair-kaal-"$VERSION"-windows-* 2>/dev/null | wc -l)" = 3 ] \
+          [ "$(ls onair-kaal-"$VERSION"-macos-* onair-kaal-"$VERSION"-linux-* onair-kaal-"$VERSION"-windows-* 2>/dev/null | wc -l)" = "$WANT" ] \
             || { echo "expected exactly one package per platform"; exit 1; }
           sha256sum onair-kaal-* > SHA256SUMS
           cat SHA256SUMS
