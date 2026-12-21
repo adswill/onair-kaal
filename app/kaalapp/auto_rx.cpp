@@ -495,6 +495,7 @@ struct AutoReceiver::Impl {
     int pubKey = -100;     // which lane / receiver it showed
     struct Music { ProfileId id; bool variant = false; std::unique_ptr<KaalmRx> rx; double idleFor = 0; bool hold = false; };
     std::vector<std::unique_ptr<KaalmRx>> dead;   // released receivers, destroyed by the next feed() outside mu (a click must never wait for a receiver to stop)
+    ResampleHub hub;                        // one resampled copy per OFDM rate for all the music receivers
     std::vector<Music> music;               // legacy first, then every width variant (receiver null while not a candidate)
     std::vector<double> lockedFor;          // index 0 unused (it was the voice decoder), 1.. = music
     WidthDetector det;
@@ -522,7 +523,7 @@ struct AutoReceiver::Impl {
     std::shared_ptr<const AutoView> snap = std::make_shared<const AutoView>();
 
     Impl() {
-        for (ProfileId id : kLegacy) { Music m; m.id = id; m.rx = std::make_unique<KaalmRx>(id); music.push_back(std::move(m)); }
+        for (ProfileId id : kLegacy) { Music m; m.id = id; m.rx = std::make_unique<KaalmRx>(id); m.rx->setHub(&hub); music.push_back(std::move(m)); }
         for (int st = 1; st <= dect2::kaalm::kMaxVariantStations; st++)
             for (ProfileId id : dect2::kaalm::profileList(st)) { Music m; m.id = id; m.variant = true; music.push_back(std::move(m)); }
         lockedFor.assign(music.size() + 1, 0.0);
@@ -597,6 +598,7 @@ struct AutoReceiver::Impl {
         Music& m = music[i];
         if (m.rx) return;
         m.rx = std::make_unique<KaalmRx>(m.id);
+        m.rx->setHub(&hub);
         m.rx->configure(inRate);
         if (asyncWanted) m.rx->setAsync(true);   // like the others: or its decoding holds up the radio's thread and the lock
         if (ratedTap) { auto cb = ratedTap; m.rx->setAudioTap([cb](const int16_t* p, size_t n) { cb(p, n, 48000); }); }
@@ -864,6 +866,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         m.shiftPhase = std::fmod(m.shiftPhase + step * (double)n, 6.283185307179586);
         mine = m.shifted.data();
     }
+    m.hub.begin(mine, n, m.inRate);
     for (size_t i = 0; i < m.music.size(); i++)
         if (m.music[i].rx && (mode == 0 || mode == 1) && (!steady || act == (int)i + 1)) m.music[i].rx->feed(mine, n);
     const double dt = (double)n / m.inRate;
