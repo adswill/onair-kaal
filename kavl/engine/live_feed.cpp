@@ -231,7 +231,7 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         vmap = "[v]";
     }
     const std::string bv = std::to_string(videoKbps) + "k";
-    // SVT-AV1 real-time mode (rtc=1, CBR): it holds the bit rate (the plain low-delay CBR overshot 2x at 1440p). A key frame every second, so a
+    // SVT-AV1 real-time mode (rtc=1, CBR): it holds the bit rate (the plain low-delay CBR overshot 2x at 1440p). A key frame every second (4 s on the narrow profiles), so a
     // receiver that tunes in shows a picture within about a second.
     const LiveSvt svt = liveSvt(width, height, fps);
     const char* preset = svt.preset;
