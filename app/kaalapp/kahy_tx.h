@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
 // Copyright (C) 2026 Kristijonas Adomaitis
 // KAHY-TV (KA Hybrid TV, v6) transmit for the app, on the library's streaming API (kaan/kahy.h): the video is encoded in four picture levels
-// (file mode: prepared first, which takes minutes), KAVA sound at 16 kbit/s goes in the floor layer, IQ at 512 kS/s is pulled with read().
+// (file mode: prepared first, which takes minutes), KAVA sound at 8 kbit/s goes in the floor layer, IQ at 512 kS/s is pulled with read().
 #pragma once
 #include <atomic>
 #include <complex>

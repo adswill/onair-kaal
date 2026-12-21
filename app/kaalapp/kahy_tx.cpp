@@ -17,7 +17,7 @@ namespace kk = kaan::kahy;
 
 namespace {
 constexpr double kGroupSec = 0.2;
-constexpr int kSoundKbit = 16, kChunk = 68;   // a KAVA packet of 2720 bytes is 40 chunks
+constexpr int kSoundKbit = 8, kChunk = 68;    // KAVA music at its lowest rate that fits the floor layer (8 kbit/s, the library default); a packet of 1360 bytes is 20 chunks
 constexpr double kPcmLead = 3.2;              // the encoder is fed this far ahead of the picture clock (its packet delay)
 std::string findTool(const char* name) {
     for (const char* d : {"", "/opt/homebrew/bin/", "/usr/local/bin/", "/usr/bin/"}) {

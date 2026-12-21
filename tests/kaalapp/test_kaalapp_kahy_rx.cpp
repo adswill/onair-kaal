@@ -37,19 +37,25 @@ int main() {
         std::mt19937 rng(9); std::normal_distribution<float> g(0.f, 1.f);
         const float sigma = std::sqrt(std::pow(10.f, -2.0f) / 2.f);
         std::vector<std::complex<float>> buf(25600);
-        int rev = 0, w = 0, h = 0, level = -1; std::string name;
+        long rev = 0; int w = 0, h = 0, level = -1; std::string name;
         const auto t0 = std::chrono::steady_clock::now();
-        while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(pass == 0 ? 8 : 40) && !(pass == 1 && rev >= 20)) {
+        while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(pass == 0 ? 8 : 40) && !(pass == 1 && rev >= 30)) {
             const size_t n = tx.read(buf.data(), buf.size());
-            if (!n) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
-            else { for (size_t i = 0; i < n; i++) buf[i] += std::complex<float>(g(rng) * sigma, g(rng) * sigma); rx.feed(buf.data(), n); }
+            if (!n) {   // nothing new from the sender: once it is done, keep the receiver turning over so its view is refreshed (a real radio never stops)
+                if (tx.finished()) {
+                    rx.flush();
+                    for (size_t i = 0; i < 1024; i++) buf[i] = std::complex<float>(g(rng) * sigma, g(rng) * sigma);
+                    rx.feed(buf.data(), 1024);
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            } else { for (size_t i = 0; i < n; i++) buf[i] += std::complex<float>(g(rng) * sigma, g(rng) * sigma); rx.feed(buf.data(), n); }
             const auto v = rx.viewShared();
-            if (v) { rev = v->kavl.pictureRev; w = v->kavl.w; h = v->kavl.h; name = v->stationName; level = std::max(level, v->kavl.kahyLevel); }
+            if (v) { rev = v->kavl.shown; w = v->kavl.w; h = v->kavl.h; name = v->stationName; level = std::max(level, v->kavl.kahyLevel); }
         }
         tx.stop();
-        std::printf("pass %d: pictures %d (%dx%d), level %d, station '%s'\n", pass, rev, w, h, level, name.c_str());
+        std::printf("pass %d: pictures %ld (%dx%d), level %d, station '%s'\n", pass, rev, w, h, level, name.c_str());
         if (pass == 0) CHECK(rev == 0, "no KAHY-TV pictures in automatic mode");
-        else CHECK(rev >= 20 && w == 768 && h == 432 && name == "KAHY-TV" && level >= 2, "KAHY-TV found by itself in its mode, level 2 or better");
+        else CHECK(rev >= 30 && w == 768 && h == 432 && name == "KAHY-TV" && level >= 2, "KAHY-TV found by itself in its mode, level 2 or better");
     }
     std::printf(fails ? "FAILED\n" : "OK\n");
     return fails ? 1 : 0;

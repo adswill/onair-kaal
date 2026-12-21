@@ -691,7 +691,7 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
 void drawKahySettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     (void)s; (void)P;
     ImGui::TextWrapped("Sends a video with its sound as digital television, 350 kHz wide. It keeps a picture on a weak signal, where analog TV turns to snow: four picture levels are sent at once and each listener sees the best one the signal allows. "
-                       "This app shows it: listeners pick the mode KAHY-TV and need a radio that runs at 512 kS/s or more. The video is prepared first, which takes a few minutes (about 5 seconds for each second of video), and needs the programs ffmpeg and SvtAv1EncApp."");
+                       "This app shows it: listeners pick the mode KAHY-TV and need a radio that runs at 512 kS/s or more. The video is prepared first, which takes a few minutes (about 5 seconds for each second of video), and needs the programs ffmpeg and SvtAv1EncApp.");
     ImGui::BeginDisabled(run);
     if (ImGui::Button("Choose video...##kahy")) { const std::string f = pickVideoFile(); if (!f.empty()) k.kahyFile = f; }
     ImGui::SameLine();

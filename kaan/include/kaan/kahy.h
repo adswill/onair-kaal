@@ -40,11 +40,11 @@ struct Frame {
 struct SoundChunk { uint32_t pts = 0; std::vector<uint8_t> data; };   // opaque bytes (a KAVA packet); pts = chunk counter
 
 struct TxConfig {
-    int soundKbps = 16;            // sound rate reserved in the floor layer; the floor video target is sized to leave room for it
+    int soundKbps = 8;             // sound rate reserved in the floor layer (a low-rate KAVA stream); the floor video gets the rest, below ~27 kbit/s of video it runs at 15 or 10 fps and the receiver repeats frames
     bool live = false;             // true: 1-pass real-time encoders (4 ffmpeg/SVT-AV1 processes); false: prepareFile() pre-encodes 2-pass
     int livePreset = 10;           // SVT-AV1 preset in live mode
     int fileThreads = 2;           // SvtAv1EncApp processes running at once in prepareFile (1 thread each)
-    int filePreset = 2;
+    int filePreset = 4;
     std::string ffmpeg, svt;       // paths; empty: search PATH and the Homebrew folders
     std::string workDir;           // temporary files of prepareFile (empty: TMPDIR); removed afterwards
 };

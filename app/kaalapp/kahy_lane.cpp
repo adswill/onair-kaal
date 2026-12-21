@@ -102,7 +102,7 @@ struct KahyLane::Impl {
         std::lock_guard<std::mutex> g(mu);
         if (got) { v.w = kaan::kahy::kW; v.h = kaan::kahy::kH; v.nv12 = std::make_shared<const std::vector<uint8_t>>(std::move(nv)); v.pictureRev++; lastPic = std::chrono::steady_clock::now(); v.kahyLevel = lv; level = lv; }
         v.lost = lostLayers; v.frames = (long)st.framesShown; v.snrDb = snr; v.shown = shownCount;
-        v.profile = "KAHY-TV"; v.station = "KAHY-TV"; v.sound = "KAVA 16 kbit/s stereo";
+        v.profile = "KAHY-TV"; v.station = "KAHY-TV"; v.sound = "KAVA 8 kbit/s stereo";
     }
     void playAudio() {
         float vol; bool mt, si;
