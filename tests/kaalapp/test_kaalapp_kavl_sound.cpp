@@ -215,10 +215,19 @@ int main() {
     rx.stop();
     std::filesystem::remove(f32);
     std::filesystem::remove(clip);
-    const Diff d = compare(played, ref);
-    std::printf("chain: played %.2f s of real sound (the player says %.2f s, gaps %.0f ms, %ld short pulls), %zu of %zu values the same as the codec's (offset %ld), max difference %g, SNR %.1f dB\n",
-                played.size() / 2 / 48000.0, soundMs / 1000, gapMs, short20, d.same, d.frames, d.offset, d.maxAbs, d.snrDb);
-    if (!d.found || d.frames / 2 < ref.size() / 2 * 6 / 10) { std::printf("FAIL: too little sound came out (%.2f s of %.2f s)\n", played.size() / 2 / 48000.0, ref.size() / 2 / 48000.0); bad++; }
+    // The stream's last air frames may not come out of the receiver (the IQ stops with the clip), and the player flushes the decoder's tail 4 s after the last
+    // packet: so what must come out is the codec's own decode of the first packets that came, then its finish.
+    const long got = rx.audioPackets();
+    std::vector<kavl::av::Packet> gotPk(packets.begin(), packets.begin() + std::min((size_t)std::max(got, 0L), packets.size()));
+    kavasound::Decoder wd(kKbit);
+    std::vector<float> expect;
+    for (const auto& p : gotPk) for (auto& c : wd.decode(p)) expect.insert(expect.end(), c.pcm.begin(), c.pcm.end());
+    for (auto& c : wd.finish()) expect.insert(expect.end(), c.pcm.begin(), c.pcm.end());
+    const Diff d = compare(played, expect);
+    std::printf("chain: %ld of %zu packets came, the codec's decode of those with its tail is %.2f s; played %.2f s of real sound (the player says %.2f s, gaps %.0f ms, %ld short pulls), %zu of %zu values the same as the codec's (offset %ld), max difference %g, SNR %.1f dB\n",
+                got, packets.size(), expect.size() / 2 / 48000.0, played.size() / 2 / 48000.0, soundMs / 1000, gapMs, short20, d.same, d.frames, d.offset, d.maxAbs, d.snrDb);
+    if (got < (long)packets.size() - 3) { std::printf("FAIL: only %ld of %zu sound packets came\n", got, packets.size()); bad++; }
+    if (!d.found || played.size() != expect.size()) { std::printf("FAIL: %.2f s of sound came out, the codec makes %.2f s of the packets that came\n", played.size() / 2 / 48000.0, expect.size() / 2 / 48000.0); bad++; }
     else if (d.same != d.frames) { std::printf("FAIL: the sound that KAVL plays differs from the codec's own\n"); bad++; }
     if (gapMs > 150) { std::printf("FAIL: the sound has gaps\n"); bad++; }
     std::printf(bad ? "FAIL\n" : "OK\n");

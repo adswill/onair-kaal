@@ -28,6 +28,7 @@ public:
     bool station(RxEngine::StationView& v) { v = eng_.station(); return v.any; }
     RxEngine::Stats stats() { return eng_.stats(); }
     double delaySec() { return player_.status().delaySec; }   // from the encoder of the transmitter to the screen; -1 = not known
+    long audioPackets() { return player_.status().audioPackets; }   // sound packets the player has taken
     double soundMs() { return player_.status().soundMs; }        // KAVA sound put out so far
     double soundGapMs() { return player_.status().soundGapMs; }  // the silence in it (the output would have run dry)
     double soundLagMs() { return player_.status().soundLagMs; }  // how far the sound plays behind the picture

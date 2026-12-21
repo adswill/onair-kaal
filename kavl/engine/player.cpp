@@ -462,6 +462,7 @@ void Player::audioLoop() {
             } else if (tailPending && Clock::now() - lastGot > std::chrono::seconds(4)) {   // the stream has ended: the sound of its last packets is still inside the decoder
                 for (auto& c : kava->finish()) ready.push_back(std::move(c));
                 tailPending = false;
+                haveRingEnd = false;   // the sound before the tail ended with the stream: the wait for the tail is not a gap in it
             }
             for (const auto& k : got) {
                 for (auto& c : kava->decode(k)) {
