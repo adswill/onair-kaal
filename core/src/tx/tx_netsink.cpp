@@ -60,7 +60,7 @@ public:
     bool open(const TxTune& t, std::string& err) override {
         rate_ = t.sampleRate > 0 ? t.sampleRate : 1e6;
         centre_ = txRadioHz(t);   // where the signal sits on the dial, as a radio would send it
-        ahead_ = cfg_.toListener && cfg_.leadSec > 0 ? cfg_.leadSec + kListenerStartSec : 0.0;
+        ahead_ = cfg_.toListener && cfg_.leadSec > 0 ? cfg_.leadSec + cfg_.startAheadSec : 0.0;
         pace_.start(rate_, ahead_);
         seq_ = 0;
         if (cfg_.counters) { cfg_.counters->samples = 0; cfg_.counters->clients = 0; cfg_.counters->rateHz = rate_; }

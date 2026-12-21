@@ -32,6 +32,7 @@ struct TxNetConfig {
     bool toListener = false;          // TCP only: connect to a program that listens on host:port and send it bare float32 IQ (udp is ignored)
     const std::atomic<bool>* cancel = nullptr;   // toListener: set while the owner wants the send to end now (Stop): a write waiting on a stalled link returns at once
     double leadSec = 0;               // toListener: keep this much signal waiting for the far end (in the socket, or a queue in front of it) so a stall of the link does not open a hole; the writes run 0.5 s further ahead, for what the far end takes into its own buffer at the start. 0 = exactly at the pace
+    double startAheadSec = 0.5;       // toListener with a lead: the writes run this much further ahead on top of it, for what the far end takes into its own buffer at the start; a sender that makes its signal as it is sent (push to talk) sets 0
     int sndBufMax = 0;                // toListener: > 0 asks the system for no larger send buffer (as a Linux default does); for the tests
     std::string modeId;               // for the log of the receiving side, and (toListener) the mode's tuning offset
     std::shared_ptr<TxSinkCounters> counters;

@@ -73,7 +73,7 @@ add_executable(kavl_bench EXCLUDE_FROM_ALL ${KL}/tools/kavl_bench.cpp)
 target_link_libraries(kavl_bench PRIVATE kaal_lean)
 
 # the pure-logic tests: no GUI, no sound, no network
-foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kamslane kaps kapslane kamstx kasa_lane kasa_tx lite lite_tx lite_rx lite_hf lite_delay kacw kasi_lane kavl_core kavl_loop kavl_sound kavl_tx kavl_rx kavl_live kaalam_rx kaalfm kaalfmauto nowplaying version kalink kalinkrules kalinkframes rig rigrx)
+foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link rtl view playlist skip picture kaalm_tx m2 m2_auto newsound samesound highrate stations_ui kaalm_rx live locktime rxchannel autorx_wide async snapshot overview rowsweep rxchain txstall slowlink rxfreeze widthswitch neighbour levels newer offsets livetx webtx update remote info sound cover art lyrics qr links sendfile log datalink web kaalam kaalam_block kaalam_tx kaan_tx kaan_stereo_tx kaan_tv pool slides kaan_rx kaan_wide kaan_data alert kaalhf kamslane kaps kapslane kamstx kasa_lane kasa_tx lite lite_tx lite_rx lite_hf lite_delay gapfree kacw kasi_lane kavl_core kavl_loop kavl_sound kavl_tx kavl_rx kavl_live kaalam_rx kaalfm kaalfmauto nowplaying version kalink kalinkrules kalinkframes rig rigrx)
   add_executable(test_kaalapp_${t} ${KL}/tests/kaalapp/test_kaalapp_${t}.cpp)
   if(t STREQUAL "view")
     target_sources(test_kaalapp_view PRIVATE ${KL}/app/kaalapp/rx_view_logic.cpp)
@@ -114,6 +114,11 @@ foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link 
     if(t STREQUAL "levels")   # the first scenario alone: a smoke test for the fast tier (the shards above still run them all)
       add_test(NAME kaalapp_levels_smoke COMMAND test_kaalapp_levels shard=0/999)
     endif()
+  elseif(t STREQUAL "gapfree")   # a far end that runs by the wall clock: alone on the machine
+    foreach(part kaalm lite kavl am fm hf kaan kaanst tv cw kams kaps kasa kasi)
+      add_test(NAME kaalapp_gapfree_${part} COMMAND test_kaalapp_gapfree ${part})
+      set_tests_properties(kaalapp_gapfree_${part} PROPERTIES RUN_SERIAL TRUE)
+    endforeach()
   elseif(t STREQUAL "txstall")
     foreach(part lead deep bare small smallstuck stuck)
       add_test(NAME kaalapp_txstall_${part} COMMAND test_kaalapp_txstall ${part})
@@ -252,6 +257,10 @@ target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
 # developer tool: CPU per Listen mode, idle and decoding (tests/kaalapp/kaal_mode_bench.cpp)
 add_executable(kaal_mode_bench ${KL}/tests/kaalapp/kaal_mode_bench.cpp)
 target_link_libraries(kaal_mode_bench PRIVATE kaal_lean)
+
+# developer tool: KAAL-Lite CPU, tx and rx (tests/kaalapp/lite_bench.cpp)
+add_executable(lite_bench ${KL}/tests/kaalapp/lite_bench.cpp)
+target_link_libraries(lite_bench PRIVATE kaal_lean)
 
 # developer tool: how fast the transmit side makes its signal (tests/kaalapp/kaal_tx_bench.cpp)
 add_executable(kaal_tx_bench ${KL}/tests/kaalapp/kaal_tx_bench.cpp)
