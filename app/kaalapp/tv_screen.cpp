@@ -58,7 +58,7 @@ void setFull(GLFWwindow* win, bool on, bool& full, int& x, int& y, int& w, int& 
 void update(Screen& s, const std::shared_ptr<TvFrames>& frames, gfx::Backend* b) {
     if (!frames || !b) return;
     if (!frames->current(s.yuv, s.shape, s.seq)) return;
-    const int w = kaan::tvWidth(s.shape), h = kaan::tvHeight(s.shape);
+    const int w = kaan::tvWidth(s.shape, frames->profile()), h = kaan::tvHeight(s.shape, frames->profile());
     if (!s.video || s.vw != w || s.vh != h) { s.video.reset(b->createVideo(w, h)); s.vw = w; s.vh = h; }
     if (!s.video) return;
     yuvToNv12(s.yuv.data(), w, h, s.nv12);

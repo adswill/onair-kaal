@@ -6,6 +6,7 @@
 #include <kaan/tv.h>
 #include <chrono>
 #include <cstdint>
+#include <algorithm>
 #include <deque>
 #include <mutex>
 #include <vector>
@@ -21,12 +22,14 @@ void yuvToNv12(const uint8_t* yuv, int w, int h, std::vector<uint8_t>& nv12);
 // A block is a counter, a flag byte (1: the first block of a packet, 2: the last) and up to kTvDataBytes - 2 bytes of the packet.
 class TvDataCutter {
 public:
+    void setRoom(int dataBytes) { room_ = (size_t)std::max(3, dataBytes) - 2; }   // the profile's data bytes per group (kaan::tvDataBytes)
     void add(const std::vector<uint8_t>& packet);
     size_t waiting() const { return blocks_.size(); }
     std::vector<uint8_t> next();   // empty: nothing to send
 private:
     std::deque<std::vector<uint8_t>> blocks_;
     uint8_t count_ = 0;
+    size_t room_ = (size_t)kaan::kTvDataBytes - 2;
 };
 class TvDataJoiner {
 public:
@@ -43,17 +46,19 @@ private:
 class TvFrames {
 public:
     using Clock = std::chrono::steady_clock;
-    void push(const std::vector<uint8_t>& yuv, kaan::TvShape s, Clock::time_point now = Clock::now());
+    void push(const std::vector<uint8_t>& yuv, kaan::TvShape s, Clock::time_point now = Clock::now(), int profile = 0);
     // the picture to show now; false: nothing newer than seq (seq is updated)
     bool current(std::vector<uint8_t>& yuv, kaan::TvShape& s, uint64_t& seq, Clock::time_point now = Clock::now());
+    int profile() const { return shownProfile_; }   // of the picture current() gave last: its size is tvWidth(shape, profile())
     void clear();
 private:
-    struct F { std::vector<uint8_t> yuv; kaan::TvShape s; Clock::time_point due; };
+    struct F { std::vector<uint8_t> yuv; kaan::TvShape s; Clock::time_point due; int profile; };
     std::mutex mx_;
     std::deque<F> q_;
     Clock::time_point next_{};
     std::vector<uint8_t> shown_;
     kaan::TvShape shownShape_ = kaan::TvShape::Landscape;
+    int shownProfile_ = 0;
     uint64_t seq_ = 0;
 };
 

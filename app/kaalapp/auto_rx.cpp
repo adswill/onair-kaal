@@ -397,11 +397,12 @@ struct TvLane {
     bool active = false;
     float level = 0, snrDb = 0;
     kaan::TvStatus st;
+    int soundProfile = 0;   // the profile `up` was made for
     void configure(double r) {
         std::lock_guard<std::mutex> l(mx);
         dem.reset();
-        if (r >= kaan::kTvFs - 1 && in.configure(r, kaan::kTvFs) && up.configure(kaan::kTvSoundFs, 48000.0)) dem = std::make_unique<kaan::TvDemodulator>();
-        heardFor = lostFor = 0; active = false; level = 0; snrDb = 0; st = kaan::TvStatus(); lr.clear(); data.reset(); join.reset(); frames->clear();
+        if (r >= kaan::kTvFs - 1 && in.configure(r, kaan::kTvFs) && up.configure(kaan::tvSoundFs(0), 48000.0)) dem = std::make_unique<kaan::TvDemodulator>();
+        heardFor = lostFor = 0; active = false; level = 0; snrDb = 0; st = kaan::TvStatus(); soundProfile = 0; lr.clear(); data.reset(); join.reset(); frames->clear();
         if (out) out->flush();
     }
     bool feed(const dect2::cf32* iq, size_t n, double dt) {
@@ -412,8 +413,14 @@ struct TvLane {
         size_t m = n;
         if (!in.passthrough()) { buf.clear(); in.process(iq, n, buf); p = buf.data(); m = buf.size(); }
         dem->process(reinterpret_cast<const std::complex<float>*>(p), m);
+        st = dem->status();
+        if (st.profile != soundProfile && st.locked) {   // the sender changed profile (or it was found): the sound's rate and the data blocks follow
+            soundProfile = st.profile;
+            up.configure(kaan::tvSoundFs(soundProfile), 48000.0);
+            join.reset();
+        }
         kaan::TvShape s;
-        while (dem->takeFrame(frame, s)) if (active) frames->push(frame, s);
+        while (dem->takeFrame(frame, s)) if (active) frames->push(frame, s, TvFrames::Clock::now(), st.profile);
         while (dem->takeData(block)) if (join.take(block, packet)) data.take(packet);
         if (dem->soundReady()) {
             dem->takeSound(got);
@@ -426,8 +433,8 @@ struct TvLane {
                 for (size_t i = 0; i < sndUp.size(); i++) { lr[2 * i] = sndUp[i].real(); lr[2 * i + 1] = sndUp[i].imag(); }
             }
         }
-        st = dem->status();
-        snrDb = (float)st.snrDb;        const bool locked = st.locked && st.groups > 0;
+        snrDb = (float)st.snrDb;
+        const bool locked = st.locked && st.groups > 0;
         heardFor = locked ? heardFor + dt : 0;
         lostFor = locked ? 0 : lostFor + dt;
         return locked;
@@ -1052,13 +1059,13 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.kind = AutoKind::Music;
         v.stationName = v.broadcastName = "KAAN-TV";
         v.profileText = "KAAN-TV";
-        v.bandwidthHz = kaan::kTvChannelHz;
         v.tv = true;
         std::lock_guard<std::mutex> l(m.tv.mx);
+        v.bandwidthHz = kaan::tvChannelHz(m.tv.st.profile);
         v.tvPortrait = m.tv.st.shape == kaan::TvShape::Portrait;
         v.tvColour = m.tv.st.colour;
         v.quality = v.tvColour ? "Colour" : "Black and white";
-        v.format = std::string("KAAN-TV, ") + (v.tvPortrait ? "portrait" : "landscape") + (v.tvColour ? ", colour" : ", black and white") + ", stereo sound";
+        v.format = std::string("KAAN-TV, ") + (v.tvPortrait ? "portrait" : "landscape") + (v.tvColour ? ", colour" : ", black and white") + ", " + (kaan::tvSoundChannels(m.tv.st.profile) == 2 ? "stereo" : "mono") + " sound";
         v.snrDb = m.tv.snrDb; v.level = m.tv.level;
         v.concealed = m.tv.st.lostGroups;
         const KaanDataReceiver& d = m.tv.data;

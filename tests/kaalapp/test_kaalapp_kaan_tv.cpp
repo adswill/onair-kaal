@@ -98,6 +98,73 @@ static void pictures() {
     CHECK(!f.open("/no/such/video.mp4", err) && !err.empty(), "a missing video says so");
 }
 
+// A narrower profile through the same chain: controller -> WAV at the profile's own rate -> up to 512 kS/s (what the radio delivers) -> AutoReceiver.
+static void profileRun(int prof) {
+    const double sec = 6.0, fs = kaan::tvFs(prof);
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("kaan_tv_prof_" + std::to_string(prof) + "_" + std::to_string((long)std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(dir);
+    const std::string path = (dir / "out.wav").string();
+    KaalmTxConfig c;
+    c.kind = TxKind::KaanTv;
+    c.tvProfile = prof;
+    c.tvVideo = std::make_shared<Bars>();
+    c.slot[0].source = std::make_shared<TwoTones>();
+    c.toWav = true; c.wavPath = path; c.seconds = sec;
+    c.slot[0].name = "TV Test"; c.slot[0].callsign = "LY3TV";
+    KaalmTxController tx;
+    std::string err;
+    CHECK(tx.start(c, err), "profile %d start: %s", prof, err.c_str());
+    for (int i = 0; i < 3000 && tx.running(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    tx.stop();
+    CHECK(std::fabs(tx.occupiedHz() - kaan::tvChannelHz(prof)) < 1, "profile %d occupied width %.0f Hz", prof, tx.occupiedHz());
+    std::ifstream fi(path, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(fi)), std::istreambuf_iterator<char>());
+    fi.close();
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    uint16_t ch = 0; uint32_t rate = 0, data = 0;
+    if (bytes.size() >= 44) { std::memcpy(&ch, &bytes[22], 2); std::memcpy(&rate, &bytes[24], 4); std::memcpy(&data, &bytes[40], 4); }
+    CHECK(ch == 2 && std::fabs((double)rate - fs) < 1 && bytes.size() >= 44 + (size_t)data, "profile %d WAV format (%u Hz)", prof, rate);
+    if (bytes.size() < 44 + (size_t)data || data < 4) return;
+    std::vector<dect2::cf32> iq(data / 4), x;
+    for (size_t i = 0; i < iq.size(); i++) { int16_t s[2]; std::memcpy(s, &bytes[44 + 4 * i], 4); iq[i] = dect2::cf32(s[0] / 32768.f, s[1] / 32768.f); }
+    dect2::RationalResampler up;
+    CHECK(up.configure(fs, 512000), "profile %d resampler", prof);
+    up.process(iq.data(), iq.size(), x);
+    AutoReceiver rx;
+    rx.setAsync(true);
+    rx.configure(512000);
+    rx.setSilent(true);
+    std::vector<int16_t> mono;
+    rx.setAudioTap([&](const int16_t* s, size_t n) { mono.insert(mono.end(), s, s + n); });
+    const std::shared_ptr<TvFrames> frames = rx.tvFrames();
+    std::vector<uint8_t> yuv;
+    kaan::TvShape shape = kaan::TvShape::Portrait;
+    uint64_t seq = 0, seq0 = 0;
+    int shown = 0, badSize = 0;
+    for (size_t o = 0; o < x.size(); o += 10240) {
+        rx.feed(x.data() + o, std::min<size_t>(10240, x.size() - o));
+        if (frames->current(yuv, shape, seq, TvFrames::Clock::now() + std::chrono::hours(1))) {
+            shown += (int)(seq - seq0); seq0 = seq;
+            if (shape != kaan::TvShape::Landscape || yuv.size() != kaan::tvFrameBytes(shape, prof) || frames->profile() != prof) badSize++;
+        }
+    }
+    const auto v = rx.viewShared();
+    std::printf("profile %d: tv %d, '%s' '%s', %s, %.0f Hz, SNR %.1f dB, %d pictures, %.2f s of sound\n", prof, v->tv, v->stationName.c_str(), v->callsign.c_str(), v->format.c_str(), v->bandwidthHz, v->snrDb, shown, mono.size() / 48000.0);
+    CHECK(v->tv && v->callsign == "LY3TV" && v->stationName == "TV Test", "profile %d: the TV lane and the station's text", prof);
+    CHECK(shown >= 50 && badSize == 0, "profile %d: %d pictures, %d of the wrong size (want %zu bytes)", prof, shown, badSize, kaan::tvFrameBytes(kaan::TvShape::Landscape, prof));
+    CHECK(std::fabs(v->bandwidthHz - kaan::tvChannelHz(prof)) < 1, "profile %d bandwidth %.0f", prof, v->bandwidthHz);
+    const size_t n = 48000;
+    CHECK(mono.size() >= 3 * n, "profile %d: sound %.2f s", prof, mono.size() / 48000.0);
+    if (mono.size() >= 3 * n) {
+        const size_t from = mono.size() - 2 * n;
+        const double l1 = level(mono, from, n, 1000), r3 = level(mono, from, n, 3000);
+        std::printf("profile %d: 1 kHz %.3f, 3 kHz %.3f\n", prof, l1, r3);   // both sides mixed down in the output: 0.15 and 0.10 sent
+        if (prof == 4) CHECK(std::fabs(l1 - 0.15) < 0.04 && r3 < 0.03, "profile %d: 1 kHz %.3f (sent 0.15), 3 kHz %.3f (above the 2.5 kHz sound, must be gone)", prof, l1, r3);
+        else CHECK(std::fabs(l1 - 0.15) < 0.04 && std::fabs(r3 - 0.10) < 0.03, "profile %d tones %.3f %.3f", prof, l1, r3);
+    }
+}
+
 int main(int argc, char** argv) {   // argv[1]: keep the signal there (for kaalm_fake_rtl)
     pictures();
     const double sec = 8.0;
@@ -242,6 +309,7 @@ int main(int argc, char** argv) {   // argv[1]: keep the signal there (for kaalm
         std::printf("at %.0f Hz: tv %d, SNR %.1f dB, %d pictures\n", rate, v2->tv, v2->snrDb, n2);
         CHECK(v2->tv && n2 >= 60, "KAAN-TV at %.0f Hz: tv %d, %d pictures", rate, v2->tv, n2);
     }
+    for (int prof = 1; prof < kaan::kTvProfiles; prof++) profileRun(prof);
     if (fails) { std::printf("%d FAILED\n", fails); return 1; }
     std::printf("OK\n");
     return 0;

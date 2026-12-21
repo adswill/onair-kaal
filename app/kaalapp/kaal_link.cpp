@@ -268,7 +268,7 @@ void publish(RxState& s) {
             std::vector<uint8_t> yuv;
             kaan::TvShape shape = kaan::TvShape::Landscape;
             if (f->current(yuv, shape, s.tvSeq)) {
-                int w = kaan::tvWidth(shape), h = kaan::tvHeight(shape);
+                int w = kaan::tvWidth(shape, f->profile()), h = kaan::tvHeight(shape, f->profile());
                 const int vw = s.vw, vh = s.vh;
                 if (vw > 0 && vh > 0) {
                     const int dw = shape == kaan::TvShape::Landscape ? vw : vh, dh = shape == kaan::TvShape::Landscape ? vh : vw;

@@ -25,6 +25,7 @@ struct KaalmTxSettings {
     std::string tvFile;     // KAAN-TV: the video (MP4, MOV, ...)
     bool tvColour = true;   // KAAN-TV: colour (off: black and white)
     int tvShape = 0;        // KAAN-TV: 0 follows the video, 1 landscape, 2 portrait
+    int tvProfile = 0;      // KAAN-TV: 0 470 kHz, 1 235 kHz, 2 117.5 kHz, 3 58 kHz, 4 30 kHz (kaan::tvChannelHz)
     int kamsProfile = 1;    // KAMS: speed, 0 Ultra, 1 Balanced, 2 Fast
     double kamsOffsetHz = 0;   // KAMS: where in the 48 kHz band the signal sits, Hz from the middle (-20000 .. 20000)
     std::string kamsCall;   // KAMS: the callsign in front of every message (up to 12 characters, none: empty)

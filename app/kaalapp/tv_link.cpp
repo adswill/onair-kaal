@@ -62,7 +62,7 @@ void yuvToNv12(const uint8_t* yuv, int w, int h, std::vector<uint8_t>& nv12) {
 }
 
 void TvDataCutter::add(const std::vector<uint8_t>& packet) {
-    constexpr size_t kRoom = (size_t)kaan::kTvDataBytes - 2;
+    const size_t kRoom = room_;
     size_t o = 0;
     do {
         const size_t n = std::min(kRoom, packet.size() - o);
@@ -92,16 +92,16 @@ bool TvDataJoiner::take(const std::vector<uint8_t>& block, std::vector<uint8_t>&
     return true;
 }
 
-void TvFrames::push(const std::vector<uint8_t>& yuv, kaan::TvShape s, Clock::time_point now) {
+void TvFrames::push(const std::vector<uint8_t>& yuv, kaan::TvShape s, Clock::time_point now, int profile) {
     std::lock_guard<std::mutex> l(mx_);
     if (next_ < now - std::chrono::milliseconds(300) || (q_.empty() && next_ < now)) next_ = now + std::chrono::milliseconds(150);   // the first, or after a gap
-    q_.push_back({yuv, s, next_});
+    q_.push_back({yuv, s, next_, profile});
     next_ += std::chrono::milliseconds(50);
     while (q_.size() > 16) q_.pop_front();   // the window stopped asking: keep the newest
 }
 bool TvFrames::current(std::vector<uint8_t>& yuv, kaan::TvShape& s, uint64_t& seq, Clock::time_point now) {
     std::lock_guard<std::mutex> l(mx_);
-    while (!q_.empty() && q_.front().due <= now) { shown_ = std::move(q_.front().yuv); shownShape_ = q_.front().s; q_.pop_front(); seq_++; }
+    while (!q_.empty() && q_.front().due <= now) { shown_ = std::move(q_.front().yuv); shownShape_ = q_.front().s; shownProfile_ = q_.front().profile; q_.pop_front(); seq_++; }
     if (shown_.empty() || seq == seq_) return false;
     yuv = shown_;
     s = shownShape_;
