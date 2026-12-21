@@ -137,11 +137,10 @@ int main(int argc, char** argv) {
         // 3. dav1d, set as the player does
         int w = 0, h = 0;
         long pics = 0;
-        std::vector<uint8_t> Y, U, V;
         {
             Dav1dSettings s;
             dav1d_default_settings(&s);
-            s.n_threads = 6;
+            s.n_threads = std::getenv("KAVL_BENCH_THREADS") ? std::atoi(std::getenv("KAVL_BENCH_THREADS")) : 6;
             s.max_frame_delay = 1;
             Dav1dContext* dec = nullptr;
             dav1d_open(&dec, &s);
@@ -159,16 +158,7 @@ int main(int argc, char** argv) {
                     Dav1dPicture p{};
                     while (dav1d_get_picture(dec, &p) == 0) {
                         pics++;
-                        if (!w) {
-                            w = p.p.w; h = p.p.h;
-                            const int cw = (w + 1) / 2, ch = (h + 1) / 2;
-                            Y.resize(static_cast<size_t>(w) * h); U.resize(static_cast<size_t>(cw) * ch); V.resize(U.size());
-                            for (int r2 = 0; r2 < h; r2++) std::memcpy(&Y[static_cast<size_t>(r2) * w], static_cast<uint8_t*>(p.data[0]) + static_cast<ptrdiff_t>(r2) * p.stride[0], w);
-                            for (int r2 = 0; r2 < ch; r2++) {
-                                std::memcpy(&U[static_cast<size_t>(r2) * cw], static_cast<uint8_t*>(p.data[1]) + static_cast<ptrdiff_t>(r2) * p.stride[1], cw);
-                                std::memcpy(&V[static_cast<size_t>(r2) * cw], static_cast<uint8_t*>(p.data[2]) + static_cast<ptrdiff_t>(r2) * p.stride[1], cw);
-                            }
-                        }
+                        if (!w) { w = p.p.w; h = p.p.h; }
                         dav1d_picture_unref(&p);
                     }
                 } while (r == DAV1D_ERR(EAGAIN) && data.sz > 0);
@@ -177,16 +167,6 @@ int main(int argc, char** argv) {
             const double c = t.cpu(), wl = t.wall();
             dav1d_close(&dec);
             row("AV1 decode (dav1d)", sig, c, wl, "ms/frame wall", pics ? 1000.0 * wl / pics : 0.0);
-        }
-
-        // 4. YUV -> RGB of one picture (what latestPicture does for every picture it gives)
-        if (w) {
-            KavlRx::Picture pic;
-            const int reps = 200;
-            Timer t;
-            for (int i = 0; i < reps; i++) kavlYuvToNv12(Y.data(), U.data(), V.data(), w, h, pic.nv12);
-            const double perPic = t.cpu() / reps;
-            std::printf("  %-22s %.3f ms per %dx%d picture; at %d pictures/s = %.1f %% of a core\n", "YUV -> NV12", 1000.0 * perPic, w, h, vp.fps, 100.0 * perPic * vp.fps);
         }
 
         // 5. the whole KavlRx, fed at the real-time pace
@@ -203,11 +183,11 @@ int main(int argc, char** argv) {
                 while (std::chrono::duration<double>(Clock::now() - t.w0).count() < (k + 1) * 0.01) {
                     if (rx.latestPicture(pic)) got++;
                     rx.readAudio(snd.data(), 480);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    std::this_thread::sleep_for(std::chrono::milliseconds(16));   // the GUI polls once per screen frame
                 }
             }
-            for (int i = 0; i < 200; i++) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); if (rx.latestPicture(pic)) got++; }
-            const double wl = t.wall(), c = t.cpu();
+            const double wl = t.wall(), c = t.cpu();   // the time the signal took to arrive: the share of a core while receiving, everything counted (every thread, idle ones too)
+            for (int i = 0; i < 50; i++) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); if (rx.latestPicture(pic)) got++; }
             const long lost = rx.lost(), fr = rx.frames(), shown = rx.shown(), late = rx.skipped();
             rx.stop();
             row("whole KavlRx (paced)", sig, c, wl, "pictures", static_cast<double>(got));

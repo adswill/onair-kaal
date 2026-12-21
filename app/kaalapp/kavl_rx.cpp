@@ -36,18 +36,6 @@ struct KavlRx::Source : IqSource {
     std::atomic<bool> stopped_{false};
 };
 
-void kavlYuvToNv12(const uint8_t* y, const uint8_t* u, const uint8_t* v, int w, int h, std::vector<uint8_t>& nv12) {
-    const size_t ys = static_cast<size_t>(w) * h, cw = static_cast<size_t>(w) / 2, cwIn = (static_cast<size_t>(w) + 1) / 2;
-    nv12.resize(ys + ys / 2);
-    std::memcpy(nv12.data(), y, ys);
-    for (int r = 0; r < h / 2; r++) {
-        uint8_t* o = nv12.data() + ys + static_cast<size_t>(r) * w;
-        const uint8_t* ur = u + static_cast<size_t>(r) * cwIn;
-        const uint8_t* vr = v + static_cast<size_t>(r) * cwIn;
-        for (size_t c = 0; c < cw; c++) { o[2 * c] = ur[c]; o[2 * c + 1] = vr[c]; }
-    }
-}
-
 KavlRx::KavlRx(double sampleRate, int profile) : eng_(player_), fs_(sampleRate), profile_(profile) {}
 KavlRx::~KavlRx() { stop(); }
 
@@ -74,21 +62,13 @@ void KavlRx::push(const kavl::cf* x, size_t n) {
 size_t KavlRx::readAudio(float* out, size_t frames) { return player_.readAudio(out, frames); }
 
 bool KavlRx::latestPicture(Picture& p) {
-    int w, h;
-    {
-        std::lock_guard<std::mutex> lk(player_.picture().m);
-        if (!player_.picture().fresh || player_.picture().w <= 0) return false;
-        w = player_.picture().w;
-        h = player_.picture().h;
-        y_.swap(player_.picture().y);   // buffers change hands: no copy (the player reuses ours for the next picture)
-        u_.swap(player_.picture().u);
-        v_.swap(player_.picture().v);
-        player_.picture().fresh = false;
-    }
-    const int cw = (w + 1) / 2;
-    if (y_.size() < static_cast<size_t>(w) * h || u_.size() < static_cast<size_t>(cw) * ((h + 1) / 2)) return false;
+    std::lock_guard<std::mutex> lk(player_.picture().m);
+    if (!player_.picture().fresh || player_.picture().w <= 0) return false;
+    const int w = player_.picture().w, h = player_.picture().h;
+    player_.picture().fresh = false;
+    if (player_.picture().nv12.size() < static_cast<size_t>(w) * h + static_cast<size_t>(w) * h / 2) return false;
     p.w = w;
     p.h = h;
-    kavlYuvToNv12(y_.data(), u_.data(), v_.data(), w, h, p.nv12);
+    p.nv12.swap(player_.picture().nv12);   // the buffers change hands: no copy (the player reuses ours for the next picture)
     return true;
 }

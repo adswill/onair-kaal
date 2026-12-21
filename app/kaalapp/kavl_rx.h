@@ -10,7 +10,6 @@
 
 // 8-bit YUV 4:2:0 planes (tightly packed, U and V half size) -> NV12 (Y, then U and V interleaved; w even): what the GPU takes, which turns it into
 // RGB itself (BT.709, limited range), so the CPU does no per-pixel colour work. nv12 is resized to w * h * 3 / 2.
-void kavlYuvToNv12(const uint8_t* y, const uint8_t* u, const uint8_t* v, int w, int h, std::vector<uint8_t>& nv12);
 
 class KavlRx {
 public:
@@ -44,5 +43,4 @@ private:
     Source* src_ = nullptr;   // owned by eng_ while it runs
     double fs_;
     int profile_;
-    std::vector<uint8_t> y_, u_, v_;
 };
