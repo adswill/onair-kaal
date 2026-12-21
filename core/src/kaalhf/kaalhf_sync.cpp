@@ -13,14 +13,18 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kToneWeight = 0.3;
 
 // Normalised correlation score of template t at x[pos]: |sum x conj(t)|^2 / (sum |x|^2 * mean |t|^2); noise alone ~1, a clean match = len.
-float corrScore(const std::vector<cf>& x, long pos, const std::vector<cf>& t, cf* c = nullptr) {
+double templateEnergy(const std::vector<cf>& t) {
+    double et = 0;
+    for (size_t n = 0; n < t.size(); n++) et += std::norm(t[n]);
+    return et;
+}
+float corrScore(const std::vector<cf>& x, long pos, const std::vector<cf>& t, double et, cf* c = nullptr) {
     if (pos < 0 || pos + (long)t.size() > (long)x.size()) return 0.f;
     cf acc(0, 0);
-    double e = 0, et = 0;
+    double e = 0;
     for (size_t n = 0; n < t.size(); n++) {
         acc += x[pos + n] * std::conj(t[n]);
         e += std::norm(x[pos + n]);
-        et += std::norm(t[n]);
     }
     if (c) *c = acc;
     return e > 0 ? (float)(std::norm(acc) / (e * et / t.size())) : 0.f;
@@ -35,23 +39,24 @@ double parabola(double ym, double y0, double yp) {
 
 std::optional<VDetect> KaalHfSync::findStart(const std::vector<cf>& x, size_t from) const {
     static const std::vector<cf> dn = vDownSweep(), up = vUpSweep(), tone = vTone();
+    static const double etDn = templateEnergy(dn), etUp = templateEnergy(up);
     const double toneF = kToneHz - kCentreHz;
     const int maxShift = (int)std::ceil(110.0 / kSweepRate * kFs);   // +-100 Hz moves each sweep peak by up to ~11.5 samples
     if (x.size() < (size_t)kVLen + 2 * maxShift) return std::nullopt;
 
     auto evaluate = [&](long td) -> std::optional<VDetect> {
-        const float sd = corrScore(x, td, dn);
+        const float sd = corrScore(x, td, dn, etDn);
         if (sd < minPart) return std::nullopt;
         long tu = -1;
         float su = 0;
         for (long t = td + kVPart - 2 * maxShift - 1; t <= td + kVPart + 2 * maxShift + 1; t++) {
-            const float s = corrScore(x, t, up);
+            const float s = corrScore(x, t, up, etUp);
             if (s > su) { su = s; tu = t; }
         }
         if (su < minPart) return std::nullopt;
-        auto mag = [&](long p, const std::vector<cf>& t) { return std::sqrt((double)corrScore(x, p, t)); };
-        const double fd = td + parabola(mag(td - 1, dn), mag(td, dn), mag(td + 1, dn));
-        const double fu = tu + parabola(mag(tu - 1, up), mag(tu, up), mag(tu + 1, up)) - kVPart;
+        auto mag = [&](long p, const std::vector<cf>& t, double et) { return std::sqrt((double)corrScore(x, p, t, et)); };
+        const double fd = td + parabola(mag(td - 1, dn, etDn), mag(td, dn, etDn), mag(td + 1, dn, etDn));
+        const double fu = tu + parabola(mag(tu - 1, up, etUp), mag(tu, up, etUp), mag(tu + 1, up, etUp)) - kVPart;
         VDetect v;
         v.startSample = 0.5 * (fd + fu);
         double off = 0.5 * (fd - fu) / kFs * kSweepRate;
@@ -78,7 +83,7 @@ std::optional<VDetect> KaalHfSync::findStart(const std::vector<cf>& x, size_t fr
 
     const long last = (long)x.size() - kVLen - 2 * maxShift - 2;
     for (long td = (long)from; td <= last; td++) {
-        if (corrScore(x, td, dn) < minPart) continue;
+        if (corrScore(x, td, dn, etDn) < minPart) continue;
         auto best = evaluate(td);
         if (!best) continue;
         // keep the strongest candidate near the first one
@@ -123,13 +128,31 @@ void meanStd(const std::vector<float>& z, double& mu, double& sd) {
 }
 }  // namespace
 
-std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& x, size_t from, size_t to) const {
+std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& x, size_t from, size_t to, CrackleCache* cache, double base) const {
     constexpr int kMinCrackles = 8, kTop = 4, kMaxSlot = 54000;   // joins up to ~11 min into a burst
     static const std::vector<int> sched[4] = {crackleSchedule((Speed)0, kMaxSlot), crackleSchedule((Speed)1, kMaxSlot),
                                               crackleSchedule((Speed)2, kMaxSlot), crackleSchedule((Speed)3, kMaxSlot)};
     to = std::min(to, x.size());
     if (to < from + (size_t)(kMinCrackles * 8 * kSlot)) return std::nullopt;
-    const auto z = crackleScores(x, (long)from, (long)to);
+    std::vector<float> zOwn;
+    if (cache && to == x.size()) {
+        // scores of a sample depend only on x[p - 22, p + 33): keep them by absolute position, compute only the new ones
+        if (base < cache->base) { cache->z.clear(); cache->base = base; }
+        const size_t drop = std::min(cache->z.size(), (size_t)(base - cache->base));
+        cache->z.erase(cache->z.begin(), cache->z.begin() + (long)drop);
+        cache->base = base;
+        const size_t fin = x.size() > 32 ? x.size() - 32 : 0;   // samples p < fin have their whole neighbourhood
+        if (fin > cache->z.size()) {
+            const auto add = crackleScores(x, (long)cache->z.size(), (long)fin);
+            cache->z.insert(cache->z.end(), add.begin(), add.end());
+        }
+        zOwn.assign(to - from, 0.f);
+        const size_t have = std::min(cache->z.size(), to);
+        if (have > from) std::copy(cache->z.begin() + (long)from, cache->z.begin() + (long)have, zOwn.begin());
+    } else {
+        zOwn = crackleScores(x, (long)from, (long)to);
+    }
+    const std::vector<float>& z = zOwn;
     double mu, sd;
     meanStd(z, mu, sd);
     const int M = (int)(z.size() / kSlot);
@@ -145,11 +168,17 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
     float second = 0;   // best score of any other speed or place
     std::vector<float> back(M);   // the scores of one place, last slot first
     std::vector<float> sum;       // sum[P + M - 1]: what the schedule collects when the window starts at its slot P
-    std::vector<int> count[4];    // the crackles of the schedule inside the window
-    for (int si = 0; si < 4; si++) {
-        count[si].assign((size_t)kMaxSlot + 2 * M, 0);
-        for (int s : sched[si]) for (int P = s - M + 1; P <= s; P++) count[si][(size_t)(P + M - 1)]++;
+    // the crackles of each schedule inside the window: depends on M only, and M is the same on nearly every call
+    static thread_local int countM = -1;
+    static thread_local std::vector<int> countCache[4];
+    if (countM != M) {
+        for (int si = 0; si < 4; si++) {
+            countCache[si].assign((size_t)kMaxSlot + 2 * M, 0);
+            for (int s : sched[si]) for (int P = s - M + 1; P <= s; P++) countCache[si][(size_t)(P + M - 1)]++;
+        }
+        countM = M;
     }
+    const std::vector<int>* count = countCache;
     for (int q = 0; q < kTop; q++) {
         const int r = res[q].second;
         for (int m = 0; m < M; m++) back[(size_t)(M - 1 - m)] = (float)(z[(size_t)m * kSlot + r] - mu);
