@@ -9,11 +9,11 @@
 #include <chrono>
 #include <cstdio>
 #include <deque>
-#include <fcntl.h>
+#include <cstdlib>
+#include <filesystem>
 #include <future>
 #include <mutex>
-#include <sys/stat.h>
-#include <unistd.h>
+#include <random>
 
 namespace kk = kaan::kahy;
 
@@ -21,18 +21,63 @@ namespace {
 constexpr double kGroupSec = 0.2;
 constexpr int kSoundKbit = 8, kChunk = 68;    // KAVA music at its lowest rate that fits the floor layer (8 kbit/s, the library default); a packet of 1360 bytes is 20 chunks
 constexpr double kPcmLead = 3.2;              // the encoder is fed this far ahead of the picture clock (its packet delay)
+namespace fs = std::filesystem;
+#ifdef _WIN32
+constexpr char kPathSep = ';';
+constexpr const char* kExe = ".exe";
+constexpr const char* kNull = "NUL";
+constexpr const char* kPopenMode = "rb";   // binary: the floats must not be changed
+#else
+constexpr char kPathSep = ':';
+constexpr const char* kExe = "";
+constexpr const char* kNull = "/dev/null";
+constexpr const char* kPopenMode = "r";
+#endif
+// The tool as a file in a folder of PATH (or a usual place): the library starts it itself, so a full path is what we hand over.
 std::string findTool(const char* name) {
-    for (const char* d : {"", "/opt/homebrew/bin/", "/usr/local/bin/", "/usr/bin/"}) {
-        const std::string p = std::string(d) + name;
-        if (*d && access(p.c_str(), X_OK) == 0) return p;
-        if (!*d) { const std::string c = std::string("command -v ") + name + " >/dev/null 2>&1"; if (std::system(c.c_str()) == 0) return name; }
+    std::vector<std::string> dirs;
+    if (const char* e = std::getenv("PATH")) { std::string s = e, cur; for (char c : s + kPathSep) { if (c == kPathSep) { if (!cur.empty()) dirs.push_back(cur); cur.clear(); } else cur += c; } }
+    for (const char* d : {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}) dirs.push_back(d);
+    std::error_code ec;
+    for (const auto& d : dirs) {
+        const fs::path p = fs::path(d) / (std::string(name) + kExe);
+        if (fs::is_regular_file(p, ec)) return p.string();
     }
     return "";
 }
-// The library makes its encoder pipes without close-on-exec, so encoders started later (the next round of the loop) would inherit the write ends of the
-// running round and it could never see end-of-input (its destructor then waits forever). Everything open now is marked close-on-exec.
-void closeOnExec() { const int top = std::min(getdtablesize(), 4096); for (int fd = 3; fd < top; fd++) { const int fl = fcntl(fd, F_GETFD); if (fl >= 0 && !(fl & FD_CLOEXEC)) fcntl(fd, F_SETFD, fl | FD_CLOEXEC); } }
-std::string q(const std::string& s) { std::string r = "'"; for (char c : s) { if (c == '\'') r += "'\\''"; else r += c; } return r + "'"; }
+// A command line for the system shell (popen/system): single quotes on POSIX, double quotes on Windows (cmd.exe).
+std::string q(const std::string& s) {
+#ifdef _WIN32
+    return "\"" + s + "\"";
+#else
+    std::string r = "'"; for (char c : s) { if (c == '\'') r += "'\\''"; else r += c; } return r + "'";
+#endif
+}
+// cmd.exe drops the outer quotes of a command that starts with a quote: wrap the whole line once more.
+std::string winWrap(const std::string& c) {
+#ifdef _WIN32
+    return "\"" + c + "\"";
+#else
+    return c;
+#endif
+}
+std::string tempDir() {   // a new empty folder of ours
+    std::random_device rd; std::error_code ec;
+    for (int i = 0; i < 20; i++) {
+        const fs::path p = fs::temp_directory_path(ec) / ("kahytx" + std::to_string(rd()));
+        if (fs::create_directory(p, ec)) return p.string();
+    }
+    return fs::temp_directory_path(ec).string();
+}
+std::string installHint() {
+#if defined(_WIN32)
+    return "Install them: with MSYS2 run  pacman -S mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-svt-av1  (or with winget:  winget install Gyan.FFmpeg  and put SvtAv1EncApp.exe in a folder of your PATH). Both programs must be on the PATH.";
+#elif defined(__APPLE__)
+    return "Install them with Homebrew:  brew install ffmpeg svt-av1";
+#else
+    return "Install them with:  sudo apt install ffmpeg svt-av1  (other systems: your package manager's ffmpeg and SvtAv1EncApp)";
+#endif
+}
 }  // namespace
 
 struct KahyTx::Impl {
@@ -55,13 +100,12 @@ struct KahyTx::Impl {
         tx = std::make_unique<kk::KahyTx>(c);
         const bool showPct = first && s.prepareFirst;
         const bool ok = tx->prepareFile(clip, 0, s.maxSec, [this, showPct](double p) { if (showPct) setMsg("Preparing the video: " + std::to_string((int)(p * 100)) + " %"); });
-        closeOnExec();
         return ok;
     }
     void decodePcm() {
         pcm.clear();
-        const std::string cmd = q(ff) + " -nostdin -loglevel error -i " + q(clip) + " -t " + std::to_string(s.maxSec) + " -vn -ac 2 -ar 48000 -f f32le - 2>/dev/null";
-        if (FILE* p = popen(cmd.c_str(), "r")) { float b[8192]; size_t k; while ((k = fread(b, sizeof(float), 8192, p)) > 0) pcm.insert(pcm.end(), b, b + k); pclose(p); }
+        const std::string cmd = q(ff) + " -nostdin -loglevel error -i " + q(clip) + " -t " + std::to_string(s.maxSec) + " -vn -ac 2 -ar 48000 -f f32le - 2>" + kNull;
+        if (FILE* p = popen(winWrap(cmd).c_str(), kPopenMode)) { float b[8192]; size_t k; while ((k = fread(b, sizeof(float), 8192, p)) > 0) pcm.insert(pcm.end(), b, b + k); pclose(p); }
     }
     void pump() {
         std::unique_ptr<kk::KahyTx> tx = std::move(next); next = nullptr; nextReady = false;
@@ -105,7 +149,7 @@ KahyTx::~KahyTx() { stop(); }
 double KahyTx::payloadKbps() { return kk::levelInfo(3).videoKbps; }
 
 bool KahyTx::toolsPresent(std::string& why) {
-    if (findTool("ffmpeg").empty() || findTool("SvtAv1EncApp").empty()) { why = "KAHY-TV needs the programs ffmpeg and SvtAv1EncApp. Install them (for example: brew install ffmpeg svt-av1) and start again."; return false; }
+    if (findTool("ffmpeg").empty() || findTool("SvtAv1EncApp").empty()) { why = "KAHY-TV needs the programs ffmpeg and SvtAv1EncApp. " + installHint() + " Then start again."; return false; }
     return true;
 }
 
@@ -116,13 +160,13 @@ bool KahyTx::start() {
     std::string why;
     if (!toolsPresent(why)) { m.setMsg(why); return false; }
     m.ff = findTool("ffmpeg"); m.svt = findTool("SvtAv1EncApp");
-    char tpl[] = "/tmp/kahytxXXXXXX"; const char* d = mkdtemp(tpl); m.tmp = d ? d : "/tmp";
+    m.tmp = tempDir();
     m.clip = m.s.file;
     if (m.clip.empty()) {   // a test picture with a tone
         m.clip = m.tmp + "/test.mkv";
         m.setMsg("Making the test picture");
-        const std::string c = q(m.ff) + " -nostdin -loglevel error -f lavfi -i testsrc2=size=768x432:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 10 -c:v libx264 -preset ultrafast -c:a aac " + q(m.clip) + " 2>/dev/null";
-        if (std::system(c.c_str()) != 0) { m.setMsg("ffmpeg could not make the test picture"); return false; }
+        const std::string c = q(m.ff) + " -nostdin -loglevel error -f lavfi -i testsrc2=size=768x432:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 10 -c:v libx264 -preset ultrafast -c:a aac " + q(m.clip) + " 2>" + kNull;
+        if (std::system(winWrap(c).c_str()) != 0) { m.setMsg("ffmpeg could not make the test picture"); return false; }
     }
     m.setMsg(m.s.prepareFirst ? "Preparing the video: 0 %" : "Starting the video");
     auto snd = std::async(std::launch::async, [&m] { m.decodePcm(); });

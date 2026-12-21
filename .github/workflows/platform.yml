@@ -147,6 +147,20 @@ jobs:
       - name: A screen for the tests that start the app (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get install -y -qq xvfb > /dev/null
+      # The KAHY-TV tests run the programs ffmpeg and SvtAv1EncApp (they exit 77 = skipped, loudly, when one is missing).
+      - name: Install ffmpeg and SvtAv1EncApp (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg svt-av1
+      - name: Install ffmpeg and SvtAv1EncApp (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq ffmpeg svt-av1 > /dev/null
+      - name: Install ffmpeg and SvtAv1EncApp (MSYS2)
+        if: runner.os == 'Windows'
+        run: pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-svt-av1
+      - name: The KAHY-TV tools are there
+        run: |
+          PATH="$PWD/testlibs:$PATH"
+          command -v ffmpeg && command -v SvtAv1EncApp || { echo "ffmpeg or SvtAv1EncApp missing: the KAHY-TV tests would be skipped"; exit 1; }
       - name: Run this machine's share of the tests
         env:
           KAAL_TX_DEBUG: '1'

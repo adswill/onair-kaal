@@ -3,6 +3,7 @@
 // KAHY-TV (v6): a short generated clip -> the sender (streaming, four levels, first IQ in under 2 s) -> AWGN at 20 dB -> the lane: pictures are shown at level 2 or better.
 #include "kahy_lane.h"
 #include "kahy_tx.h"
+#include "kahy_test_util.h"
 
 #include <chrono>
 #include <cmath>
@@ -10,19 +11,13 @@
 #include <cstdlib>
 #include <random>
 #include <thread>
-#include <unistd.h>
 static int fails = 0;
 #define CHECK(c, m) do { if (!(c)) { std::printf("FAIL: %s\n", m); fails++; } } while (0)
-static std::string makeClip(int sec = 6) {   // a short generated clip with a tone, so the pre-encode is fast
-    char tpl[] = "/tmp/kahytestXXXXXX"; const char* d = mkdtemp(tpl); const std::string f = std::string(d ? d : "/tmp") + "/clip.mkv";
-    const std::string c = "ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=768x432:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t " + std::to_string(sec) + " -c:v libx264 -preset ultrafast -c:a aac " + f + " 2>/dev/null";
-    return std::system(c.c_str()) == 0 ? f : "";
-}
+using kahytest::makeClip;
 
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    std::string why;
-    if (!KahyTx::toolsPresent(why)) { std::printf("SKIP: %s\n", why.c_str()); return 0; }
+    if (!kahytest::toolsOrSkip()) return kahytest::kSkip;
     const std::string clip = makeClip();
     if (clip.empty()) { std::printf("FAIL: no clip\n"); return 1; }
     KahyTx::Settings s; s.file = clip; s.loop = false; s.maxSec = 6;

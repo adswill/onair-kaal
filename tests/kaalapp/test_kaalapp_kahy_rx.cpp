@@ -4,6 +4,7 @@
 // (15) finds the signal by itself and fills the KAVL-style view with the picture level.
 #include "auto_rx.h"
 #include "kahy_tx.h"
+#include "kahy_test_util.h"
 
 #include <chrono>
 #include <cmath>
@@ -11,19 +12,13 @@
 #include <cstdlib>
 #include <random>
 #include <thread>
-#include <unistd.h>
 static int fails = 0;
 #define CHECK(c, m) do { if (!(c)) { std::printf("FAIL: %s\n", m); fails++; } } while (0)
-static std::string makeClip() {   // a short generated clip with a tone, so the pre-encode is fast
-    char tpl[] = "/tmp/kahytestXXXXXX"; const char* d = mkdtemp(tpl); const std::string f = std::string(d ? d : "/tmp") + "/clip.mkv";
-    const std::string c = "ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=768x432:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 6 -c:v libx264 -preset ultrafast -c:a aac " + f + " 2>/dev/null";
-    return std::system(c.c_str()) == 0 ? f : "";
-}
+static std::string makeClip() { return kahytest::makeClip(6); }
 
 using namespace kaalapp;
 int main() {
-    std::string why;
-    if (!KahyTx::toolsPresent(why)) { std::printf("SKIP: %s\n", why.c_str()); return 0; }
+    if (!kahytest::toolsOrSkip()) return kahytest::kSkip;
     const std::string clip = makeClip();
     if (clip.empty()) { std::printf("FAIL: no clip\n"); return 1; }
     for (int pass = 0; pass < 2; pass++) {   // pass 0: automatic mode; pass 1: KAHY-TV
