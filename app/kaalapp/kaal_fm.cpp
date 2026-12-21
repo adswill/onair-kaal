@@ -25,8 +25,8 @@ constexpr int kMpxDelay = (kInterpTaps - 1 + kChanTaps - 1) / 4;   // 47 MPX sam
 constexpr int kBitSamples = 192;           // a RDS bit at 228 kHz
 constexpr int kRdsSpan = 6;                // a RDS symbol's shaped pulse spans 6 bits
 constexpr int kRdsDec = 24, kRdsTaps = 721;   // RDS: 9.5 kHz after the mix, 8 samples a bit
-// the digital blocks in the MPX (kaal_fm.h): the KAAL-M baseband (RMS 0.283) times kKaalFmDigGain, as a real passband signal at 4 kHz multiples
-constexpr int kDigCycle = 57;   // carrier periods: 72 kHz = 18 / 57 of 228 kHz, 88 kHz = 22 / 57
+// the digital blocks in the MPX (kaal_fm.h): the KAAL-M baseband (RMS 0.283) times kKaalFmDigGains[k], as a real passband signal at 4 kHz multiples
+constexpr int kDigCycle = 57;   // carrier periods: 68 kHz = 17 / 57 of 228 kHz, 80 kHz = 20 / 57
 const std::pair<double, double>* digCarrier(int k) {   // cos, sin of the block k's carrier at sample i of the cycle
     static const std::vector<std::pair<double, double>> t[2] = {[] { std::vector<std::pair<double, double>> v; for (int i = 0; i < kDigCycle; i++) v.emplace_back(std::cos(2 * kPi * kKaalFmBlockHz[0] / kFm * i), std::sin(2 * kPi * kKaalFmBlockHz[0] / kFm * i)); return v; }(),
                                                                     [] { std::vector<std::pair<double, double>> v; for (int i = 0; i < kDigCycle; i++) v.emplace_back(std::cos(2 * kPi * kKaalFmBlockHz[1] / kFm * i), std::sin(2 * kPi * kKaalFmBlockHz[1] / kFm * i)); return v; }()};
@@ -367,7 +367,7 @@ struct KaalFmModulator::Impl {
             for (; nextPh < kUp; nextPh += kDown) {
                 const float* hp = h + (size_t)nextPh * kPolyTaps;
                 double dg = 0;
-                for (int k = 0; k < 2; k++) if (wI[k]) { const auto cs = digCarrier(k)[digN]; dg += kKaalFmDigGain * ((double)dot(hp, wI[k], kPolyTaps) * cs.first - (double)dot(hp, wQ[k], kPolyTaps) * cs.second); }
+                for (int k = 0; k < 2; k++) if (wI[k]) { const auto cs = digCarrier(k)[digN]; dg += kKaalFmDigGains[k] * ((double)dot(hp, wI[k], kPolyTaps) * cs.first - (double)dot(hp, wQ[k], kPolyTaps) * cs.second); }
                 digN = (digN + 1) % kDigCycle;
                 mpxSample(dot(hp, wl, kPolyTaps), dot(hp, wr, kPolyTaps), dg, out);
             }
@@ -541,7 +541,7 @@ struct KaalFmDemodulator::Impl {
             for (int k = 0; k < 2; k++) if (wd[k]) {
                 std::complex<double> y = 0;
                 for (int j = 0; j < kDecTaps; j++) y += h[(size_t)(base + kDown * j)] * wd[k][kDecTaps - 1 - j];
-                y *= 2.0 * kDown / kKaalFmDigGain;
+                y *= 2.0 * kDown / kKaalFmDigGains[k];
                 side[k].buf.emplace_back((float)y.real(), (float)y.imag());
             }
             const double S = stereoF ? s : 0.0;

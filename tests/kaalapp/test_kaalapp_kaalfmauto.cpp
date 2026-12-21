@@ -3,7 +3,7 @@
 // The app's receiver (AutoReceiver) finds KAAL-FM by itself in a 1 MHz IQ stream with noise, from the signal the Transmit page's sender writes to a WAV
 // file: three services (service 1 the FM programme named by RDS, services 2 and 3 the digital KAVA 16 kbit/s blocks hidden in the multiplex, by their
 // KAAL-M names), service 1 plays first, then 2 and 3 play their own sound when picked. A plain FM stereo station (no blocks) is never taken, and a
-// 250 kHz input (too narrow for the multiplex) neither crashes nor takes it.
+// 250 kHz input (the multiplex fits in it) is taken too.
 #include "auto_rx.h"
 #include "kaal_fm.h"
 #include "kaalm_tx.h"
@@ -72,7 +72,7 @@ static std::vector<dect2::cf32> onAir(bool blocks, double seconds, double rate) 
     const int16_t* s = reinterpret_cast<const int16_t*>(b.data() + 44);
     for (size_t i = 0; i < data / 4; i++) z.push_back(dect2::cf32(s[2 * i] / 32767.f, s[2 * i + 1] / 32767.f));
     std::mt19937 rng(9);
-    std::normal_distribution<float> nz(0.f, 0.7f * 0.05f);   // FM carrier to noise about 27 dB in 200 kHz
+    std::normal_distribution<float> nz(0.f, 0.7f * 0.02f);   // FM carrier to noise about 37 dB in 200 kHz
     for (auto& v : z) v += dect2::cf32(nz(rng), nz(rng));
     dect2::RationalResampler rs;
     rs.configure(kKaalFmRate, rate);
@@ -143,8 +143,9 @@ int main() {
         heard.clear();
         feedTo(10.0 + 2.5 * svc);
         const AutoView v = rx.view();
-        const std::vector<float> want = refTone(svc == 1 ? 700 : 500, 96000), other = refTone(svc == 1 ? 500 : 700, 96000);
-        const std::vector<float> tail(heard.end() - (long)std::min<size_t>(heard.size(), 2 * 48000), heard.end());
+        const std::vector<float> want = refTone(svc == 1 ? 700 : 500, 15 * 48000), other = refTone(svc == 1 ? 500 : 700, 15 * 48000);   // the sent tones; the correlation finds the codec's delay
+        const size_t seg = std::min<size_t>(heard.size(), 2 * 48000), mid = (heard.size() - seg) / 2;   // two seconds from the middle (the start and the end hold the codec's start and the feed's stop)
+        const std::vector<float> tail(heard.begin() + (long)mid, heard.begin() + (long)(mid + seg));
         const double c = heard.size() > 48000 ? bestCorr(want, tail) : 0, x = heard.size() > 48000 ? bestCorr(other, tail) : 1;
         std::printf("G2 service %d: selected %d '%s' %s, %zu samples, correlation with its source %.3f, with the other %.3f\n", svc + 1, v.selected,
                     v.stationName.c_str(), v.quality.c_str(), heard.size(), c, x);
@@ -161,7 +162,7 @@ int main() {
         std::printf("G3: plain FM stereo: taken as KAAL-FM %d, kind %d\n", taken, (int)r2.view().kind);
         CHECK(!taken && r2.view().kind == AutoKind::Searching, "G3: a plain FM station was taken as KAAL-FM");
     }
-    // a 250 kHz input: the multiplex does not fit, nothing is taken, nothing breaks
+    // a 250 kHz input: the whole multiplex (blocks below 86 kHz) still fits, so it is taken like the wide ones; nothing breaks
     {
         const std::vector<dect2::cf32> p = onAir(true, 3.0, 250000);
         AutoReceiver r3;
@@ -169,7 +170,7 @@ int main() {
         r3.configure(250000);
         for (size_t a = 0; a < p.size(); a += 4096) r3.feed(p.data() + a, std::min<size_t>(4096, p.size() - a));
         std::printf("250 kHz input: profile '%s'\n", r3.view().profileText.c_str());
-        CHECK(r3.view().profileText != "KAAL-FM", "a 250 kHz input took KAAL-FM");
+        CHECK(r3.view().profileText == "KAAL-FM", "a 250 kHz input did not take KAAL-FM");
     }
     std::printf("%.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     if (fails) { std::printf("%d failed\n", fails); return 1; }

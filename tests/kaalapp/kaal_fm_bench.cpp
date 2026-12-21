@@ -12,6 +12,8 @@
 #ifndef KAAL_FM_BENCH_NO_KAVA
 #include "dect2/dsp/resampler.h"
 #include "dect2/kaalm/generator.h"
+#include "kaalm_tx.h"
+#include "music4_feed.h"
 #endif
 #include <random>
 #include <algorithm>
@@ -46,7 +48,10 @@ int main(int argc, char** argv) {
     const double link = argc > 2 ? atof(argv[2]) : 0;
 #ifndef KAAL_FM_BENCH_NO_KAVA
     const auto pid = (dect2::kaalm::ProfileId)kKaalFmSideProfile;
-    const size_t frames = (size_t)std::llround(dect2::kaalm::profileById(pid).superframeSeconds() * 48000) * 12;
+    const dect2::kaalm::BroadcastProfile& sp = kaalapp::kaalmSignal(pid, false, 0);   // as produceFm: the new signal's own row
+    const int sideKava = dect2::kaalm::kHasMusic4 && dect2::kaalm::music4PacketsPerSuperframe(sp, kKaalFmSideKbps) ? kKaalFmSideKbps : 0;
+    std::unique_ptr<kaalapp::Music4Feed> feed[2];
+    const size_t frames = (size_t)std::llround(sp.superframeSeconds() * 48000) * 12;
 #else
     const size_t frames = 48000 * 12 * 12 / 10;   // 12 superframes of 1.2 s
     std::mt19937 rng(5);
@@ -78,13 +83,20 @@ int main(int argc, char** argv) {
             continue;
 #else
             dect2::kaalm::Generator g;
-            g.setProfile(pid);
-            g.setSimpleCodec(true);   // as kaalm_tx.cpp
+            if (sp.level != dect2::kaalm::ProtectionLevel::Standard) g.setProfile(pid, sp.level); else g.setProfile(pid, sp.family);
+            if (!sideKava) g.setSimpleCodec(true);
             dect2::kaalm::SlotInput in;
             in.channels = 2;
             in.name = k ? "Bench D" : "Bench C";
             in.callsign = "BENCH";
             in.pcm = pcm[k + 1];
+            in.kbps = sideKava;
+            if (sideKava) {   // the KAVA 16 kbit/s sound, encoded by the feed's own thread
+                if (!feed[k]) feed[k] = std::make_unique<kaalapp::Music4Feed>(sideKava, [] {}, nullptr, false);
+                feed[k]->push(in.pcm);
+                std::vector<uint8_t> unusedBackup;
+                for (size_t n = frames / dect2::kaalm::kMusic4Frames; n > 0; n--) feed[k]->take(in.music4, unusedBackup, [] { return false; }, [] { return false; });
+            }
             g.setSlot(0, in);
             dect2::kaalm::StationMetadata m;
             m.stationName = in.name;

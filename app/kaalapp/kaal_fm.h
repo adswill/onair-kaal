@@ -33,13 +33,13 @@ constexpr double kKaalFmAudioLevel = 0.775;  // the most of the deviation L and 
 constexpr double kKaalFmRdsHz = 57000, kKaalFmRdsBaud = 1187.5, kKaalFmRdsLevel = 0.035;
 // The digital services 2 and 3 sit INSIDE the multiplex (MPX), above the RDS: two KAAL-M blocks of kKaalFmSideProfile (one 16 kbit/s stereo station each,
 // the weak-signal variant), centred at kKaalFmBlockHz[0] and [1] in the MPX (multiples of 4 kHz: the carrier repeats every 57 samples at 228 kHz),
-// each as a real passband signal added to the MPX. kKaalFmDigGain: the KAAL-M baseband (RMS 0.283) to the MPX, both blocks peaking near
+// each as a real passband signal added to the MPX. kKaalFmDigGains: the KAAL-M baseband (RMS 0.283) to the MPX, both blocks peaking near
 // kKaalFmDigPeak of the deviation (about 7.5 kHz); the audio's own share is lowered by that (0.875 -> 0.775, 1.05 dB). The RF signal is a plain FM
 // signal: no sideband, no extra carrier.
-constexpr double kKaalFmBlockHz[2] = {72000, 88000};
-constexpr double kKaalFmSideWidthHz = 9400;       // one block's occupied band (set from the profile's width in the tests)
+constexpr double kKaalFmBlockHz[2] = {68000, 80000};   // profile 19 fills +-5.3 kHz (-26 dB): 62.7 .. 73.3 and 74.7 .. 85.3 kHz, 3.3 kHz above RDS's 59.4
+constexpr double kKaalFmSideWidthHz = 10600;      // one block's occupied band: profile 19 measured +-5.3 kHz at -26 dB
 constexpr double kKaalFmDigPeak = 0.10;
-constexpr double kKaalFmDigGain = 0.09;
+constexpr double kKaalFmDigGains[2] = {0.083, 0.10};   // per block: the higher block gets more (FM noise rises with frequency)
 constexpr int kKaalFmSideKbps = 16;              // the new KAVA sound (music version 4) of services 2 and 3
 constexpr int kKaalFmSideProfile = 19;            // dect2::kaalm::ProfileId: 16 kbit/s stereo, weak signal (48 kHz baseband), one station
 enum : unsigned { kKaalFmSideC = 1, kKaalFmSideD = 2 };   // the digital services 2 and 3 (flags)

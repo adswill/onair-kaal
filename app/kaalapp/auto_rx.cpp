@@ -149,12 +149,13 @@ struct AmLane {
 };
 
 
-// KAAL-FM (kaal_fm.h): the input at 456 kHz. Searching costs a resampler and a 1024-point spectrum: the two KAAL-M blocks at -+125 kHz must
-// stand out of the gap next to the FM signal and step down outwards (their stairs); only then the FM demodulator runs, for the pilot. Blocks
+// KAAL-FM (kaal_fm.h): the input at 456 kHz. Searching costs a resampler and a 1024-point spectrum: the FM-shaped RF spectrum (the FM part
+// 10 dB over the gap beyond it) switches the FM demodulator on; the two KAAL-M blocks hidden at 68 and 80 kHz in its multiplex are then found in each block's
+// baseband (flat inside its band, 6 dB over the guard next to it). While playing, a decoded block (sideLocked) keeps it, and 10 s without one gives up. Blocks
 // and pilot heard for kFmTakeAfter with no other station playing: the lane takes the speaker and starts one KAAL-M receiver per block. It drops
 // after kFmLoseAfter with neither the FM (pilot) nor a block, or when a KAAL-M station plays. A plain FM station has no blocks: never taken.
 constexpr double kFmTakeAfter = 1.0, kFmLoseAfter = 2.0;
-constexpr double kFmMinRate = 250000;   // the multiplex reaches 100 kHz: a narrower input cannot hold it
+constexpr double kFmMinRate = 250000;   // the FM part reaches 100 kHz, the blocks 86 kHz: a narrower input cannot hold it
 constexpr int kFmFft = 1024, kFmLookFrames = 110;   // ~0.25 s of spectrum per decision
 struct FmLane {
     std::mutex mx;   // the feeding thread and configure() / reset() / view building
@@ -214,7 +215,10 @@ struct FmLane {
                 for (int i = 0; i < 512; i++) { const double hz = (i < 256 ? i : i - 512) * 48000.0 / 512; if (std::fabs(hz) >= lo && std::fabs(hz) <= hi) { s += dacc[k][(size_t)i]; n++; } }
                 return 10 * std::log10(s / std::max(1, n) + 1e-30);
             };
-            any = any || (band(0, 0.6 * kKaalFmSideWidthHz / 2) - band(0.5 * kKaalFmSideWidthHz + 1800, 0.5 * kKaalFmSideWidthHz + 4800) >= 8);
+            // the lower block's guard is its low side (above it the neighbour starts), the upper one's its high side; 0.3 kHz inside the band edge
+            const double gLo = 0.5 * kKaalFmSideWidthHz + 300, gHi = gLo + 1800;
+            auto guard = [&](bool neg) { double s = 0; int n = 0; for (int i = 0; i < 512; i++) { const double hz = (i < 256 ? i : i - 512) * 48000.0 / 512; if ((hz < 0) == neg && std::fabs(hz) >= gLo && std::fabs(hz) <= gHi) { s += dacc[k][(size_t)i]; n++; } } return 10 * std::log10(s / std::max(1, n) + 1e-30); };
+            any = any || (band(0, 0.4 * kKaalFmSideWidthHz) - guard(k == 0) >= 6);
             std::fill(dacc[k].begin(), dacc[k].end(), 0.0);
         }
         blocks = any; dframes = 0;
