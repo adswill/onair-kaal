@@ -124,7 +124,7 @@ struct KaalmTxConfig {
     int kacwPitch = 700;                     // Kacw: the (lower) tone in Hz, 300 .. 2400
     bool kacwRepeat = true;                  // Kacw: again and again; off: once, then the run ends
     std::string kasiFile;                    // Kasi: the picture file (KA Still Image, one SSB voice channel, no sound)
-    int kasiSize = 0;                        // Kasi: 0 2k, 1 4k, 2 8k (kasi::kModes)
+    int kasiSize = 0;                        // Kasi: 0 2k, 1 4k, 2 8k, 3 16k, 4 32k, 5 48k (kasi::kModes)
     bool kasiRepeat = true;                  // Kasi: again and again; off: once, then the run ends
     int kasiQuality = 0;                     // Kasi: 0 Normal, 1 High (2x time), 2 Best (4x time): same picture, more detail
     int kasiReach = 0;                       // Kasi: 0 Normal, 1 Far (2x time, about 3 dB weaker signal), 2 Very far (4x time, about 6 dB)
