@@ -1,7 +1,8 @@
 // KAAN-TV: analog television in 470 kHz, or narrower. 20 frames a second, colour or black and white, sound and a little data (station name,
-// pictures). Four profiles, all with 250 Hz carriers and the same 0.2 s groups (so the receiver finds the profile by itself from the signal):
+// pictures). Five profiles, all with 250 Hz carriers and the same 0.2 s groups (so the receiver finds the profile by itself from the signal):
 //   0: 470 kHz, 512 x 288, stereo sound 15 kHz, 64 data bytes per group      2: 117.5 kHz, 256 x 144, mono sound 7.7 kHz, 16 bytes
 //   1: 235 kHz, 384 x 216, stereo sound 7.7 kHz, 32 bytes                    3: 58 kHz, 192 x 108, mono sound 3.8 kHz, 8 bytes
+//   4: 30 kHz, 192 x 108, mono sound 2.5 kHz, 4 bytes (shorter note)
 // (landscape; portrait is width and height swapped). The picture and the sound are analog values; only a short note per 0.2 s (how
 // strongly each part was sent) and the data are digital.
 // Copyright (c) 2026 adswill. All rights reserved. See LICENSE-KAAN.
@@ -14,7 +15,28 @@
 
 namespace kaan {
 
-constexpr int kTvProfiles = 4;
+#ifndef KT4_W
+#define KT4_W 192
+#endif
+#ifndef KT4_H
+#define KT4_H 108
+#endif
+#ifndef KT4_SND
+#define KT4_SND 1024
+#endif
+#ifndef KT4_YC
+#define KT4_YC 32
+#endif
+#ifndef KT4_CC
+#define KT4_CC 32
+#endif
+#ifndef KT4_MEAN
+#define KT4_MEAN 12
+#endif
+#ifndef KT4_CRC
+#define KT4_CRC 16
+#endif
+constexpr int kTvProfiles = 5;
 constexpr double kTvFs = 512000;          // the receiver's input sample rate, any profile (it narrows it itself); profile 0's signal rate
 constexpr double kTvChannelHz = 470000;   // profile 0's occupied channel
 constexpr int kTvFps = 20;
@@ -25,12 +47,12 @@ constexpr int kTvDataBytes = 64;          // most data bytes per group (profile 
 enum class TvShape : uint8_t { Landscape = 0, Portrait = 1 };
 inline int tvClamp(int p) { return p < 0 ? 0 : p >= kTvProfiles ? kTvProfiles - 1 : p; }
 inline double tvFs(int p) { return kTvFs / (double)(1 << tvClamp(p)); }        // sample rate of the profile's own signal (what the sender makes)
-inline double tvChannelHz(int p) { static const double c[kTvProfiles] = {470000, 235000, 117500, 58000}; return c[tvClamp(p)]; }
-inline double tvSoundFs(int p) { static const double c[kTvProfiles] = {30720, 15360, 15360, 7680}; return c[tvClamp(p)]; }
+inline double tvChannelHz(int p) { static const double c[kTvProfiles] = {470000, 235000, 117500, 58000, 30000}; return c[tvClamp(p)]; }
+inline double tvSoundFs(int p) { static const double c[kTvProfiles] = {30720, 15360, 15360, 7680, KT4_SND / 0.2}; return c[tvClamp(p)]; }
 inline int tvSoundPerGroup(int p) { return (int)(tvSoundFs(p) * 0.2 + 0.5); }   // stereo pairs per group, in and out (mono profiles: the same in both)
 inline int tvSoundChannels(int p) { return tvClamp(p) < 2 ? 2 : 1; }            // channels really sent
 inline int tvDataBytes(int p) { return kTvDataBytes >> tvClamp(p); }
-inline int tvWidth(TvShape s, int p = 0) { static const int w[kTvProfiles] = {512, 384, 256, 192}, h[kTvProfiles] = {288, 216, 144, 108}; return s == TvShape::Landscape ? w[tvClamp(p)] : h[tvClamp(p)]; }
+inline int tvWidth(TvShape s, int p = 0) { static const int w[kTvProfiles] = {512, 384, 256, 192, KT4_W}, h[kTvProfiles] = {288, 216, 144, 108, KT4_H}; return s == TvShape::Landscape ? w[tvClamp(p)] : h[tvClamp(p)]; }
 inline int tvHeight(TvShape s, int p = 0) { return tvWidth(s == TvShape::Landscape ? TvShape::Portrait : TvShape::Landscape, p); }
 inline size_t tvFrameBytes(TvShape s, int p = 0) { return (size_t)tvWidth(s, p) * (size_t)tvHeight(s, p) * 3 / 2; }   // 8-bit YUV 4:2:0, the same size either way
 
@@ -38,7 +60,7 @@ class TvModulator {
 public:
     TvModulator();
     ~TvModulator();
-    void setProfile(int p);               // 0..3, before the first group (or between groups)
+    void setProfile(int p);               // 0..4, before the first group (or between groups)
     int profile() const;
     void setShape(TvShape s);
     void setColour(bool on);
