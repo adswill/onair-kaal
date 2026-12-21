@@ -102,6 +102,8 @@ class Channel {
 // All callbacks run on the connection's thread: keep them short, never block in them for long
 // (hand heavy work to your own thread). Every callback is optional.
 struct ModeHandler {
+  // KAAL change (see NOTICE-CHANGES): refuse a bad sample rate with error code "rate" (section 9 rule 2); the connection stays.
+  std::function<bool(uint32_t rate, std::string& error_text)> check_rate;
   std::function<bool(Channel&, std::string& error_text)> open;  // false = refuse. Do not send results from here.
   std::function<void(Channel&)> close;
   std::function<void(Channel&)> start, stop;                      // tx

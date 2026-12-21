@@ -3,6 +3,7 @@
 // KA Link 1.0 section 9 against the KAAL server (startKaLink): raw frames on a socket, so each rule is seen as OnAir would see it.
 #include "kaal_link.h"
 #include "kalink/kalink.h"
+#include "kaan/tv.h"
 #include "net/tcp_client.h"
 #include <chrono>
 #include <cstdio>
@@ -95,6 +96,12 @@ int main() {
         CHECK(r.until("\"code\":\"format\"", 2000), "no format error");
         r.json("{\"type\":\"open\",\"channel\":0,\"mode\":\"kaan\",\"dir\":\"rx\"}");
         CHECK(r.until("\"code\":\"channel\"", 2000), "no channel error");
+        r.json("{\"type\":\"open\",\"channel\":4,\"mode\":\"kaan\",\"dir\":\"rx\",\"rate\":1000}");   // a rate that cannot carry the signal
+        CHECK(r.until("\"code\":\"rate\"", 2000), "no rate error for rate 1000");
+        r.json("{\"type\":\"open\",\"channel\":4,\"mode\":\"kaan\",\"dir\":\"rx\",\"rate\":-5}");
+        CHECK(r.until("\"code\":\"rate\"", 2000), "no rate error for rate -5");
+        r.json("{\"type\":\"open\",\"channel\":4,\"mode\":\"kaan\",\"dir\":\"rx\",\"rate\":1e12}");
+        CHECK(r.until("\"code\":\"rate\"", 2000), "no rate error for a huge rate");
         // (6) unknown type, unknown channel, IQ shorter than 16 bytes, an unknown frame kind: all ignored
         r.json("{\"type\":\"frobnicate\"}");
         r.json("{\"type\":\"credit\",\"channel\":77,\"samples\":5}", 77);
@@ -124,9 +131,35 @@ int main() {
         Raw r; r.open(port); r.json(hello); r.until("\"welcome\"", 2000);
         setLinkKaalmWidth(30000);
         kaLinkRefreshModes(*link);
-        CHECK(r.until("\"type\":\"modes\"", 2000, &m) && m.find("kaantv4") != std::string::npos, "no modes message: %s", m.c_str());
+        CHECK(r.until("\"type\":\"modes\"", 2000, &m), "no modes message");
+        // every KAAN-TV profile is a mode (follows kaan::kTvProfiles, no fixed count)
+        for (int p = 0; p < kaan::kTvProfiles; p++) {
+            const std::string id = "\"id\":\"" + (p == 0 ? std::string("kaantv") : "kaantv" + std::to_string(p)) + "\"";
+            CHECK(m.find(id) != std::string::npos, "the modes message lacks %s", id.c_str());
+        }
+        CHECK(m.find("\"id\":\"kaantv" + std::to_string(kaan::kTvProfiles) + "\"") == std::string::npos, "a mode beyond the last TV profile");
+    }
+    {   // (7) the normal link has a token and is not on 7373; a hello without a token is refused
+        CHECK(port != kalink::kFallbackPort, "the normal link is on the fallback port");
+        CHECK(!tok.empty(), "the manifest has no token");
+        Raw r; r.open(port); r.json("{\"type\":\"hello\",\"protocol\":[1,0],\"caps\":[\"rx\"]}");
+        CHECK(r.until("\"code\":\"token\"", 2000), "a hello without a token was accepted by the normal link");
     }
     stopKaLink(link);
+    {   // (7) the fallback: port 7373, no token, no manifest; the hello has no token field
+        const std::string fdir = dir + "_fb";
+        std::string ferr;
+        auto fb = startKaLink(nullptr, nullptr, fdir, ferr, nullptr, true);
+        if (!fb) std::printf("SKIP fallback (port 7373 not free?): %s\n", ferr.c_str());
+        else {
+            CHECK(kaLinkPort(*fb) == kalink::kFallbackPort, "fallback port %d", kaLinkPort(*fb));
+            CHECK(kalink::Client::discover(fdir).empty(), "the fallback wrote a manifest");
+            Raw r; CHECK(r.open(kalink::kFallbackPort), "connect to 7373");
+            r.json("{\"type\":\"hello\",\"protocol\":[1,0],\"client\":\"t\",\"caps\":[\"rx\"]}");
+            CHECK(r.until("\"welcome\"", 2000), "no welcome on the fallback port without a token");
+            stopKaLink(fb);
+        }
+    }
     std::error_code ec; fs::remove_all(dir, ec);
     if (fails) return 1;
     std::printf("ok\n");

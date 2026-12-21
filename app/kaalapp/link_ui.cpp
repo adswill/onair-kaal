@@ -25,7 +25,7 @@ void linkSync(AppState& s) {
         linkBridge().wake([] { remoteWakeNow(); });
         const char* dir = getenv("ONAIR_KAAL_LINK_DIR");   // developer and tests: another manifest folder
         std::string err;
-        gLink = startKaLink(bridgeStarter(), bridgeStopper(), dir ? dir : "", err, bridgeSetter());
+        gLink = startKaLink(bridgeStarter(), bridgeStopper(), dir ? dir : "", err, bridgeSetter(), kaLinkFallback());
         if (!gLink) logLine("KA Link did not start: " + err);
         gWidth = -1;
     } else if (!s.settings.kaLink && gLink) {

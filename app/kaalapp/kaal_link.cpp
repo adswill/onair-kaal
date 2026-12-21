@@ -360,7 +360,7 @@ struct KaLink {
     std::function<void()> refresh;
 };
 
-std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err, LinkSetter set) {
+std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err, LinkSetter set, bool fallback) {
     auto k = std::make_shared<KaLink>();
     k->setter = std::move(set);
     k->startTx = std::move(start);
@@ -370,6 +370,7 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
     cfg.name = "OnAir KAAL";
     cfg.version = KAAL_APP_VERSION;
     cfg.manifest_dir = manifestDir;
+    if (fallback) { cfg.port = kalink::kFallbackPort; cfg.require_token = false; cfg.write_manifest = false; }   // section 9: port 7373, no token, only when started for it
     k->server = std::make_unique<kalink::Server>(cfg);
     KaLink* kp = k.get();
     k->server->on_set = [kp](const std::string& key, const kalink::Json& value) {   // channel 0: the app's own settings
@@ -407,6 +408,10 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
         m.set("settings", settingsFor(kind.tx));
         m.set("help", kind.help);
         kalink::ModeHandler h;
+        h.check_rate = [width](uint32_t r, std::string& why) {   // section 9 rule 2: a rate that cannot carry the signal is a "rate" error
+            if (r < 8000 || r > 20000000u || !kaalmLinkFits(width, (double)r)) { why = "This mode needs a sample rate of at least the signal's width."; return false; }
+            return true;
+        };
         h.open = [kp, kd, rate, prof](kalink::Channel& ch, std::string& e) {
             if (ch.is_rx()) {
                 auto s = std::make_shared<RxState>();
@@ -499,6 +504,9 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
     return k;
 }
 void kaLinkRefreshModes(KaLink& k) { if (k.refresh) k.refresh(); }
+static bool gKaLinkFallback = false;
+void setKaLinkFallback(bool on) { gKaLinkFallback = on; }
+bool kaLinkFallback() { return gKaLinkFallback; }
 int kaLinkPort(const KaLink& k) { return k.server->port(); }
 void stopKaLink(std::shared_ptr<KaLink>& k) { if (k) { k->server->stop(); k.reset(); } }
 
