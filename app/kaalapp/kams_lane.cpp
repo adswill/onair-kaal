@@ -30,6 +30,8 @@ struct KamsLane::Impl {
     dect2::RationalResampler rs;
     bool usable = false;
     std::vector<dect2::cf32> b48;
+    static constexpr int kTab = 600;
+    std::vector<dect2::cf32> tab, zc;
 
     std::mutex work;                        // the receivers
     struct Rx { std::unique_ptr<dect2::narrow::Receiver> r; double f; };   // f: where it listens, from the centre
@@ -66,15 +68,30 @@ struct KamsLane::Impl {
         std::lock_guard<std::mutex> l(work);
         std::vector<dect2::cf32> y(x.size());
         const double now0 = (double)fed / 48000.0;
+        // The centre is taken out once; the receivers sit on multiples of 80 Hz from it, which is a whole number of turns every 600 samples (a table)
+        const std::vector<dect2::cf32>* z = &x;
+        if (centre != 0) {
+            const double p0 = -2 * 3.14159265358979 * std::fmod(centre * (double)fed / 48000.0, 1.0), dp = -2 * 3.14159265358979 * centre / 48000.0;
+            std::complex<double> w(std::cos(p0), std::sin(p0)); const std::complex<double> st(std::cos(dp), std::sin(dp));
+            zc.resize(x.size());
+            for (size_t i = 0; i < x.size(); i++) { zc[i] = x[i] * dect2::cf32((float)w.real(), (float)w.imag()); w *= st; }
+            z = &zc;
+        }
+        if (tab.empty()) {
+            tab.resize(kTab);
+            for (int m = 0; m < kTab; m++) tab[(size_t)m] = dect2::cf32((float)std::cos(2 * 3.14159265358979 * m / kTab), (float)-std::sin(2 * 3.14159265358979 * m / kTab));
+        }
         for (size_t r = 0; r < rx.size(); r++) {
-            const double f = centre + rx[r].f;
-            if (f == 0) y = x;
-            else {   // a rotating phasor, started exactly for this block
-                const double p0 = -2 * 3.14159265358979 * std::fmod(f * (double)fed / 48000.0, 1.0), dp = -2 * 3.14159265358979 * f / 48000.0;
-                std::complex<double> w(std::cos(p0), std::sin(p0)); const std::complex<double> st(std::cos(dp), std::sin(dp));
-                for (size_t i = 0; i < x.size(); i++) { y[i] = x[i] * dect2::cf32((float)w.real(), (float)w.imag()); w *= st; }
+            const int k = (int)std::lround(rx[r].f / 80.0);
+            if (k == 0) rx[r].r->push(z->data(), z->size());
+            else {
+                int idx = (int)(((long long)k * (long long)(fed % kTab)) % kTab);
+                idx = ((idx % kTab) + kTab) % kTab;
+                const int step = ((k % kTab) + kTab) % kTab;
+                for (size_t i = 0; i < x.size(); i++) { y[i] = (*z)[i] * tab[(size_t)idx]; idx += step; if (idx >= kTab) idx -= kTab; }
+                rx[r].r->push(y.data(), y.size());
             }
-            rx[r].r->push(y.data(), y.size());
+            const double f = centre + rx[r].f;
             for (auto& m : rx[r].r->take()) pending.push_back({m, f + m.offsetHz, m.startSec, now0});
         }
         fed += x.size();
