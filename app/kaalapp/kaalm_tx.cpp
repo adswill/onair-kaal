@@ -2410,6 +2410,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         setStatus("writing " + c.wavPath);
     } else {
         c.net.cancel = &stopReq_;   // a write that waits on a stalled link ends when Stop is pressed
+        if (c.kind == TxKind::KaalLite || c.kind == TxKind::Kavl) { c.net.leadSec = c.kind == TxKind::Kavl ? 0.15 : 0.06; c.net.startAheadSec = 0; }   // made as it is sent: a lead of seconds written ahead would be seconds of silence in front of the voice (the push-to-talk delay): a small fixed one
         sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
         dect2::TxTune tune;
         tune.sampleRate = rate;
@@ -2485,9 +2486,14 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         bool have = false;
         {
             std::unique_lock<std::mutex> l(mu_);
-            if (queue_.empty() && realtime && !prodDone_ && liveMade)   // the next piece is due within a step or two: wait for it, the lead covers the wait
-                cv_.wait_for(l, std::chrono::milliseconds(c.kind == TxKind::Kavl ? 150 : 40), [&] { return stopReq_.load() || !queue_.empty() || prodDone_.load(); });
-            if (queue_.empty() && realtime && !prodDone_) {
+            if (queue_.empty() && realtime && !prodDone_ && liveMade) {   // the next piece is due within a step or two: wait for it, never fill the stream with silence
+                const auto pred = [&] { return stopReq_.load() || !queue_.empty() || prodDone_.load(); };
+                if (!cv_.wait_for(l, std::chrono::milliseconds(c.kind == TxKind::Kavl ? 150 : 40), pred)) {   // a late producer: counted once, the far end's own buffer covers it
+                    if (!inUnderrun) { underruns_++; inUnderrun = true; if (dbg) fprintf(stderr, "[kaal-tx] underrun %llu at %.2f s sent\n", (unsigned long long)underruns_.load(), (double)sent / rate); }
+                    cv_.wait(l, pred);
+                }
+            }
+            if (queue_.empty() && realtime && !prodDone_ && !liveMade) {
                 // the sink is paced by its clock: do not wait, keep it fed with silence and count the gap once
                 if (!inUnderrun) {
                     underruns_++; inUnderrun = true;

@@ -22,6 +22,7 @@ using namespace kaalapp;
 using namespace dect2;
 using Clock = std::chrono::steady_clock;
 static int fails = 0;
+static double gKeyWall = 0;   // lite: steady-clock seconds at which the key went down
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL %s:%d %s: ", __FILE__, __LINE__, #c); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
 
 namespace {
@@ -91,7 +92,7 @@ kaaltest::SimTxResult runKind(const std::string& kind, double seconds, int loadT
     const auto t0 = Clock::now();
     auto at = [&](double s) { std::this_thread::sleep_until(t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(s))); };
     if (kind == "lite") {
-        at(1.0); ctl.setTalking(true);
+        at(1.0); gKeyWall = std::chrono::duration<double>(Clock::now().time_since_epoch()).count(); ctl.setTalking(true);
         at(2.0); ctl.setLiteText("hello from the test");   // goes along with the voice
         at(3.0); ctl.sendLiteText("a text burst while the key is down");   // waits for the key to go up
         at(seconds * 0.6); ctl.setTalking(false);
@@ -121,6 +122,12 @@ int main(int argc, char** argv) {
         const kaaltest::SimTxResult r = runKind(k, 10.0, load);
         printf("%s: far end took %.2f s, %d holes, longest %.1f ms, total %.1f ms\n", k, r.seconds, r.starveEvents, r.starveMaxMs, r.starveTotalMs);
         CHECK(r.seconds > 5.0, "the far end took only %.2f s", r.seconds);
+        if (std::string(k) == "lite") {   // push to talk on the real sink path: the key goes down, the far end plays the first of the signal
+            double d = -1;
+            for (double w : r.onsetWall) if (w >= gKeyWall - 0.05) { d = (w - gKeyWall) * 1000; break; }
+            printf("lite: key down to first signal at the far end %.0f ms\n", d);
+            CHECK(d >= 0 && d <= 700, "lite: %.0f ms from the key to the far end (SimTX), limit 700", d);
+        }
         CHECK(r.starveEvents == 0 && r.starveTotalMs < 5.0, "%s: %d holes, %.1f ms of signal missing", k, r.starveEvents, r.starveTotalMs);
     }
     CHECK(ran > 0, "no such part: %s", only.c_str());

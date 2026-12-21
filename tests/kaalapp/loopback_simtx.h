@@ -49,6 +49,7 @@ struct SimTxResult {
     double seconds = 0;
     double zeroRunMaxMs = 0;           // longest run of exact-zero samples in the signal that was taken (a zero-filled block or a stalled link)
     double zeroRunAtSec = 0;           // where in the stream it was
+    std::vector<double> onsetWall;     // steady-clock seconds (since its epoch) at which a signal began after at least 10 ms of exact zeros (the first sample too): the moment the far end plays it
 };
 
 class LoopbackSimTx {
@@ -167,7 +168,7 @@ private:
         r_.seconds = (double)r_.samples / o_.rate;
         for (size_t i = 0; i < n; i++) {   // exact zeros: the samples were never made (silence fill), not an amplitude dip
             if (x[i].real() == 0.f && x[i].imag() == 0.f) { zeroRun_++; const double ms = (double)zeroRun_ * 1000.0 / o_.rate; if (ms > r_.zeroRunMaxMs) { r_.zeroRunMaxMs = ms; r_.zeroRunAtSec = (double)(r_.samples - n + i) / o_.rate; } }
-            else zeroRun_ = 0;
+            else { if (zeroRun_ >= (size_t)(0.01 * o_.rate) || r_.onsetWall.empty() && r_.samples - n + i == 0) r_.onsetWall.push_back(std::chrono::duration<double>(Clock::now().time_since_epoch()).count()); zeroRun_ = 0; }
         }
         if (o_.symbolSamples < 8) return;
         const size_t S = (size_t)o_.symbolSamples / 4;
