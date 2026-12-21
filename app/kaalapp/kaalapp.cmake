@@ -123,6 +123,12 @@ foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link 
     add_test(NAME kaalapp_${t} COMMAND test_kaalapp_${t})
   endif()
 endforeach()
+# OnAir's KA Link client (third_party/onair-kalink-client, GPL-3.0, test only) against this app's own server
+set(OAK ${KL}/third_party/onair-kalink-client)
+add_executable(test_kaalapp_kalink_interop ${OAK}/test_kalink_interop.cpp ${OAK}/src/kalink/discovery.cpp ${OAK}/src/kalink/frame.cpp ${OAK}/src/kalink/hub.cpp ${OAK}/src/kalink/link.cpp ${OAK}/src/mcp/mcp_json.cpp)
+target_include_directories(test_kaalapp_kalink_interop PRIVATE ${OAK}/include)
+target_link_libraries(test_kaalapp_kalink_interop PRIVATE kaal_lean)
+add_test(NAME kaalapp_kalink_interop COMMAND test_kaalapp_kalink_interop)
 # real-time pacing (the far end must not run dry for 50 ms): alone on the machine, not beside the other tests
 set_tests_properties(kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)
 # The real-time soak tests: they wait on the clock (26 to 58 s each, three of them alone on the machine), so a local run leaves them out
