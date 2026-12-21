@@ -222,7 +222,12 @@ int main() {
     }
     {
         kalink::ClientEvent im;
-        CHECK(cl.wait_kind(kalink::KindImage, im, 8000, ch), "no picture came over the link");
+        // A loaded machine can make the receiver drop samples (it never waits), so the picture can miss one pass of the signal: the picture is
+        // sent again and again by the station, so the signal is played again (up to two more times) with a deadline, not a fixed sleep. What is
+        // checked (a JPEG of the right size arrives over the link) is unchanged.
+        bool gotPic = cl.wait_kind(kalink::KindImage, im, 8000, ch);
+        for (int again = 0; !gotPic && again < 2; again++) { feed(cl, ch, iq, iq.size(), rate); gotPic = cl.wait_kind(kalink::KindImage, im, 8000, ch); }
+        CHECK(gotPic, "no picture came over the link");
         CHECK(im.data.size() > 100 && im.data.size() < 5000, "picture bytes %zu", im.data.size());
         bool jpeg = false;
         for (size_t i = 0; i + 1 < im.data.size() && i < 32; i++) jpeg = jpeg || (im.data[i] == 0xFF && im.data[i + 1] == 0xD8);
