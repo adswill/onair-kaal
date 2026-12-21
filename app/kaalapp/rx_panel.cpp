@@ -377,7 +377,7 @@ void drawRxPanel(kaalapp::AppState& a) {
             ImGui::EndGroup();
         }
     }
-    if (kaalapp::tvScreenTick((r.view.tv && r.autoRx) || (rs.mode == 14 && r.view.kavl.on))) a.live = true;   // KAAN-TV: the picture moves by itself, also in the pop-out window
+    if (kaalapp::tvScreenTick((r.view.tv && r.autoRx) || ((rs.mode == 14 || rs.mode == 15) && r.view.kavl.on))) a.live = true;   // KAAN-TV: the picture moves by itself, also in the pop-out window
     const bool searching = r.view.kind == kaalapp::AutoKind::Searching;
     const float footH = ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() + 28.f;
     const float lightsH = kaalapp::christmas::lightsHeight(), bankH = kaalapp::christmas::bankHeight();
@@ -427,13 +427,15 @@ void drawRxPanel(kaalapp::AppState& a) {
                     if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
                 }
                 if (on && rs.mode == 13) { ImGui::SeparatorText("Received over KASI"); kaalapp::drawKasiReceived(r.view.kasi); ImGui::Separator(); }
+                if (on && rs.mode == 15 && a.settings.rx.sampleRateHz < 512e3) { ImGui::SeparatorText("KAHY-TV"); ImGui::TextWrapped("KAHY-TV is 470 kHz wide: it needs 1.024 MS/s (more than 512 kS/s) to be found and shown (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3); ImGui::Separator(); }
+                if (on && rs.mode == 15) { ImGui::SeparatorText("Received over KAHY-TV"); kaalapp::drawKavlReceived(r.view.kavl, r.backend, a.window); ImGui::Separator(); }
                 if (on && rs.mode == 14) { ImGui::SeparatorText("Received over KAVL"); kaalapp::drawKavlReceived(r.view.kavl, r.backend, a.window); ImGui::Separator(); }
                 if (on && rs.mode == 12) { ImGui::SeparatorText("Received over KACW"); kaalapp::drawKacwReceived(r.view.kacw); ImGui::Separator(); }
                 if (on && (!r.view.hf.texts.empty() || !r.view.hf.file.data.empty())) { ImGui::SeparatorText("Received over KAAL-HF"); kaalapp::drawHfReceived(r.view.hf); ImGui::Separator(); }
                 if (on && r.view.kasa.v.packets > 0) { ImGui::SeparatorText("Received over KASA"); kaalapp::drawKasaReceived(r.view.kasa); ImGui::Separator(); }
                 KAAL_PERF("rx spectrum+waterfall");
                 spectrumAndWaterfall(r, a, std::max(150.f, ImGui::GetContentRegionAvail().y - 8.f));
-            } else if (rs.mode == 14 && r.view.kavl.nv12) {   // KAVL: the moving picture, as large as the column allows (the sound plays by itself)
+            } else if ((rs.mode == 14 || rs.mode == 15) && r.view.kavl.nv12) {   // KAVL: the moving picture, as large as the column allows (the sound plays by itself)
                 KAAL_PERF("rx kavl");
                 const ImVec2 room = ImGui::GetContentRegionAvail();
                 kaalapp::drawKavlReceived(r.view.kavl, r.backend, a.window, room.x, room.y - 4.f);
@@ -488,12 +490,12 @@ void drawRxPanel(kaalapp::AppState& a) {
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much spectrum you see. Higher uses more processor.");
-        if (rs.sampleRateHz < 512e3) {   // KAAN-TV is 470 kHz wide: it can only be found from 512 kS/s up
+        if (rs.sampleRateHz < 512e3) {   // KAAN-TV and KAHY-TV are 470 kHz wide: they can only be found from 512 kS/s up
             ImGui::SameLine();
             ImGui::BeginDisabled(busy);
             if (ImGui::SmallButton("For KAAN-TV")) want = 1.024e6;
             ImGui::EndDisabled();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("KAAN-TV is 470 kHz wide: it needs 1.024 MS/s (more than 512 kS/s) to be found and shown.");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("KAAN-TV and KAHY-TV are 470 kHz wide: they need 1.024 MS/s (more than 512 kS/s) to be found and shown.");
         }
         newSampleRate(r, a, want);
         {   // automatic, or one kind of signal only

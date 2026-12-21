@@ -21,6 +21,9 @@ inline constexpr ModeEntry kMusicModes[] = {
 inline constexpr ModeEntry kVideoModes[] = {
     {"KAAN-TV", 6, 7, "KAAN-TV (analog television with sound, 470 kHz wide, this app shows it)"},
     {"KAVL", 14, 14, "KAVL (digital video with sound, up to 1080p30 in a narrow channel, this app shows it)"},
+#ifdef KAAL_HAVE_KAHY
+    {"KAHY-TV", 15, 15, "KAHY-TV (digital video with sound, 470 kHz wide, keeps going where analog TV turns to snow, this app shows it)"},
+#endif
 };
 inline constexpr ModeEntry kVoiceModes[] = {
     {"KAAL-Lite", 11, 11, "KAAL-Lite (voice and text in one SSB channel)"},

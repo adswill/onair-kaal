@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Kristijonas Adomaitis
 
 # The prebuilt KAAN analog audio mode library (kaan/include/kaan/kaan.h, kaan/lib/<platform>/libkaan.a) and KAAN stereo (kaan/stereo.h,
-# libkaanstereo.a), KAAN-TV (kaan/tv.h, libkaantv.a), KASI (kaan/kasi.h, libkasi.a), LICENSE-KAAN. Defines the target `kaan`.
+# libkaanstereo.a), KAHY-TV (kaan/kahy_phy.h, libkahy.a: macOS arm64 only for now, linked by app/kaalapp/kaalapp.cmake; Windows and Linux are owed), KAAN-TV (kaan/tv.h, libkaantv.a), KASI (kaan/kasi.h, libkasi.a), LICENSE-KAAN. Defines the target `kaan`.
 if(NOT TARGET kaan)
   if(APPLE AND (CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64" OR CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
     set(KAAN_PLATFORM macos-arm64)

@@ -99,7 +99,7 @@ std::string broadcastState(Panel& P) {
 // How many services this kind of signal carries; KAAL-HF has none
 int sentServices(const KaalmTxSettings& k) {
     const TxKind kind = (TxKind)k.kind;
-    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams || kind == TxKind::Kasa || kind == TxKind::KaalLite || kind == TxKind::Kacw || kind == TxKind::Kaps || kind == TxKind::Kasi || kind == TxKind::Kavl ? 0 : 1;
+    return kind == TxKind::KaalM ? k.stations : kind == TxKind::KaalFm ? 3 : kind == TxKind::KaalHf || kind == TxKind::Kams || kind == TxKind::Kasa || kind == TxKind::KaalLite || kind == TxKind::Kacw || kind == TxKind::Kaps || kind == TxKind::Kasi || kind == TxKind::Kavl || kind == TxKind::Kahy ? 0 : 1;
 }
 
 std::string sourceOf(const Panel& P, const SlotConfig& sc, int i) { return sc.data ? "data" : sc.web ? "web" : P.set.liveInput[i] ? "live" : "songs"; }
@@ -120,6 +120,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
     if ((TxKind)k.kind == TxKind::KaalLite) num(k.liteSpeed);
     if ((TxKind)k.kind == TxKind::Kasi) { add(k.kasiPicture); num(k.kasiSize); num(k.kasiRepeat); num(k.kasiQuality); num(k.kasiReach); }
+    if ((TxKind)k.kind == TxKind::Kahy) { add(k.kahyFile); num(k.kahyLoop); }
     if ((TxKind)k.kind == TxKind::Kavl) { num(k.kavlProfile); add(k.kavlFile); num(k.kavlLoop); num(k.kavlSource); num(k.kavlCamera); num(k.kavlMic); }
     if ((TxKind)k.kind == TxKind::Kacw) { num(k.kacwMode); num(k.kacwWpm); num(k.kacwPitch); num(k.kacwRepeat); }
     if ((TxKind)k.kind == TxKind::Kaps) { add(k.kapsCall); num(k.kapsLat); num(k.kapsLon); num(k.kapsIcon); num(k.kapsProfile); num(k.kapsChannel); num(k.kapsInterval); num(k.kapsMotion); num(k.kapsTelemetry);
@@ -228,6 +229,8 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kapsuser2") return std::to_string(k.kapsUser[1]);
             if (n == "kapsuser3") return std::to_string(k.kapsUser[2]);
             if (n == "kapsstatus") return k.kapsStatus;
+            if (n == "kahyfile") return fileName(k.kahyFile);
+            if (n == "kahyloop") return flag(k.kahyLoop);
             if (n == "kavlprofile") return std::to_string(k.kavlProfile);
             if (n == "kavlfile") return fileName(k.kavlFile);
             if (n == "kavlcamera") return std::to_string(k.kavlCamera);
@@ -454,6 +457,14 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
         const int src = apiChoice("file|camera", v);
         if (src == 1 && !KavlTx::cameraSupported()) return r.refuse(409, "not_possible", KavlTx::cameraWhyNot());
         k.kavlSource = src;
+    }
+    else if (n == "kahyloop") k.kahyLoop = on;
+    else if (n == "kahyfile") {
+        if (v.empty()) { k.kahyFile.clear(); return true; }
+        if (dir.empty()) return r.refuse(409, "no_folder", "Choose a music folder in the program's Settings first.");
+        if (v.find('/') != std::string::npos || v.find('\\') != std::string::npos || v == "." || v == "..") return r.refuse(400, "bad_value", "A file name from the music folder, without a folder.");
+        if (!exists(dir + "/" + v)) return r.refuse(404, "not_found", "There is no file '" + v + "' in the music folder.");
+        k.kahyFile = dir + "/" + v;
     }
     else if (n == "kavlfile") {
         if (v.empty()) { k.kavlFile.clear(); return true; }
