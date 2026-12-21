@@ -189,8 +189,11 @@ void Session::handle_open(const Json& j) {
   if ((dir != "rx" && dir != "tx") || !desc[dir].as_bool(false)) { error("dir", "mode " + mode + " has no " + dir, id); return; }
   Format fmt = Format::cs16;
   if (j.contains("format") && !parse_format(j["format"].as_str(), fmt)) { error("format", "unknown IQ format", id); return; }
-  uint32_t rate = static_cast<uint32_t>(j["rate"].is_num() ? j["rate"].as_int() : desc["rate"].as_int(0));
+  const long long rate_in = j["rate"].is_num() ? j["rate"].as_int() : desc["rate"].as_int(0);   // KAAL change: a negative or huge number is a bad rate, not a wrapped one
+  if (rate_in < 0 || rate_in > 4000000000LL) { error("rate", "bad sample rate", id); return; }
+  uint32_t rate = static_cast<uint32_t>(rate_in);
   if (rate == 0) { error("rate", "no sample rate given", id); return; }
+  { std::string why = "this mode cannot use that sample rate"; if (h->check_rate && !h->check_rate(rate, why)) { error("rate", why, id); return; } }   // KAAL change
   auto c = std::make_unique<Channel>();
   c->s_ = this; c->id_ = id; c->mode_ = mode; c->rx_ = (dir == "rx"); c->rate_ = rate; c->fmt_ = fmt;
   c->centre_ = j["centre_hz"].as_num(0); c->h_ = h; c->window_ = std::max<uint64_t>(1, rate / 2);

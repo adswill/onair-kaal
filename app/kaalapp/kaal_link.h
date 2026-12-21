@@ -95,8 +95,10 @@ void setLinkKaalmWidth(double hz);   // the width of the signal the user chose f
 
 struct KaLink;
 // Starts the server (writes the manifest); nullptr and err when it cannot. manifestDir empty: the system's folder.
-std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err, LinkSetter set = nullptr);
+std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err, LinkSetter set = nullptr, bool fallback = false);   // fallback: port 7373, no token, no manifest (only when the app was started with --kalink-fallback)
 int kaLinkPort(const KaLink&);
+void setKaLinkFallback(bool on);   // --kalink-fallback (main.cpp); read by linkSync (link_ui.cpp)
+bool kaLinkFallback();
 void stopKaLink(std::shared_ptr<KaLink>& k);
 void kaLinkRefreshModes(KaLink& k);   // the list again (the KAAL-M width changed)
 

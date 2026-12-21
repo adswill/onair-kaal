@@ -360,7 +360,7 @@ struct KaLink {
     std::function<void()> refresh;
 };
 
-std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err, LinkSetter set) {
+std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, const std::string& manifestDir, std::string& err, LinkSetter set, bool fallback) {
     auto k = std::make_shared<KaLink>();
     k->setter = std::move(set);
     k->startTx = std::move(start);
@@ -370,6 +370,7 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
     cfg.name = "OnAir KAAL";
     cfg.version = KAAL_APP_VERSION;
     cfg.manifest_dir = manifestDir;
+    if (fallback) { cfg.port = kalink::kFallbackPort; cfg.require_token = false; cfg.write_manifest = false; }   // section 9: port 7373, no token, only when started for it
     k->server = std::make_unique<kalink::Server>(cfg);
     KaLink* kp = k.get();
     k->server->on_set = [kp](const std::string& key, const kalink::Json& value) {   // channel 0: the app's own settings
@@ -377,15 +378,29 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
         if (kp->setter && key != "kalink" && key != "password" && key != "apiport") kp->setter(true, key, valueText(value), e);
     };
     auto addKinds = [kp] {
+    // KAAN-TV has one entry per profile (0 to 4): the id, the rate and the width of each are fixed, so OnAir opens it with no setting to change first.
+    std::vector<std::pair<const LinkKind*, int>> entries;
     for (const LinkKind& kind : linkKinds()) {
+        entries.push_back({&kind, 0});
+        if (kind.tx == TxKind::KaanTv) for (int p = 1; p < kaan::kTvProfiles; p++) entries.push_back({&kind, p});
+    }
+    for (const auto& en : entries) {
+        const LinkKind& kind = *en.first;
         const LinkKind* kd = &kind;
-        const double rate = linkKindRateHz(kind.tx);
+        const int prof = en.second;
+        const bool tvp = kind.tx == TxKind::KaanTv;
+        const double width = tvp ? kaan::tvChannelHz(prof) : linkKindWidthHz(kind.tx);
+        const double rate = tvp ? kaalmMatchRateHz(width) : linkKindRateHz(kind.tx);
+        const std::string id = prof == 0 ? std::string(kind.id) : std::string(kind.id) + std::to_string(prof);
+        char kHz[40];
+        std::snprintf(kHz, sizeof kHz, "%g kHz", width / 1000);
+        const std::string name = prof == 0 ? std::string(kind.name) : std::string(kind.name) + " " + kHz;
         kalink::Json m = kalink::Json::object();
-        m.set("id", kind.id); m.set("name", kind.name); m.set("family", "KAAL"); m.set("group", "KA modes");
+        m.set("id", id); m.set("name", name); m.set("family", "KAAL"); m.set("group", "KA modes");
         m.set("rx", true); m.set("tx", true);
         m.set("rate", rate);
         m.set("rates", kalink::Json::array());
-        m.set("width", linkKindWidthHz(kind.tx));
+        m.set("width", width);
         kalink::Json out = kalink::Json::array();
         for (const char* o : {"audio", "status", "station", "signal", "image", "log"}) out.push(std::string(o));
         if (kind.tx == TxKind::KaanTv) out.push(std::string("video"));
@@ -393,7 +408,11 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
         m.set("settings", settingsFor(kind.tx));
         m.set("help", kind.help);
         kalink::ModeHandler h;
-        h.open = [kp, kd, rate](kalink::Channel& ch, std::string& e) {
+        h.check_rate = [width](uint32_t r, std::string& why) {   // section 9 rule 2: a rate that cannot carry the signal is a "rate" error
+            if (r < 8000 || r > 20000000u || !kaalmLinkFits(width, (double)r)) { why = "This mode needs a sample rate of at least the signal's width."; return false; }
+            return true;
+        };
+        h.open = [kp, kd, rate, prof](kalink::Channel& ch, std::string& e) {
             if (ch.is_rx()) {
                 auto s = std::make_shared<RxState>();
                 s->ch = &ch;
@@ -412,6 +431,7 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
                 ch.user = s;
                 return true;
             }
+            if (kd->tx == TxKind::KaanTv && kp->setter && !kp->setter(false, "tvprofile", std::to_string(prof), e)) { if (e.empty()) e = "The app cannot change the TV profile now."; return false; }
             auto t = std::make_shared<TxState>();
             t->sink = std::make_shared<LinkTxSink>((double)ch.rate());
             const std::shared_ptr<LinkTxSink> sink = t->sink;
@@ -484,6 +504,9 @@ std::shared_ptr<KaLink> startKaLink(LinkTxStarter start, LinkTxStopper stop, con
     return k;
 }
 void kaLinkRefreshModes(KaLink& k) { if (k.refresh) k.refresh(); }
+static bool gKaLinkFallback = false;
+void setKaLinkFallback(bool on) { gKaLinkFallback = on; }
+bool kaLinkFallback() { return gKaLinkFallback; }
 int kaLinkPort(const KaLink& k) { return k.server->port(); }
 void stopKaLink(std::shared_ptr<KaLink>& k) { if (k) { k->server->stop(); k.reset(); } }
 

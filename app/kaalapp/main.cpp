@@ -8,6 +8,7 @@
 #include "ui.h"
 #include "rx_panel.h"
 #include "remote_ui.h"
+#include "kaal_link.h"
 #include "perf_timers.h"
 #include "kaal_style.h"
 #include "gl_fallback.h"
@@ -41,6 +42,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--version")) { release::printVersion(); return 0; }
         else if (!strcmp(argv[i], "--hidden")) hidden = true;
         else if (!strcmp(argv[i], "--mute")) app.mute = true;
+        else if (!strcmp(argv[i], "--kalink-fallback")) kaalapp::setKaLinkFallback(true);   // KA Link on port 7373 without a token, for an OnAir that is set to use the fallback
         else if (!strcmp(argv[i], "--quit-after") && i + 1 < argc) quitAfter = atof(argv[++i]);   // seconds
         else if (!strcmp(argv[i], "--expand")) app.expandAll = true;
         else if (!strcmp(argv[i], "--tab") && i + 1 < argc) app.startTab = atoi(argv[++i]);

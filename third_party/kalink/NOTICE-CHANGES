@@ -1,0 +1,6 @@
+The KA Link library in this folder is CC0 1.0 (see LICENSE). It is the reference library, with these changes made in this repository:
+
+- src/platform.cpp: platform fixes (earlier change).
+- include/kalink/kalink.h, src/server.cpp (2026-12-21, KA Link 1.0 section 9 rule 2): ModeHandler::check_rate. A mode can refuse a sample rate it cannot use;
+  the open then fails with error code "rate" and the connection stays. A negative or above 4e9 rate is refused the same way (it used to wrap around).
+  The changes are marked "KAAL change". They stay CC0.
