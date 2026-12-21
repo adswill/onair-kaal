@@ -5,7 +5,11 @@
 // clock (a radio's DAC, tests/kaalapp/loopback_simtx.h), with the machine loaded by busy threads. A hole is a moment the clock wanted a sample and the socket
 // had none. Parts by transmit kind: "lite" (push to talk, with the text that goes along and a text burst sent in the middle of the run), "kavl" (live),
 // "kaalm". The kinds that make their signal as it is sent (Lite, KAVL) must keep the far end fed as steadily as KAAL-M, which makes it ahead of time.
+#include "kaal_link.h"
 #include "kaalm_tx.h"
+#include "kasi_lane.h"
+#include "video_file.h"
+#include <filesystem>
 #include "kavl_tx.h"
 #include "live_audio_source.h"
 #include "loopback_simtx.h"
@@ -13,6 +17,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <functional>
+#include <unistd.h>
 #include <memory>
 #include <string>
 #include <thread>
@@ -38,6 +45,19 @@ private:
     uint64_t n_ = 0;
 };
 
+class Gradient : public VideoSource {   // a moving gradient: KAAN-TV's picture
+public:
+    int width() const override { return 640; }
+    int height() const override { return 360; }
+    bool next(double t, int w, int h, uint8_t* yuv) override {
+        const int sh = (int)(t * 40);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) yuv[(size_t)y * w + x] = (uint8_t)(16 + ((x + sh) % w) * 200 / w + (((x / 8 + y / 8) & 1) * 20));
+        std::memset(yuv + (size_t)w * h, 128, (size_t)w * h / 2);
+        return true;
+    }
+    bool rewind() override { return true; }
+};
+
 struct Load {   // busy threads: another program using the cores
     std::atomic<bool> run{true};
     std::vector<std::thread> th;
@@ -48,6 +68,7 @@ struct Load {   // busy threads: another program using the cores
 // One run of `seconds` of the given kind; the text is sent in the middle (Lite: also along with the voice). Returns the far end's result.
 kaaltest::SimTxResult runKind(const std::string& kind, double seconds, int loadThreads) {
     KaalmTxConfig c;
+    std::function<void(KaalmTxController&)> extra;   // what a kind needs after start: its text or data
     double link = 48000;
     std::shared_ptr<LiveAudioSource> mic;
     if (kind == "lite") {
@@ -57,8 +78,33 @@ kaaltest::SimTxResult runKind(const std::string& kind, double seconds, int loadT
     } else if (kind == "kavl") {
         c.kind = TxKind::Kavl; c.kavlSource = 1; c.kavlCamera = -1; c.kavlLoop = true;
         link = kavl::kSps * kavl::videoProfile(c.kavlProfile).symRate;
-    } else {
+    } else if (kind == "kaalm") {
         c.slot[0].source = std::make_shared<SineSource>();
+    } else {   // every other kind, as the app sends it: the SimTX rate of its mode
+        static const struct { const char* name; TxKind k; } kinds[] = {{"am", TxKind::KaalAm}, {"fm", TxKind::KaalFm}, {"hf", TxKind::KaalHf}, {"kaan", TxKind::Kaan}, {"kaanst", TxKind::KaanStereo}, {"tv", TxKind::KaanTv},
+            {"cw", TxKind::Kacw}, {"kams", TxKind::Kams}, {"kaps", TxKind::Kaps}, {"kasa", TxKind::Kasa}, {"kasi", TxKind::Kasi}};
+        for (const auto& e : kinds) if (kind == e.name) c.kind = e.k;
+        link = linkKindRateHz(c.kind);
+        c.slot[0].source = std::make_shared<SineSource>();
+        c.slot[0].callsign = "LY1KA";
+        if (c.kind == TxKind::KaanTv) c.tvVideo = std::make_shared<Gradient>();
+        if (c.kind == TxKind::Kaps) { c.kapsBeacon.call = "LT1ABC"; c.kapsBeacon.lat = 54.6872; c.kapsBeacon.lon = 25.2797; c.kapsBeacon.icon = 7; c.kapsBeacon.status = "on air"; c.kapsIntervalSec = 2; }
+        if (c.kind == TxKind::Kasa) {
+            KasaSend d; d.callsign = "LY1KA-1"; d.values = {{"BATT V", 3.92f}};
+            d.w8 = 12; d.h8 = 9; d.rgb.resize(96 * 72 * 3);
+            for (size_t i = 0; i < d.rgb.size(); i++) d.rgb[i] = (uint8_t)(i * 7);
+            extra = [d](KaalmTxController& t) { t.setKasa(d); };
+        }
+        if (c.kind == TxKind::Kasi) {
+            KasiPicture p; p.w = 160; p.h = 128; p.rgb.resize(160 * 128 * 3);
+            for (size_t i = 0; i < p.rgb.size(); i++) p.rgb[i] = (uint8_t)(i * 5);
+            static const std::string path = (std::filesystem::temp_directory_path() / ("gapfree_kasi_" + std::to_string((long)getpid()) + ".png")).string();
+            saveKasiPicture(p, path);
+            c.kasiFile = path; c.kasiSize = 0; c.kasiRepeat = true;
+        }
+        if (c.kind == TxKind::Kacw) { c.kacwMode = 0; c.kacwWpm = 20; c.kacwPitch = 700; c.kacwRepeat = true; extra = [](KaalmTxController& t) { t.setHfText("cq cq de ly1ka"); }; }
+        if (c.kind == TxKind::KaalHf) { c.hfSpeed = 2; extra = [](KaalmTxController& t) { t.setHfText("KAAL-HF on the air, a line of text for the test."); }; }
+        if (c.kind == TxKind::Kams) { c.kamsProfile = 2; c.kamsCall = "LY1KA"; }
     }
     if (getenv("GAP_RATE") && kind != "kavl") link = atof(getenv("GAP_RATE"));
     c.slot[0].callsign = "KAAL3"; c.slot[0].name = "Gap";
@@ -74,6 +120,7 @@ kaaltest::SimTxResult runKind(const std::string& kind, double seconds, int loadT
     c.net.udp = false; c.net.toListener = true; c.net.host = "127.0.0.1"; c.net.port = port; c.net.leadSec = 1.5;   // as LinkConfig::net()
     KaalmTxController ctl;
     std::string err;
+    if (extra) extra(ctl);
     if (!ctl.start(c, err)) { CHECK(false, "start: %s", err.c_str()); sim.stop(); return {}; }
     Load load(loadThreads);
     std::atomic<bool> stop{false};
@@ -99,12 +146,15 @@ kaaltest::SimTxResult runKind(const std::string& kind, double seconds, int loadT
         at(seconds * 0.6 + 0.3); ctl.sendLiteText("a text burst when idle");
         at(seconds * 0.8); ctl.setTalking(true);
     }
+    if (c.kind == TxKind::Kams) { at(1.0); ctl.sendKams("CQ CQ de LY1KA test"); at(4.0); ctl.sendKams("second message in the middle"); }
     at(seconds);
     stop = true;
     if (dev.joinable()) dev.join();
     printf("  %s: underruns %llu, longest gap between writes %.1f ms\n", kind.c_str(), (unsigned long long)ctl.underruns(), ctl.maxWriteGapMs());
     { std::lock_guard<std::mutex> l(stm); double mx = 0; size_t k = 0, at = 0; for (size_t i = 0; i < steps.size(); i++) if (steps[i].second > mx) { mx = steps[i].second; at = i; } k = steps.size(); if (k) printf("  sender steps: %zu, longest gap between two %.1f ms (step %zu)\n", k, mx, at); }
-    if (kind != "kaalm") CHECK(ctl.underruns() == 0, "%s: %llu blocks of silence put into the signal (the sender had no piece ready)", kind.c_str(), (unsigned long long)ctl.underruns());
+    printf("  %s: zero-filled blocks %llu\n", kind.c_str(), (unsigned long long)ctl.zeroBlocks());
+    CHECK(ctl.zeroBlocks() == 0, "%s: %llu blocks of silence put into the signal (the sender had no piece ready)", kind.c_str(), (unsigned long long)ctl.zeroBlocks());
+    if (kind == "lite" || kind == "kavl") CHECK(ctl.underruns() == 0, "%s: %llu late pieces", kind.c_str(), (unsigned long long)ctl.underruns());
     ctl.stop();
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     sim.stop();
@@ -116,7 +166,7 @@ int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     const int load = argc > 2 ? atoi(argv[2]) : 2;
     int ran = 0;
-    for (const char* k : {"kaalm", "lite", "kavl"}) {
+    for (const char* k : {"kaalm", "lite", "kavl", "am", "fm", "hf", "kaan", "kaanst", "tv", "cw", "kams", "kaps", "kasa", "kasi"}) {
         if (!only.empty() && only != k) continue;
         ran++;
         const kaaltest::SimTxResult r = runKind(k, 10.0, load);

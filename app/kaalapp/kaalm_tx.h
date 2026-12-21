@@ -342,7 +342,8 @@ public:
     // How far into a service's songs the signal sent so far has come: what the sender still has to send is left out.
     double songSeconds(int slot) const { return std::max(0.0, std::min(seconds(), produced_.load()) - lag_[slot & 7].load()); }
     double maxWriteGapMs() const { return maxGapMs_.load(); }      // longest time between two sink writes while sending (test and KAAL_TX_DEBUG)
-    uint64_t underruns() const { return underruns_.load(); }      // segments that were not ready in time (silence sent)
+    uint64_t underruns() const { return underruns_.load(); }      // segments that were not ready in time
+    uint64_t zeroBlocks() const { return zeroBlocks_.load(); }    // blocks of silence put into the stream because no segment was ready (a hole in the signal)
     double cpuLoad() const { return cpu_.load(); }                // generator time / signal time: 1.0 = exactly real time
     double renderSpeed() const { double c = cpu_.load(); return c > 0 ? 1.0 / c : 0; }   // times real time
     uint64_t musicGivenUp() const { return musicGivenUp_.load(); } // packets of the new KAVA sound that were not ready in time (silence sent in their place)
@@ -374,7 +375,7 @@ private:
     struct Segment { std::vector<float> real; std::vector<dect2::cf32> iq; };
     std::thread prod_, cons_;
     std::atomic<bool> running_{false}, stopReq_{false}, prodDone_{false}, prodAlive_{false};
-    std::atomic<uint64_t> underruns_{0}, musicGivenUp_{0};
+    std::atomic<uint64_t> underruns_{0}, zeroBlocks_{0}, musicGivenUp_{0};
     std::atomic<bool> onAir_{false};   // a real-time link has started to take the signal: from here on a segment can come too late
     std::atomic<double> sentSamples_{0}, rate_{0}, cpu_{0}, produced_{0}, occupiedHz_{0};
     std::atomic<double> lag_[8] = {};   // how much later each service's sound is in the signal than its songs were read (the new KAVA sound)

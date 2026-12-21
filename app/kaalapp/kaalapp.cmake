@@ -115,7 +115,7 @@ foreach(t updater reserve aac webopen fadingwidth sweepid cleanup settings link 
       add_test(NAME kaalapp_levels_smoke COMMAND test_kaalapp_levels shard=0/999)
     endif()
   elseif(t STREQUAL "gapfree")   # a far end that runs by the wall clock: alone on the machine
-    foreach(part kaalm lite kavl)
+    foreach(part kaalm lite kavl am fm hf kaan kaanst tv cw kams kaps kasa kasi)
       add_test(NAME kaalapp_gapfree_${part} COMMAND test_kaalapp_gapfree ${part})
       set_tests_properties(kaalapp_gapfree_${part} PROPERTIES RUN_SERIAL TRUE)
     endforeach()

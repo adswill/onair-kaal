@@ -2438,6 +2438,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
     // holds a long lead (leadSec) and takes zero blocks as fast as they come until it is full, which put about 2 s of silence in front of the voice, and every
     // block of silence put in later is a hole in the signal. They wait for the next piece instead of putting a block of silence into the stream.
     const bool liveMade = c.kind == TxKind::KaalLite || c.kind == TxKind::Kavl;
+    const bool waitLate = liveMade || (!c.sinkFactory && c.net.toListener && c.net.leadSec > 0);   // a sink with a lead (SimTX) covers a late piece with what it holds: silence put in instead is a hole in the signal
     double written = 0;   // samples the sink has taken (silence blocks too): the link's throughput is this per wall second
     watch_.reset(rate, steadySec());
     auto lastWrite = std::chrono::steady_clock::time_point{};
@@ -2486,14 +2487,14 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         bool have = false;
         {
             std::unique_lock<std::mutex> l(mu_);
-            if (queue_.empty() && realtime && !prodDone_ && liveMade) {   // the next piece is due within a step or two: wait for it, never fill the stream with silence
+            if (queue_.empty() && realtime && !prodDone_ && waitLate) {   // the next piece is due within a step or two: wait for it, never fill the stream with silence
                 const auto pred = [&] { return stopReq_.load() || !queue_.empty() || prodDone_.load(); };
                 if (!cv_.wait_for(l, std::chrono::milliseconds(c.kind == TxKind::Kavl ? 150 : 40), pred)) {   // a late producer: counted once, the far end's own buffer covers it
                     if (!inUnderrun) { underruns_++; inUnderrun = true; if (dbg) fprintf(stderr, "[kaal-tx] underrun %llu at %.2f s sent\n", (unsigned long long)underruns_.load(), (double)sent / rate); }
                     cv_.wait(l, pred);
                 }
             }
-            if (queue_.empty() && realtime && !prodDone_ && !liveMade) {
+            if (queue_.empty() && realtime && !prodDone_ && !waitLate) {
                 // the sink is paced by its clock: do not wait, keep it fed with silence and count the gap once
                 if (!inUnderrun) {
                     underruns_++; inUnderrun = true;
@@ -2512,6 +2513,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
             if (realtime) {   // silence for one block
                 if (dbg) fprintf(stderr, "[kaal-tx] %.3f s ZERO-FILLED block (queue empty) at %.2f s sent\n", wallNow(), (double)sent / rate);
                 block.assign(B, dect2::cf32(0, 0));
+                zeroBlocks_++;
                 noteWrite();
                 if (!writeBlock(block.data(), block.size())) break;
                 sentSamples_ = sentSamples_.load() + (double)B;
