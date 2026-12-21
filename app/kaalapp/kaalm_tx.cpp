@@ -2410,7 +2410,7 @@ void KaalmTxController::consume(KaalmTxConfig c) {
         setStatus("writing " + c.wavPath);
     } else {
         c.net.cancel = &stopReq_;   // a write that waits on a stalled link ends when Stop is pressed
-        if (c.kind == TxKind::KaalLite || c.kind == TxKind::Kavl) { c.net.leadSec = c.kind == TxKind::Kavl ? 0.15 : 0.06; c.net.startAheadSec = 0; }   // made as it is sent: a lead of seconds written ahead would be seconds of silence in front of the voice (the push-to-talk delay): a small fixed one
+        if (c.kind == TxKind::KaalLite || c.kind == TxKind::Kavl) { c.net.leadSec = c.kind == TxKind::Kavl ? 0.3 : 0.06; c.net.startAheadSec = 0; }   // made as it is sent: a lead of seconds written ahead would be seconds of silence in front of the voice (the push-to-talk delay): a small fixed one
         sink = c.sinkFactory ? c.sinkFactory() : dect2::makeNetTxSink(c.net);
         dect2::TxTune tune;
         tune.sampleRate = rate;

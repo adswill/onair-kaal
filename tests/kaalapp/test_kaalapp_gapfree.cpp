@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
         if (!only.empty() && only != k) continue;
         ran++;
         const kaaltest::SimTxResult r = runKind(k, 10.0, load);
-        printf("%s: far end took %.2f s, %d holes, longest %.1f ms, total %.1f ms\n", k, r.seconds, r.starveEvents, r.starveMaxMs, r.starveTotalMs);
+        printf("%s: far end took %.2f s, %d holes, longest %.1f ms (at %.2f s), total %.1f ms\n", k, r.seconds, r.starveEvents, r.starveMaxMs, r.starveMaxAtSec, r.starveTotalMs);
         CHECK(r.seconds > 5.0, "the far end took only %.2f s", r.seconds);
         if (std::string(k) == "lite") {   // push to talk on the real sink path: the key goes down, the far end plays the first of the signal
             double d = -1;
