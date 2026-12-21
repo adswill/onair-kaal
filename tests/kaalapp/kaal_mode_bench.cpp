@@ -21,6 +21,10 @@
 #include <sstream>
 #include <thread>
 #include <vector>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <pthread.h>
+#endif
 
 using namespace dect2;
 using Clock = std::chrono::steady_clock;
@@ -37,6 +41,24 @@ static void addNoise(std::vector<cf32>& iq, float sd, unsigned seed) {
     for (cf32& v : iq) v += cf32(nd(rng), nd(rng));
 }
 
+// per-thread CPU seconds since the thread began (macOS only): shows which worker threads burn
+static void dumpThreads(double wall) {
+#ifdef __APPLE__
+    thread_act_array_t th; mach_msg_type_number_t cnt = 0;
+    if (task_threads(mach_task_self(), &th, &cnt) != KERN_SUCCESS) return;
+    for (mach_msg_type_number_t i = 0; i < cnt; i++) {
+        thread_basic_info_data_t bi; mach_msg_type_number_t n = THREAD_BASIC_INFO_COUNT;
+        if (thread_info(th[i], THREAD_BASIC_INFO, (thread_info_t)&bi, &n) != KERN_SUCCESS) continue;
+        const double s = bi.user_time.seconds + 1e-6 * bi.user_time.microseconds + bi.system_time.seconds + 1e-6 * bi.system_time.microseconds;
+        char nm[64] = "";
+        if (pthread_t pt = pthread_from_mach_thread_np(th[i])) pthread_getname_np(pt, nm, sizeof nm);
+        if (s > 0.02) printf("    thread %u %-20s %6.2f s cpu = %5.1f %% of wall\n", (unsigned)i, nm, s, 100 * s / wall);
+    }
+#else
+    (void)wall;
+#endif
+}
+
 // feeds iq (looped) to a fresh AutoReceiver in 16384-sample blocks at real time for secs; returns {feed thread %, process %}
 static void runRx(int mode, const std::vector<cf32>& iq, double rate, double secs, const char* label, bool async) {
     kaalapp::AutoReceiver rx;
@@ -47,14 +69,18 @@ static void runRx(int mode, const std::vector<cf32>& iq, double rate, double sec
     const size_t chunk = 16384;
     double stream = 0;
     size_t o = 0;
-    const double c0 = thrCpu(), p0 = procCpu();
-    const auto w0 = Clock::now();
-    while (stream < secs) {
+    double c0 = thrCpu(), p0 = procCpu();
+    auto w0 = Clock::now();
+    const double warm = 3;   // the first seconds (one-off start-up of the lanes' tables and worker threads) are not counted
+    bool counting = false;
+    double streamAt0 = 0;
+    while (stream < secs + warm) {
+        if (!counting && stream >= warm) { counting = true; c0 = thrCpu(); p0 = procCpu(); w0 = Clock::now(); streamAt0 = stream; }
         const size_t m = std::min(chunk, iq.size() - o);
         rx.feed(iq.data() + o, m);
         o = (o + m) % iq.size();
         stream += (double)m / rate;
-        const double ahead = stream - std::chrono::duration<double>(Clock::now() - w0).count();
+        const double ahead = (stream - streamAt0) - std::chrono::duration<double>(Clock::now() - w0).count();
         if (ahead > 0) std::this_thread::sleep_for(std::chrono::duration<double>(ahead));
     }
     const double wall = std::chrono::duration<double>(Clock::now() - w0).count();
@@ -62,6 +88,7 @@ static void runRx(int mode, const std::vector<cf32>& iq, double rate, double sec
     const kaalapp::AutoView v = rx.view();
     printf("RX  %-12s %-14s rate %7.0f | feed thread %5.1f %% | process %5.1f %% | %s\n", kNames[mode], label, rate, 100 * c / wall, 100 * p / wall,
            v.kind == kaalapp::AutoKind::Music ? "locked" : "no lock");
+    if (getenv("BENCH_THREADS")) dumpThreads(wall);
     fflush(stdout);
 }
 
