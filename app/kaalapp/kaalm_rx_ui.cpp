@@ -544,6 +544,7 @@ void drawKasiReceived(const KasiView& k) {
             if (imgs[i]) ImGui::Image((ImTextureID)imgs[i]->texture(), ImVec2((float)p.w * sc, (float)p.h * sc));
         }
         ImGui::Text("%s  %s  %d x %d  signal %.0f dB", p.callsign.empty() ? "(no callsign)" : p.callsign.c_str(), p.mode.c_str(), p.w, p.h, p.snrDb);
+        ImGui::TextDisabled("%s", kasiVariantText(p.quality, p.reach).c_str());
         char b[40]; snprintf(b, sizeof b, "Save picture##kasi%zu", i);
         if (ImGui::Button(b)) saveKasiPicture(p, "kasi_" + (p.callsign.empty() ? std::string("picture") : p.callsign) + "_" + std::to_string(p.rev) + ".png");
         ImGui::Separator();

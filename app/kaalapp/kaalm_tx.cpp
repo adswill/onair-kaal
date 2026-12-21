@@ -950,7 +950,7 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kasi ? kasi::kModes[std::max(0, std::min(2, c.kasiSize))].nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(2, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
                 : c.kind == TxKind::Kaps ? dect2::kaps::kChannelHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmSideHz + kKaalFmSideWidthHz / 2 : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
@@ -2025,7 +2025,7 @@ void KaalmTxController::produceKasi(KaalmTxConfig c) {
         }
         Bitmap src; std::string err;
         if (!loadImage(c.kasiFile, src, err)) { fail("the picture: " + err); prodDone_ = true; prodAlive_ = false; cv_.notify_all(); return; }
-        const kasi::Mode& mode = kasi::kModes[std::max(0, std::min(2, c.kasiSize))];
+        const kasi::Mode mode = kasi::variantMode(kasi::kModes[std::max(0, std::min(2, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach)));
         kasi::Image img; img.w = src.w; img.h = src.h; img.rgb.resize((size_t)src.w * src.h * 3);
         for (size_t i = 0; i < (size_t)src.w * src.h; i++) for (int k = 0; k < 3; k++) img.rgb[i * 3 + (size_t)k] = src.px[i * 4 + (size_t)k];
         std::string call = c.slot[0].callsign.substr(0, 12);

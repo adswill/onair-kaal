@@ -48,7 +48,7 @@ struct KasiLane::Impl {
             if (r.ok && r.img.w > 0) {
                 audio.clear(); fresh = 0;       // this send is done; the next one starts from nothing
                 std::lock_guard<std::mutex> g(mu);
-                KasiPicture p; p.w = r.img.w; p.h = r.img.h; p.rgb = r.img.rgb; p.callsign = r.callsign; p.mode = r.mode; p.snrDb = r.snrDb; p.rev = ++rev;
+                KasiPicture p; p.w = r.img.w; p.h = r.img.h; p.rgb = r.img.rgb; p.callsign = r.callsign; p.mode = r.mode; p.snrDb = r.snrDb; p.quality = r.quality; p.reach = r.reach; p.rev = ++rev;
                 v.pictures.insert(v.pictures.begin(), std::move(p));
                 if (v.pictures.size() > 4) v.pictures.pop_back();
                 v.stage = 3;
@@ -97,6 +97,12 @@ void KasiLane::flush() {
     m.idle.wait_for(l, std::chrono::seconds(120), [&] { return m.fresh < kTryEvery && !m.busy; });
 }
 KasiView KasiLane::view() const { std::lock_guard<std::mutex> g(p_->mu); return p_->v; }
+
+std::string kasiVariantText(int quality, int reach) {
+    static const char* const q[3] = {"Normal", "High", "Best"};
+    static const char* const r[3] = {"Normal", "Far", "Very far"};
+    return std::string(q[std::max(0, std::min(2, quality))]) + " quality, " + r[std::max(0, std::min(2, reach))] + " reach";
+}
 
 bool saveKasiPicture(const KasiPicture& p, const std::string& path) {
     return !p.rgb.empty() && stbi_write_png(path.c_str(), p.w, p.h, 3, p.rgb.data(), p.w * 3) != 0;

@@ -119,7 +119,7 @@ std::string startKey(AppState& s, Panel& P) {
     if ((TxKind)k.kind == TxKind::Kams) { num(k.kamsProfile); num(k.kamsOffsetHz); add(k.kamsCall); }
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
     if ((TxKind)k.kind == TxKind::KaalLite) num(k.liteSpeed);
-    if ((TxKind)k.kind == TxKind::Kasi) { add(k.kasiPicture); num(k.kasiSize); num(k.kasiRepeat); }
+    if ((TxKind)k.kind == TxKind::Kasi) { add(k.kasiPicture); num(k.kasiSize); num(k.kasiRepeat); num(k.kasiQuality); num(k.kasiReach); }
     if ((TxKind)k.kind == TxKind::Kavl) { num(k.kavlProfile); add(k.kavlFile); num(k.kavlLoop); num(k.kavlSource); num(k.kavlCamera); num(k.kavlMic); }
     if ((TxKind)k.kind == TxKind::Kacw) { num(k.kacwMode); num(k.kacwWpm); num(k.kacwPitch); num(k.kacwRepeat); }
     if ((TxKind)k.kind == TxKind::Kaps) { add(k.kapsCall); num(k.kapsLat); num(k.kapsLon); num(k.kapsIcon); num(k.kapsProfile); num(k.kapsChannel); num(k.kapsInterval); num(k.kapsMotion); num(k.kapsTelemetry);
@@ -203,6 +203,8 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "output") return apiChoiceName(kApiOutputs, k.toRig ? 2 : k.toWav ? 1 : 0);
             if (n == "kasipicture") return k.kasiPicture;
             if (n == "kasisize") return apiChoiceName(kApiKasiSizes, k.kasiSize);
+            if (n == "kasiquality") return apiChoiceName(kApiKasiQualities, k.kasiQuality);
+            if (n == "kasireach") return apiChoiceName(kApiKasiReaches, k.kasiReach);
             if (n == "kasirepeat") return flag(k.kasiRepeat);
             if (n == "kacwmode") return apiChoiceName(kApiKacwModes, k.kacwMode);
             if (n == "kacwwpm") return std::to_string(k.kacwWpm);
@@ -419,6 +421,8 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "output") { k.toWav = v == "wav"; k.toRig = v == "rig"; }
     else if (n == "kasipicture") k.kasiPicture = v;
     else if (n == "kasisize") k.kasiSize = apiChoice(kApiKasiSizes, v);
+    else if (n == "kasiquality") k.kasiQuality = apiChoice(kApiKasiQualities, v);
+    else if (n == "kasireach") k.kasiReach = apiChoice(kApiKasiReaches, v);
     else if (n == "kasirepeat") k.kasiRepeat = on;
     else if (n == "kacwmode") k.kacwMode = apiChoice(kApiKacwModes, v);
     else if (n == "kacwwpm") k.kacwWpm = (int)std::lround(std::atof(v.c_str()));
