@@ -20,12 +20,26 @@ double templateEnergy(const std::vector<cf>& t) {
 }
 float corrScore(const std::vector<cf>& x, long pos, const std::vector<cf>& t, double et, cf* c = nullptr) {
     if (pos < 0 || pos + (long)t.size() > (long)x.size()) return 0.f;
-    cf acc(0, 0);
-    double e = 0;
-    for (size_t n = 0; n < t.size(); n++) {
-        acc += x[pos + n] * std::conj(t[n]);
-        e += std::norm(x[pos + n]);
+    // real arithmetic on the interleaved floats, four independent sums per quantity so that it vectorises
+    const float* __restrict xp = reinterpret_cast<const float*>(x.data() + pos);
+    const float* __restrict tp = reinterpret_cast<const float*>(t.data());
+    const size_t len = t.size();
+    float ar[4] = {0, 0, 0, 0}, ai[4] = {0, 0, 0, 0}, en[4] = {0, 0, 0, 0};
+    size_t n = 0;
+    for (; n + 4 <= len; n += 4) {
+        for (int l = 0; l < 4; l++) {
+            const float xr = xp[2 * (n + l)], xi = xp[2 * (n + l) + 1], tr = tp[2 * (n + l)], ti = tp[2 * (n + l) + 1];
+            ar[l] += xr * tr + xi * ti;
+            ai[l] += xi * tr - xr * ti;
+            en[l] += xr * xr + xi * xi;
+        }
     }
+    for (; n < len; n++) {
+        const float xr = xp[2 * n], xi = xp[2 * n + 1], tr = tp[2 * n], ti = tp[2 * n + 1];
+        ar[0] += xr * tr + xi * ti; ai[0] += xi * tr - xr * ti; en[0] += xr * xr + xi * xi;
+    }
+    const cf acc((ar[0] + ar[1]) + (ar[2] + ar[3]), (ai[0] + ai[1]) + (ai[2] + ai[3]));
+    const double e = (double)((en[0] + en[1]) + (en[2] + en[3]));
     if (c) *c = acc;
     return e > 0 ? (float)(std::norm(acc) / (e * et / t.size())) : 0.f;
 }
@@ -171,14 +185,21 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
     // the crackles of each schedule inside the window: depends on M only, and M is the same on nearly every call
     static thread_local int countM = -1;
     static thread_local std::vector<int> countCache[4];
+    static thread_local std::vector<float> invRoot[4];   // 1 / sqrt(n), 0 where fewer than kMinCrackles crackles are heard
     if (countM != M) {
         for (int si = 0; si < 4; si++) {
             countCache[si].assign((size_t)kMaxSlot + 2 * M, 0);
             for (int s : sched[si]) for (int P = s - M + 1; P <= s; P++) countCache[si][(size_t)(P + M - 1)]++;
+            invRoot[si].assign(countCache[si].size(), 0.f);
+            for (size_t k = 0; k < countCache[si].size(); k++)
+                if (countCache[si][k] >= kMinCrackles) invRoot[si][k] = (float)(1.0 / std::sqrt((double)countCache[si][k]));
         }
         countM = M;
     }
     const std::vector<int>* count = countCache;
+    // A score under minJoin - minJoinLead can neither be the answer nor the rival that vetoes it: leave those out before the exact arithmetic.
+    const float floorScore = (minJoin - minJoinLead) * 0.99f;
+    const float invSd = (float)(1.0 / sd);
     for (int q = 0; q < kTop; q++) {
         const int r = res[q].second;
         for (int m = 0; m < M; m++) back[(size_t)(M - 1 - m)] = (float)(z[(size_t)m * kSlot + r] - mu);
@@ -186,14 +207,15 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
             // a crackle in slot s is heard by the windows that start at s - M + 1 .. s: its score goes into all of their sums at once
             sum.assign((size_t)kMaxSlot + 2 * M, 0.f);
             for (int s : sched[si]) {
-                float* to = &sum[(size_t)s];
-                for (int j = 0; j < M; j++) to[j] += back[(size_t)j];
+                float* __restrict to = &sum[(size_t)s];
+                const float* __restrict bk = back.data();
+                for (int j = 0; j < M; j++) to[j] += bk[j];
             }
             for (int P = -M + 1; P + M < kMaxSlot; P++) {   // body slot seen at m = 0
-                const int n = count[si][(size_t)(P + M - 1)];
-                if (n < kMinCrackles) continue;
-                const float e = sum[(size_t)(P + M - 1)];
-                if (e <= 0) continue;   // never the best or the second best
+                const size_t k = (size_t)(P + M - 1);
+                if (invRoot[si][k] == 0.f || sum[k] <= 0 || sum[k] * invRoot[si][k] * invSd < floorScore) continue;   // also covers e <= 0 and too few crackles
+                const int n = count[si][k];
+                const float e = sum[k];
                 const float score = (float)(e / (sd * std::sqrt((double)n)));
                 const double start = (double)from + r - kCrackleLead - (double)P * kSlot - kVLen;
                 const bool other = best.speed != (Speed)si || std::fabs(start - best.startSample) > 4;

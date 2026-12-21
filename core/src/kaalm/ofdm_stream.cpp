@@ -83,24 +83,31 @@ void OfdmStream::gateAdvance() {
     if (gateStale_) gateReset();
     const size_t N = (size_t)gateN_, cp = (size_t)gateCp_, P = (size_t)gateP_;
     const std::vector<cf>& z = zv();
+    if (gateNext_ + N >= zPos_) return;
+    // the ring slots follow i, d = i + 1 - cp: walk them instead of dividing for each sample
+    const size_t R = (size_t)gateR_;
+    size_t rs = (size_t)(gateNext_ % cp), slot = (size_t)((gateNext_ + 1 + R - cp % R) % R), ph = (size_t)((gateNext_ + 1 + P - cp % P) % P);
+    const cf* za = z.data() + (size_t)(gateNext_ - base_);
     while (gateNext_ + N < zPos_) {   // r(i) needs z(i + N)
         const uint64_t i = gateNext_++;
-        const cf a = z[(size_t)(i - base_)], b = z[(size_t)(i + N - base_)];
+        const cf a = *za, b = za[N];
+        ++za;
         const cf r = a * std::conj(b);
         const float re = 0.5f * (std::norm(a) + std::norm(b));
-        const size_t rs = (size_t)(i % cp);
         gateAcc_ += std::complex<double>(r) - std::complex<double>(gateRing_[rs]);
         gateAccE_ += (double)re - (double)gateRingE_[rs];
         gateRing_[rs] = r; gateRingE_[rs] = re;
-        if (i + 1 >= gateFirst_ + cp) {   // a full window of cp products: v for the start d = i - cp + 1
-            const uint64_t d = i + 1 - cp;
-            const size_t slot = (size_t)(d % gateR_), ph = (size_t)(d % P);
+        const bool full = i + 1 >= gateFirst_ + cp;   // a full window of cp products: v for the start d = i - cp + 1
+        if (full) {
             const cf v((float)gateAcc_.real(), (float)gateAcc_.imag());
             const float ve = (float)gateAccE_;
             gateS_[ph] += std::complex<double>(v) - std::complex<double>(gateV_[slot]);
             gateE_[ph] += (double)ve - (double)gateVE_[slot];
             gateV_[slot] = v; gateVE_[slot] = ve;
         }
+        if (++rs == cp) rs = 0;
+        if (++slot == R) slot = 0;
+        if (++ph == P) ph = 0;
     }
 }
 

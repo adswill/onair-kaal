@@ -10,15 +10,28 @@ namespace dect2::kasa {
 namespace {
 constexpr double kPi = 3.14159265358979323846, kFs = 48000.0;
 constexpr int kFft = 4096, kHop = 1024, kBlk = 8;   // acquisition window; tracker update every kBlk samples
+// n = kFft only (the acquisition window); the twiddles and the bit reversal are tabulated once
 void fft(std::vector<cf>& a) {
     const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) { size_t bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap(a[i], a[j]); }
+    static const std::vector<cf> tw = [] {
+        std::vector<cf> w((size_t)kFft / 2);
+        for (size_t k = 0; k < w.size(); k++) {
+            const double ang = -2 * kPi * (double)k / (double)kFft;
+            w[k] = cf((float)std::cos(ang), (float)std::sin(ang));
+        }
+        return w;
+    }();
+    static const std::vector<uint16_t> rev = [] {
+        std::vector<uint16_t> r((size_t)kFft, 0);
+        for (size_t i = 1, j = 0; i < r.size(); i++) { size_t bit = r.size() >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; r[i] = (uint16_t)j; }
+        return r;
+    }();
+    for (size_t i = 0; i < n; i++) if (i < rev[i]) std::swap(a[i], a[rev[i]]);
     for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / (double)len;
-        for (size_t i = 0; i < n; i += len) for (size_t k = 0; k < len / 2; k++) {
-            const cf w((float)std::cos(ang * (double)k), (float)std::sin(ang * (double)k));
-            const cf u = a[i + k], v = a[i + k + len / 2] * w;
-            a[i + k] = u + v; a[i + k + len / 2] = u - v;
+        const size_t half = len / 2, step = (size_t)kFft / len;
+        for (size_t i = 0; i < n; i += len) for (size_t k = 0; k < half; k++) {
+            const cf u = a[i + k], v = a[i + k + half] * tw[k * step];
+            a[i + k] = u + v; a[i + k + half] = u - v;
         }
     }
 }
@@ -55,8 +68,13 @@ struct Receiver::Impl {
 
     Impl() { ring.assign(kFft, cf(0, 0)); }
     bool acquire(double& fHz) {
+        static const std::vector<float> hann = [] {
+            std::vector<float> w((size_t)kFft);
+            for (int i = 0; i < kFft; i++) w[(size_t)i] = 0.5f - 0.5f * (float)std::cos(2 * kPi * i / kFft);
+            return w;
+        }();
         std::vector<cf> a(kFft);
-        for (int i = 0; i < kFft; i++) { const float hw = 0.5f - 0.5f * (float)std::cos(2 * kPi * i / kFft); a[(size_t)i] = ring[(rpos + (size_t)i) % kFft] * hw; }
+        for (int i = 0; i < kFft; i++) a[(size_t)i] = ring[(rpos + (size_t)i) & (kFft - 1)] * hann[(size_t)i];
         fft(a);
         const int lo = (int)((kToneHz - 10600) / kFs * kFft + kFft) % kFft, cnt = (int)(21200 / kFs * kFft);
         std::vector<float> pw((size_t)cnt);
