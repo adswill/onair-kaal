@@ -443,17 +443,25 @@ std::vector<cf> Transmitter::shape(const std::vector<cf>& syms) {
     const auto& taps = rrc();
     const int nt = static_cast<int>(taps.size()), half = nt / 2;
     const long nOut = static_cast<long>(syms.size()) * kSps;
-    std::vector<cf> out(static_cast<size_t>(nOut), cf(0, 0));
+    // split real and imaginary parts and clip the tap range once per symbol: the inner loop is plain and vectorises (the sums are in the same order as before)
+    std::vector<float> re(static_cast<size_t>(nOut), 0.f), im(static_cast<size_t>(nOut), 0.f);
     const float g = std::sqrt(static_cast<float>(kSps));   // unit-energy taps, one symbol per kSps samples -> power 1 per sample
+    const float* tp = taps.data();
     for (size_t s = 0; s < syms.size(); s++) {
         const cf v = syms[s] * g;
         if (v == cf(0, 0)) continue;
-        const long c = static_cast<long>(s) * kSps;
-        for (int k = 0; k < nt; k++) {
-            const long i = c + k - half;
-            if (i >= 0 && i < nOut) out[static_cast<size_t>(i)] += v * taps[static_cast<size_t>(k)];
+        const long c = static_cast<long>(s) * kSps - half;   // output of tap 0
+        const int k0 = static_cast<int>(std::max(0L, -c)), k1 = static_cast<int>(std::min(static_cast<long>(nt), nOut - c));
+        float* __restrict r = re.data() + c;
+        float* __restrict m = im.data() + c;
+        const float vr = v.real(), vi = v.imag();
+        for (int k = k0; k < k1; k++) {
+            r[k] += vr * tp[k];
+            m[k] += vi * tp[k];
         }
     }
+    std::vector<cf> out(static_cast<size_t>(nOut));
+    for (long i = 0; i < nOut; i++) out[static_cast<size_t>(i)] = cf(re[static_cast<size_t>(i)], im[static_cast<size_t>(i)]);
     return out;
 }
 
