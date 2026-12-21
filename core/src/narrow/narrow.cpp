@@ -10,6 +10,9 @@
 #include <cstdlib>
 #include <map>
 #include <mutex>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 namespace dect2::narrow {
 namespace {
@@ -353,6 +356,7 @@ struct Prx {
     std::vector<cf> ph, fb;
     std::vector<double> allT;
     std::vector<std::vector<float>> rotR, rotI;   // the rotations as separate real / imaginary arrays (the score loop vectorises that way)
+    std::vector<float> wrot;                      // few frequencies on NEON: template times rotation, one interleaved complex array per frequency (scoreFew)
     double fStep = 0, thr = 0;
     struct Cand { bool valid = false; long tau = 0; int fi = 0; double T = 0; } cand;
     std::vector<float> ur, ui;
@@ -393,6 +397,16 @@ struct Prx {
                 allT.resize((size_t)nF);
             }
         }
+#if defined(__ARM_NEON)
+        if (!fft && nF == 5 && (kSps * P->block) % 4 == 0) {   // the Fast grid: the template is real, so w[n] e^{-j w n} is all the correlation needs
+            wrot.resize((size_t)nF * L * 2);
+            for (int i = 0; i < nF; i++) for (int n = 0; n < L; n++) {
+                wrot[((size_t)i * L + n) * 2] = w[(size_t)n].real() * rotR[(size_t)i][(size_t)n];
+                wrot[((size_t)i * L + n) * 2 + 1] = w[(size_t)n].real() * rotI[(size_t)i][(size_t)n];
+            }
+            allT.resize((size_t)nF);
+        }
+#endif
         thr = NB + 8.0 * std::sqrt((double)NB) + 6;
         ur.resize((size_t)L); ui.resize((size_t)L);
         eb.resize((size_t)NB);
@@ -445,6 +459,35 @@ struct Prx {
             for (int i = 0; i < nF; i++) allT[(size_t)i] += ((double)fb[(size_t)i].real() * fb[(size_t)i].real() + (double)fb[(size_t)i].imag() * fb[(size_t)i].imag()) * inv;
         }
     }
+#if defined(__ARM_NEON)
+    // T of the 5 frequencies of the Fast grid at one position, straight from the stream (no prepare pass): sum_b |sum_n r[n] w[n] e^{-j w n}|^2 / e_b
+    void scoreFew(long tau) {
+        const int bl = kSps * P->block;
+        const float* xf = reinterpret_cast<const float*>(&x[(size_t)(tau - xBase)]);
+        double T[5] = {0, 0, 0, 0, 0};
+        for (int b = 0; b < NB; b++) {
+            const float* xp = xf + (size_t)b * bl * 2;
+            float32x4_t ar[5], br[5], ai[5], bi[5], en = vdupq_n_f32(0.f);
+            for (int f = 0; f < 5; f++) ar[f] = br[f] = ai[f] = bi[f] = vdupq_n_f32(0.f);
+            for (int n = 0; n < bl; n += 4) {
+                const float32x4x2_t a = vld2q_f32(xp + 2 * n);
+                en = vfmaq_f32(vfmaq_f32(en, a.val[0], a.val[0]), a.val[1], a.val[1]);
+                for (int f = 0; f < 5; f++) {
+                    const float32x4x2_t c = vld2q_f32(&wrot[((size_t)f * L + (size_t)b * bl + n) * 2]);
+                    ar[f] = vfmaq_f32(ar[f], a.val[0], c.val[0]); br[f] = vfmaq_f32(br[f], a.val[1], c.val[1]);
+                    ai[f] = vfmaq_f32(ai[f], a.val[0], c.val[1]); bi[f] = vfmaq_f32(bi[f], a.val[1], c.val[0]);
+                }
+            }
+            const double e = (double)vaddvq_f32(en);
+            if (!(e > 1e-30)) continue;
+            for (int f = 0; f < 5; f++) {
+                const double sr = (double)vaddvq_f32(ar[f]) - (double)vaddvq_f32(br[f]), si = (double)vaddvq_f32(ai[f]) + (double)vaddvq_f32(bi[f]);
+                T[f] += (sr * sr + si * si) / e;
+            }
+        }
+        for (int f = 0; f < 5; f++) allT[(size_t)f] = T[f];
+    }
+#endif
     double scoreAt(long tau, double f) {
         prepare(tau);
         std::vector<float> rr((size_t)L), ri((size_t)L);
@@ -470,10 +513,17 @@ struct Prx {
             if (cand.valid && nextPos > cand.tau + L + 12) break;
             if (nextPos + L + 3 > avail()) { trim(); return false; }
             const long tau = nextPos;
-            prepare(tau);
             double best = 0; int bi = 0;
+#if defined(__ARM_NEON)
+            if (!wrot.empty()) { scoreFew(tau); for (int i = 0; i < nF; i++) if (allT[(size_t)i] > best) { best = allT[(size_t)i]; bi = i; } }
+            else {
+#endif
+            prepare(tau);
             if (fft) { scoreAll(); for (int i = 0; i < nF; i++) if (allT[(size_t)i] > best) { best = allT[(size_t)i]; bi = i; } }
             else for (int i = 0; i < nF; i++) { const double T = scoreRot(rotR[(size_t)i].data(), rotI[(size_t)i].data()); if (T > best) { best = T; bi = i; } }
+#if defined(__ARM_NEON)
+            }
+#endif
             if (best > thr && (!cand.valid || best > cand.T)) { cand.valid = true; cand.tau = tau; cand.fi = bi; cand.T = best; }
             nextPos += 2;
         }
