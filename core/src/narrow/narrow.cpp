@@ -3,6 +3,7 @@
 #include "dect2/narrow/narrow.h"
 #include "dect2/kaalm/ldpc_long.h"
 #include "dect2/narrow/textpack.h"
+#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -310,6 +311,32 @@ struct Decim {
     }
 };
 
+// A small in-place radix-2 FFT (forward, e^{-j}) with its tables: only for the block scores of the preamble search below.
+struct SmallFft {
+    int n = 0;
+    std::vector<cf> tw;
+    std::vector<int> rev;
+    explicit SmallFft(int N) : n(N), tw((size_t)N / 2), rev((size_t)N) {
+        int lg = 0;
+        while ((1 << lg) < N) lg++;
+        for (int i = 0; i < N / 2; i++) tw[(size_t)i] = cf((float)std::cos(2 * kPi * i / N), (float)-std::sin(2 * kPi * i / N));
+        for (int i = 0; i < N; i++) { int r = 0; for (int b = 0; b < lg; b++) if (i & (1 << b)) r |= 1 << (lg - 1 - b); rev[(size_t)i] = r; }
+    }
+    int size() const { return n; }
+    void forward(cf* x) const {
+        for (int i = 0; i < n; i++) if (i < rev[(size_t)i]) std::swap(x[i], x[rev[(size_t)i]]);
+        for (int len = 2; len <= n; len <<= 1) {
+            const int half = len / 2, step = n / len;
+            for (int i = 0; i < n; i += len)
+                for (int j = 0; j < half; j++) {
+                    const cf w = tw[(size_t)(j * step)], a = x[i + j], b = x[i + j + half];
+                    const cf t(b.real() * w.real() - b.imag() * w.imag(), b.real() * w.imag() + b.imag() * w.real());
+                    x[i + j] = a + t; x[i + j + half] = a - t;
+                }
+        }
+    }
+};
+
 struct Prx {
     Profile pr;
     const Params* P;
@@ -322,10 +349,13 @@ struct Prx {
     int L = 0, NB = 0, nF = 0;
     std::vector<cf> w;
     std::vector<double> fHz;
-    std::vector<std::vector<cf>> rot;
+    std::unique_ptr<SmallFft> fft;               // many frequencies: all rotation scores of a block from one FFT (see scoreAll)
+    std::vector<cf> ph, fb;
+    std::vector<double> allT;
+    std::vector<std::vector<float>> rotR, rotI;   // the rotations as separate real / imaginary arrays (the score loop vectorises that way)
     double fStep = 0, thr = 0;
     struct Cand { bool valid = false; long tau = 0; int fi = 0; double T = 0; } cand;
-    std::vector<cf> u;
+    std::vector<float> ur, ui;
     std::vector<double> eb;
 
     explicit Prx(Profile p) : pr(p), P(&params(p)) {
@@ -346,14 +376,25 @@ struct Prx {
         fStep = rs / (2.0 * P->block);
         for (double f = -P->searchHz; f <= P->searchHz + 1e-9; f += fStep) fHz.push_back(f);
         nF = (int)fHz.size();
-        rot.resize((size_t)nF);
+        rotR.resize((size_t)nF); rotI.resize((size_t)nF);
         const double fs = kSps * rs;
         for (int i = 0; i < nF; i++) {
-            rot[(size_t)i].resize((size_t)L);
-            for (int n = 0; n < L; n++) rot[(size_t)i][(size_t)n] = cf((float)std::cos(2 * kPi * fHz[(size_t)i] * n / fs), (float)-std::sin(2 * kPi * fHz[(size_t)i] * n / fs));
+            rotR[(size_t)i].resize((size_t)L); rotI[(size_t)i].resize((size_t)L);
+            for (int n = 0; n < L; n++) { rotR[(size_t)i][(size_t)n] = (float)std::cos(2 * kPi * fHz[(size_t)i] * n / fs); rotI[(size_t)i][(size_t)n] = (float)-std::sin(2 * kPi * fHz[(size_t)i] * n / fs); }
+        }
+        {   // the grid is (i - a) bins of an N-point DFT of a block (N = 8 block, bins fStep apart): one FFT of the block scores every rotation
+            const int N = 8 * P->block;
+            const double a = P->searchHz / fStep;
+            if (nF > 16 && (N & (N - 1)) == 0 && kSps * P->block * 2 <= N && std::fabs(a - std::round(a * 8) / 8) < 1e-9) {   // grid offset a is a multiple of 1/8 bin: exact phase table
+                fft = std::make_unique<SmallFft>(N);
+                fb.resize((size_t)N);
+                ph.resize((size_t)(kSps * P->block));
+                for (size_t n = 0; n < ph.size(); n++) { const double t = 2 * kPi * a * (double)n / N; ph[n] = cf((float)std::cos(t), (float)std::sin(t)); }
+                allT.resize((size_t)nF);
+            }
         }
         thr = NB + 8.0 * std::sqrt((double)NB) + 6;
-        u.resize((size_t)L);
+        ur.resize((size_t)L); ui.resize((size_t)L);
         eb.resize((size_t)NB);
     }
     long avail() const { return xBase + (long)x.size(); }
@@ -363,31 +404,53 @@ struct Prx {
             double e = 0;
             for (int n = b * bl; n < (b + 1) * bl; n++) {
                 const cf r = x[(size_t)(tau + n - xBase)];
-                u[(size_t)n] = r * std::conj(w[(size_t)n]);
+                ur[(size_t)n] = r.real() * w[(size_t)n].real() + r.imag() * w[(size_t)n].imag();
+                ui[(size_t)n] = r.imag() * w[(size_t)n].real() - r.real() * w[(size_t)n].imag();
                 e += std::norm(r);
             }
             eb[(size_t)b] = e;
         }
     }
-    double scoreRot(const cf* rt) const {
+    // the block length (4 * block) is a multiple of 4: four independent partial sums per block, plain float arithmetic (no NaN-checking complex multiply)
+    double scoreRot(const float* rr, const float* ri) const {
         const int bl = kSps * P->block;
         double T = 0;
         for (int b = 0; b < NB; b++) {
-            float re = 0, im = 0;
-            for (int n = b * bl; n < (b + 1) * bl; n++) {
-                const cf z = u[(size_t)n] * rt[n];
-                re += z.real(); im += z.imag();
-            }
-            if (eb[(size_t)b] > 1e-30) T += ((double)re * re + (double)im * im) / eb[(size_t)b];
+            float re[4] = {0, 0, 0, 0}, im[4] = {0, 0, 0, 0};
+            const float* a = &ur[(size_t)b * bl]; const float* c = &ui[(size_t)b * bl];
+            const float* p = rr + (size_t)b * bl; const float* q = ri + (size_t)b * bl;
+            for (int n = 0; n < bl; n += 4)
+                for (int k = 0; k < 4; k++) {
+                    re[k] += a[n + k] * p[n + k] - c[n + k] * q[n + k];
+                    im[k] += a[n + k] * q[n + k] + c[n + k] * p[n + k];
+                }
+            const float sr = (re[0] + re[1]) + (re[2] + re[3]), si = (im[0] + im[1]) + (im[2] + im[3]);
+            if (eb[(size_t)b] > 1e-30) T += ((double)sr * sr + (double)si * si) / eb[(size_t)b];
         }
         return T;
     }
+    // T of every rotation of the grid for the data prepared at one position (the FFT of v[n] = u[n] e^{+j 2 pi a n / N} gives bin i = sum u e^{-j 2 pi (i - a) n / N})
+    void scoreAll() {
+        const int bl = kSps * P->block, N = fft->size();
+        std::fill(allT.begin(), allT.end(), 0.0);
+        for (int b = 0; b < NB; b++) {
+            if (!(eb[(size_t)b] > 1e-30)) continue;
+            for (int n = 0; n < bl; n++) {
+                const float a = ur[(size_t)(b * bl + n)], c = ui[(size_t)(b * bl + n)];
+                fb[(size_t)n] = cf(a * ph[(size_t)n].real() - c * ph[(size_t)n].imag(), a * ph[(size_t)n].imag() + c * ph[(size_t)n].real());
+            }
+            std::fill(fb.begin() + bl, fb.begin() + N, cf(0, 0));
+            fft->forward(fb.data());
+            const double inv = 1.0 / eb[(size_t)b];
+            for (int i = 0; i < nF; i++) allT[(size_t)i] += ((double)fb[(size_t)i].real() * fb[(size_t)i].real() + (double)fb[(size_t)i].imag() * fb[(size_t)i].imag()) * inv;
+        }
+    }
     double scoreAt(long tau, double f) {
         prepare(tau);
-        std::vector<cf> rt((size_t)L);
+        std::vector<float> rr((size_t)L), ri((size_t)L);
         const double fs = kSps * P->rs;
-        for (int n = 0; n < L; n++) rt[(size_t)n] = cf((float)std::cos(2 * kPi * f * n / fs), (float)-std::sin(2 * kPi * f * n / fs));
-        return scoreRot(rt.data());
+        for (int n = 0; n < L; n++) { rr[(size_t)n] = (float)std::cos(2 * kPi * f * n / fs); ri[(size_t)n] = (float)-std::sin(2 * kPi * f * n / fs); }
+        return scoreRot(rr.data(), ri.data());
     }
     void trim() {
         long keep = nextPos - 8;
@@ -409,7 +472,8 @@ struct Prx {
             const long tau = nextPos;
             prepare(tau);
             double best = 0; int bi = 0;
-            for (int i = 0; i < nF; i++) { const double T = scoreRot(rot[(size_t)i].data()); if (T > best) { best = T; bi = i; } }
+            if (fft) { scoreAll(); for (int i = 0; i < nF; i++) if (allT[(size_t)i] > best) { best = allT[(size_t)i]; bi = i; } }
+            else for (int i = 0; i < nF; i++) { const double T = scoreRot(rotR[(size_t)i].data(), rotI[(size_t)i].data()); if (T > best) { best = T; bi = i; } }
             if (best > thr && (!cand.valid || best > cand.T)) { cand.valid = true; cand.tau = tau; cand.fi = bi; cand.T = best; }
             nextPos += 2;
         }
