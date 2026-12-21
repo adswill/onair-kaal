@@ -106,7 +106,7 @@ struct KaalmTxConfig {
     std::string tvFile;                      // KaanTv: the video (its sound too, unless slot 0 has a source)
     std::shared_ptr<VideoSource> tvVideo;    // KaanTv, tests: the pictures instead of tvFile
     bool tvColour = true;                    // KaanTv: false sends black and white
-    int tvProfile = 0;                       // KaanTv: 0..4, 470 / 235 / 117.5 / 58 / 30 kHz (kaan/tv.h)
+    int tvProfile = 0;                       // KaanTv: 0..5, 470 / 235 / 117.5 / 58 / 30 / 440 kHz (kaan/tv.h)
     int tvShape = 0;                         // KaanTv: 0 follows the video (taller than wide: portrait), 1 landscape, 2 portrait
     int kamsProfile = 1;                     // Kams: 0 Ultra, 1 Balanced, 2 Fast (dect2::narrow::Profile)
     double kamsOffsetHz = 0;                 // Kams: where in the 48 kHz band the signal sits (audio offset)
