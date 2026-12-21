@@ -321,7 +321,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::Usb ? 2 * kKaalUsbHiHz
                    : k.kind == (int)TxKind::Kaan ? kaan::kChannelHz   // centred on the channel, -6 .. +6 kHz
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
-                   : k.kind == (int)TxKind::KaanTv ? kaan::kTvChannelHz           // centred, -235 .. +235 kHz
+                   : k.kind == (int)TxKind::KaanTv ? kaan::tvChannelHz(k.tvProfile)   // centred, -235 .. +235 kHz at profile 0
                    : k.kind == (int)TxKind::Kavl ? 1.02 * kavl::videoProfile(k.kavlProfile).symRate   // centred on the carrier
                    : k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::KaalLite || k.kind == (int)TxKind::Kacw ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::Kaps ? 2 * dect2::kaps::kChannelHz * dect2::kaps::kChannelMax + dect2::kaps::kChannelHz   // centred: the farthest channel
@@ -598,7 +598,7 @@ void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
 
 // KAAN-TV: the video, the picture's shape and colour, and the station's name and callsign (its picture is on the Pictures and more page)
 void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
-    ImGui::TextWrapped("Sends a video with its sound as analog television: 20 pictures a second in 470 kHz. This app shows it; other radios "
+    ImGui::TextWrapped("Sends a video with its sound as analog television: 20 pictures a second in 470 kHz or narrower (see Profile). This app shows it; other radios "
                        "see a flat block of noise. The video starts again when it ends.");
     ImGui::BeginDisabled(run);
     ImGui::SeparatorText("Video");
@@ -626,12 +626,30 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
         else if (!about.empty()) ImGui::TextDisabled("%s", about.c_str());
         else ImGui::TextDisabled("An MP4 or MOV video. Its sound goes with it.");
     }
+    ImGui::SeparatorText("Profile");
+    {
+        static const char* const kTvProfiles[4] = {"470 kHz, 512 x 288", "235 kHz, 384 x 216", "118 kHz, 256 x 144", "58 kHz, 192 x 108"};
+        k.tvProfile = std::max(0, std::min(3, k.tvProfile));
+        ImGui::SetNextItemWidth(220);
+        if (ImGui::BeginCombo("##tvprofile", kTvProfiles[k.tvProfile])) {
+            for (int i = 0; i < 4; i++) if (ImGui::Selectable(kTvProfiles[i], i == k.tvProfile)) k.tvProfile = i;
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", k.tvProfile >= 2 ? "Mono sound. Narrower, a smaller picture." : k.tvProfile == 1 ? "Stereo sound to 7.7 kHz." : "Stereo sound to 15 kHz. The sharpest.");
+    }
     ImGui::SeparatorText("Picture");
     ImGui::RadioButton("Follow the video##tvshape", &k.tvShape, 0);
     ImGui::SameLine();
-    ImGui::RadioButton("Landscape (512 x 288)##tvshape", &k.tvShape, 1);
-    ImGui::SameLine();
-    ImGui::RadioButton("Portrait (288 x 512)##tvshape", &k.tvShape, 2);
+    {
+        char t[64];
+        const int tw = kaan::tvWidth(kaan::TvShape::Landscape, k.tvProfile), th = kaan::tvHeight(kaan::TvShape::Landscape, k.tvProfile);
+        snprintf(t, sizeof t, "Landscape (%d x %d)##tvshape", tw, th);
+        ImGui::RadioButton(t, &k.tvShape, 1);
+        ImGui::SameLine();
+        snprintf(t, sizeof t, "Portrait (%d x %d)##tvshape", th, tw);
+        ImGui::RadioButton(t, &k.tvShape, 2);
+    }
     ImGui::Checkbox("Colour##tvcolour", &k.tvColour);
     ImGui::SameLine();
     ImGui::TextDisabled("%s", k.tvColour ? "Off: black and white, a little sharper." : "Black and white, a little sharper.");
@@ -831,7 +849,7 @@ void startMusic(AppState& s, Panel& P) {
         b.status = dect2::kaps::cleanStatus(k.kapsStatus);
         c.kapsProfile = k.kapsProfile; c.kapsChannel = k.kapsChannel; c.kapsIntervalSec = k.kapsInterval;
     }
-    if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; }
+    if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; c.tvProfile = k.tvProfile; }
     if (kavlKind) { c.kavlFile = k.kavlFile; c.kavlProfile = k.kavlProfile; c.kavlLoop = k.kavlLoop; c.kavlSource = KavlTx::cameraSupported() ? k.kavlSource : 0; c.kavlCamera = k.kavlCamera; c.kavlMic = k.kavlMic; }
     if (hfKind || tvKind || kavlKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.liteHf = k.liteSpeed == 2; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; c.kasiFile = k.kasiPicture; c.kasiSize = k.kasiSize; c.kasiRepeat = k.kasiRepeat; }
     c.slotB = stations > 1;
@@ -1279,9 +1297,10 @@ void drawKaalmTx(AppState& s) {
             ImGui::TextWrapped("The video on the Video page, with its sound, as digital television in a narrow channel (%.0f kHz for the picture size now chosen). "
                                "The station's name goes with it. Listeners need OnAir KAAL 2.7 or newer and pick the mode KAVL.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000);
         else if (k.kind == (int)TxKind::KaanTv)
-            ImGui::TextWrapped("The video on the Video page, with its sound in stereo, %.0f kHz wide around the frequency: 20 pictures a second, landscape "
+            ImGui::TextWrapped("The video on the Video page, with its sound%s, %.0f kHz wide around the frequency: 20 pictures a second, landscape "
                                "or portrait, colour or black and white. The station's name and picture go with it. On a waterfall it is a flat block. "
-                               "Listeners need OnAir KAAL 2.6 or newer, and SimTX's Bandwidth must be 512 kHz or more.", kaan::kTvChannelHz / 1000);
+                               "Listeners need OnAir KAAL 2.6 or newer (2.8 for the narrower profiles), and SimTX's Bandwidth must be %.0f kHz or more.",
+                               kaan::tvSoundChannels(k.tvProfile) == 2 ? " in stereo" : " in mono", kaan::tvChannelHz(k.tvProfile) / 1000, kaan::tvFs(k.tvProfile) / 1000);
         else if (k.kind == (int)TxKind::KaanStereo)
             ImGui::TextWrapped("Service 1 in stereo with sound to 15 kHz, %.1f kHz wide around the frequency. Every beat shows as a wave across the signal on "
                                "a waterfall, but other radios do not turn it into music. Listeners need OnAir KAAL 2.3 or newer. The signal follows the "
