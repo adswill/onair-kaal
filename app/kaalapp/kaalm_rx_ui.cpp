@@ -553,7 +553,7 @@ void drawKasiReceived(const KasiView& k) {
 void drawKavlReceived(const KavlView& k, gfx::Backend* backend, GLFWwindow* window, float maxW, float maxH) {
     if (!k.on && !k.nv12) { ImGui::TextDisabled("Listening for KAVL video..."); return; }
     ImGui::Text("%s%s%s", k.station.empty() ? "KAVL" : k.station.c_str(), k.callsign.empty() ? "" : "   ", k.callsign.c_str());
-    ImGui::TextDisabled("%s   %ld packets lost%s", k.profile.empty() ? "finding the profile..." : k.profile.c_str(), k.lost, k.on ? "" : "   (signal gone)");
+    ImGui::TextDisabled("%s%s%s   %ld packets lost%s", k.profile.empty() ? "finding the profile..." : k.profile.c_str(), k.sound.empty() ? "" : "   Sound: ", k.sound.c_str(), k.lost, k.on ? "" : "   (signal gone)");
     if (k.w <= 0 || !k.nv12 || !backend) return;
     // the same screen as KAAN-TV (Full screen, Pop out, Esc or double-click to leave); the GPU turns the NV12 picture into colour
     TvScreenIn ti;
