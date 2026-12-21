@@ -249,7 +249,7 @@ int main(int argc, char** argv) {   // argv[1]: keep the signal there (for kaalm
         std::vector<uint8_t> want(last.size()), px;
         for (int k = 0; k < 40; k++) {
             bars(sec - 2.0 + k * 0.05, 640, 360, px);
-            fitPicture(px.data(), 640, 360, 640 * 4, 0, 512, 288, want.data());
+            fitPicture(px.data(), 640, 360, 640 * 4, 0, kaan::tvWidth(shape), kaan::tvHeight(shape), want.data());
             double e = 0;
             for (size_t i = 0; i < last.size(); i++) { const double d = (double)last[i] - want[i]; e += d * d; }
             best = std::max(best, 10 * std::log10(255.0 * 255.0 / (e / (double)last.size() + 1e-9)));

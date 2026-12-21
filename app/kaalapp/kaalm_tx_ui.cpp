@@ -628,7 +628,7 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
     }
     ImGui::SeparatorText("Profile");
     {
-        static const char* const kTvProfiles[5] = {"470 kHz, 512 x 288", "235 kHz, 384 x 216", "118 kHz, 256 x 144", "58 kHz, 192 x 108", "30 kHz, 192 x 108"};
+        static const char* const kTvProfiles[5] = {"470 kHz, 768 x 432", "235 kHz, 576 x 324", "118 kHz, 384 x 216", "58 kHz, 288 x 162", "30 kHz, 192 x 108"};
         k.tvProfile = std::max(0, std::min(4, k.tvProfile));
         ImGui::SetNextItemWidth(220);
         if (ImGui::BeginCombo("##tvprofile", kTvProfiles[k.tvProfile])) {
