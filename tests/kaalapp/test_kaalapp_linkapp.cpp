@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
     const std::string part = argc > 1 ? argv[1] : "all";
     const int port = 20000 + (int)(std::chrono::steady_clock::now().time_since_epoch().count() % 20000);
     const std::string base = (std::filesystem::temp_directory_path() / ("kalink_app_" + std::to_string((long)std::chrono::steady_clock::now().time_since_epoch().count()))).string();
-    if (part == "on" || part == "all") run(base + "_cfg_on", base + "_links_on", true, 7, port);
+    if (part == "on" || part == "all") run(base + "_cfg_on", base + "_links_on", true, 11, port);
     if (part == "off" || part == "all") run(base + "_cfg_off", base + "_links_off", false, 0, port + 1);
     if (part == "tx" || part == "all") transmit(base + "_cfg_tx", base + "_links_tx", port + 2);
     if (fails) return 1;

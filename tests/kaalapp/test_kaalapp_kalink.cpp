@@ -3,6 +3,7 @@
 // KA Link round trip: the reference client of libkalink (the OnAir side) lists the modes, opens a KAAL-M receive channel with the IQ of the app's own
 // transmitter (audio and the station name must come back), and opens a transmit channel (IQ must come back and the app's receiver must decode it).
 #include "kaal_link.h"
+#include "kaan/tv.h"
 #include "kaalm_tx.h"
 #include "auto_rx.h"
 #include "kalink/kalink.h"
@@ -183,7 +184,17 @@ int main() {
     CHECK(apps.size() == 1, "manifests: %zu", apps.size());
     if (apps.size() != 1 || !cl.connect(apps[0], &err)) { std::printf("FAIL connect %s\n", err.c_str()); return 1; }
     const kalink::Json& modes = cl.welcome()["modes"];
-    CHECK(modes.size() == linkKinds().size(), "modes: %zu", (size_t)modes.size());
+    CHECK(modes.size() == linkKinds().size() + 4, "modes: %zu (one entry per KAAN-TV profile 1 to 4 besides the kinds)", (size_t)modes.size());
+    for (int p = 0; p < kaan::kTvProfiles; p++) {   // KAAN-TV 2.8: each profile is its own entry, its rate and width follow tvChannelHz(profile)
+        const std::string id = p == 0 ? "kaantv" : "kaantv" + std::to_string(p);
+        bool seen = false;
+        for (size_t i = 0; i < modes.size(); i++) if (modes.at(i)["id"].as_str() == id) {
+            seen = true;
+            CHECK(modes.at(i)["width"].as_num() == kaan::tvChannelHz(p), "%s width %.0f", id.c_str(), modes.at(i)["width"].as_num());
+            CHECK(kaalmLinkFits(kaan::tvChannelHz(p), modes.at(i)["rate"].as_num()), "%s rate %.0f", id.c_str(), modes.at(i)["rate"].as_num());
+        }
+        CHECK(seen, "no mode %s", id.c_str());
+    }
 
     // receive
     const int ch = cl.open("kaalm", "rx", (uint32_t)rate, kalink::Format::cf32, 100e6, &err);
@@ -248,7 +259,7 @@ int main() {
         const std::vector<dect2::cf32> tviq = makeSignal(c, trate, 8);
         CHECK(tviq.size() > trate * 7, "TV signal %zu", tviq.size());
         struct Case { bool av1; const char* size; int w, h; };
-        for (const Case k : {Case{false, "", 640, 360}, Case{false, "320x180", 320, 180}, Case{true, "", 512, 288}}) {
+        for (const Case k : {Case{false, "", 640, 360}, Case{false, "320x180", 320, 180}, Case{true, "", kaan::tvWidth(kaan::TvShape::Landscape, 0), kaan::tvHeight(kaan::TvShape::Landscape, 0)}}) {
             kalink::ClientOptions o;
             if (!k.av1) { o.caps.erase(std::remove(o.caps.begin(), o.caps.end(), std::string("video_av1")), o.caps.end()); }
             kalink::Client vc(o);
