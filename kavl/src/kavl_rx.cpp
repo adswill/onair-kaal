@@ -188,13 +188,13 @@ struct Receiver::Impl {
         for (long i = static_cast<long>(pe.size()); i < mfDone; i++)
             pe.push_back(std::norm(mf[static_cast<size_t>(i)]) + (i >= kSps ? pe[static_cast<size_t>(i - kSps)] : 0.0));
     }
-    // The correlation is made on demand, one FFT block at a time, from the scan position on: the body of a frame that has been decoded is never searched
+    // The correlation is made on demand from the scan position on (small steps cost the live delay: each step is a whole FFT block): the body of a frame that has been decoded is never searched
     // for a preamble, so its correlation is skipped (dcor[n] is only read for n >= scan - 1). False while nothing more can be made.
     bool extendDetect() {
         const long nt = static_cast<long>(dtaps.size());
         const long upto = static_cast<long>(q.size()) - (nt - 1);
         if (upto <= dDone) return false;
-        const long from = std::max(dDone, scan - 4), to = std::min(upto, from + (dplan->n - (dplan->nt - 1)));
+        const long from = std::max(dDone, scan - 4), to = upto;
         if (to <= from) return false;
         if (dcor.size() < static_cast<size_t>(to)) dcor.resize(static_cast<size_t>(to));
         dplan->run(q.data() + from, to - from, dcor.data() + from);
