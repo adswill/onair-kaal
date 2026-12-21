@@ -200,7 +200,10 @@ bool TxEngine::startLiveFeed(const Dest& d, int profile, int fecIdx, int camera,
     const kavl::VideoProfile& vp = kavl::videoProfile(profile);
     // real-time AV1 is less efficient than the slow file encodes: the same budget, a softer picture
     LiveEncode enc;
-    enc.keySec = d.lowDelay ? 1 : vp.height <= 360 ? 6 : 4;   // longer groups cost fewer key-frame bits: measured +3..4 VMAF at 720p30 (tune-in takes up to that long)
+    // longer groups cost fewer key-frame bits: measured +3..4 VMAF at 720p30 (tune-in takes up to that long). The narrow profiles (135 and 250 kbit/s video) live:
+    // a key frame every second ate a big share of the bits, 4 s measured VMAF +17 (720p30 135 kbit/s, moving picture) and +13 (1080p30 250 kbit/s) at the same
+    // bit rate and 5..20 % less CPU; a receiver tunes in within 4 s (2 s on average) and a lost frame heals at the next key frame
+    enc.keySec = d.lowDelay ? (vp.kavaKbit > 0 ? 4 : 1) : vp.height <= 360 ? 6 : 4;
     enc.soundKbps = vp.soundKbps;
     enc.soundChannels = vp.soundChannels;
     enc.soundFrameMs = vp.soundFrameMs;
