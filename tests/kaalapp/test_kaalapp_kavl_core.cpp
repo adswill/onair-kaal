@@ -3,6 +3,8 @@
 // KAVL (kavl/) in the app build: packets -> muxer -> frames -> pulse shaping -> IQ at 4 samples per symbol and at another sample rate -> KAVL receiver
 // -> demuxer. Every packet must come back with nothing lost. Needs no ffmpeg and no codec.
 #include "kavl/kavl_av.h"
+#include "kava_sound.h"
+#include <cmath>
 #include "kavl/kavl_phy.h"
 #include "kavl/kavl_resampler.h"
 #include "kavl/kavl_rx.h"
@@ -82,7 +84,28 @@ static void loop(int profile, double rateFactor) {
     CHECK(video == pk.size(), "profile %d x%.1f: %zu of %zu video packets", profile, rateFactor, video, pk.size());
 }
 
+// The end of a KAVA stream: Decoder::finish gives the sound the last packets still hold, so the last second of a file arrives.
+static void kavaTail() {
+    if (!kavasound::available()) { std::printf("kava tail: skipped (no KAVA library)\n"); return; }
+    const int kbit = 32, frames = 48000 * 8;
+    std::vector<float> pcm(static_cast<size_t>(frames) * 2);
+    for (int i = 0; i < frames; i++) pcm[static_cast<size_t>(2 * i)] = pcm[static_cast<size_t>(2 * i + 1)] = 0.3f * std::sin(0.05f * static_cast<float>(i));
+    kavasound::Encoder enc(kbit);
+    enc.push(pcm.data(), pcm.size() / 2);
+    enc.finish();
+    const auto pk = enc.take();
+    kavasound::Decoder dec(kbit);
+    size_t got = 0;
+    for (const auto& p : pk)
+        for (auto& c : dec.decode(p)) got += c.pcm.size() / 2;
+    const size_t before = got;
+    for (auto& c : dec.finish()) got += c.pcm.size() / 2;
+    CHECK(got > before, "kava tail: finish gave no sound (%zu frames)", got);
+    CHECK(got + 48000 / 2 >= static_cast<size_t>(frames), "kava tail: %zu of %d frames arrived, the last second is missing", got, frames);
+}
+
 int main() {
+    kavaTail();
     loop(9, 1.0);
     loop(9, 2.5);   // another sample rate than 4 x the symbol rate
     std::printf(fails ? "kavl_core: FAILED\n" : "kavl_core: ok\n");

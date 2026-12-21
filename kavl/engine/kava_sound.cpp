@@ -106,4 +106,18 @@ std::vector<Decoder::Chunk> Decoder::decode(const kavl::av::Packet& p) {
     return out;
 }
 
+std::vector<Decoder::Chunk> Decoder::finish() {
+    std::vector<Chunk> out;
+    if (!d_ || !have_) return out;
+    kava_music4_decoder_finish(d_);
+    Chunk c;
+    c.ptsMs = pendingPts_;
+    const size_t n = kava_music4_decoder_available(d_);
+    c.pcm.resize(n * 2);
+    c.pcm.resize(kava_music4_decoder_read(d_, c.pcm.data(), n) * 2);
+    if (!c.pcm.empty()) out.push_back(std::move(c));
+    have_ = false;
+    return out;
+}
+
 }  // namespace kavasound

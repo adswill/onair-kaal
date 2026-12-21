@@ -10,6 +10,7 @@
 #include "kavl/kavl_av.h"
 
 #include <atomic>
+#include <condition_variable>
 #include <chrono>
 #include <deque>
 #include <memory>
@@ -17,10 +18,10 @@
 #include <thread>
 #include <vector>
 
-// The latest picture: 8-bit Y, U, V planes (U and V at half size), tightly packed.
+// The latest picture: 8-bit NV12 (Y plane, then U and V interleaved at half size), tightly packed.
 struct Picture {
     std::mutex m;
-    std::vector<uint8_t> y, u, v;
+    std::vector<uint8_t> nv12;   // w*h luma, then w/2 * h/2 interleaved U,V pairs
     int w = 0, h = 0;
     bool fresh = false;
 };
@@ -66,6 +67,8 @@ private:
     std::thread vth_, ath_;
     std::atomic<bool> quit_{false};
     std::mutex mtx_;
+    std::condition_variable cv_;   // the loops sleep on it until the next deadline; push, restart and stop wake them
+    unsigned pushSeq_ = 0;         // counts the wake-ups (under mtx_)
     std::deque<kavl::av::Packet> vq_, aq_;
     std::vector<uint8_t> opusHead_;
     uint32_t lastPts_ = 0;

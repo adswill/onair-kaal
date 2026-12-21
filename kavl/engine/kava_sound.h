@@ -54,6 +54,8 @@ public:
     };
     // One received packet; a gap in the pts is covered for each missing packet. Returns the finished sound, if any.
     std::vector<Chunk> decode(const kavl::av::Packet& p);
+    // The stream has ended (no more packets): gives the sound of the last packets, which otherwise stays inside the decoder. The next packet starts a new stream.
+    std::vector<Chunk> finish();
 private:
     ::kava_music4_decoder* d_ = nullptr;
     int kbit_;

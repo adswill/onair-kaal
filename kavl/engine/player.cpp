@@ -51,6 +51,11 @@ void Player::start() {
 
 void Player::stop() {
     quit_ = true;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        pushSeq_++;
+    }
+    cv_.notify_all();
     if (vth_.joinable()) vth_.join();
     if (ath_.joinable()) ath_.join();
     {
@@ -80,12 +85,16 @@ void Player::restart() {
     playing_ = false;
     haveClock_ = false;
     epoch_++;
+    pushSeq_++;
+    cv_.notify_all();
     std::lock_guard<std::mutex> sl(stMtx_);
     st_.delaySec = -1;
 }
 
 void Player::push(std::vector<kavl::av::Packet>&& packets) {
     std::lock_guard<std::mutex> lk(mtx_);
+    pushSeq_++;
+    cv_.notify_all();
     for (auto& p : packets) {
         if (p.type == kavl::av::kAudioConfig) {
             opusHead_ = p.data;
@@ -184,21 +193,22 @@ void Player::videoLoop() {
     struct Pic {
         double pts;
         int w, h;
-        std::vector<uint8_t> y, u, v;
+        std::vector<uint8_t> nv12;
     };
     std::deque<Pic> pics;
     BufferPool<Pic> pool;   // pictures handed back by the display, reused for the next decoded one
     std::deque<kavl::av::Packet> local;
     Dav1dContext* dec = nullptr;
     int epoch = -1;
-    bool keySeen = false, still = false;
+    bool keySeen = false, still = false, sent = false;
+    unsigned seenSeq = 0;
     Clock::time_point firstKeyAt;
     auto openDecoder = [&]() {
         if (dec) dav1d_close(&dec);
         Dav1dSettings s;
         dav1d_default_settings(&s);
 #if DAV1D_API_VERSION_MAJOR >= 6   // dav1d 1.0 and later
-        s.n_threads = 6;
+        s.n_threads = 1;         // one thread: the least CPU in all the profiles (measured), and far faster than real time (kavl_bench)
         s.max_frame_delay = 1;   // no frame pipelining: lower delay (the threads still share each frame), and dav1d 1.5's drain could hang on it
 #else                              // dav1d 0.9 (Ubuntu 22.04): one frame at a time, its tiles on several threads
         s.n_frame_threads = 1;
@@ -206,34 +216,43 @@ void Player::videoLoop() {
 #endif
         if (dav1d_open(&dec, &s) != 0) dec = nullptr;
     };
-    // a decoded picture -> 8-bit packed planes
+    // a decoded picture -> 8-bit NV12 (the Y plane, then U and V interleaved: what the GPU takes), in one pass
     auto take = [&](const Dav1dPicture& p) {
         Pic pic = pool.get();
         pic.pts = static_cast<double>(p.m.timestamp);
         pic.w = p.p.w;
         pic.h = p.p.h;
-        const int cw = (p.p.w + 1) / 2, ch = (p.p.h + 1) / 2;
-        pic.y.resize(static_cast<size_t>(pic.w) * pic.h);
-        pic.u.resize(static_cast<size_t>(cw) * ch);
-        pic.v.resize(static_cast<size_t>(cw) * ch);
-        const bool hi = p.p.bpc > 8;
-        auto plane = [&](const void* src, ptrdiff_t stride, int w, int h, std::vector<uint8_t>& dst) {
-            for (int r = 0; r < h; r++) {
-                if (!hi) {
-                    std::memcpy(dst.data() + static_cast<size_t>(r) * w, static_cast<const uint8_t*>(src) + r * stride, static_cast<size_t>(w));
+        const size_t w = static_cast<size_t>(pic.w), h = static_cast<size_t>(pic.h), ys = w * h, cw = w / 2;
+        pic.nv12.resize(ys + ys / 2);
+        uint8_t* const dstY = pic.nv12.data();
+        const int shift = p.p.bpc - 8;
+        auto pix = [&](uint8_t* dst, const void* src, ptrdiff_t stride, size_t rows, size_t n, size_t dstStride) {
+            for (size_t r = 0; r < rows; r++) {
+                if (shift <= 0) {
+                    std::memcpy(dst + r * dstStride, static_cast<const uint8_t*>(src) + static_cast<ptrdiff_t>(r) * stride, n);
                 } else {
-                    const auto* s16 = reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(src) + r * stride);
-                    for (int c = 0; c < w; c++) dst[static_cast<size_t>(r) * w + c] = static_cast<uint8_t>(s16[c] >> (p.p.bpc - 8));
+                    const auto* s16 = reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(src) + static_cast<ptrdiff_t>(r) * stride);
+                    for (size_t c = 0; c < n; c++) dst[r * dstStride + c] = static_cast<uint8_t>(s16[c] >> shift);
                 }
             }
         };
-        plane(p.data[0], p.stride[0], pic.w, pic.h, pic.y);
+        pix(dstY, p.data[0], p.stride[0], h, w, w);
+        uint8_t* const uv = dstY + ys;
         if (p.p.layout == DAV1D_PIXEL_LAYOUT_I420) {
-            plane(p.data[1], p.stride[1], cw, ch, pic.u);
-            plane(p.data[2], p.stride[1], cw, ch, pic.v);
+            for (size_t r = 0; r < h / 2; r++) {
+                uint8_t* o = uv + r * w;
+                if (shift <= 0) {
+                    const uint8_t* ur = static_cast<const uint8_t*>(p.data[1]) + static_cast<ptrdiff_t>(r) * p.stride[1];
+                    const uint8_t* vr = static_cast<const uint8_t*>(p.data[2]) + static_cast<ptrdiff_t>(r) * p.stride[1];
+                    for (size_t c = 0; c < cw; c++) { o[2 * c] = ur[c]; o[2 * c + 1] = vr[c]; }
+                } else {
+                    const auto* ur = reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(p.data[1]) + static_cast<ptrdiff_t>(r) * p.stride[1]);
+                    const auto* vr = reinterpret_cast<const uint16_t*>(static_cast<const uint8_t*>(p.data[2]) + static_cast<ptrdiff_t>(r) * p.stride[1]);
+                    for (size_t c = 0; c < cw; c++) { o[2 * c] = static_cast<uint8_t>(ur[c] >> shift); o[2 * c + 1] = static_cast<uint8_t>(vr[c] >> shift); }
+                }
+            }
         } else {   // monochrome or other layouts: grey colour planes
-            std::fill(pic.u.begin(), pic.u.end(), 128);
-            std::fill(pic.v.begin(), pic.v.end(), 128);
+            std::memset(uv, 128, ys / 2);
         }
         {
             std::lock_guard<std::mutex> sl(stMtx_);
@@ -243,6 +262,7 @@ void Player::videoLoop() {
         pics.push_back(std::move(pic));
     };
     while (!quit_) {
+        sent = false;
         {
             std::lock_guard<std::mutex> lk(mtx_);
             if (epoch != epoch_) {
@@ -286,6 +306,7 @@ void Player::videoLoop() {
             if (buf) {
                 std::memcpy(buf, pk.data.data(), pk.data.size());
                 data.m.timestamp = pk.ptsMs;
+                sent = true;
                 int r;
                 do {
                     r = dav1d_send_data(dec, &data);
@@ -308,9 +329,7 @@ void Player::videoLoop() {
         }
         if (!playing_ && !still && !pics.empty()) {   // the first picture at once, as a still, while the start buffer fills
             std::lock_guard<std::mutex> vl(pic_.m);
-            pic_.y = pics.front().y;
-            pic_.u = pics.front().u;
-            pic_.v = pics.front().v;
+            pic_.nv12 = pics.front().nv12;
             pic_.w = pics.front().w;
             pic_.h = pics.front().h;
             pic_.fresh = true;
@@ -330,9 +349,7 @@ void Player::videoLoop() {
             if (pics.front().pts + lag <= now) {
                 {
                     std::lock_guard<std::mutex> vl(pic_.m);
-                    pic_.y.swap(pics.front().y);
-                    pic_.u.swap(pics.front().u);
-                    pic_.v.swap(pics.front().v);
+                    pic_.nv12.swap(pics.front().nv12);
                     pic_.w = pics.front().w;
                     pic_.h = pics.front().h;
                     pic_.fresh = true;
@@ -356,7 +373,18 @@ void Player::videoLoop() {
                 }
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // sleep to the next thing that can happen: the next picture's time, the end of the start wait, or a push
+        double waitMs = 50.0;
+        if (playing_) {
+            if (!pics.empty()) waitMs = pics.front().pts + picLagMs_.load() - nowPts();
+            else if (sent) waitMs = 4.0;   // a picture that may still come out of the decoder
+        } else if (keySeen && !local.empty()) {
+            waitMs = startWaitMs() - std::chrono::duration<double, std::milli>(Clock::now() - firstKeyAt).count() + 1.0;
+        }
+        waitMs = std::clamp(waitMs, 0.5, 50.0);
+        std::unique_lock<std::mutex> wl(mtx_);
+        cv_.wait_for(wl, std::chrono::duration<double, std::milli>(waitMs), [&] { return quit_ || epoch != epoch_ || pushSeq_ != seenSeq; });
+        seenSeq = pushSeq_;
     }
     if (dec) dav1d_close(&dec);
 }
@@ -371,16 +399,27 @@ void Player::audioLoop() {
     double soundLagMs = 0;                      // how far the sound plays behind the video clock (it is ready that late)
     std::vector<uint8_t> head;
     int epoch = -1, skip = 0, kbit = 0;
+    unsigned seenSeq = 0;
+    Clock::time_point lastGot{};
+    bool tailPending = false;   // KAVA sound: packets came since the last flush
+    double waitMs = 50.0;
     std::vector<float> pcm(5760 * 2);
+    auto waitFor = [&] {
+        std::unique_lock<std::mutex> wl(mtx_);
+        cv_.wait_for(wl, std::chrono::duration<double, std::milli>(std::clamp(waitMs, 1.0, 50.0)), [&] { return quit_ || epoch != epoch_ || pushSeq_ != seenSeq; });
+        seenSeq = pushSeq_;
+    };
     while (!quit_) {
         kavl::av::Packet p;
         bool have = false;
         std::vector<kavl::av::Packet> got;
         double now = 0;
+        waitMs = 50.0;
         {
             std::lock_guard<std::mutex> lk(mtx_);
             if (epoch != epoch_) {
                 epoch = epoch_;
+                tailPending = false;
                 if (dec) opus_decoder_destroy(dec);
                 dec = nullptr;
                 kava.reset();
@@ -410,11 +449,20 @@ void Player::audioLoop() {
                     p = std::move(aq_.front());
                     aq_.pop_front();
                     have = true;
+                } else if (!aq_.empty()) {
+                    waitMs = aq_.front().ptsMs - now - 60.0;
                 }
             }
         }
         if (kbit > 0) {
             if (!kava) kava = std::make_unique<kavasound::Decoder>(kbit);
+            if (!got.empty()) {
+                lastGot = Clock::now();
+                tailPending = true;
+            } else if (tailPending && Clock::now() - lastGot > std::chrono::seconds(4)) {   // the stream has ended: the sound of its last packets is still inside the decoder
+                for (auto& c : kava->finish()) ready.push_back(std::move(c));
+                tailPending = false;
+            }
             for (const auto& k : got) {
                 for (auto& c : kava->decode(k)) {
                     ready.push_back(std::move(c));   // (the clock does not wait for the sound beyond the start wait: a sound that is later still plays late, see soundLagMs)
@@ -460,7 +508,9 @@ void Player::audioLoop() {
                 }
                 while (ring_.size() > kRingMax) ring_.pop_front();
             }
-            if (!moved) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            waitMs = playing_ && !ready.empty() ? 15.0 : 50.0;   // the ring is kept 60 ms ahead of the clock
+            if (tailPending) waitMs = std::min(waitMs, 500.0);   // look again whether the stream has ended
+            waitFor();
             continue;
         }
         if (!dec && head.size() >= 19) {
@@ -470,7 +520,7 @@ void Player::audioLoop() {
             skip = head[10] | (head[11] << 8);   // the pre-skip of the OpusHead
         }
         if (!have || !dec) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            waitFor();
             continue;
         }
         const int n = opus_decode_float(dec, p.data.data(), static_cast<opus_int32>(p.data.size()), pcm.data(), 5760, 0);

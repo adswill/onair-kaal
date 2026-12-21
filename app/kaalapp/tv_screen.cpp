@@ -55,7 +55,20 @@ void setFull(GLFWwindow* win, bool on, bool& full, int& x, int& y, int& w, int& 
 }
 
 // takes a new picture when one is due and puts it on the GPU
-void update(Screen& s, const std::shared_ptr<TvFrames>& frames, gfx::Backend* b) {
+void update(Screen& s, const TvScreenIn& in) {
+    gfx::Backend* b = in.backend;
+    if (in.source && b) {
+        int w = 0, h = 0;
+        const auto pic = in.source(w, h, s.seq);
+        if (!pic || w <= 0 || h <= 0 || (w & 1) || pic->size() < (size_t)w * h * 3 / 2) return;
+        if (!s.video || s.vw != w || s.vh != h) { s.video.reset(b->createVideo(w, h)); s.vw = w; s.vh = h; }
+        if (!s.video) return;
+        s.video->uploadNV12(pic->data(), pic->data() + (size_t)w * h, true, false, false);
+        s.have = true;
+        s.dirty = true;
+        return;
+    }
+    const auto& frames = in.frames;
     if (!frames || !b) return;
     if (!frames->current(s.yuv, s.shape, s.seq)) return;
     const int w = kaan::tvWidth(s.shape, frames->profile()), h = kaan::tvHeight(s.shape, frames->profile());
@@ -140,7 +153,7 @@ void drawTvScreen(const TvScreenIn& in, float width, float height) {
     Screen& s = S();
     s.backend = in.backend;
     s.main = in.window;
-    update(s, in.frames, in.backend);
+    update(s, in);
     const float aspect = s.vw > 0 ? (float)s.vw / (float)s.vh : 16.f / 9.f;
     const float barH = ImGui::GetFrameHeightWithSpacing() + 4.f;
     float iw, ih;

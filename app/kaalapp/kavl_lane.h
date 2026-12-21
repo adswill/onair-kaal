@@ -16,7 +16,7 @@ namespace kaalapp {
 struct KavlView {
     bool on = false;                    // pictures are arriving
     int w = 0, h = 0;
-    std::vector<uint8_t> rgb;           // w * h * 3: the newest picture
+    std::shared_ptr<const std::vector<uint8_t>> nv12;   // w * h * 3 / 2: the newest picture (shared: a view is cheap to copy; the GPU converts it)
     int pictureRev = 0;                 // changes with every new picture
     std::string station, callsign, profile;
     std::string sound;                  // the sound codec of the signal in plain words, e.g. "KAVA 16 kbit/s stereo" (empty until the profile is known)

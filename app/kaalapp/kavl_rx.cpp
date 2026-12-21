@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 struct KavlRx::Source : IqSource {
@@ -61,30 +62,13 @@ void KavlRx::push(const kavl::cf* x, size_t n) {
 size_t KavlRx::readAudio(float* out, size_t frames) { return player_.readAudio(out, frames); }
 
 bool KavlRx::latestPicture(Picture& p) {
-    int w, h;
-    {
-        std::lock_guard<std::mutex> lk(player_.picture().m);
-        if (!player_.picture().fresh || player_.picture().w <= 0) return false;
-        w = player_.picture().w;
-        h = player_.picture().h;
-        y_ = player_.picture().y;
-        u_ = player_.picture().u;
-        v_ = player_.picture().v;
-        player_.picture().fresh = false;
-    }
-    const int cw = (w + 1) / 2;
-    if (y_.size() < static_cast<size_t>(w) * h || u_.size() < static_cast<size_t>(cw) * ((h + 1) / 2)) return false;
+    std::lock_guard<std::mutex> lk(player_.picture().m);
+    if (!player_.picture().fresh || player_.picture().w <= 0) return false;
+    const int w = player_.picture().w, h = player_.picture().h;
+    player_.picture().fresh = false;
+    if (player_.picture().nv12.size() < static_cast<size_t>(w) * h + static_cast<size_t>(w) * h / 2) return false;
     p.w = w;
     p.h = h;
-    p.rgb.resize(static_cast<size_t>(w) * h * 3);
-    for (int r = 0; r < h; r++)
-        for (int c = 0; c < w; c++) {   // BT.709, limited range
-            const float Y = 1.164f * (y_[static_cast<size_t>(r) * w + c] - 16);
-            const float U = u_[static_cast<size_t>(r / 2) * cw + c / 2] - 128.f, V = v_[static_cast<size_t>(r / 2) * cw + c / 2] - 128.f;
-            uint8_t* o = &p.rgb[(static_cast<size_t>(r) * w + c) * 3];
-            o[0] = static_cast<uint8_t>(std::clamp(Y + 1.793f * V, 0.f, 255.f));
-            o[1] = static_cast<uint8_t>(std::clamp(Y - 0.213f * U - 0.533f * V, 0.f, 255.f));
-            o[2] = static_cast<uint8_t>(std::clamp(Y + 2.112f * U, 0.f, 255.f));
-        }
+    p.nv12.swap(player_.picture().nv12);   // the buffers change hands: no copy (the player reuses ours for the next picture)
     return true;
 }

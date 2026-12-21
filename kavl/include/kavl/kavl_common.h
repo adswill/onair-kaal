@@ -70,5 +70,12 @@ void fft(cf* x, int n, bool inverse);
 void firFft(const cf* in, long nOut, const std::vector<float>& taps, cf* out);
 // The same with complex taps: out[i] = sum taps[k] in[i + k], i < nOut (in needs nOut + taps.size() - 1 samples).
 void corrFft(const cf* in, long nOut, const std::vector<cf>& taps, cf* out);
+// The same with the taps' spectrum made once (for a caller that correlates many small pushes against the same taps).
+struct CorrPlan {
+    explicit CorrPlan(const std::vector<cf>& taps);
+    void run(const cf* in, long nOut, cf* out) const;
+    int nt = 0, n = 0;
+    std::vector<cf> H;
+};
 
 }  // namespace kavl
