@@ -159,6 +159,11 @@ const VideoProfile& videoProfile(int i) {
     return t[std::clamp(i, 0, kNumVideoProfiles - 1)];
 }
 
+std::string soundName(const VideoProfile& p) {
+    if (p.kavaKbit > 0) return "KAVA " + std::to_string(p.kavaKbit) + " kbit/s stereo";
+    return std::string("Opus ") + std::to_string(p.soundKbps) + " kbit/s " + (p.soundChannels == 1 ? "mono" : "stereo");
+}
+
 int videoKbps(const VideoProfile& p, int fecIdx) {
     const Modcod* m = modcod(p.modcod);
     const fec::Profile f = fec::profile(fecIdx, m ? m->blocks : 1);
