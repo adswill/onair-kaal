@@ -136,6 +136,7 @@ struct KaalmTxConfig {
     int kavlMic = -1;                        // Kavl: the microphone's number (-1: none)
     std::string kahyFile;                    // Kahy: the video (empty: a test picture with a tone)
     bool kahyLoop = true;                    // Kahy: the video again and again; off: once, then the run ends
+    bool kahyPrepareFirst = false;           // Kahy: encode the whole video before sending (best picture); off: streaming, on air at once
     KaalmSlotConfig slot[8];                 // one per station (kKaalmMaxUiStations)
     bool slotB = true;                       // false: only station A is sent, the others are silent
     dect2::kaalm::StationMetadata meta;

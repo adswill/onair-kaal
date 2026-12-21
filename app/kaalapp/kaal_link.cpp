@@ -52,7 +52,7 @@ double linkKindWidthHz(TxKind k) {   // the same numbers as linkWidthFor in kaal
         case TxKind::KaanStereo: return kaan::kStereoChannelHz;
         case TxKind::KaanTv: return kaan::kTvChannelHz;
         case TxKind::KaalHf: return 2 * kKaalHfHiHz;
-        case TxKind::Kahy: return 470000.0;   // KAHY-TV (kahy_tx.h)
+        case TxKind::Kahy: return 350000.0;   // KAHY-TV (kahy_tx.h)
         case TxKind::Kavl: return 1.02 * kavl::videoProfile(gKavlProfile).symRate;
         case TxKind::KaalFm: return 2 * kKaalFmEdgeHz;
         default: { const double w = gKaalmWidth; return w > 0 ? w : kaalmSignal(dect2::kaalm::ProfileId::Layered2x24, true, 0).widthHz(); }

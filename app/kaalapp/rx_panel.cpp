@@ -427,7 +427,7 @@ void drawRxPanel(kaalapp::AppState& a) {
                     if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
                 }
                 if (on && rs.mode == 13) { ImGui::SeparatorText("Received over KASI"); kaalapp::drawKasiReceived(r.view.kasi); ImGui::Separator(); }
-                if (on && rs.mode == 15 && a.settings.rx.sampleRateHz < 512e3) { ImGui::SeparatorText("KAHY-TV"); ImGui::TextWrapped("KAHY-TV is 470 kHz wide: it needs 1.024 MS/s (more than 512 kS/s) to be found and shown (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3); ImGui::Separator(); }
+                if (on && rs.mode == 15 && a.settings.rx.sampleRateHz < 511e3) { ImGui::SeparatorText("KAHY-TV"); ImGui::TextWrapped("KAHY-TV is 350 kHz wide: it needs 512 kS/s or more to be found and shown (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3); ImGui::Separator(); }
                 if (on && rs.mode == 15) { ImGui::SeparatorText("Received over KAHY-TV"); kaalapp::drawKavlReceived(r.view.kavl, r.backend, a.window); ImGui::Separator(); }
                 if (on && rs.mode == 14) { ImGui::SeparatorText("Received over KAVL"); kaalapp::drawKavlReceived(r.view.kavl, r.backend, a.window); ImGui::Separator(); }
                 if (on && rs.mode == 12) { ImGui::SeparatorText("Received over KACW"); kaalapp::drawKacwReceived(r.view.kacw); ImGui::Separator(); }

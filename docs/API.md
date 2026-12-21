@@ -381,7 +381,7 @@ These **restart** a running broadcast.
 | `kavlsource` | `file` or `camera` | KAVL: send the video file (encoded as it is sent, the signal starts within a second or two) or the camera (macOS only; the camera and microphone are chosen in the program) |
 | `kavlcamera` | a number, -1 to 99 | KAVL: the camera's number in the program's list (0 is the first; -1 sends a test picture) |
 | `kavlmic` | a number, -1 to 99 | KAVL: the microphone's number in the program's list (-1 none) |
-| `kahyfile` | a file name in the music folder | KAHY-TV (`kind` `kahy`, macOS only for now): the video to send; empty sends a test picture with a tone |
+| `kahyfile` | a file name in the music folder | KAHY-TV (`kind` `kahy`, macOS only for now): the video to send (its first two minutes; it goes on air within a second and is encoded as it is sent); empty sends a test picture with a tone |
 | `kahyloop` | `on` or `off` | KAHY-TV: the video again and again, or once |
 | `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
@@ -560,7 +560,7 @@ The numbers in `rates` depend on the number of services and may change between v
 | `status` | The same in words |
 | `kind`, `seconds` | The kind of signal, and how long it has been on air |
 | `widthHz`, `linkRateHz` | Width of the signal, and the sample rate of the link |
-| `neededRateHz` | The sample rate to set SimTX to for the chosen kind of signal (KAAN-TV: 768000; KAHY-TV: 1024000); from 2.7 |
+| `neededRateHz` | The sample rate to set SimTX to for the chosen kind of signal (KAAN-TV: 768000; KAHY-TV: 512000); from 2.7 |
 | `peak`, `clipping` | The highest level (1 is full), and whether it goes over |
 | `load` | How busy the computer is with the signal: 1 is all the time there is |
 | `gaps`, `slowLink` | Interruptions so far, and whether the link is too slow |
