@@ -87,6 +87,8 @@ constexpr int kNumVideoProfiles = 18;
 const VideoProfile& videoProfile(int i);   // 0 .. kNumVideoProfiles - 1 (clamped)
 // fecIdx: erasure protection (kavl_fec.h) takes its parity share off the budget.
 int videoKbps(const VideoProfile& p, int fecIdx = 0);
+// The sound of a profile in plain words: "KAVA 16 kbit/s stereo" or "Opus 32 kbit/s stereo".
+std::string soundName(const VideoProfile& p);
 
 struct Modcod {
     int id;

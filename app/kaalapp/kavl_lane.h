@@ -19,6 +19,7 @@ struct KavlView {
     std::vector<uint8_t> rgb;           // w * h * 3: the newest picture
     int pictureRev = 0;                 // changes with every new picture
     std::string station, callsign, profile;
+    std::string sound;                  // the sound codec of the signal in plain words, e.g. "KAVA 16 kbit/s stereo" (empty until the profile is known)
     long lost = 0, frames = 0;
     double snrDb = 0;
     long shown = 0, skipped = 0;        // pictures put on the screen / skipped for being late

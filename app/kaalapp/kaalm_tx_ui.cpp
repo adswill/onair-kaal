@@ -695,7 +695,7 @@ void drawKavlSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
         for (int i = 0; i < kavl::kNumVideoProfiles; i++) if (ImGui::Selectable(kavl::videoProfile(i).name, i == k.kavlProfile)) k.kavlProfile = i;
         ImGui::EndCombo();
     }
-    ImGui::TextDisabled("The channel is %.0f kHz wide.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000);
+    ImGui::TextDisabled("The channel is %.0f kHz wide. Sound: %s.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000, kavl::soundName(kavl::videoProfile(k.kavlProfile)).c_str());
     if (k.kavlSource == 1) {   // a camera: the least delay is on the profile with Opus sound and the shortest air frame (KAVA sound is ready 3 frames late)
         static int best = -1;
         if (best < 0) {
