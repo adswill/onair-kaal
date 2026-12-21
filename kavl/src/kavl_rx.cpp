@@ -65,6 +65,7 @@ struct Receiver::Impl {
     double bPrev = 0.0;           // clock drift of the last frame (samples per symbol)
     bool haveB = false;
     std::vector<cf> dref;         // conj of the preamble's symbol-to-symbol products
+    std::unique_ptr<CorrPlan> dplan;   // the spectrum of dtaps, made once
     std::vector<cf> dtaps;        // dref at every kSps-th tap: the differential correlation as one FFT correlation over q
     std::vector<cf> dcor;         // dcor[n] = sum_m q[n + kSps m] dref[m], valid for n < dDone
     long dDone = 0;
@@ -86,6 +87,7 @@ struct Receiver::Impl {
         for (int m = 0; m < lay.preamble - 1; m++) dref[static_cast<size_t>(m)] = std::conj(p[static_cast<size_t>(m + 1)] * std::conj(p[static_cast<size_t>(m)]));
         dtaps.assign(static_cast<size_t>(kSps * (lay.preamble - 2) + 1), cf(0, 0));
         for (int m = 0; m < lay.preamble - 1; m++) dtaps[static_cast<size_t>(kSps * m)] = dref[static_cast<size_t>(m)];
+        dplan = std::make_unique<CorrPlan>(dtaps);
     }
 
     void reset() {
@@ -142,14 +144,16 @@ struct Receiver::Impl {
         const long avail = static_cast<long>(buf.size()) - (nt - 1 - half);
         if (avail <= mfDone) return;
         mf.resize(static_cast<size_t>(avail));
-        for (long i = mfDone; i < avail; i++) {
-            cf acc(0, 0);
-            const long s = i - half;
-            for (long k = 0; k < nt; k++) {
-                const long j = s + k;
-                if (j >= 0) acc += buf[static_cast<size_t>(j)] * taps[static_cast<size_t>(k)];
-            }
-            mf[static_cast<size_t>(i)] = acc;
+        // taps outermost, samples innermost (contiguous floats: vectorises); the samples before the buffer start (j < 0) count as zero
+        const long cnt = avail - mfDone;
+        float* acc = reinterpret_cast<float*>(mf.data()) + 2 * mfDone;
+        std::fill(acc, acc + 2 * cnt, 0.f);
+        const float* in = reinterpret_cast<const float*>(buf.data());
+        for (long k = 0; k < nt; k++) {
+            const float t = taps[static_cast<size_t>(k)];
+            const long i0 = std::max<long>(0, half - k - mfDone);   // first i - mfDone with j = i - half + k >= 0
+            const float* src = in + 2 * (mfDone - half + k);
+            for (long i = 2 * i0; i < 2 * cnt; i++) acc[i] += t * src[i];
         }
         const long q0 = static_cast<long>(q.size());
         if (avail - kSps > q0) {
@@ -176,7 +180,7 @@ struct Receiver::Impl {
         const long upto = static_cast<long>(q.size()) - (nt - 1);
         if (upto <= dDone) return;
         dcor.resize(static_cast<size_t>(upto));
-        corrFft(q.data() + dDone, upto - dDone, dtaps, dcor.data() + dDone);
+        dplan->run(q.data() + dDone, upto - dDone, dcor.data() + dDone);
         dDone = upto;
     }
 

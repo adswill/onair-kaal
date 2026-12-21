@@ -5,6 +5,9 @@
 #include "kavl/kavl_common.h"
 #include <array>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <mutex>
 
 namespace kavl {
 
@@ -74,54 +77,96 @@ std::vector<float> rrcTaps(float beta, int sps, int spanSymbols) {
     return h;
 }
 
+namespace {
+// Twiddles per stage, contiguous: stage with half-length h reads w[h - 1 + k] = exp(-+ 2 pi i k / (2 h)), k < h; plus the bit-reversal permutation.
+struct FftPlan {
+    int n = 0;
+    std::vector<cf> wf, wi;
+    std::vector<int> rev;
+    explicit FftPlan(int nn) : n(nn), wf(static_cast<size_t>(nn > 1 ? nn - 1 : 0)), wi(wf.size()), rev(static_cast<size_t>(nn)) {
+        for (int h = 1; h < n; h <<= 1)
+            for (int k = 0; k < h; k++) {
+                const double a = kPi * k / h;
+                wf[static_cast<size_t>(h - 1 + k)] = cf(static_cast<float>(std::cos(a)), static_cast<float>(-std::sin(a)));
+                wi[static_cast<size_t>(h - 1 + k)] = cf(static_cast<float>(std::cos(a)), static_cast<float>(std::sin(a)));
+            }
+        for (int i = 1, j = 0; i < n; i++) {
+            int bit = n >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            rev[static_cast<size_t>(i)] = j;
+        }
+    }
+};
+const FftPlan& fftPlan(int n) {
+    static std::mutex m;
+    static std::map<int, std::unique_ptr<FftPlan>> plans;   // never erased: the references stay valid
+    thread_local const FftPlan* last = nullptr;
+    if (last && last->n == n) return *last;
+    std::lock_guard<std::mutex> lk(m);
+    auto& p = plans[n];
+    if (!p) p = std::make_unique<FftPlan>(n);
+    return *(last = p.get());
+}
+}  // namespace
+
 void fft(cf* x, int n, bool inverse) {
-    for (int i = 1, j = 0; i < n; i++) {   // bit reversal
-        int bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
+    if (n < 2) return;
+    const FftPlan& pl = fftPlan(n);
+    for (int i = 1; i < n; i++) {
+        const int j = pl.rev[static_cast<size_t>(i)];
         if (i < j) std::swap(x[i], x[j]);
     }
-    for (int len = 2; len <= n; len <<= 1) {
-        const double ang = (inverse ? 2.0 : -2.0) * kPi / len;
-        const cf wl(static_cast<float>(std::cos(ang)), static_cast<float>(std::sin(ang)));
-        for (int i = 0; i < n; i += len) {
-            cf w(1.f, 0.f);
-            for (int k = 0; k < len / 2; k++) {
-                const cf u = x[i + k], v = x[i + k + len / 2] * w;
-                x[i + k] = u + v;
-                x[i + k + len / 2] = u - v;
-                if ((k & 31) == 31) {   // keep the twiddle exact over long butterflies
-                    const double a = ang * (k + 1);
-                    w = cf(static_cast<float>(std::cos(a)), static_cast<float>(std::sin(a)));
-                } else {
-                    w *= wl;
-                }
+    float* f = reinterpret_cast<float*>(x);
+    for (int i = 0; i < n; i += 2) {   // h = 1: no twiddle
+        const float ur = f[2 * i], ui = f[2 * i + 1], vr = f[2 * i + 2], vi = f[2 * i + 3];
+        f[2 * i] = ur + vr; f[2 * i + 1] = ui + vi; f[2 * i + 2] = ur - vr; f[2 * i + 3] = ui - vi;
+    }
+    const float* w = reinterpret_cast<const float*>((inverse ? pl.wi : pl.wf).data());
+    for (int h = 2; h < n; h <<= 1) {
+        const float* wt = w + 2 * (h - 1);
+        for (int i = 0; i < n; i += 2 * h) {
+            float* a = f + 2 * i;
+            float* b = a + 2 * h;
+            for (int k = 0; k < h; k++) {
+                const float wr = wt[2 * k], wim = wt[2 * k + 1];
+                const float vr = b[2 * k] * wr - b[2 * k + 1] * wim, vi = b[2 * k] * wim + b[2 * k + 1] * wr;
+                const float ur = a[2 * k], ui = a[2 * k + 1];
+                a[2 * k] = ur + vr; a[2 * k + 1] = ui + vi;
+                b[2 * k] = ur - vr; b[2 * k + 1] = ui - vi;
             }
         }
     }
 }
 
-void corrFft(const cf* in, long nOut, const std::vector<cf>& taps, cf* out) {
-    const int nt = static_cast<int>(taps.size());
-    if (nOut <= 0 || nt == 0) return;
-    int n = 1;
+CorrPlan::CorrPlan(const std::vector<cf>& taps) : nt(static_cast<int>(taps.size())) {
+    if (!nt) return;
+    n = 1;
     while (n < 4 * nt) n <<= 1;
     n = std::max(n, 4096);
-    const int step = n - (nt - 1);
-    std::vector<cf> H(static_cast<size_t>(n), cf(0, 0));   // reversed taps: a convolution that reads as a correlation
+    H.assign(static_cast<size_t>(n), cf(0, 0));   // reversed taps: a convolution that reads as a correlation
     for (int k = 0; k < nt; k++) H[static_cast<size_t>(k)] = taps[static_cast<size_t>(nt - 1 - k)];
     fft(H.data(), n, false);
-    std::vector<cf> b(static_cast<size_t>(n));
+}
+
+void CorrPlan::run(const cf* in, long nOut, cf* out) const {
+    if (nOut <= 0 || nt == 0) return;
+    const int step = n - (nt - 1);
+    thread_local std::vector<cf> b;
+    b.resize(static_cast<size_t>(n));
+    const float inv = 1.f / static_cast<float>(n);
     for (long o0 = 0; o0 < nOut; o0 += step) {
-        const long cnt = std::min<long>(step, nOut - o0), avail = cnt + nt - 1;
-        for (long i = 0; i < n; i++) b[static_cast<size_t>(i)] = i < avail ? in[o0 + i] : cf(0, 0);
+        const long cnt = std::min<long>(step, nOut - o0), avail = std::min<long>(cnt + nt - 1, n);
+        std::copy(in + o0, in + o0 + avail, b.begin());
+        std::fill(b.begin() + avail, b.end(), cf(0, 0));
         fft(b.data(), n, false);
         for (int i = 0; i < n; i++) b[static_cast<size_t>(i)] *= H[static_cast<size_t>(i)];
         fft(b.data(), n, true);
-        const float inv = 1.f / static_cast<float>(n);
         for (long i = 0; i < cnt; i++) out[o0 + i] = b[static_cast<size_t>(i + nt - 1)] * inv;
     }
 }
+
+void corrFft(const cf* in, long nOut, const std::vector<cf>& taps, cf* out) { CorrPlan(taps).run(in, nOut, out); }
 
 void firFft(const cf* in, long nOut, const std::vector<float>& taps, cf* out) {
     const int nt = static_cast<int>(taps.size());
