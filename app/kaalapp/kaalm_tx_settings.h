@@ -49,7 +49,7 @@ struct KaalmTxSettings {
     int kacwPitch = 700;    // KACW: the (lower) tone in Hz, 300 .. 2400
     bool kacwRepeat = true; // KACW: again and again; off: once
     std::string kasiPicture;   // KASI (kind 13): the picture file
-    int kasiSize = 0;       // KASI: 0 2k, 1 4k, 2 8k
+    int kasiSize = 0;       // KASI: 0 2k, 1 4k, 2 8k, 3 16k, 4 32k, 5 48k
     bool kasiRepeat = true; // KASI: again and again; off: once
     int kasiQuality = 0;    // KASI: 0 Normal, 1 High, 2 Best (picture detail, more time)
     int kasiReach = 0;      // KASI: 0 Normal, 1 Far, 2 Very far (weaker signals, more time)

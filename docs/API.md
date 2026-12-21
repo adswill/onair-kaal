@@ -372,7 +372,7 @@ These **restart** a running broadcast.
 | `kapsuser3` | a number from 0 to 255 | KAPS: your own value 3 |
 | `kapsstatus` | text | KAPS: a short text, 60 characters |
 | `kasipicture` | a file path | KASI (`kind` `kasi`): the picture to send (from 2.7) |
-| `kasisize` | `2k`, `4k` or `8k` | KASI: `2k` fits one voice channel and takes 8 s; `4k` and `8k` use a wider sound band (about 4 and 8 kHz) and send a bigger picture in 5 and 4 s |
+| `kasisize` | `2k`, `4k`, `8k`, `16k`, `32k` or `48k` | KASI: `2k` fits one voice channel and takes 8 s; `4k` and `8k` use a wider sound band (about 4 and 8 kHz) and send a bigger picture in 5 and 4 s; `16k`, `32k` and `48k` are 16, 32 and 48 kHz wide (4 s, bigger pictures) for an SDR or SimTX only (from 2.8) |
 | `kasiquality` | `normal`, `high` or `best` | KASI: the same picture with more detail (PSNR about 29.5, 32.2 and 34.2 dB at 2k); `high` takes 2 times and `best` 4 times as long on air (from 2.8) |
 | `kasireach` | `normal`, `far` or `veryfar` | KASI: for weaker signals; `far` (2 times as long) works with about 3 dB less signal, `veryfar` (4 times as long) with about 6 dB less. The receiver finds the choice by itself (from 2.8) |
 | `kasirepeat` | `on` or `off` | KASI: again and again, or once |

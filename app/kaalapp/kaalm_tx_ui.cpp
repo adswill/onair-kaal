@@ -53,8 +53,8 @@
 #include <string>
 #include <vector>
 
-// the highest audio frequency a KASI size uses (2k: 2.5 kHz, 4k: 4.4 kHz, 8k: 8.4 kHz)
-static double kasiTopHz(int size, int quality = 0, int reach = 0) { const kasi::Mode m = kasi::variantMode(kasi::kModes[std::max(0, std::min(2, size))], quality, reach); return (m.kLo + m.nc) * kasi::DF; }
+// the highest audio frequency a KASI size uses (2k: 2.5 kHz, 4k: 4.4 kHz, 8k: 8.4 kHz, 16k: 16, 32k: 32, 48k: 48 kHz)
+static double kasiTopHz(int size, int quality = 0, int reach = 0) { const kasi::Mode m = kasi::variantMode(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, size))], quality, reach); return (m.kLo + m.nc) * kasi::DF; }
 static const char* const kKasiQualityNames[3] = {"Normal", "High", "Best"};
 static const char* const kKasiReachNames[3] = {"Normal", "Far", "Very far"};
 
@@ -450,20 +450,20 @@ void drawKapsSettings(Panel& P, KaalmTxSettings& k, bool run) {
 // KASI: one picture; 2k fits one voice channel, 4k and 8k are wider and sharper
 void drawKasiSettings(Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::TextWrapped("Sends a picture: sharp when the signal is good, still readable at 0 dB. 2k fits one voice channel (an ordinary SSB radio); 4k and 8k are about 4 and 8 kHz wide. "
-                       "Set an ordinary radio to USB on this frequency. Listeners choose the KASI mode. Your callsign goes with the picture.");
+                       "Set an ordinary radio to USB on this frequency. 16k, 32k and 48k are 16, 32 and 48 kHz wide, for an SDR or SimTX link (not a radio). Listeners choose the KASI mode. Your callsign goes with the picture.");
     (void)P;
     ImGui::BeginDisabled(run);
     if (ImGui::Button("Choose picture...##kasi")) { const std::string f = pickDocument(); if (!f.empty()) k.kasiPicture = f; }
     ImGui::SameLine();
     inputStr("##kasipic", k.kasiPicture, 500, 320);
     ImGui::SeparatorText("Size");
-    for (int i = 0; i < 3; i++) {
-        char l[64];
-        snprintf(l, sizeof l, "%s, %.1f kHz wide, %d s##kasisize", kasi::kModes[i].name, kasiTopHz(i, k.kasiQuality, k.kasiReach) / 1000.0, (int)std::lround(kasi::variantSeconds(kasi::kModes[i], k.kasiQuality, k.kasiReach)));
-        if (i) ImGui::SameLine();
+    for (int i = 0; i < kasi::kSizes; i++) {
+        char l[96];
+        snprintf(l, sizeof l, "%s, %.*f kHz wide, %d s%s##kasisize", kasi::kModes[i].name, i >= 3 ? 0 : 1, kasiTopHz(i, k.kasiQuality, k.kasiReach) / 1000.0, (int)std::lround(kasi::variantSeconds(kasi::kModes[i], k.kasiQuality, k.kasiReach)), i >= 3 ? " - SDR or SimTX only" : "");
+        if (i % 3) ImGui::SameLine();
         ImGui::RadioButton(l, &k.kasiSize, i);
     }
-    const kasi::Mode& base = kasi::kModes[std::max(0, std::min(2, k.kasiSize))];
+    const kasi::Mode& base = kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, k.kasiSize))];
     ImGui::SeparatorText("Picture quality");
     for (int i = 0; i < 3; i++) {
         char l[80];

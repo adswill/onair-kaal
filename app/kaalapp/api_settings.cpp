@@ -76,7 +76,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"kasavalues", S::Station, T::Text, 0, 200, "", false, "tx:kasaValues", "KASA: named values, one NAME=value per line (up to 6)"},
         {"output", S::Station, T::Choice, 0, 0, kApiOutputs, true, "tx:toWav tx:toRig", "Send to SimTX, write a WAV file, or send the sound to a radio (rig)"},
         {"kasipicture", S::Station, T::Text, 0, 300, "", false, "tx:kasiPicture", "KASI: the picture file to send"},
-        {"kasisize", S::Station, T::Choice, 0, 0, kApiKasiSizes, false, "tx:kasiSize", "KASI: 2k (one voice channel, 8 s), 4k or 8k (wider sound band, bigger picture, quicker)"},
+        {"kasisize", S::Station, T::Choice, 0, 0, kApiKasiSizes, false, "tx:kasiSize", "KASI: 2k (one voice channel, 8 s), 4k or 8k (wider sound band, bigger picture, quicker), 16k, 32k or 48k (16, 32 or 48 kHz wide, for an SDR or SimTX only)"},
         {"kasiquality", S::Station, T::Choice, 0, 0, kApiKasiQualities, false, "tx:kasiQuality", "KASI: picture quality, normal, high (2x the time) or best (4x the time): the same picture with more detail"},
         {"kasireach", S::Station, T::Choice, 0, 0, kApiKasiReaches, false, "tx:kasiReach", "KASI: reach, normal, far (2x the time, about 3 dB weaker signals) or veryfar (4x the time, about 6 dB)"},
         {"kasirepeat", S::Station, T::OnOff, 0, 0, "", true, "tx:kasiRepeat", "KASI: send again and again (off: once)"},

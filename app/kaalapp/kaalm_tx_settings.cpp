@@ -194,7 +194,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "liteSpeed") s.liteSpeed = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "hfSpeed") s.hfSpeed = std::max(0, std::min(3, std::atoi(v.c_str())));
         else if (k == "kasiPicture") s.kasiPicture = v;
-        else if (k == "kasiSize") s.kasiSize = std::max(0, std::min(2, std::atoi(v.c_str())));
+        else if (k == "kasiSize") s.kasiSize = std::max(0, std::min(5, std::atoi(v.c_str())));
         else if (k == "kasiQuality") s.kasiQuality = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kasiReach") s.kasiReach = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kasiRepeat") { if (num(v, d)) s.kasiRepeat = d != 0; }
