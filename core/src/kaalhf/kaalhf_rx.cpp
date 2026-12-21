@@ -114,6 +114,7 @@ struct KaalHfReceiver::Impl {
     enum class St { Search, Speed, Data } st = St::Search;
     size_t searchFrom = 0;
     size_t joinFrom = 0;          // the crackle search uses nothing before this (end of the last burst)
+    KaalHfSync::CrackleCache crackleCache;
     size_t joinDone = 0;          // x.size() at the last crackle search
     bool joined = false;          // this burst was found from its crackles, its offset is not known yet
     double cOff = 0;              // FFT window shift to the middle of the paths (samples)
@@ -228,7 +229,7 @@ struct KaalHfReceiver::Impl {
         if (flushing && x.size() == joinDone) return false;
         joinDone = x.size();
         const size_t from = std::max(joinFrom, x.size() > kJoinWindow ? x.size() - kJoinWindow : 0);
-        const auto j = sync.findCrackles(x, from, x.size());
+        const auto j = sync.findCrackles(x, from, x.size(), &crackleCache, base);
         if (!j) return false;
         const double dist = std::max(0.0, (double)x.size() - j->startSample);
         const bool same = prev.any && prev.s == j->speed && std::fabs(base + j->startSample - prev.start) < 30 + 2.5e-4 * dist;

@@ -164,22 +164,34 @@ std::vector<cf> interpolateToAir(const std::vector<cf>& x) {
 }
 
 std::vector<cf> decimateFromAir(const cf* x, size_t n) {
-    const auto& h = lowpass();
-    // shift down by 1600 Hz first (period 30 samples)
+    const auto& h = lowpass();   // symmetric: x[c - 160] and x[c + 160] share a tap
+    // shift down by 1600 Hz first (period 30 samples); planar copy with kDelay zeros on each side
     std::array<cf, 30> rot;
     for (int i = 0; i < 30; i++) {
         const double ph = -2 * kPi * kCentreHz * i / kFsAir;
         rot[i] = cf((float)std::cos(ph), (float)std::sin(ph));
     }
     std::vector<cf> out(n / kDecim);
+    if (out.empty()) return out;
+    const size_t span = (out.size() - 1) * (size_t)kDecim + 1;   // samples under the first and last taps: 0 .. span - 1
+    const size_t total = span + 2 * (size_t)kDelay;
+    std::vector<float> pr(total, 0.f), pi(total, 0.f);
+    for (size_t m = 0; m < span + (size_t)kDelay && m < n; m++) {
+        const cf v = x[m] * rot[m % 30];
+        pr[(size_t)kDelay + m] = v.real();
+        pi[(size_t)kDelay + m] = v.imag();
+    }
+    const float* __restrict hh = h.data();
     for (size_t i = 0; i < out.size(); i++) {
-        const long c = (long)i * kDecim + kDelay;
-        cf acc(0, 0);
-        for (int j = 0; j < kTaps; j++) {
-            const long m = c - j;
-            if (m >= 0 && m < (long)n) acc += h[j] * (x[m] * rot[m % 30]);
+        const float* __restrict a = pr.data() + i * kDecim;   // sample m = i * kDecim + k - kDelay sits at a[k]
+        const float* __restrict b = pi.data() + i * kDecim;
+        float sr = hh[kDelay] * a[kDelay], si = hh[kDelay] * b[kDelay];
+        float tr = 0.f, ti = 0.f;
+        for (int k = 0; k < kDelay; k++) {
+            tr += hh[k] * (a[k] + a[kTaps - 1 - k]);
+            ti += hh[k] * (b[k] + b[kTaps - 1 - k]);
         }
-        out[i] = acc;
+        out[i] = cf(sr + tr, si + ti);
     }
     return out;
 }

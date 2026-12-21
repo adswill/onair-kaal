@@ -16,6 +16,7 @@
 #include "dect2/kaalm/m2.h"
 #include "dect2/kaalm/profile.h"
 #include "dect2/kaalm/receiver.h"
+#include "dect2/dsp/resampler.h"
 #include <complex>
 #include <cstdio>
 #include <memory>
@@ -126,8 +127,24 @@ struct KaalmRxView {
     std::string recordPath;
 };
 
+// One resampled copy of the input block per OFDM rate, shared by the receivers that listen to the same stream (auto mode runs ten of them on the
+// same samples): the first to ask resamples, the others get the same output. begin() is called once per block, on the feeding thread.
+class ResampleHub {
+public:
+    void begin(const dect2::cf32* iq, size_t n, double inRate);
+    bool matches(const dect2::cf32* iq, size_t n, double inRate) const { return iq == iq_ && n == n_ && inRate == inRate_ && n_ != 0; }
+    const std::vector<dect2::cf32>& get(int rate);
+private:
+    struct Lane { int rate = 0; dect2::RationalResampler rs; std::vector<dect2::cf32> out; bool done = false; };
+    const dect2::cf32* iq_ = nullptr;
+    size_t n_ = 0;
+    double inRate_ = 0;
+    std::vector<std::unique_ptr<Lane>> lanes_;
+};
+
 class KaalmRx : public dect2::KaalDecoder {
 public:
+    void setHub(ResampleHub* h);   // inline mode only (not with setAsync): the resampling is shared with the other receivers of the same stream
     explicit KaalmRx(dect2::kaalm::ProfileId id = dect2::kaalm::ProfileId::Layered2x24);
     ~KaalmRx() override;
     // KaalDecoder

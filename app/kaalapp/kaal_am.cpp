@@ -623,7 +623,9 @@ struct KaalAmDemodulator::Impl {
     // the block: each sideband moved back to its place around 0 Hz and filtered to its half (255 taps: the AM part is 1.3 kHz past the middle),
     // the upper half turned by the phase between the sides (seen where both carry the block's middle), added, scaled to the generator's level
     bool blockOn = false;
-    double phBlk = 0;
+    // phasors for the three fixed shifts (block halves, side pilot, text), advanced by a multiplication each sample and renormalised now and then
+    std::complex<double> rotBlk{1, 0}, rotSide{1, 0}, rotData{1, 0};
+    int rotN = 0;
     CFir lowF{complexBandN(-kKaalAmBlockHalfHz - 600, 720, 255)}, upF{complexBandN(-720, kKaalAmBlockHalfHz + 600, 255)};
     CFir midLo{complexBandN(-300, 300, 255)}, midUp{complexBandN(-300, 300, 255)};   // the shared middle only, for the phase between the sides
     std::complex<double> seamAcc = 0;
@@ -631,7 +633,9 @@ struct KaalAmDemodulator::Impl {
     bool seamSet = false;
     double seamPh = 0, seamW = 0;
     std::vector<dect2::cf32> blkOut;
-    double pilotDbV = -99;
+    static constexpr double kNoPilotPr = 1.2589254e-10;   // what -99 dB is
+    static constexpr double kStereoPr = 6.3095734e-5;     // -42 dB
+    double pilotPr = kNoPilotPr;
     Smooth lockQ;
     // the station text: moved to 0 Hz, low-passed and taken every 10th sample (4800 Hz, 8 a symbol), matched filter, symbol timing from the
     // strongest of the 8 phases of the differential product, then the frame search
@@ -640,7 +644,9 @@ struct KaalAmDemodulator::Impl {
     std::vector<std::complex<double>> decBuf = std::vector<std::complex<double>>(2 * kDecTaps), mfBuf = std::vector<std::complex<double>>(2 * (size_t)kSpsD * kSpan + 2), hist = std::vector<std::complex<double>>(kSpsD);
     size_t decPos = 0, mfPos = 0;
     int decCount = 0, dPhase = 0;
-    double phData = 0, phEnergy[kSpsD] = {}, mfPow = 0;
+    const std::complex<double> stepData = std::polar(1.0, -2 * kPi * kKaalAmDataHz / kFs), stepSide = std::polar(1.0, -2 * kPi * kKaalAmSideCarrierHz / kFs),
+                               stepBlk = std::polar(1.0, 2 * kPi * kKaalAmSideShiftHz / kFs);
+    double phEnergy[kSpsD] = {}, mfPow = 0;
     uint32_t shift = 0;
     int frameBits = -1;   // -1: looking for the sync word; else bits of the frame body gathered
     std::vector<uint8_t> body;
@@ -671,8 +677,8 @@ struct KaalAmDemodulator::Impl {
         frames++;
     }
     void textSample(const std::complex<double>& y) {
-        const std::complex<double> x = y * std::polar(1.0, phData);
-        phData = std::remainder(phData - 2 * kPi * kKaalAmDataHz / kFs, 2 * kPi);
+        const std::complex<double> x = y * rotData;
+        rotData *= stepData;
         decBuf[decPos] = decBuf[decPos + kDecTaps] = x;
         decPos = (decPos + 1) % kDecTaps;
         if (++decCount < kDec) return;
@@ -705,19 +711,19 @@ struct KaalAmDemodulator::Impl {
         reset();
     }
     void reset() {
-        line.clear(); lineSide.clear(); lowF.clear(); upF.clear(); midLo.clear(); midUp.clear(); blkOut.clear(); phBlk = 0;
+        line.clear(); lineSide.clear(); lowF.clear(); upF.clear(); midLo.clear(); midUp.clear(); blkOut.clear(); rotBlk = rotSide = rotData = 1; rotN = 0;
         seamAcc = 0; seamN = 0; seamSet = false; seamPh = seamW = 0;
-        ph = w = phSide = 0; car = pil = 0; prev = 0; diffAcc = 0; blk = 0; coarseN = 0; blkN = 0;
+        ph = w = 0; car = pil = 0; prev = 0; diffAcc = 0; blk = 0; coarseN = 0; blkN = 0;
         carLp.set(0.004); amp.set(0.3); pilP.set(0.5); carP.set(0.3); lockQ.set(0.3);
-        lockedF = stereoF = false; pilotDbV = -99;
+        lockedF = stereoF = false; pilotPr = kNoPilotPr;
         std::fill(decBuf.begin(), decBuf.end(), 0.0); std::fill(mfBuf.begin(), mfBuf.end(), 0.0); std::fill(hist.begin(), hist.end(), 0.0);
-        decPos = mfPos = 0; decCount = dPhase = 0; phData = 0; mfPow = 0; for (double& e : phEnergy) e = 0; shift = 0; frameBits = -1;
+        decPos = mfPos = 0; decCount = dPhase = 0; mfPow = 0; for (double& e : phEnergy) e = 0; shift = 0; frameBits = -1;
         { std::lock_guard<std::mutex> l(textMu); text = KaalAmText(); frames = 0; }
     }
     void process(const dect2::cf32* iq, size_t n, std::vector<float>& lr) {
         lr.reserve(lr.size() + 2 * n);
-        const double wSide = -2 * kPi * kKaalAmSideCarrierHz / kFs;
         for (size_t i = 0; i < n; i++) {
+            if (++rotN >= 4096) { rotN = 0; rotBlk /= std::abs(rotBlk); rotSide /= std::abs(rotSide); rotData /= std::abs(rotData); }
             const std::complex<double> x(iq[i].real(), iq[i].imag());
             // coarse frequency before the loop holds: means of 24 samples keep the carrier (+-1 kHz) and drop the one-sided parts (the extension, the
             // stereo side), which would pull the estimate; the phase step between those means over 0.2 s
@@ -734,19 +740,19 @@ struct KaalAmDemodulator::Impl {
             const double err = std::arg(car + std::complex<double>(1e-12, 0));
             w += 2e-6 * err;
             ph = std::remainder(ph + w + 2e-3 * err, 2 * kPi);
-            const double A = std::max(1e-9, amp.run(std::abs(car)));
+            const double A = std::max(1e-9, amp.run(std::sqrt(std::norm(car))));
             const double q = lockQ.run(std::fabs(err));
-            lockedF = q < 0.15 && std::abs(car) > 0.3 * std::sqrt(carP.run(std::norm(x)) + 1e-18);
+            lockedF = q < 0.15 && std::norm(car) > 0.09 * (carP.run(std::norm(x)) + 1e-18);
             // M below 7.45 kHz: the envelope of the double-sided part; above it: the extension (twice its real part)
             const std::complex<double>* wy = line.push(y);
-            const std::complex<double> ys = y * std::polar(1.0, phSide);
-            phSide = std::remainder(phSide + wSide, 2 * kPi);
+            const std::complex<double> ys = y * rotSide;
+            rotSide *= stepSide;
             pil += 0.0005 * (ys - pil);
             const std::complex<double> pu = std::abs(pil) > 1e-12 ? std::conj(pil) / std::abs(pil) : std::complex<double>(1, 0);
             const std::complex<double>* ws = lineSide.push(ys * pu);
             if (blockOn) {
-                const std::complex<double> lo = lowF.run(y * std::polar(1.0, phBlk)), up = upF.run(y * std::polar(1.0, -phBlk));
-                phBlk = std::remainder(phBlk + 2 * kPi * kKaalAmSideShiftHz / kFs, 2 * kPi);
+                const std::complex<double> lo = lowF.run(y * rotBlk), up = upF.run(y * std::conj(rotBlk));
+                rotBlk *= stepBlk;
                 // the phase between the sides: constant but for the two clocks' difference (a slow turn), followed every 10 ms by a small loop
                 seamAcc += midUp.run(up) * std::conj(midLo.run(lo));
                 if (++seamN == 480) {
@@ -766,8 +772,8 @@ struct KaalAmDemodulator::Impl {
             }
             textSample(y);   // always, and not scaled: its timing must not skip samples, the decisions need no level, and the CRC keeps out what it hears before the lock
             const double pr = pilP.run(std::norm(pil)) / (A * A);
-            pilotDbV = (float)(10 * std::log10(pr + 1e-12));
-            stereoF = lockedF && pilotDbV > -42;
+            pilotPr = pr;
+            stereoF = lockedF && pr + 1e-12 > kStereoPr;
             if (!listen) continue;
             double env = 0;
             std::complex<double> lp = 0;
@@ -792,7 +798,7 @@ void KaalAmDemodulator::process(const dect2::cf32* iq, size_t n, std::vector<flo
 bool KaalAmDemodulator::locked() const { return p_->lockedF; }
 bool KaalAmDemodulator::stereo() const { return p_->stereoF; }
 double KaalAmDemodulator::carrierOffsetHz() const { return p_->w * kFs / (2 * kPi); }
-float KaalAmDemodulator::pilotDb() const { return (float)p_->pilotDbV; }
+float KaalAmDemodulator::pilotDb() const { return (float)(10 * std::log10(p_->pilotPr + 1e-12)); }
 void KaalAmDemodulator::setListen(bool on) { p_->listen = on; }
 void KaalAmDemodulator::setBlock(bool on) { p_->blockOn = on; if (!on) p_->blkOut.clear(); }
 void KaalAmDemodulator::takeBlock(std::vector<dect2::cf32>& out) { out.insert(out.end(), p_->blkOut.begin(), p_->blkOut.end()); p_->blkOut.clear(); }

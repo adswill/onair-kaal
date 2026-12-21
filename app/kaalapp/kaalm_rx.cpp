@@ -231,6 +231,7 @@ struct KaalmRx::Impl {
     dect2::kaalm::ProtectionLevel shownLevel{};
     std::unique_ptr<Engine> eng;
     dect2::RationalResampler rs;
+    ResampleHub* hub = nullptr;
     double inRate = 250000;
     std::vector<dect2::cf32> bProf;   // the input at the profile rate
     ChannelFilter chan;               // a profile with one width
@@ -685,7 +686,12 @@ void KaalmRx::Impl::feedNow(const dect2::cf32* iq, size_t n) {
     else if (live) m.jump(true);
     else for (; skips > 0; skips--) m.jump(false);
     m.bProf.clear();
-    { dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample); m.rs.process(iq, n, m.bProf); m.filter(m.bProf); }
+    {
+        dect2::kaalm::rxprof::RxStage st(dect2::kaalm::rxprof::Resample);
+        if (m.hub && !m.async.load() && m.hub->matches(iq, n, m.inRate)) m.bProf = m.hub->get(m.engRate);
+        else m.rs.process(iq, n, m.bProf);
+        m.filter(m.bProf);
+    }
     if (!m.bProf.empty()) m.eng->feedBaseband(m.bProf.data(), m.bProf.size());
     m.followSignal((double)n / m.inRate);
     const std::vector<float> a = m.eng->audio();
@@ -747,6 +753,26 @@ void KaalmRx::flush() {
     std::unique_lock<std::mutex> lk(m.qmu);
     m.qdone.wait(lk, [&] { return m.queue.empty() && !m.busy; });
 }
+
+void ResampleHub::begin(const dect2::cf32* iq, size_t n, double inRate) {
+    if (inRate != inRate_) lanes_.clear();
+    iq_ = iq; n_ = n; inRate_ = inRate;
+    for (auto& l : lanes_) l->done = false;
+}
+const std::vector<dect2::cf32>& ResampleHub::get(int rate) {
+    Lane* l = nullptr;
+    for (auto& c : lanes_) if (c->rate == rate) l = c.get();
+    if (!l) {
+        lanes_.push_back(std::make_unique<Lane>());
+        l = lanes_.back().get();
+        l->rate = rate;
+        l->rs.configure(inRate_, (double)rate);
+        l->rs.reset();
+    }
+    if (!l->done) { l->out.clear(); l->rs.process(iq_, n_, l->out); l->done = true; }
+    return l->out;
+}
+void KaalmRx::setHub(ResampleHub* h) { std::lock_guard<std::mutex> lk(p_->mu); p_->hub = h; }
 
 void KaalmRx::feed(const dect2::cf32* iq, size_t n) {
     Impl& m = *p_;
