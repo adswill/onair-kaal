@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
 // Copyright (C) 2026 Kristijonas Adomaitis
-// KAAL-FM (app/kaalapp/kaal_fm.h): what a plain FM discriminator hears (mono = L + R), the deviation and occupied band, the KAAL demodulator's
-// stereo separation and pilot, and the standard RDS (PS, RadioText, clock) at 0 and +-2 kHz off tune with noise; the sideband services C and D
-// (decoded off tune with noise, their stairs, A untouched, the band); the Transmit page's KAAL-FM run to a WAV file (T1 .. T3). `--wav file` writes 10 s of A + C + D as a 1 MHz IQ WAV instead.
+// KAAL-FM (app/kaalapp/kaal_fm.h): ONE plain-looking FM stereo signal (+-100 kHz, RDS) with the digital services 2 and 3 hidden in its multiplex above
+// 53 kHz. Gates: what a plain FM discriminator hears (mono = L + R), the deviation and the occupied band (-26 dB, equal to plain FM, no energy at
+// +-125 kHz), the KAAL demodulator's stereo separation and pilot, the standard RDS (PS, RadioText, clock) at 0 and +-2 kHz off tune with noise; a
+// "plain radio" check (the demodulator without the blocks hears service 1 as it hears a signal that has none); the two blocks decoded off tune with
+// noise; the Transmit page's KAAL-FM run to a WAV file (T1 .. T3). `--wav file` writes 10 s of services 1 + 2 + 3 as a 1 MHz IQ WAV instead.
 #include "kaal_fm.h"
 #include "kaalm_tx.h"
 #include <chrono>
@@ -121,13 +123,15 @@ static double toneAt(const std::vector<double>& x, size_t from, size_t n, double
     return 20 * std::log10(2 * std::abs(acc) / (double)n + 1e-15);
 }
 
-// a KAAL-M station of the sideband profile: its baseband and the audio a receiver gives back from it clean
+// a KAAL-M station of the hidden blocks' profile (the new signal, as the sender makes it): its baseband and the audio a receiver gives back from it clean
 struct Station { std::vector<dect2::cf32> bb; std::vector<float> clean; };
 static Station station(const char* name, const char* song, double f1, double f2, unsigned seed, double seconds) {
     using namespace dect2::kaalm;
     const ProfileId pid = (ProfileId)kKaalFmSideProfile;
+    const BroadcastProfile& sp = kaalmSignal(pid, false, 0);
     Generator g;
-    g.setProfile(pid);
+    if (sp.level != ProtectionLevel::Standard) g.setProfile(pid, sp.level); else g.setProfile(pid, sp.family);
+    g.setSimpleCodec(true);
     SlotInput in;
     in.channels = 2; in.name = name;
     const size_t bn = (size_t)(48000 * seconds);
@@ -150,18 +154,23 @@ static Station station(const char* name, const char* song, double f1, double f2,
     st.clean = rx.takeAudio();
     return st;
 }
-// A + C + D through the modulator (random block sizes); also A alone, and the MPX
-static void airC_D(const Station& c, const Station& d, size_t frames, std::vector<dect2::cf32>& zs, std::vector<dect2::cf32>* zp, std::vector<float>* mpx) {
-    const std::vector<float> a = programme((double)frames / kKaalFmAudioRate, false);
-    KaalFmModulator ms(50, kKaalFmSideC | kKaalFmSideD), mp(50, 0);
+// service 1's programme through the modulator (random block sizes), with the blocks (c, d) or without them
+static void air(const std::vector<float>& a, size_t frames, const Station* c, const Station* d, std::vector<dect2::cf32>& z, std::vector<float>* mpx = nullptr) {
+    KaalFmModulator m(50, c ? kKaalFmSideC | kKaalFmSideD : 0);
     std::mt19937 r2(5);
     for (size_t at = 0; at < frames;) {
         const size_t b = std::min(frames - at, (size_t)(1 + r2() % 7000));
-        ms.process(a.data() + 2 * at, b, zs, c.bb.data() + at, d.bb.data() + at);
-        if (mpx) mpx->insert(mpx->end(), ms.lastMpx().begin(), ms.lastMpx().end());
-        if (zp) mp.process(a.data() + 2 * at, b, *zp);
+        m.process(a.data() + 2 * at, b, z, c ? c->bb.data() + at : nullptr, d ? d->bb.data() + at : nullptr);
+        if (mpx) mpx->insert(mpx->end(), m.lastMpx().begin(), m.lastMpx().end());
         at += b;
     }
+}
+// just the two tones of the test programme (400 Hz left, 1 kHz right), nothing else: what is left after fitting them is noise
+static std::vector<float> tonesOnly(double seconds) {
+    const size_t n = (size_t)(seconds * kKaalFmAudioRate);
+    std::vector<float> lr(2 * n);
+    for (size_t i = 0; i < n; i++) { const double t = (double)i / kKaalFmAudioRate; lr[2 * i] = (float)(0.25 * std::sin(2 * kPi * 400 * t)); lr[2 * i + 1] = (float)(0.25 * std::sin(2 * kPi * 1000 * t)); }
+    return lr;
 }
 // mean power in [lo, hi] Hz of a 456 kHz signal (Welch, 4096-point Hann pieces)
 static double bandDb(const std::vector<dect2::cf32>& z, double lo, double hi) {
@@ -210,23 +219,96 @@ static bool writeWav(const char* path, const std::vector<dect2::cf32>& z) {
     return true;
 }
 
-// G9 .. G12: services C (left) and D (right) beside the FM signal
-static void sideGates() {
+// the -26 dB occupied bandwidth of a 456 kHz signal: the span between the outermost frequencies whose power (Welch, smoothed over 8 bins = 0.9 kHz)
+// is within 26 dB of the strongest
+static double occBw(const std::vector<dect2::cf32>& z) {
+    const int n = 4096;
+    dect2::Fft fft(n);
+    std::vector<double> acc(n, 0.0), sm(n, 0.0);
+    std::vector<dect2::cf32> f(n);
+    for (size_t at = 0; at + n <= z.size(); at += n / 2) {
+        for (int i = 0; i < n; i++) f[i] = z[at + i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / n));
+        fft.forward(f.data());
+        for (int k = 0; k < n; k++) acc[k] += std::norm(f[k]);
+    }
+    double peak = 0;
+    for (int k = 0; k < n; k++) { double s = 0; for (int j = -4; j < 4; j++) s += acc[(k + j + n) % n]; sm[k] = s; peak = std::max(peak, s); }
+    double lo = 1e9, hi = -1e9;
+    for (int k = 0; k < n; k++) if (sm[k] >= peak * 0.00251) { const double hz = (k < n / 2 ? k : k - n) * (double)kKaalFmRate / n; lo = std::min(lo, hz); hi = std::max(hi, hz); }
+    return hi - lo;
+}
+static std::vector<dect2::cf32> withNoise(const std::vector<dect2::cf32>& z, double off, float sigma, unsigned seed) {
+    std::vector<dect2::cf32> rx(z.size());
+    std::mt19937 r(seed);
+    std::normal_distribution<float> nz(0.f, sigma);
+    for (size_t i = 0; i < z.size(); i++) rx[i] = z[i] * std::polar(1.f, (float)(2 * kPi * off / kKaalFmRate * (double)i)) + dect2::cf32(nz(r), nz(r));
+    return rx;
+}
+// the residual after the best fit of the given tones (least squares, cos and sin of each), in dB below the fitted tones
+static double toneFitDb(const std::vector<double>& x, std::initializer_list<double> hz, double fs) {
+    std::vector<double> r = x;
+    for (int pass = 0; pass < 3; pass++)
+        for (const double f : hz) {
+            double cc = 0, ss = 0, nn = 0;
+            for (size_t i = 0; i < r.size(); i++) { cc += r[i] * std::cos(2 * kPi * f / fs * (double)i); ss += r[i] * std::sin(2 * kPi * f / fs * (double)i); nn += 1; }
+            const double a = 2 * cc / nn, bb = 2 * ss / nn;
+            for (size_t i = 0; i < r.size(); i++) r[i] -= a * std::cos(2 * kPi * f / fs * (double)i) + bb * std::sin(2 * kPi * f / fs * (double)i);
+        }
+    double e = 0, t = 0;
+    for (size_t i = 0; i < r.size(); i++) { e += r[i] * r[i]; t += (x[i] - r[i]) * (x[i] - r[i]); }
+    return 10 * std::log10(t / (e + 1e-30));
+}
+// both blocks of a signal decoded by the KAAL demodulator + KAAL-M receivers; the audio of each is compared with the sources
+struct Decoded { bool locked[2] = {}; uint64_t full[2] = {}, failed[2] = {}; std::string name[2], song[2]; double snr[2] = {}; std::vector<float> audio[2]; std::vector<dect2::cf32> bb[2]; KaalFmText rds; bool stereo = false; std::vector<float> lr; };
+static Decoded decode(const std::vector<dect2::cf32>& rx) {
     using namespace dect2::kaalm;
     const ProfileId pid = (ProfileId)kKaalFmSideProfile;
+    Decoded d;
+    KaalFmDemodulator dem;
+    dem.setSides(kKaalFmSideC | kKaalFmSideD);
+    KaalmReceiver k[2] = {KaalmReceiver(pid), KaalmReceiver(pid)};
+    std::vector<dect2::cf32> tb;
+    for (size_t at = 0; at < rx.size(); at += 9120) {
+        dem.process(rx.data() + at, std::min<size_t>(9120, rx.size() - at), d.lr);
+        for (int i = 0; i < 2; i++) {
+            tb.clear();
+            dem.takeSide(i ? kKaalFmSideD : kKaalFmSideC, tb);
+            d.bb[i].insert(d.bb[i].end(), tb.begin(), tb.end());
+            for (size_t o = 0; o < tb.size(); o += 4096) k[i].feedBaseband(tb.data() + o, std::min<size_t>(4096, tb.size() - o));
+        }
+    }
+    for (int i = 0; i < 2; i++) {
+        const KaalmStatus& st = k[i].status();
+        d.locked[i] = st.locked; d.full[i] = st.slots[0].superframesFull; d.failed[i] = st.slots[0].superframesFailed; d.snr[i] = (double)st.snrDb;
+        d.name[i] = k[i].metadata().stationName; d.song[i] = k[i].metadata().nowPlaying;
+        d.audio[i] = k[i].takeAudio();
+    }
+    d.rds = dem.text(); d.stereo = dem.stereo();
+    return d;
+}
+static double corrTail(const std::vector<float>& want, const std::vector<float>& got) {
+    if (got.size() < 2 * 48000) return 0;
+    const size_t seg = std::min<size_t>(got.size(), 2 * 96000);
+    return bestCorr(want, std::vector<float>(got.end() - (long)seg, got.end()));
+}
+
+// G9 .. G12: services 2 and 3 hidden in the multiplex
+static void sideGates() {
     const Station sc = station("KAAL C", "Song C", 700, 1300, 11, 8), sd = station("KAAL D", "Song D", 500, 1700, 12, 8);
     const size_t frames = std::min(sc.bb.size(), sd.bb.size());
+    const std::vector<float> a = programme((double)frames / kKaalFmAudioRate, false);
     std::vector<dect2::cf32> zs, zp;
     std::vector<float> mpx;
-    airC_D(sc, sd, frames, zs, &zp, &mpx);
-    CHECK(zs.size() == zp.size(), "sideband output %zu vs plain %zu", zs.size(), zp.size());
+    air(a, frames, &sc, &sd, zs, &mpx);
+    air(a, frames, nullptr, nullptr, zp);
+    CHECK(zs.size() == zp.size(), "output %zu vs plain %zu", zs.size(), zp.size());
     float peakIq = 0;
     for (const auto& v : zs) peakIq = std::max({peakIq, std::fabs(v.real()), std::fabs(v.imag())});
     CHECK(peakIq <= 1.0f, "the output leaves +-1: %.3f", (double)peakIq);
     const size_t from = zs.size() - kN - 4000;
     std::vector<cd> t(kN), p(kN);
     for (size_t i = 0; i < kN; i++) { t[i] = cd(zs[from + i].real(), zs[from + i].imag()); p[i] = cd(zp[from + i].real(), zp[from + i].imag()); }
-    // G11: SDR++-style mono and stereo of A with C and D on, and what they put into A
+    // G11: SDR++-style mono and stereo of service 1 with the blocks on, and what they put into it
     std::vector<double> mt, dt, mp, dp;
     sdrpp(t, mt, dt);
     sdrpp(p, mp, dp);
@@ -238,64 +320,55 @@ static void sideGates() {
     double em = 0, ed = 0, pm = 0, pd = 0;
     for (size_t i = 2000; i + 2000 < kN; i++) { em += (mt[i] - mp[i]) * (mt[i] - mp[i]); ed += (dt[i] - dp[i]) * (dt[i] - dp[i]); pm += mp[i] * mp[i]; pd += dp[i] * dp[i]; }
     const double lm = 10 * std::log10(em / pm + 1e-30), ls = 10 * std::log10(ed / pd + 1e-30);
-    std::printf("G11: SDR++-style with C and D: mono vs without %.1f dB, separation 400 Hz %.1f dB, 1 kHz %.1f dB; C+D in A: mono %.1f dB, stereo difference %.1f dB\n",
+    std::printf("G11: SDR++-style with the blocks: mono vs without %.1f dB, separation 400 Hz %.1f dB, 1 kHz %.1f dB; blocks in service 1: mono %.1f dB, stereo difference %.1f dB\n",
                 monoDb, sep4, sep1, lm, ls);
-    CHECK(monoDb >= 60 && sep4 >= 30 && sep1 >= 30 && lm < -50 && ls < -50, "G11: A changed by C and D");
-    // G12: the occupied band and the deviation
-    const double h = kKaalFmSideWidthHz / 2;
-    const double inFm = power(brick(t, -kKaalFmEdgeHz, kKaalFmEdgeHz, kKaalFmRate));
-    const double inC = power(brick(t, -kKaalFmSideHz - h, -kKaalFmSideHz + h, kKaalFmRate)), inD = power(brick(t, kKaalFmSideHz - h, kKaalFmSideHz + h, kKaalFmRate));
-    const double outDb = 10 * std::log10(std::max(1e-30, power(t) - inFm - inC - inD) / power(t));
+    CHECK(monoDb >= 40 && sep4 >= 30 && sep1 >= 30 && lm < -40 && ls < -40, "G11: service 1 changed by the blocks");
+    // G12: the occupied band (-26 dB) equal to plain FM, nothing at +-125 kHz, the deviation
+    const double bwS = occBw(zs), bwP = occBw(zp);
+    const double e125s = 0.5 * (bandDb(zs, 115000, 135000) + bandDb(zs, -135000, -115000)), e125p = 0.5 * (bandDb(zp, 115000, 135000) + bandDb(zp, -135000, -115000));
+    const double outDb = 10 * std::log10(std::max(1e-30, power(t) - power(brick(t, -kKaalFmEdgeHz, kKaalFmEdgeHz, kKaalFmRate))) / power(t));
     float pk = 0;
     for (float v : mpx) pk = std::max(pk, std::fabs(v));
-    std::printf("G12: outside +-100 kHz and the two blocks %.1f dB, C %.1f dB and D %.1f dB to the FM part, peak deviation %.2f kHz, peak IQ %.3f\n",
-                outDb, 10 * std::log10(inC / power(p)), 10 * std::log10(inD / power(p)), pk * 75.0, (double)peakIq);
+    std::printf("G12: occupied -26 dB %.1f kHz with the blocks, %.1f kHz without; density at +-125 kHz %.1f vs %.1f dB; outside +-100 kHz %.1f dB; peak deviation %.2f kHz\n",
+                bwS / 1000, bwP / 1000, e125s, e125p, outDb, pk * 75.0);
+    CHECK(std::fabs(bwS - bwP) <= 1000, "G12: the occupied band differs from plain FM");
+    CHECK(e125s <= e125p + 1.0, "G12: energy at +-125 kHz");
     CHECK(outDb < -40 && pk * 75.0 <= 75.75, "G12: band or deviation");
-    // G10: the three stairs of each block, brightest next to the FM signal (design: inner - middle 5 dB, middle - outer 5 dB), C mirrored
-    std::vector<dect2::cf32> a(zs.begin() + 48000, zs.end() - 48000);
-    for (const int s : {-1, 1}) {
-        const double f0 = s * kKaalFmSideHz;
-        auto zone = [&](double lo, double hi) { return s > 0 ? bandDb(a, f0 + lo, f0 + hi) : bandDb(a, f0 - hi, f0 - lo); };   // offsets outwards
-        const double inner = zone(-8000, -4000), mid = zone(-2000, 2000), outer = zone(4000, 8000);
-        std::printf("G10 %s: stairs inner - middle %.2f dB, middle - outer %.2f dB (design %.2f / %.2f)\n", s < 0 ? "C (left)" : "D (right)", inner - mid, mid - outer,
-                    kKaalFmStairDb, kKaalFmStairDb);
-        CHECK(std::fabs(inner - mid - kKaalFmStairDb) <= 1 && std::fabs(mid - outer - kKaalFmStairDb) <= 1, "G10: stairs of %s", s < 0 ? "C" : "D");
-    }
-    // G9: the KAAL receiver plays C and D (and A) off tune, with noise
-    for (const double off : {0.0, 2000.0, -2000.0}) {
-        std::vector<dect2::cf32> rx(zs.size());
-        std::mt19937 r3(9);
-        std::normal_distribution<float> nz(0.f, 0.7f * 0.05f);   // FM carrier to noise 26.6 dB in 200 kHz; each block about 15 dB in its 18 kHz
-        for (size_t i = 0; i < zs.size(); i++) rx[i] = zs[i] * std::polar(1.f, (float)(2 * kPi * off / kKaalFmRate * (double)i)) + dect2::cf32(nz(r3), nz(r3));
-        KaalFmDemodulator dem;
-        dem.setSides(kKaalFmSideC | kKaalFmSideD);
-        KaalmReceiver kc(pid), kd(pid);
-        std::vector<float> lr;
-        std::vector<dect2::cf32> tb;
-        for (size_t at = 0; at < rx.size(); at += 9120) {
-            dem.process(rx.data() + at, std::min<size_t>(9120, rx.size() - at), lr);
-            for (const unsigned sv : {(unsigned)kKaalFmSideC, (unsigned)kKaalFmSideD}) {
-                tb.clear();
-                dem.takeSide(sv, tb);
-                KaalmReceiver& kr = sv == kKaalFmSideC ? kc : kd;
-                for (size_t o = 0; o < tb.size(); o += 4096) kr.feedBaseband(tb.data() + o, std::min<size_t>(4096, tb.size() - o));
-            }
+    // P: a plain radio (the demodulator without the blocks): service 1 as clean as when the signal has none
+    {
+        const std::vector<float> tn = tonesOnly((double)frames / kKaalFmAudioRate);
+        std::vector<dect2::cf32> z1, z0;
+        air(tn, frames, &sc, &sd, z1);
+        air(tn, frames, nullptr, nullptr, z0);
+        double snrL[2], snrR[2], sepA[2], sepB[2];
+        for (int w = 0; w < 2; w++) {
+            const std::vector<dect2::cf32> rx = withNoise(w ? z0 : z1, 0, 0.7f * 0.03f, 7);
+            KaalFmDemodulator dem;
+            std::vector<float> lr;
+            for (size_t at = 0; at < rx.size(); at += 9120) dem.process(rx.data() + at, std::min<size_t>(9120, rx.size() - at), lr);
+            const size_t m = 2 * 48000, s0 = lr.size() / 2 - m - 2000;
+            std::vector<double> l(m), r(m);
+            for (size_t i = 0; i < m; i++) { l[i] = lr[2 * (s0 + i)]; r[i] = lr[2 * (s0 + i) + 1]; }
+            snrL[w] = toneFitDb(l, {400, 1000}, 48000); snrR[w] = toneFitDb(r, {400, 1000}, 48000);
+            sepA[w] = toneDb(lr, s0, m, 0, 400) - toneDb(lr, s0, m, 1, 400); sepB[w] = toneDb(lr, s0, m, 1, 1000) - toneDb(lr, s0, m, 0, 1000);
+            CHECK(dem.stereo(), "P: no stereo (%d)", w);
         }
-        for (const unsigned sv : {(unsigned)kKaalFmSideC, (unsigned)kKaalFmSideD}) {
-            KaalmReceiver& kr = sv == kKaalFmSideC ? kc : kd;
-            const Station& want = sv == kKaalFmSideC ? sc : sd;
-            const Station& other = sv == kKaalFmSideC ? sd : sc;
-            const KaalmStatus& st = kr.status();
-            const std::vector<float> got = kr.takeAudio();
-            const size_t seg = std::min<size_t>(got.size(), 2 * 96000);
-            const std::vector<float> tail(got.end() - (long)seg, got.end());
-            const double c = got.size() > 2 * 48000 ? bestCorr(want.clean, tail) : 0, x = got.size() > 2 * 48000 ? bestCorr(other.clean, tail) : 1;
-            const char* nm = sv == kKaalFmSideC ? "KAAL C" : "KAAL D";
-            std::printf("G9 %c off %+.0f Hz: locked %d SNR %.1f dB, superframes %llu full %llu failed %llu, '%s' '%s', correlation %.4f (with the other %.2f), A stereo %d\n",
-                        nm[5], off, st.locked, (double)st.snrDb, (unsigned long long)st.superframes, (unsigned long long)st.slots[0].superframesFull,
-                        (unsigned long long)st.slots[0].superframesFailed, kr.metadata().stationName.c_str(), kr.metadata().nowPlaying.c_str(), c, x, dem.stereo());
-            CHECK(st.locked && st.slots[0].superframesFull >= 3 && st.slots[0].superframesFailed == 0 && c >= 0.99 && x < 0.5 &&
-                  kr.metadata().stationName == nm && dem.stereo(), "G9: %s not received (off %.0f)", nm, off);
+        std::printf("P: plain radio, with the blocks vs without: SNR L %.1f / %.1f dB, R %.1f / %.1f dB, separation %.1f / %.1f dB (400 Hz), %.1f / %.1f dB (1 kHz)\n",
+                    snrL[0], snrL[1], snrR[0], snrR[1], sepA[0], sepA[1], sepB[0], sepB[1]);
+        CHECK(std::fabs(snrL[0] - snrL[1]) <= 1 && std::fabs(snrR[0] - snrR[1]) <= 1 && std::fabs(sepA[0] - sepA[1]) <= 1 && std::fabs(sepB[0] - sepB[1]) <= 1,
+              "P: a plain radio hears service 1 differently with the blocks on air");
+    }
+    // G9: the KAAL receiver plays services 2 and 3 (and 1) off tune, with noise
+    for (const double off : {0.0, 2000.0, -2000.0}) {
+        const Decoded d = decode(withNoise(zs, off, 0.7f * 0.05f, 9));   // FM carrier to noise 26.6 dB in 200 kHz
+        for (int i = 0; i < 2; i++) {
+            const Station& want = i ? sd : sc;
+            const Station& other = i ? sc : sd;
+            const char* nm = i ? "KAAL D" : "KAAL C";
+            const double c = corrTail(want.clean, d.audio[i]), x = d.audio[i].size() > 2 * 48000 ? corrTail(other.clean, d.audio[i]) : 1;
+            std::printf("G9 %c off %+.0f Hz: locked %d SNR %.1f dB, superframes full %llu failed %llu, '%s' '%s', correlation %.4f (with the other %.2f), service 1 stereo %d\n",
+                        nm[5], off, d.locked[i], d.snr[i], (unsigned long long)d.full[i], (unsigned long long)d.failed[i], d.name[i].c_str(), d.song[i].c_str(), c, x, d.stereo);
+            CHECK(d.locked[i] && d.full[i] >= 3 && d.failed[i] == 0 && c >= 0.95 && x < 0.5 && d.name[i] == nm && d.stereo, "G9: %s not received (off %.0f)", nm, off);
         }
     }
 }
@@ -340,64 +413,46 @@ static std::vector<dect2::cf32> txWav(bool sides, double seconds) {
     uint16_t ch = 0; uint32_t rate = 0, data = 0;
     if (b.size() >= 44) { std::memcpy(&ch, &b[22], 2); std::memcpy(&rate, &b[24], 4); std::memcpy(&data, &b[40], 4); }
     const double len = data / 4.0 / rate;
-    std::printf("T1 WAV (%s): %u channels, %u Hz, %.2f s, occupied %.0f Hz %s\n", sides ? "A C D" : "A only", ch, rate, len, tx.occupiedHz(), tx.lastError().c_str());
+    std::printf("T1 WAV (%s): %u channels, %u Hz, %.2f s, occupied %.0f Hz %s\n", sides ? "services 1 2 3" : "service 1 only", ch, rate, len, tx.occupiedHz(), tx.lastError().c_str());
     CHECK(ch == 2 && rate == (uint32_t)kKaalFmRate && std::fabs(len - seconds) < 0.01 && b.size() == 44 + (size_t)data, "T1: WAV format or length");
-    CHECK(std::fabs(tx.occupiedHz() - (sides ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2) : 2 * kKaalFmEdgeHz)) < 1, "T1: occupied width");
+    CHECK(std::fabs(tx.occupiedHz() - 2 * kKaalFmEdgeHz) < 1, "T1: occupied width");
     std::vector<dect2::cf32> z;
     if (ch != 2 || b.size() < 44 + (size_t)data) return z;
     const int16_t* s = reinterpret_cast<const int16_t*>(b.data() + 44);
     for (size_t i = 0; i < data / 4; i++) z.push_back(dect2::cf32(s[2 * i] / 32767.f, s[2 * i + 1] / 32767.f));
     return z;
 }
-// the residual after the best fit of the given tones (least squares, cos and sin of each), in dB below the fitted tones
-static double toneFitDb(const std::vector<double>& x, std::initializer_list<double> hz, double fs) {
-    std::vector<double> r = x;
-    double tone = 0;
-    for (int pass = 0; pass < 3; pass++)
-        for (const double f : hz) {
-            double cc = 0, ss = 0, nn = 0;
-            for (size_t i = 0; i < r.size(); i++) { cc += r[i] * std::cos(2 * kPi * f / fs * (double)i); ss += r[i] * std::sin(2 * kPi * f / fs * (double)i); nn += 1; }
-            const double a = 2 * cc / nn, bb = 2 * ss / nn;
-            for (size_t i = 0; i < r.size(); i++) r[i] -= a * std::cos(2 * kPi * f / fs * (double)i) + bb * std::sin(2 * kPi * f / fs * (double)i);
-        }
-    double e = 0, t = 0;
-    for (size_t i = 0; i < r.size(); i++) { e += r[i] * r[i]; t += (x[i] - r[i]) * (x[i] - r[i]); }
-    (void)tone;
-    return 10 * std::log10(t / (e + 1e-30));
+static std::vector<float> refTone(double hz, size_t frames) {
+    std::vector<float> r(2 * frames, 0.f);
+    for (size_t i = 0; i < frames; i++) r[2 * i] = (float)std::sin(2 * kPi * hz * (double)i / 48000);
+    return r;
 }
 static void txGates() {
-    using namespace dect2::kaalm;
-    const ProfileId pid = (ProfileId)kKaalFmSideProfile;
-    // T1: A, C and D from the WAV file
-    const std::vector<dect2::cf32> z = txWav(true, 8.0);
-    KaalFmDemodulator dem;
-    dem.setSides(kKaalFmSideC | kKaalFmSideD);
-    KaalmReceiver kc(pid), kd(pid);
-    std::vector<float> lr;
-    std::vector<dect2::cf32> tb, bbC;
-    for (size_t at = 0; at < z.size(); at += 9120) {
-        dem.process(z.data() + at, std::min<size_t>(9120, z.size() - at), lr);
-        for (const unsigned sv : {(unsigned)kKaalFmSideC, (unsigned)kKaalFmSideD}) {
-            tb.clear();
-            dem.takeSide(sv, tb);
-            if (sv == kKaalFmSideC) bbC.insert(bbC.end(), tb.begin(), tb.end());
-            KaalmReceiver& kr = sv == kKaalFmSideC ? kc : kd;
-            for (size_t o = 0; o < tb.size(); o += 4096) kr.feedBaseband(tb.data() + o, std::min<size_t>(4096, tb.size() - o));
-        }
-    }
+    // T1: services 1, 2 and 3 from the WAV file the Transmit page writes (the same sender: KAVA 16 kbit/s sound in the blocks)
+    const std::vector<dect2::cf32> z = txWav(true, 10.0);
+    const Decoded d = decode(z);
+    const std::vector<float>& lr = d.lr;
     std::vector<double> mono;
     for (size_t i = lr.size() / 2 > 3 * 48000 ? lr.size() / 2 - 2 * 48000 : 0; i < lr.size() / 2 - 48000 / 2; i++) mono.push_back(0.5 * (lr[2 * i] + lr[2 * i + 1]));
     const double aDb = mono.size() > 48000 ? toneFitDb(mono, {400, 1000}, 48000) : 0;
-    const KaalFmText got = dem.text();
-    std::printf("T1 A: mono vs the source tones %.1f dB, stereo %d, RDS PS '%s' RT '%s'\n", aDb, dem.stereo(), got.ps.c_str(), got.radioText.c_str());
-    CHECK(aDb >= 30 && got.ps == "KAAL A  " && got.radioText == "Song A", "T1: service A");
-    for (const unsigned sv : {(unsigned)kKaalFmSideC, (unsigned)kKaalFmSideD}) {
-        KaalmReceiver& kr = sv == kKaalFmSideC ? kc : kd;
-        const char* nm = sv == kKaalFmSideC ? "KAAL C" : "KAAL D";
-        const KaalmStatus& st = kr.status();
-        std::printf("T1 %c: locked %d SNR %.1f dB, superframes full %llu failed %llu, name '%s' callsign '%s'\n", nm[5], st.locked, (double)st.snrDb,
-                    (unsigned long long)st.slots[0].superframesFull, (unsigned long long)st.slots[0].superframesFailed, kr.metadata().stationName.c_str(), kr.metadata().callsign.c_str());
-        CHECK(st.locked && st.slots[0].superframesFull >= 3 && st.slots[0].superframesFailed == 0 && kr.metadata().stationName == nm, "T1: %s", nm);
+    const size_t nn = 48000, a = lr.size() / 2 - nn - 2000;
+    const double lL = toneDb(lr, a, nn, 0, 400), lR = toneDb(lr, a, nn, 0, 1000), rL = toneDb(lr, a, nn, 1, 400), rR = toneDb(lr, a, nn, 1, 1000);
+    std::printf("T1 service 1: mono vs the source tones %.1f dB, stereo %d, separation 400 Hz %.1f dB, 1 kHz %.1f dB, RDS PS '%s' RT '%s'\n", aDb, d.stereo, lL - rL, rR - lR, d.rds.ps.c_str(), d.rds.radioText.c_str());
+    CHECK(aDb >= 30 && d.stereo && lL - rL > 30 && rR - lR > 30 && d.rds.ps == "KAAL A  " && d.rds.radioText == "Song A", "T1: service 1");
+    for (int i = 0; i < 2; i++) {
+        const char* nm = i ? "KAAL D" : "KAAL C";
+        const double c = corrTail(refTone(i ? 500 : 700, 96000), d.audio[i]), x = corrTail(refTone(i ? 700 : 500, 96000), d.audio[i]);
+        std::printf("T1 service %d: locked %d SNR %.1f dB, superframes full %llu failed %llu, name '%s' song '%s', %zu samples, correlation with its tone %.3f (other %.3f)\n", i + 2, d.locked[i], d.snr[i],
+                    (unsigned long long)d.full[i], (unsigned long long)d.failed[i], d.name[i].c_str(), d.song[i].c_str(), d.audio[i].size() / 2, c, x);
+        CHECK(d.locked[i] && d.full[i] >= 3 && d.failed[i] == 0 && d.name[i] == nm && c >= 0.9 && x < 0.5, "T1: %s", nm);
+    }
+    // T2: the whole signal looks like plain FM: the same occupied band (-26 dB) and nothing more at +-125 kHz than a sender with no blocks
+    const std::vector<dect2::cf32> z2 = txWav(false, 4.0);
+    if (!z2.empty()) {
+        const double bw1 = occBw(z), bw0 = occBw(z2);
+        const double h1 = 0.5 * (bandDb(z, 115000, 135000) + bandDb(z, -135000, -115000)), h0 = 0.5 * (bandDb(z2, 115000, 135000) + bandDb(z2, -135000, -115000));
+        std::printf("T2: occupied -26 dB %.1f kHz with three services, %.1f kHz FM only; density at +-125 kHz %.1f vs %.1f dB\n", bw1 / 1000, bw0 / 1000, h1, h0);
+        CHECK(std::fabs(bw1 - bw0) <= 1000 && h1 <= h0 + 1.0, "T2: not plain FM");
     }
     // T3: no letters in the blocks: the power of each part of C's band stays level over time (an imprint dips columns by 2.5 dB for seconds)
     {
@@ -406,10 +461,10 @@ static void txGates() {
         std::vector<dect2::cf32> f(n);
         std::vector<std::vector<double>> colDb(cols);
         const size_t win = 48000 / 4;   // 0.25 s
-        for (size_t at = 48000; at + win <= bbC.size() - 48000; at += win) {
+        for (size_t at = 48000; at + win <= d.bb[0].size() - 48000; at += win) {
             std::vector<double> acc(n, 0.0);
             for (size_t o = at; o + n <= at + win; o += n / 2) {
-                for (int i = 0; i < n; i++) f[i] = bbC[o + i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / n));
+                for (int i = 0; i < n; i++) f[i] = d.bb[0][o + i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / n));
                 fft.forward(f.data());
                 for (int k = 0; k < n; k++) acc[k] += std::norm(f[k]);
             }
@@ -430,22 +485,14 @@ static void txGates() {
         std::printf("T3: deepest dip of a column of C's band below its mean over %zu windows: %.2f dB (letters: about 2.5)\n", colDb[0].size(), worst);
         CHECK(!colDb[0].empty() && worst < 1.2, "T3: C's band has dips (letters?)");
     }
-    // T2: C and D left empty: only the FM part
-    const std::vector<dect2::cf32> z2 = txWav(false, 3.0);
-    if (!z2.empty()) {
-        const double fmD = bandDb(z2, -kKaalFmEdgeHz, kKaalFmEdgeHz), cD = bandDb(z2, -kKaalFmSideHz - 9000, -kKaalFmSideHz + 9000), dD = bandDb(z2, kKaalFmSideHz - 9000, kKaalFmSideHz + 9000);
-        const double toFm = 10 * std::log10(18000.0 / (2 * kKaalFmEdgeHz));   // the blocks' total to the FM part's, from mean densities
-        std::printf("T2: with C and D empty, power at -125 kHz %.1f dB and +125 kHz %.1f dB to the FM part\n", cD - fmD + toFm, dD - fmD + toFm);
-        CHECK(cD - fmD + toFm < -50 && dD - fmD + toFm < -50, "T2: a block is on air");
-    }
 }
 
-// the owner's SDR++ file: 10 s of A + C + D, 1 MHz int16 IQ
+// the owner's SDR++ file: 10 s of services 1 + 2 + 3, 1 MHz int16 IQ
 static int wavOnly(const char* path) {
     const Station sc = station("KAAL C", "Song C", 700, 1300, 11, 10.5), sd = station("KAAL D", "Song D", 500, 1700, 12, 10.5);
     const size_t frames = std::min<size_t>(10 * kKaalFmAudioRate + 2000, std::min(sc.bb.size(), sd.bb.size()));
     std::vector<dect2::cf32> zs;
-    airC_D(sc, sd, frames, zs, nullptr, nullptr);
+    air(programme((double)frames / kKaalFmAudioRate, false), frames, &sc, &sd, zs);
     const bool ok = writeWav(path, zs);
     std::printf("%s %s (%.1f s)\n", ok ? "wrote" : "could not write", path, (double)zs.size() / kKaalFmRate);
     return ok ? 0 : 1;

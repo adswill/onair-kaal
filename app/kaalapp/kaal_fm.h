@@ -40,6 +40,7 @@ constexpr double kKaalFmBlockHz[2] = {72000, 88000};
 constexpr double kKaalFmSideWidthHz = 9400;       // one block's occupied band (set from the profile's width in the tests)
 constexpr double kKaalFmDigPeak = 0.10;
 constexpr double kKaalFmDigGain = 0.09;
+constexpr int kKaalFmSideKbps = 16;              // the new KAVA sound (music version 4) of services 2 and 3
 constexpr int kKaalFmSideProfile = 19;            // dect2::kaalm::ProfileId: 16 kbit/s stereo, weak signal (48 kHz baseband), one station
 enum : unsigned { kKaalFmSideC = 1, kKaalFmSideD = 2 };   // the digital services 2 and 3 (flags)
 constexpr double kKaalFmEdgeHz = 100000;     // what the FM part occupies on each side of the carrier
