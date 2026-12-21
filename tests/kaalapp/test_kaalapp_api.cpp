@@ -155,6 +155,12 @@ static void everySettingReadsBack() {
         if (t.scope == ApiScope::Service && name == "bitrate") continue;   // in commands(): it needs two services
         for (const std::string& v : values) {
             const std::string r = ask(std::string(route) + "?" + name + "=" + encode(v));
+#ifndef __APPLE__
+            if (name == "kavlsource" && v == "camera") {   // the camera is sent on macOS only: elsewhere the choice is refused with the reason
+                CHECK(is(r, 409), "kavlsource = camera off macOS: %s", r.c_str());
+                continue;
+            }
+#endif
             std::string quoted = v;
             for (size_t at = 0; (at = quoted.find_first_of("\"\n", at)) != std::string::npos; at += 2) quoted.replace(at, 1, quoted[at] == '"' ? "\\\"" : "\\n");
             CHECK(is(r, 200) && has(r, "\"" + name + "\":\"" + quoted + "\""), "%s %s = '%s': %s", route, name.c_str(), v.c_str(), r.c_str());

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis
 // KASA: packets pack and unpack; a progressive picture still shows with 30 % of the chunks lost; more chunks make it sharper.
 #include "dect2/kasa/kasa.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <random>
