@@ -241,6 +241,10 @@ target_link_libraries(kaal_perf_bench PRIVATE kaal_lean)
 add_executable(kaal_tx_bench ${KL}/tests/kaalapp/kaal_tx_bench.cpp)
 target_link_libraries(kaal_tx_bench PRIVATE kaal_lean)
 
+# developer tool: the KAVL send path stage by stage (tests/kaalapp/kavl_tx_bench.cpp)
+add_executable(kavl_tx_bench ${KL}/tests/kaalapp/kavl_tx_bench.cpp)
+target_link_libraries(kavl_tx_bench PRIVATE kaal_lean)
+
 # developer tool: the KAAL-FM generator's cost stage by stage (tests/kaalapp/kaal_fm_bench.cpp)
 add_executable(kaal_fm_bench ${KL}/tests/kaalapp/kaal_fm_bench.cpp)
 target_link_libraries(kaal_fm_bench PRIVATE kaal_lean)
