@@ -702,8 +702,7 @@ std::string settingsJson(AppState& s, Panel& P, int i) {
             if (std::string(t.name) == "password") one += jsonFlag("secret", true); else one += jsonText("value", shownValue(s, P, t, i));
             if (t.type == ApiType::Whole || t.type == ApiType::Number) one += jsonNumber("min", t.lo) + jsonNumber("max", t.hi);
             if (t.type == ApiType::Text) one += jsonNumber("limit", t.hi);
-            std::vector<std::string> choices;
-            for (int n = 0; !apiChoiceName(t.choices, n).empty(); n++) choices.push_back(apiChoiceName(t.choices, n));
+            const std::vector<std::string> choices = apiChoiceList(t.choices);
             if (!choices.empty()) one += jsonTexts("choices", choices);
             if (t.restarts) one += jsonFlag("restarts", true);
             list += (list.empty() ? "" : ",") + object(one + jsonText("about", t.what));

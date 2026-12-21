@@ -65,3 +65,4 @@ kaalapp_lite
 kaalapp_kavl_core
 test_lite_modem
 kaalapp_lite_rx
+kaalapp_kvoice

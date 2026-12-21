@@ -1089,7 +1089,7 @@ void drawKaalmTx(AppState& s) {
     {
         const int n = k.kind == (int)TxKind::KaalFm ? 3 : k.kind == (int)TxKind::KaalM ? k.stations : 1;
         snprintf(musicLabel, sizeof musicLabel, n > 1 ? "Music (%d services)###tmusic" : "Music###tmusic", n);
-        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::Kavl ? "KAVL" : k.kind == (int)TxKind::Kahy ? "KAHY-TV" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::Kasa ? "KASA" : k.kind == (int)TxKind::KaalLite ? "KAAL-Lite" : k.kind == (int)TxKind::Kacw ? "KACW" : k.kind == (int)TxKind::Kasi ? "KASI" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
+        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::Kavl ? "KAVL" : k.kind == (int)TxKind::Kahy ? "KAHY-TV" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::Kasa ? "KASA" : k.kind == (int)TxKind::KaalLite ? "KAAL-Lite" : k.kind == (int)TxKind::Kacw ? "KACW" : k.kind == (int)TxKind::Kasi ? "KASI" : k.kind == (int)TxKind::KaanVoice ? "KAAN-Voice" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
         snprintf(signalLabel, sizeof signalLabel, "Signal: %s%s###tsignal", kind, linkOk ? "" : " (!)");
     }
     ImGui::BeginTabBar("##txtabs");

@@ -225,6 +225,12 @@ bool wholeNumber(const std::string& s, int lo, int hi, int& out) {
 
 const ApiSetting kSwitch{"on", ApiScope::Station, ApiType::OnOff, 0, 0, "", false, "", ""};
 
+std::string joinChoices(const char* choices) {
+    std::string o;
+    for (const std::string& c : apiChoiceList(choices)) o += (o.empty() ? "" : "|") + c;
+    return o;
+}
+
 }  // namespace
 
 std::string apiHelp() {
@@ -235,7 +241,7 @@ std::string apiHelp() {
         o += scope == ApiScope::Station ? "Settings for /api/set:\n" : scope == ApiScope::Service ? "\nSettings for /api/service:\n" : scope == ApiScope::Live ? "\nSettings for /api/live:\n"
            : scope == ApiScope::Listen ? "\nSettings for /api/listen/set and /api/listen/start:\n" : "\nSettings for /api/app/set:\n";
         for (const ApiSetting& s : apiSettings())
-            if (s.scope == scope) o += std::string("    ") + s.name + (s.type == ApiType::OnOff ? " (on/off)" : *s.choices ? " (" + std::string(s.choices) + ")" : "") + ": " + s.what + "\n";
+            if (s.scope == scope) o += std::string("    ") + s.name + (s.type == ApiType::OnOff ? " (on/off)" : *s.choices ? " (" + joinChoices(s.choices) + ")" : "") + ": " + s.what + "\n";
     }
     return o;
 }

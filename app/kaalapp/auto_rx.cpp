@@ -1330,7 +1330,7 @@ void AutoReceiver::setVolume(float v) { std::lock_guard<std::mutex> lk(p_->mu); 
 void AutoReceiver::setMuted(bool mu) { std::lock_guard<std::mutex> lk(p_->mu); p_->muted = mu; p_->applyAudio(); }
 void AutoReceiver::setMode(int mode) {
     std::lock_guard<std::mutex> lk(p_->mu);
-    p_->mode = std::max(0, std::min(15, mode));
+    p_->mode = std::max(0, std::min(16, mode));
     if (p_->mode != 0 && p_->mode != 1) p_->dropMusic();
 }
 int AutoReceiver::musicReceivers() const {

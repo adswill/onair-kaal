@@ -135,6 +135,16 @@ int main() {
         CHECK(n == 1, "kind %d has %d entries in the link table", i, n);
         CHECK(linkKindRateHz(k) >= 48000 && kaalmLinkFits(linkKindWidthHz(k), linkKindRateHz(k)), "kind %d rate %.0f", i, linkKindRateHz(k));
     }
+    for (const TxKind k : {
+#ifdef KAAL_HAVE_KAHY
+             TxKind::Kahy,
+#endif
+             TxKind::KaanVoice }) {
+        int n = 0;
+        for (const LinkKind& l : linkKinds()) n += l.tx == k;
+        CHECK(n == 1, "kind %d has %d entries in the link table", (int)k, n);
+        CHECK(linkKindRateHz(k) >= 48000 && kaalmLinkFits(linkKindWidthHz(k), linkKindRateHz(k)), "kind %d rate %.0f", (int)k, linkKindRateHz(k));
+    }
     const std::string dir = (std::filesystem::temp_directory_path() / ("kalink_test_" + std::to_string((long)std::chrono::steady_clock::now().time_since_epoch().count()))).string();
     std::filesystem::create_directories(dir);
 
