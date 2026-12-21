@@ -34,7 +34,7 @@ constexpr const char* kNull = "/dev/null";
 constexpr const char* kPopenMode = "r";
 #endif
 // The tool as a file in a folder of PATH (or a usual place): the library starts it itself, so a full path is what we hand over.
-std::string findTool(const char* name) {
+std::string kahyFindTool(const char* name) {
     std::vector<std::string> dirs;
     if (const char* e = std::getenv("PATH")) { std::string s = e, cur; for (char c : s + kPathSep) { if (c == kPathSep) { if (!cur.empty()) dirs.push_back(cur); cur.clear(); } else cur += c; } }
     for (const char* d : {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}) dirs.push_back(d);
@@ -149,7 +149,7 @@ KahyTx::~KahyTx() { stop(); }
 double KahyTx::payloadKbps() { return kk::levelInfo(3).videoKbps; }
 
 bool KahyTx::toolsPresent(std::string& why) {
-    if (findTool("ffmpeg").empty() || findTool("SvtAv1EncApp").empty()) { why = "KAHY-TV needs the programs ffmpeg and SvtAv1EncApp. " + installHint() + " Then start again."; return false; }
+    if (kahyFindTool("ffmpeg").empty() || kahyFindTool("SvtAv1EncApp").empty()) { why = "KAHY-TV needs the programs ffmpeg and SvtAv1EncApp. " + installHint() + " Then start again."; return false; }
     return true;
 }
 
@@ -159,7 +159,7 @@ bool KahyTx::start() {
     m.quit = false; m.ended = false;
     std::string why;
     if (!toolsPresent(why)) { m.setMsg(why); return false; }
-    m.ff = findTool("ffmpeg"); m.svt = findTool("SvtAv1EncApp");
+    m.ff = kahyFindTool("ffmpeg"); m.svt = kahyFindTool("SvtAv1EncApp");
     m.tmp = tempDir();
     m.clip = m.s.file;
     if (m.clip.empty()) {   // a test picture with a tone
