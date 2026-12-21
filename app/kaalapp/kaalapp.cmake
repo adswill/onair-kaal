@@ -253,6 +253,10 @@ target_link_libraries(kaal_tx_bench PRIVATE kaal_lean)
 add_executable(kavl_tx_bench ${KL}/tests/kaalapp/kavl_tx_bench.cpp)
 target_link_libraries(kavl_tx_bench PRIVATE kaal_lean)
 
+# developer tool: a KAVL transmission as an I/Q WAV, to play through kaalm_fake_rtl (tests/kaalapp/kavl_make_wav.cpp)
+add_executable(kavl_make_wav ${KL}/tests/kaalapp/kavl_make_wav.cpp)
+target_link_libraries(kavl_make_wav PRIVATE kaal_lean)
+
 # developer tool: the KAAL-FM generator's cost stage by stage (tests/kaalapp/kaal_fm_bench.cpp)
 add_executable(kaal_fm_bench ${KL}/tests/kaalapp/kaal_fm_bench.cpp)
 target_link_libraries(kaal_fm_bench PRIVATE kaal_lean)

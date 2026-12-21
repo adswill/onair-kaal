@@ -460,6 +460,16 @@ void LiveFeed::readPcm(int fd, int kavaKbit) {
         }
         while (a_.size() > 600) a_.pop_front();
     }
+    // the sound ended (a file that is not looped): the encoder still holds the last samples; without finish() the last packets are never made
+    enc.finish();
+    auto last = enc.take();
+    if (!last.empty()) {
+        std::lock_guard<std::mutex> lk(m_);
+        for (auto& p : last) {
+            a_.push_back(std::move(p));
+            st_.audioPackets++;
+        }
+    }
 }
 
 // Ogg as it arrives: pages -> packets; OpusHead, OpusTags, then sound
