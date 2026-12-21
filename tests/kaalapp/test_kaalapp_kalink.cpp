@@ -66,8 +66,9 @@ static std::vector<dect2::cf32> makeSignal(KaalmTxConfig c, double rate, double 
     t.stop();
     return iq;
 }
-// OnAir sends in real time or faster; the app drops what it cannot keep up with (and counts it). The test sends in real time, so nothing is dropped.
-static void pace(size_t n, double rate) { std::this_thread::sleep_for(std::chrono::microseconds((long)(n * 1e6 / rate))); }
+// OnAir sends in real time or faster; the app drops what it cannot keep up with (and counts it). The test sends at three times real time: the same
+// samples reach the receiver, only sooner (faster than that the receiver drops samples).
+static void pace(size_t n, double rate) { std::this_thread::sleep_for(std::chrono::microseconds((long)(n * 1e6 / rate / 3))); }
 static void feed(kalink::Client& cl, int ch, const std::vector<dect2::cf32>& iq, size_t limit, double rate) {
     size_t sent = 0;
     for (int spin = 0; ch > 0 && sent < iq.size() && spin < 20000; ) {

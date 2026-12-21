@@ -3,6 +3,7 @@
 // KA Link in the real program: a hidden app (settings: "Let OnAir use this app's modes" on) writes its manifest, the reference client lists the modes,
 // and the manifest is gone when the app has closed. With the setting off, no manifest is written.
 #include "kalink/kalink.h"
+#include "net/tcp_client.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -44,11 +45,24 @@ static void showLog(const std::string& cfg) {
     std::printf("--- app output ---\n%s\n--- end ---\n", all.c_str());
 }
 
-static void run(const std::string& cfg, const std::string& links, bool on, size_t expectModes) {
+// The app closes when asked over its own API (app/quit: the same close as the window's), not when a timer runs out: the test goes on the moment its checks are done.
+// --quit-after stays as the limit if the API does not answer.
+static void quitApp(int port, const std::string& key) {
+    std::string err;
+    const dect2::sock_t c = dect2::tcpConnect("127.0.0.1", port, 2000, err);
+    if (c == dect2::kBadSock) return;
+    const std::string req = "GET /api/app/quit?key=" + key + " HTTP/1.0\r\n\r\n";
+    dect2::sockSend(c, req.data(), req.size());
+    char b[512];
+    if (dect2::sockWait(c, false, 3000) > 0) dect2::sockRecv(c, b, sizeof b);
+    dect2::sockClose(c);
+}
+
+static void run(const std::string& cfg, const std::string& links, bool on, size_t expectModes, int port) {
     namespace fs = std::filesystem;
     fs::remove_all(cfg); fs::remove_all(links);
     fs::create_directories(cfg); fs::create_directories(links);
-    std::ofstream(fs::path(cfg) / "settings.txt") << "updates=0\nkalink=" << (on ? 1 : 0) << "\n";
+    std::ofstream(fs::path(cfg) / "settings.txt") << "updates=0\nkalink=" << (on ? 1 : 0) << "\nremote=1\nremoteport=" << port << "\nremotekey=linkapp\n";
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
     const std::string cmd6 = "\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 6 > \"" + (std::filesystem::path(cfg) / "app.log").string() + "\" 2>&1";
@@ -59,6 +73,11 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
         apps = kalink::Client::discover(links);
         if (!apps.empty()) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        if (!on && i >= 10) {   // off: no manifest will come; the app is up when its API answers, and the link setting is read before that
+            std::string e;
+            const dect2::sock_t c = dect2::tcpConnect("127.0.0.1", port, 200, e);
+            if (c != dect2::kBadSock) { dect2::sockClose(c); std::this_thread::sleep_for(std::chrono::milliseconds(500)); apps = kalink::Client::discover(links); break; }
+        }
     }
     found = apps.size();
     CHECK(found == (on ? 1u : 0u), "%s: %zu manifests", on ? "on" : "off", found);
@@ -70,6 +89,7 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
         CHECK(cl.welcome()["modes"].size() == expectModes, "modes: %zu", (size_t)cl.welcome()["modes"].size());
         cl.disconnect();
     }
+    quitApp(port, "linkapp");
     app.join();
     int left = 0;
     for (auto& e : fs::directory_iterator(links)) { (void)e; left++; }
@@ -80,11 +100,11 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
 
 // The real app sends: a hidden app with a live-input service (silent under --mute), the reference client opens a transmit channel, IQ arrives, the app's own receiver (a second channel,
 // fed with that IQ) finds the station and plays its sound, and closing the channel stops the IQ.
-static void transmit(const std::string& cfg, const std::string& links) {
+static void transmit(const std::string& cfg, const std::string& links, int port) {
     namespace fs = std::filesystem;
     fs::remove_all(cfg); fs::remove_all(links);
     fs::create_directories(cfg); fs::create_directories(links);
-    std::ofstream(fs::path(cfg) / "settings.txt") << "updates=0\nkalink=1\nkaalma.name=LINKTEST\n";
+    std::ofstream(fs::path(cfg) / "settings.txt") << "updates=0\nkalink=1\nkaalma.name=LINKTEST\nremote=1\nremoteport=" << port << "\nremotekey=linkapp\n";
     std::ofstream(fs::path(cfg) / "kaalm_tx.txt") << "liveInput1=1\n";
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
@@ -122,7 +142,7 @@ static void transmit(const std::string& cfg, const std::string& links) {
                 if (n == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); continue; }
                 cl.send_iq(rch, iq.data() + sent, n);
                 sent += n;
-                std::this_thread::sleep_for(std::chrono::microseconds((long)(n * 1e6 / rate)));
+                std::this_thread::sleep_for(std::chrono::microseconds((long)(n * 1e6 / rate / 3)));   // three times real time (faster, the receiver drops samples)
             }
             kalink::Json st;
             CHECK(cl.wait_json("station", st, 8000, rch), "tx: the app's receiver found no station in the app's own signal");
@@ -133,16 +153,20 @@ static void transmit(const std::string& cfg, const std::string& links) {
         }
         cl.disconnect();
     }
+    quitApp(port, "linkapp");
     app.join();
     std::error_code ec;
     fs::remove_all(cfg, ec); fs::remove_all(links, ec);
 }
 
-int main() {
+// Three parts, as three tests that run side by side (each with its own folders and API port): on, off, tx.
+int main(int argc, char** argv) {
+    const std::string part = argc > 1 ? argv[1] : "all";
+    const int port = 20000 + (int)(std::chrono::steady_clock::now().time_since_epoch().count() % 20000);
     const std::string base = (std::filesystem::temp_directory_path() / ("kalink_app_" + std::to_string((long)std::chrono::steady_clock::now().time_since_epoch().count()))).string();
-    run(base + "_cfg_on", base + "_links_on", true, 7);
-    run(base + "_cfg_off", base + "_links_off", false, 0);
-    transmit(base + "_cfg_tx", base + "_links_tx");
+    if (part == "on" || part == "all") run(base + "_cfg_on", base + "_links_on", true, 7, port);
+    if (part == "off" || part == "all") run(base + "_cfg_off", base + "_links_off", false, 0, port + 1);
+    if (part == "tx" || part == "all") transmit(base + "_cfg_tx", base + "_links_tx", port + 2);
     if (fails) return 1;
     std::printf("ok\n");
     return 0;
