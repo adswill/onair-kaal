@@ -18,6 +18,9 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 using namespace kaalapp;
 static int fails = 0;
@@ -134,6 +137,17 @@ static std::vector<dect2::cf32> send(int prof, double linkRate, double seconds, 
 }
 
 int main(int argc, char** argv) {
+#ifndef _WIN32
+    // Memory the sender reads past the end of a buffer holds whatever the heap had there, so a bug of that kind showed only now and then (profile 1 once
+    // in a few runs, as a 1.4 peak and splatter). Fill every freed block with a loud pattern, and run again as that process, so it shows every time.
+    if (!std::getenv("KAAN_TV_MASK_SCRIBBLED")) {
+        setenv("KAAN_TV_MASK_SCRIBBLED", "1", 1);
+        setenv("MallocScribble", "1", 1);        // macOS: freed blocks 0x55
+        setenv("MallocPreScribble", "1", 1);     // macOS: new blocks 0xaa
+        setenv("MALLOC_PERTURB_", "85", 1);      // glibc: new blocks 0x55, freed blocks 0xaa
+        execv(argv[0], argv);
+    }
+#endif
     const double wide = 1600000;
     const int only = argc > 1 ? std::atoi(argv[1]) : -1;
     for (int prof = 0; prof < kaan::kTvProfiles; prof++) {
