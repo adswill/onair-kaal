@@ -184,7 +184,7 @@ int main() {
     CHECK(apps.size() == 1, "manifests: %zu", apps.size());
     if (apps.size() != 1 || !cl.connect(apps[0], &err)) { std::printf("FAIL connect %s\n", err.c_str()); return 1; }
     const kalink::Json& modes = cl.welcome()["modes"];
-    CHECK(modes.size() == linkKinds().size() + 4, "modes: %zu (one entry per KAAN-TV profile 1 to 4 besides the kinds)", (size_t)modes.size());
+    CHECK(modes.size() == linkKinds().size() + (kaan::kTvProfiles - 1), "modes: %zu (one entry per KAAN-TV profile above 0 besides the kinds)", (size_t)modes.size());
     for (int p = 0; p < kaan::kTvProfiles; p++) {   // KAAN-TV 2.8: each profile is its own entry, its rate and width follow tvChannelHz(profile)
         const std::string id = p == 0 ? "kaantv" : "kaantv" + std::to_string(p);
         bool seen = false;
