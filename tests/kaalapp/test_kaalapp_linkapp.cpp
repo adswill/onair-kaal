@@ -4,8 +4,11 @@
 // and the manifest is gone when the app has closed. With the setting off, no manifest is written.
 #include "kalink/kalink.h"
 #include "net/tcp_client.h"
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <mutex>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -14,6 +17,13 @@
 #include <thread>
 #include <complex>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <csignal>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #ifndef KAAL_APP_BIN
 #error KAAL_APP_BIN
 #endif
@@ -30,12 +40,58 @@ static void setEnv(const char* k, const std::string& v) {
 
 // the app's own output, shown when a check fails (it explains a slow or failed start on a CI machine)
 // std::system goes through cmd.exe on Windows, which drops the outer quotes of a line that starts with one: the whole line is quoted once more
-static int runApp(const std::string& cmd) {
+// The test can never hang: the app is a child process we own (killed when it does not close in time), every step is named, and a watchdog ends the whole test
+// (killing every child) and says where it stopped when a step does not return. (std::system could not be stopped; on the Windows runner it ran to the 600 s limit.)
+static std::atomic<const char*> gStep{"start"};
+static std::mutex gKidsMu;
 #ifdef _WIN32
-    return std::system(("\"" + cmd + "\"").c_str());
+static std::vector<HANDLE> gKids;
+static void killKids() { std::lock_guard<std::mutex> l(gKidsMu); for (HANDLE h : gKids) TerminateProcess(h, 1); }
+static int runApp(const std::string& cmd, int limitMs) {
+    std::string line = "cmd.exe /c \"" + cmd + "\"";
+    STARTUPINFOA si{}; si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    std::vector<char> buf(line.begin(), line.end()); buf.push_back(0);
+    if (!CreateProcessA(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) { std::printf("FAIL cannot start the app (error %lu)\n", GetLastError()); fails++; return -1; }
+    { std::lock_guard<std::mutex> l(gKidsMu); gKids.push_back(pi.hProcess); }
+    DWORD r = WaitForSingleObject(pi.hProcess, (DWORD)limitMs);
+    if (r != WAIT_OBJECT_0) { std::printf("FAIL the app did not close within %d ms (step '%s'): killed\n", limitMs, gStep.load()); fails++; TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); }
+    DWORD code = 0; GetExitCodeProcess(pi.hProcess, &code);
+    { std::lock_guard<std::mutex> l(gKidsMu); gKids.erase(std::remove(gKids.begin(), gKids.end(), pi.hProcess), gKids.end()); }
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return (int)code;
+}
 #else
-    return std::system(cmd.c_str());
+static std::vector<pid_t> gKids;
+static void killKids() { std::lock_guard<std::mutex> l(gKidsMu); for (pid_t p : gKids) ::kill(p, SIGKILL); }
+static int runApp(const std::string& cmd, int limitMs) {
+    const pid_t pid = fork();
+    if (pid < 0) { std::printf("FAIL cannot start the app\n"); fails++; return -1; }
+    if (pid == 0) { const std::string c = "exec " + cmd; execl("/bin/sh", "sh", "-c", c.c_str(), (char*)nullptr); _exit(127); }
+    { std::lock_guard<std::mutex> l(gKidsMu); gKids.push_back(pid); }
+    int st = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (;;) {
+        if (waitpid(pid, &st, WNOHANG) == pid) break;
+        if (std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(limitMs)) {
+            std::printf("FAIL the app did not close within %d ms (step '%s'): killed\n", limitMs, gStep.load()); fails++;
+            ::kill(pid, SIGKILL); waitpid(pid, &st, 0); break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    { std::lock_guard<std::mutex> l(gKidsMu); gKids.erase(std::remove(gKids.begin(), gKids.end(), pid), gKids.end()); }
+    return st;
+}
 #endif
+// the whole test ends after totalMs whatever a step is doing
+static void startWatchdog(int totalMs) {
+    std::thread([totalMs] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(totalMs));
+        std::printf("FAIL watchdog: the test did not finish in %d ms, stopped at step '%s'; killing the app\n", totalMs, gStep.load());
+        std::fflush(stdout);
+        killKids();
+        std::_Exit(3);
+    }).detach();
 }
 
 static void showLog(const std::string& cfg) {
@@ -66,7 +122,8 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
     const std::string cmd6 = "\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 6 > \"" + (std::filesystem::path(cfg) / "app.log").string() + "\" 2>&1";
-    std::thread app([cmd6] { runApp(cmd6); });
+    gStep = "on/off: start the app";
+    std::thread app([cmd6] { runApp(cmd6, 40000); });
     size_t found = 0;
     std::vector<kalink::AppManifest> apps;
     for (int i = 0; i < 100; i++) {   // up to 5 s
@@ -90,6 +147,7 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
         cl.disconnect();
     }
     quitApp(port, "linkapp");
+    gStep = "on/off: closing the app";
     app.join();
     int left = 0;
     for (auto& e : fs::directory_iterator(links)) { (void)e; left++; }
@@ -109,7 +167,8 @@ static void transmit(const std::string& cfg, const std::string& links, int port)
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
     const std::string cmd40 = "\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 40 > \"" + (std::filesystem::path(cfg) / "app.log").string() + "\" 2>&1";
-    std::thread app([cmd40] { runApp(cmd40); });
+    gStep = "tx: start the app";
+    std::thread app([cmd40] { runApp(cmd40, 90000); });
     std::vector<kalink::AppManifest> apps;
     for (int i = 0; i < 100 && apps.empty(); i++) { apps = kalink::Client::discover(links); std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
     CHECK(apps.size() == 1, "tx: %zu manifests", apps.size());
@@ -137,14 +196,17 @@ static void transmit(const std::string& cfg, const std::string& links, int port)
             CHECK(cl.tx_received(tch) == after, "tx: IQ still arrives after the channel was closed");
             const int rch = cl.open("kaalm", "rx", rate, kalink::Format::cf32, 100e6, &err);
             CHECK(rch > 0, "open rx: %s", err.c_str());
-            for (size_t sent = 0; rch > 0 && sent < iq.size(); ) {
+            gStep = "tx: feeding the app's receiver";
+            for (size_t sent = 0, idle = 0; rch > 0 && sent < iq.size(); ) {
                 const size_t n = std::min<size_t>({4800, iq.size() - sent, (size_t)cl.rx_credit(rch)});
-                if (n == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); continue; }
+                if (n == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); if (++idle > 4000) { CHECK(false, "tx: no credit for 20 s"); break; } continue; }
+                idle = 0;
                 cl.send_iq(rch, iq.data() + sent, n);
                 sent += n;
                 std::this_thread::sleep_for(std::chrono::microseconds((long)(n * 1e6 / rate / 3)));   // three times real time (faster, the receiver drops samples)
             }
             kalink::Json st;
+            gStep = "tx: waiting for the station";
             CHECK(cl.wait_json("station", st, 8000, rch), "tx: the app's receiver found no station in the app's own signal");
             CHECK(st["name"].as_str() == "LINKTEST", "tx: station name '%s'", st["name"].as_str().c_str());
             for (int i = 0; i < 100 && cl.frames_received(kalink::KindAudio) == 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -162,6 +224,7 @@ static void transmit(const std::string& cfg, const std::string& links, int port)
 // Three parts, as three tests that run side by side (each with its own folders and API port): on, off, tx.
 int main(int argc, char** argv) {
     const std::string part = argc > 1 ? argv[1] : "all";
+    startWatchdog(part == "all" ? 240000 : 120000);
     const int port = 20000 + (int)(std::chrono::steady_clock::now().time_since_epoch().count() % 20000);
     const std::string base = (std::filesystem::temp_directory_path() / ("kalink_app_" + std::to_string((long)std::chrono::steady_clock::now().time_since_epoch().count()))).string();
     if (part == "on" || part == "all") run(base + "_cfg_on", base + "_links_on", true, 11, port);
