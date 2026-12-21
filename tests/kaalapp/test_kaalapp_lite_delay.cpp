@@ -141,6 +141,10 @@ int main() {
     std::vector<Play> pl; { std::lock_guard<std::mutex> l(pm); pl = plays; }
     size_t total = 0;
     for (const auto& p : pl) total += p.n;
+    int gaps = 0;   // a frame that starts after the sound before it ended: a hole in the voice
+    for (size_t i = 1; i < pl.size(); i++) if (!pl[i].first && pl[i].at - (pl[i - 1].at + 1280 / 8000.0) > 0.0005) gaps++;
+    std::printf("gaps in the voice %d\n", gaps);
+    CHECK(gaps == 0, "%d holes in the voice", gaps);
     CHECK(pcm.size() == pl.size() * 1280, "%zu voice samples for %zu frames", pcm.size(), pl.size());
     std::vector<double> delays, toFirst, sSender, sPre, sRx;   // the split: said -> sender's step, -> preamble on the air, -> first frame decoded, -> heard
     int over = -1;
