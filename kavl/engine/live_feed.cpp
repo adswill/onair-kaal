@@ -209,7 +209,8 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         if (loop) args.insert(args.end(), {"-stream_loop", "-1"});
         // the source is decoded by the machine's video block when it has one (VideoToolbox, D3D11/DXVA, VAAPI): the same frames, measured 20 % less CPU
         // per clip (1080p H.264, 12.3 -> 9.9 s of CPU for 15 s); when the codec or the machine has none, ffmpeg falls back to the software decoder by itself
-        args.insert(args.end(), {"-hwaccel", "auto", "-i", file});
+        // two decoder threads: the picture is the same (md5 of the encoded stream equal) and ffmpeg held 229 MB instead of 153..172 MB at 720p30 (1080p H.264 in software decodes 15x real time on one thread)
+        args.insert(args.end(), {"-threads", "2", "-hwaccel", "auto", "-i", file});
     } else if (camera < 0) {   // test pattern and tone
         args.insert(args.end(), {"-re", "-f", "lavfi", "-i", "testsrc2=size=" + std::to_string(width) + "x" + std::to_string(height) + ":rate=" + std::to_string(fps),
                                  "-re", "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000"});
@@ -249,7 +250,7 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
     args.insert(args.end(), {"-map", vmap, "-c:v", "libsvtav1", "-preset", preset, "-b:v", bv, "-g", std::to_string(fps * std::max(1, enc.keySec)), "-svtav1-params",
                              // the key frame may take up to 10x a frame's share and the rate buffer is 1 s (the defaults capped a key frame at 3x: at 45 kbit/s
                              // a 360p key frame got 900 bytes and the picture crept up from a blur); measured +5..7 VMAF at the same bit rate
-                             "lp=" + std::to_string(svt.lp) + ":rtc=1:rc=2:max-intra-bitrate-pct=" + std::to_string(intraPct) + ":buf-sz=1000:buf-initial-sz=500:buf-optimal-sz=700", "-bufsize", std::to_string(std::max(1, videoKbps)) + "k", "-flush_packets", "1", "-f", "ivf", "pipe:3"});
+                             "lp=" + std::to_string(svt.lp) + ":rtc=1:pred-struct=1:rc=2:max-intra-bitrate-pct=" + std::to_string(intraPct) + ":buf-sz=1000:buf-initial-sz=500:buf-optimal-sz=700", "-bufsize", std::to_string(std::max(1, videoKbps)) + "k", "-flush_packets", "1", "-f", "ivf", "pipe:3"});
     const bool sound = fileMode_ ? fileHasSound(file) : (camera < 0 || mic >= 0);
     const std::string amap = fileMode_ ? "0:a:0" : camera < 0 ? "1:a" : "0:a";
     if (sound && enc.kavaKbit > 0) {   // KAVA: the raw sound, the codec runs here

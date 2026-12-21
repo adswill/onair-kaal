@@ -59,8 +59,18 @@ static void dumpThreads(double wall) {
 #endif
 }
 
+// memory of this process now, in MB: the footprint the system charges (macOS), else the resident set
+static double footprintMB() {
+#ifdef __APPLE__
+    task_vm_info_data_t vi; mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &n) == KERN_SUCCESS) return vi.phys_footprint / 1048576.0;
+#endif
+    return 0;
+}
+
 // feeds iq (looped) to a fresh AutoReceiver in 16384-sample blocks at real time for secs; returns {feed thread %, process %}
 static void runRx(int mode, const std::vector<cf32>& iq, double rate, double secs, const char* label, bool async) {
+    const double fp0 = footprintMB();
     kaalapp::AutoReceiver rx;
     rx.setSilent(true);
     rx.setMode(mode);
@@ -86,8 +96,8 @@ static void runRx(int mode, const std::vector<cf32>& iq, double rate, double sec
     const double wall = std::chrono::duration<double>(Clock::now() - w0).count();
     const double c = thrCpu() - c0, p = procCpu() - p0;
     const kaalapp::AutoView v = rx.view();
-    printf("RX  %-12s %-14s rate %7.0f | feed thread %5.1f %% | process %5.1f %% | %s\n", kNames[mode], label, rate, 100 * c / wall, 100 * p / wall,
-           v.kind == kaalapp::AutoKind::Music ? "locked" : "no lock");
+    printf("RX  %-12s %-14s rate %7.0f | feed thread %5.1f %% | process %5.1f %% | mem +%6.1f MB (%6.1f) | %s\n", kNames[mode], label, rate, 100 * c / wall, 100 * p / wall,
+           footprintMB() - fp0, footprintMB(), v.kind == kaalapp::AutoKind::Music ? "locked" : "no lock");
     if (getenv("BENCH_THREADS")) dumpThreads(wall);
     fflush(stdout);
 }
