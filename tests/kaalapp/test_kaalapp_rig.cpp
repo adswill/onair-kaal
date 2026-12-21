@@ -39,6 +39,7 @@ struct FakeServer {
     bool flrig = false;
     void start(bool fl) {
         flrig = fl;
+        dect2::netInit();   // Windows: sockets need WSAStartup first
         ls = ::socket(AF_INET, SOCK_STREAM, 0);
         sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = 0;
         ::bind(ls, (sockaddr*)&a, sizeof a); ::listen(ls, 8);

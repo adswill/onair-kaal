@@ -28,6 +28,15 @@ static void setEnv(const char* k, const std::string& v) {
 }
 
 // the app's own output, shown when a check fails (it explains a slow or failed start on a CI machine)
+// std::system goes through cmd.exe on Windows, which drops the outer quotes of a line that starts with one: the whole line is quoted once more
+static int runApp(const std::string& cmd) {
+#ifdef _WIN32
+    return std::system(("\"" + cmd + "\"").c_str());
+#else
+    return std::system(cmd.c_str());
+#endif
+}
+
 static void showLog(const std::string& cfg) {
     std::ifstream f(std::filesystem::path(cfg) / "app.log");
     std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -43,7 +52,7 @@ static void run(const std::string& cfg, const std::string& links, bool on, size_
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
     const std::string cmd6 = "\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 6 > \"" + (std::filesystem::path(cfg) / "app.log").string() + "\" 2>&1";
-    std::thread app([cmd6] { std::system(cmd6.c_str()); });
+    std::thread app([cmd6] { runApp(cmd6); });
     size_t found = 0;
     std::vector<kalink::AppManifest> apps;
     for (int i = 0; i < 100; i++) {   // up to 5 s
@@ -80,7 +89,7 @@ static void transmit(const std::string& cfg, const std::string& links) {
     setEnv("ONAIR_KAAL_CONFIG_DIR", cfg);
     setEnv("ONAIR_KAAL_LINK_DIR", links);
     const std::string cmd40 = "\"" KAAL_APP_BIN "\" --hidden --mute --quit-after 40 > \"" + (std::filesystem::path(cfg) / "app.log").string() + "\" 2>&1";
-    std::thread app([cmd40] { std::system(cmd40.c_str()); });
+    std::thread app([cmd40] { runApp(cmd40); });
     std::vector<kalink::AppManifest> apps;
     for (int i = 0; i < 100 && apps.empty(); i++) { apps = kalink::Client::discover(links); std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
     CHECK(apps.size() == 1, "tx: %zu manifests", apps.size());

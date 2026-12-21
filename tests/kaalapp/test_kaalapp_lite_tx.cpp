@@ -48,7 +48,8 @@ int main() {
     KaalmTxController ctl;
     ctl.setLiteText("hi");
     std::vector<Clock::time_point> called;   // when each 20 ms step began (its microphone was complete)
-    c.beforeSegment = [&](double t) { const size_t k = (size_t)std::llround(t / 0.02); if (called.size() <= k) called.resize(k + 1); called[k] = Clock::now(); };
+    std::atomic<size_t> steps{0};   // steps begun so far (the main thread waits for the sender to be running before the first key)
+    c.beforeSegment = [&](double t) { const size_t k = (size_t)std::llround(t / 0.02); if (called.size() <= k) called.resize(k + 1); called[k] = Clock::now(); steps++; };
     std::string err;
     const bool started = ctl.start(c, err);
     CHECK(started, "start: %s", err.c_str());
@@ -68,7 +69,11 @@ int main() {
     });
     auto sleepMs = [](int n) { std::this_thread::sleep_for(std::chrono::milliseconds(n)); };
     Clock::time_point press[2], release[2];
-    sleepMs(700);
+    // the key goes down once the sender runs (its start-up, with the warm-up of the voice coder, takes longer on a slow machine): what is timed is the
+    // key, not the start
+    for (int i = 0; i < 1000 && steps < 10; i++) sleepMs(10);
+    CHECK(steps >= 10, "the sender did not start within 10 s");
+    sleepMs(100);
     press[0] = Clock::now(); ctl.setTalking(true);
     sleepMs(3000);
     release[0] = Clock::now(); ctl.setTalking(false);
