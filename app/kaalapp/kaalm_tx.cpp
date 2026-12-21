@@ -1590,7 +1590,7 @@ void KaalmTxController::produceKavl(KaalmTxConfig c) {
                     const size_t n = tx.read(buf.data(), std::min(buf.size(), piece - iq.size()));
                     if (n) { iq.insert(iq.end(), buf.begin(), buf.begin() + (long)n); idle = 0; }
                     else if (tx.finished()) break;
-                    else { std::this_thread::sleep_for(std::chrono::milliseconds(5)); if (++idle > 6000) throw std::runtime_error("the encoder gave no more signal"); }
+                    else { tx.wait(50); if (++idle > 1200) throw std::runtime_error("the encoder gave no more signal"); }
                 }
                 const bool last = iq.size() < piece && tx.finished();
                 if (last && iq.empty() && elapsed == 0) { tx.stop(); return quit(tx.message().empty() ? std::string("the video could not be encoded") : tx.message()); }

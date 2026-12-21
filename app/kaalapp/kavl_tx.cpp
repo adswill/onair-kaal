@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <thread>
 
@@ -15,22 +16,27 @@ struct KavlTx::Sink : IqSink {
     }
     bool write(const kavl::cf* x, size_t n, bool mirror) override {
         std::unique_lock<std::mutex> lk(m_);
-        while (q_.size() > static_cast<size_t>(rate_ * hold_) && !(quit_ && *quit_) && !closed_) {
-            lk.unlock();
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            lk.lock();
-        }
+        const size_t hold = static_cast<size_t>(rate_ * hold_);
+        // sleep until the reader has made room (take() wakes it); the timeout only catches a quit flag that nobody signals
+        while (queued_ > hold && !(quit_ && *quit_) && !closed_) space_.wait_for(lk, std::chrono::milliseconds(100));
         if (closed_) return false;
-        for (size_t i = 0; i < n; i++) q_.push_back(mirror ? std::conj(x[i]) : x[i]);
+        std::vector<kavl::cf> c(x, x + n);
+        if (mirror) for (auto& v : c) v = std::conj(v);
+        queued_ += n;
+        q_.push_back(std::move(c));
+        data_.notify_one();
         return true;
     }
     void close() override {
         std::lock_guard<std::mutex> lk(m_);
         ended_ = true;
+        data_.notify_all();
     }
     void shut() {
         std::lock_guard<std::mutex> lk(m_);
         closed_ = true;
+        space_.notify_all();
+        data_.notify_all();
     }
     double rate() const override { return rate_; }
     bool realtime() const override { return false; }
@@ -38,21 +44,36 @@ struct KavlTx::Sink : IqSink {
     std::string describe() const override { return "the app"; }
     size_t take(kavl::cf* out, size_t max) {
         std::lock_guard<std::mutex> lk(m_);
-        const size_t n = std::min(max, q_.size());
-        for (size_t i = 0; i < n; i++) out[i] = q_[i];
-        q_.erase(q_.begin(), q_.begin() + static_cast<long>(n));
+        size_t n = 0;
+        while (n < max && !q_.empty()) {   // whole chunks are copied straight out: no per-sample queue work
+            const std::vector<kavl::cf>& c = q_.front();
+            const size_t k = std::min(max - n, c.size() - off_);
+            std::copy(c.begin() + static_cast<long>(off_), c.begin() + static_cast<long>(off_ + k), out + n);
+            n += k;
+            off_ += k;
+            if (off_ == c.size()) { q_.pop_front(); off_ = 0; }
+        }
+        queued_ -= n;
+        if (n) space_.notify_one();
         return n;
+    }
+    // sleeps until there is IQ, the end or a stop (at most ms): the reader does not poll
+    void wait(int ms) {
+        std::unique_lock<std::mutex> lk(m_);
+        data_.wait_for(lk, std::chrono::milliseconds(ms), [&] { return queued_ > 0 || ended_ || closed_; });
     }
     bool done() {
         std::lock_guard<std::mutex> lk(m_);
-        return ended_ && q_.empty();
+        return ended_ && queued_ == 0;
     }
     double rate_;
     bool once_;
     double hold_;   // seconds of IQ the modulator may be ahead of the reader
     const std::atomic<bool>* quit_ = nullptr;
     std::mutex m_;
-    std::deque<kavl::cf> q_;
+    std::deque<std::vector<kavl::cf>> q_;   // chunks as the modulator wrote them
+    size_t off_ = 0, queued_ = 0;           // read position in the first chunk; samples in all
+    std::condition_variable space_, data_;
     bool ended_ = false, closed_ = false;
 };
 
@@ -122,6 +143,8 @@ void KavlTx::stop() {
     if (sink_) sink_->shut();
     eng_.stop();
 }
+
+void KavlTx::wait(int ms) { if (sink_) sink_->wait(ms); }
 
 size_t KavlTx::read(kavl::cf* out, size_t max) { return sink_ ? sink_->take(out, max) : 0; }
 

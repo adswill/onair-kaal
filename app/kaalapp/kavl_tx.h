@@ -38,6 +38,7 @@ public:
     void stop();
     double sampleRate() const;            // of the IQ
     size_t read(kavl::cf* out, size_t max);   // IQ that is ready now (0: nothing yet); the modulator waits while 4 s are unread
+    void wait(int ms);                    // sleeps until IQ is ready, the end or a stop, at most ms (instead of polling read())
     bool finished();                      // a programme that is not looped ended and everything was read
 private:
     struct Sink;
