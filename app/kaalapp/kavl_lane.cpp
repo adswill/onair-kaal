@@ -61,7 +61,7 @@ struct KavlLane::Impl {
         bool got = false;
         while (rx->latestPicture(p)) got = true;
         std::lock_guard<std::mutex> g(mu);
-        if (got) { v.w = p.w; v.h = p.h; v.rgb = std::move(p.rgb); v.pictureRev++; lastPic = std::chrono::steady_clock::now(); }
+        if (got) { v.w = p.w; v.h = p.h; v.nv12 = std::make_shared<const std::vector<uint8_t>>(std::move(p.nv12)); v.pictureRev++; lastPic = std::chrono::steady_clock::now(); }
         v.lost = rx->lost(); v.frames = rx->frames();
         const auto st = rx->stats();
         v.snrDb = st.esn0;

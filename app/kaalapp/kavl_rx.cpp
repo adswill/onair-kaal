@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 struct KavlRx::Source : IqSource {
@@ -35,18 +36,16 @@ struct KavlRx::Source : IqSource {
     std::atomic<bool> stopped_{false};
 };
 
-void kavlYuvToRgb(const uint8_t* y, const uint8_t* u, const uint8_t* v, int w, int h, std::vector<uint8_t>& rgb) {
-    const int cw = (w + 1) / 2;
-    rgb.resize(static_cast<size_t>(w) * h * 3);
-    for (int r = 0; r < h; r++)
-        for (int c = 0; c < w; c++) {   // BT.709, limited range
-            const float Y = 1.164f * (y[static_cast<size_t>(r) * w + c] - 16);
-            const float U = u[static_cast<size_t>(r / 2) * cw + c / 2] - 128.f, V = v[static_cast<size_t>(r / 2) * cw + c / 2] - 128.f;
-            uint8_t* o = &rgb[(static_cast<size_t>(r) * w + c) * 3];
-            o[0] = static_cast<uint8_t>(std::clamp(Y + 1.793f * V, 0.f, 255.f));
-            o[1] = static_cast<uint8_t>(std::clamp(Y - 0.213f * U - 0.533f * V, 0.f, 255.f));
-            o[2] = static_cast<uint8_t>(std::clamp(Y + 2.112f * U, 0.f, 255.f));
-        }
+void kavlYuvToNv12(const uint8_t* y, const uint8_t* u, const uint8_t* v, int w, int h, std::vector<uint8_t>& nv12) {
+    const size_t ys = static_cast<size_t>(w) * h, cw = static_cast<size_t>(w) / 2, cwIn = (static_cast<size_t>(w) + 1) / 2;
+    nv12.resize(ys + ys / 2);
+    std::memcpy(nv12.data(), y, ys);
+    for (int r = 0; r < h / 2; r++) {
+        uint8_t* o = nv12.data() + ys + static_cast<size_t>(r) * w;
+        const uint8_t* ur = u + static_cast<size_t>(r) * cwIn;
+        const uint8_t* vr = v + static_cast<size_t>(r) * cwIn;
+        for (size_t c = 0; c < cw; c++) { o[2 * c] = ur[c]; o[2 * c + 1] = vr[c]; }
+    }
 }
 
 KavlRx::KavlRx(double sampleRate, int profile) : eng_(player_), fs_(sampleRate), profile_(profile) {}
@@ -81,15 +80,15 @@ bool KavlRx::latestPicture(Picture& p) {
         if (!player_.picture().fresh || player_.picture().w <= 0) return false;
         w = player_.picture().w;
         h = player_.picture().h;
-        y_ = player_.picture().y;
-        u_ = player_.picture().u;
-        v_ = player_.picture().v;
+        y_.swap(player_.picture().y);   // buffers change hands: no copy (the player reuses ours for the next picture)
+        u_.swap(player_.picture().u);
+        v_.swap(player_.picture().v);
         player_.picture().fresh = false;
     }
     const int cw = (w + 1) / 2;
     if (y_.size() < static_cast<size_t>(w) * h || u_.size() < static_cast<size_t>(cw) * ((h + 1) / 2)) return false;
     p.w = w;
     p.h = h;
-    kavlYuvToRgb(y_.data(), u_.data(), v_.data(), w, h, p.rgb);
+    kavlYuvToNv12(y_.data(), u_.data(), v_.data(), w, h, p.nv12);
     return true;
 }

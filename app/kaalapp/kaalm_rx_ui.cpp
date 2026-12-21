@@ -12,6 +12,7 @@
 #include "auto_rx.h"
 #include "kaal_style.h"
 #include "kaalm_rx.h"
+#include "tv_screen.h"
 #include "perf_timers.h"
 #include "overview_ui.h"
 #include "picture_prep.h"
@@ -549,25 +550,26 @@ void drawKasiReceived(const KasiView& k) {
     }
 }
 
-void drawKavlReceived(const KavlView& k, float maxW, float maxH) {
-    Ui& u = U();
-    if (!k.on && k.rgb.empty()) { ImGui::TextDisabled("Listening for KAVL video..."); return; }
+void drawKavlReceived(const KavlView& k, gfx::Backend* backend, GLFWwindow* window, float maxW, float maxH) {
+    if (!k.on && !k.nv12) { ImGui::TextDisabled("Listening for KAVL video..."); return; }
     ImGui::Text("%s%s%s", k.station.empty() ? "KAVL" : k.station.c_str(), k.callsign.empty() ? "" : "   ", k.callsign.c_str());
     ImGui::TextDisabled("%s   %ld packets lost%s", k.profile.empty() ? "finding the profile..." : k.profile.c_str(), k.lost, k.on ? "" : "   (signal gone)");
-    static std::unique_ptr<gfx::Image> img;
-    static int iw = 0, ih = 0, irev = -1;
-    if (k.w > 0 && k.rgb.size() == (size_t)k.w * k.h * 3 && u.backend) {
-        if (!img || iw != k.w || ih != k.h) { img.reset(u.backend->createImage(k.w, k.h, 0xff000000u)); iw = k.w; ih = k.h; irev = -1; }
-        if (img && irev != k.pictureRev) {
-            std::vector<uint32_t> px((size_t)k.w * k.h);
-            for (size_t i = 0; i < px.size(); i++) px[i] = 0xff000000u | ((uint32_t)k.rgb[i * 3 + 2] << 16) | ((uint32_t)k.rgb[i * 3 + 1] << 8) | k.rgb[i * 3];
-            img->update(0, 0, k.w, k.h, px.data());
-            irev = k.pictureRev;
-        }
-        const float roomH = maxH - ImGui::GetCursorPosY() + ImGui::GetCursorStartPos().y;   // what the lines above left of the given height
-        const float s = std::max(0.05f, std::min({std::min(ImGui::GetContentRegionAvail().x, maxW) / (float)k.w, std::max(60.f, roomH) / (float)k.h, maxW > 640.f ? 4.f : 1.f}));
-        if (img) ImGui::Image((ImTextureID)img->texture(), ImVec2((float)k.w * s, (float)k.h * s));
-    }
+    if (k.w <= 0 || !k.nv12 || !backend) return;
+    // the same screen as KAAN-TV (Full screen, Pop out, Esc or double-click to leave); the GPU turns the NV12 picture into colour
+    TvScreenIn ti;
+    ti.backend = backend;
+    ti.window = window;
+    ti.title = k.station.empty() ? "KAVL" : k.station;
+    const int w = k.w, h = k.h, rev = k.pictureRev;
+    const auto pic = k.nv12;
+    ti.source = [pic, w, h, rev](int& ow, int& oh, uint64_t& seq) -> std::shared_ptr<const std::vector<uint8_t>> {
+        if (seq == (uint64_t)rev) return nullptr;
+        seq = (uint64_t)rev; ow = w; oh = h;
+        return pic;
+    };
+    const float roomH = maxH - ImGui::GetCursorPosY() + ImGui::GetCursorStartPos().y;
+    const float width = std::min(ImGui::GetContentRegionAvail().x, maxW);
+    drawTvScreen(ti, width, std::max(60.f, std::min(roomH, (float)k.h * (width / (float)k.w) + ImGui::GetFrameHeightWithSpacing() + 4.f)));
 }
 
 void drawKacwReceived(const KacwView& k) {

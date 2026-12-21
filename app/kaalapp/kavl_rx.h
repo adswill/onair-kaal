@@ -8,8 +8,9 @@
 #include <memory>
 #include <vector>
 
-// 8-bit YUV 4:2:0 planes (tightly packed, U and V half size) -> RGB, BT.709 limited range. rgb is resized to w * h * 3.
-void kavlYuvToRgb(const uint8_t* y, const uint8_t* u, const uint8_t* v, int w, int h, std::vector<uint8_t>& rgb);
+// 8-bit YUV 4:2:0 planes (tightly packed, U and V half size) -> NV12 (Y, then U and V interleaved; w even): what the GPU takes, which turns it into
+// RGB itself (BT.709, limited range), so the CPU does no per-pixel colour work. nv12 is resized to w * h * 3 / 2.
+void kavlYuvToNv12(const uint8_t* y, const uint8_t* u, const uint8_t* v, int w, int h, std::vector<uint8_t>& nv12);
 
 class KavlRx {
 public:
@@ -21,7 +22,7 @@ public:
     void push(const kavl::cf* x, size_t n);   // waits while the receiver is more than 0.5 s behind
     struct Picture {
         int w = 0, h = 0;
-        std::vector<uint8_t> rgb;   // w * h * 3
+        std::vector<uint8_t> nv12;   // w * h * 3 / 2 (the GPU converts it)
     };
     bool latestPicture(Picture& p);   // true when a picture newer than the last one given is there
     size_t readAudio(float* out, size_t frames);   // 48 kHz stereo floats; silence for what is missing; returns the real frames

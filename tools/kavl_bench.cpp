@@ -3,7 +3,7 @@
 // KAVL receive benchmark (not a test: built with the target kavl_bench, kept out of ctest). Per stage of the receive path, for one or more profiles:
 //   kavl_bench <cache dir> <seconds of signal> <profile>...
 // The IQ of a test clip is made once per profile (ffmpeg + KavlTx) and kept in the cache dir. Stages (run one after the other, CPU = user + system of
-// the whole process): receiver (resample, sync, demod, LDPC), demux (+ erasure FEC), AV1 decode (dav1d as the player sets it), YUV to RGB, and the
+// the whole process): receiver (resample, sync, demod, LDPC), demux (+ erasure FEC), AV1 decode (dav1d as the player sets it), YUV to NV12 (the GPU does the colour), and the
 // whole KavlRx fed at the real-time pace (CPU share of one core while it plays).
 #include "kavl_rx.h"
 #include "kavl_tx.h"
@@ -182,11 +182,11 @@ int main(int argc, char** argv) {
         // 4. YUV -> RGB of one picture (what latestPicture does for every picture it gives)
         if (w) {
             KavlRx::Picture pic;
-            const int reps = 20;
+            const int reps = 200;
             Timer t;
-            for (int i = 0; i < reps; i++) kavlYuvToRgb(Y.data(), U.data(), V.data(), w, h, pic.rgb);
+            for (int i = 0; i < reps; i++) kavlYuvToNv12(Y.data(), U.data(), V.data(), w, h, pic.nv12);
             const double perPic = t.cpu() / reps;
-            std::printf("  %-22s %.3f ms per %dx%d picture; at %d pictures/s = %.1f %% of a core\n", "YUV -> RGB", 1000.0 * perPic, w, h, vp.fps, 100.0 * perPic * vp.fps);
+            std::printf("  %-22s %.3f ms per %dx%d picture; at %d pictures/s = %.1f %% of a core\n", "YUV -> NV12", 1000.0 * perPic, w, h, vp.fps, 100.0 * perPic * vp.fps);
         }
 
         // 5. the whole KavlRx, fed at the real-time pace
