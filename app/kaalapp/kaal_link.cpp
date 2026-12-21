@@ -34,6 +34,10 @@ const std::vector<LinkKind>& linkKinds() {
         {TxKind::KaanStereo, 5, "kaanstereo", "KAAN stereo", "KAAN in stereo, 38 kHz wide."},
         {TxKind::KaanTv, 6, "kaantv", "KAAN-TV", "Analog TV with sound, 470 kHz wide."},
         {TxKind::KaalHf, 7, "kaalhf", "KAAL-HF", "Messages and files over a weak short-wave signal."},
+#ifdef KAAL_HAVE_KAHY
+        {TxKind::Kahy, 15, "kahy", "KAHY-TV", "Digital TV with sound that keeps a picture on a weak signal, 350 kHz wide."},
+#endif
+        {TxKind::KaanVoice, 16, "kaanvoice", "KAAN-Voice", "Speech in a 2.7 kHz channel, clearer than SSB on bad short wave."},
     };
     return k;
 }
@@ -53,6 +57,7 @@ double linkKindWidthHz(TxKind k) {   // the same numbers as linkWidthFor in kaal
         case TxKind::KaanTv: return kaan::kTvChannelHz;
         case TxKind::KaalHf: return 2 * kKaalHfHiHz;
         case TxKind::Kahy: return 350000.0;   // KAHY-TV (kahy_tx.h)
+        case TxKind::KaanVoice: return 2400.0;
         case TxKind::Kavl: return 1.02 * kavl::videoProfile(gKavlProfile).symRate;
         case TxKind::KaalFm: return 2 * kKaalFmEdgeHz;
         default: { const double w = gKaalmWidth; return w > 0 ? w : kaalmSignal(dect2::kaalm::ProfileId::Layered2x24, true, 0).widthHz(); }
@@ -126,6 +131,8 @@ const char* settingKeysFor(TxKind k) {
         case TxKind::Kaan: case TxKind::KaanStereo: return "stationname level";
         case TxKind::KaanTv: return "stationname tvfile tvcolour tvshape level";
         case TxKind::KaalHf: return "message hfspeed";
+        case TxKind::Kahy: return "kahyfile";
+        case TxKind::KaanVoice: return "voicemic";
         default: return "";
     }
 }
@@ -147,7 +154,7 @@ kalink::Json settingsFor(TxKind k) {
             case ApiType::Choice: {
                 s.set("kind", "choice");
                 kalink::Json ch = kalink::Json::array();
-                for (int i = 0; !apiChoiceName(t.choices, i).empty(); i++) ch.push(apiChoiceName(t.choices, i));
+                for (const std::string& name : apiChoiceList(t.choices)) ch.push(name);
                 s.set("choices", ch); s.set("value", apiChoiceName(t.choices, 0));
                 break;
             }

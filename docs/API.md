@@ -189,7 +189,7 @@ A request with several settings (`/api/set?weather=Sunny&website=...`) is done w
 | `/api/widen` | none | Picks the narrowest signal that holds the bit rates the services ask for (restarts). |
 | `/api/kams/send` | `text`, `speed` | KAMS (kind `kams`, from 2.7): queue a text message, up to 400 bytes. `speed` (`ultra`, `balanced`, `fast`) must match the running speed; change it with `/api/set?kamsprofile=`. |
 | `/api/kams/messages` | none | KAMS: the messages the receiver has heard (mode `kams`): `call`, `text`, `speed`, `snr`, `offset`, `heard`. |
-| `/api/talk` | `on`, `for` | `on=1` lets the microphone be heard over the music until `on=0`, or for `for=` seconds. Needs `/api/set?microphone=on` first. With `kind=kaallite` it is the push-to-talk button: the voice goes out in one SSB channel (from 2.7). |
+| `/api/talk` | `on`, `for` | `on=1` lets the microphone be heard over the music until `on=0`, or for `for=` seconds. Needs `/api/set?microphone=on` first. With `kind=kaallite` it is the push-to-talk button: the voice goes out in one SSB channel (from 2.7). With `kind=kaanvoice` and `voicemic=on` it is Hold to talk for KAAN-Voice (from 2.8). |
 
 ### Songs
 
@@ -330,7 +330,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kaps`, `kasa`, `kaallite`, `kacw`, `kasi`, `kavl` or `kahy` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, `kaps`, position beacons, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7; `kasi`, a picture in one voice channel, from 2.7; `kavl`, video in a narrow channel, from 2.7) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kaps`, `kasa`, `kaallite`, `kacw`, `kasi`, `kavl`, `kahy` or `kaanvoice` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, `kaps`, position beacons, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7; `kasi`, a picture in one voice channel, from 2.7; `kavl`, video in a narrow channel, from 2.7; `kaanvoice`, KAAN-Voice, speech in a 2.7 kHz channel, from 2.8) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvprofile` | 0 to 5 | KAAN-TV: how wide the signal is and the picture size: 0 is 470 kHz, 768 x 432; 1 is 235 kHz, 576 x 324; 2 is 117.5 kHz, 384 x 216 (mono sound); 3 is 58 kHz, 288 x 162 (mono sound); 4 is 30 kHz, 192 x 108, 20 pictures a second (mono sound to 2.5 kHz); 5 is 440 kHz, 576 x 324, stereo sound, the picture quality of 2.7 in a little less width. Listeners find the profile by themselves (from 2.8). Over KA Link (OnAir) each profile is its own mode: `kaantv` is profile 0, `kaantv1` to `kaantv5` the others, each with its own rate and width; the app sets this setting itself when OnAir opens one to transmit |
@@ -346,6 +346,7 @@ These **restart** a running broadcast.
 | `guide` | on / off | Send the song guide (what is playing and what comes next) |
 | `songinfo` | `songs`, `computer` or `spotify` | Where service 1 gets its song information: its own songs, the player of this computer, or Spotify |
 | `microphone` | on / off | Open the presenter's microphone, for `/api/talk` |
+| `voicemic` | `on` or `off` | KAAN-Voice (`kind` `kaanvoice`): send the microphone with Hold to talk (`/api/talk?on=1`) instead of the songs of service 1, which are sent in a loop (from 2.8) |
 | `kamsprofile` | `ultra`, `balanced` or `fast` | KAMS: speed, ultra gets through the weakest signals, fast needs a strong one |
 | `kamsoffset` | a number from -20000 to 20000 | KAMS: where in the 48 kHz band the message goes, Hz from the middle |
 | `kamscall` | text, up to 12 characters | KAMS: your callsign, put in front of every message |
@@ -436,7 +437,7 @@ Every signal also carries the version of the app that sends it (wide signals in 
 | `samplerate` | 48000 to 20000000 | Sample rate of the radio (connects again) |
 | `directsampling` | `off`, `i` or `q` | Direct sampling for short wave |
 | `kamslisten` | a number from -20000 to 20000 | KAMS: where the receiver looks, Hz from the middle of the band |
-| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv`, `kaalhf`, `kams`, `kasa`, `kaallite`, `kacw` or `kasi` | The kind of signal to listen for; `auto` finds it by itself (from 2.7) |
+| `mode` | `auto`, `kaalm`, `kaalam`, `kaalfm`, `kaan`, `kaanstereo`, `kaantv`, `kaalhf`, `kams`, `kasa`, `kaallite`, `kacw`, `kasi`, `kavl`, `kahy` or `kaanvoice` | The kind of signal to listen for; `auto` finds it by itself (from 2.7; `kavl` from 2.7, `kahy` and `kaanvoice` from 2.8; `kahy` is listed only where KAHY-TV is built) |
 | `converter` | 0 to 1700 | Offset of an upconverter in MHz |
 | `volume` | 0 to 100 | Volume |
 | `mute` | on / off | Mute |

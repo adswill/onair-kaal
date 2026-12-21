@@ -28,6 +28,7 @@ inline constexpr ModeEntry kVideoModes[] = {
 inline constexpr ModeEntry kVoiceModes[] = {
     {"KAAL-Lite", 11, 11, "KAAL-Lite (voice and text in one SSB channel)"},
     {"KAMS", 8, 8, "KAMS (text chat, 2.5 kHz wide, no sound)"},
+    {"KAAN-Voice", 16, 16, "KAAN-Voice (speech in a 2.7 kHz channel, clearer than SSB on bad shortwave, this app plays it)"},
     {"KACW", 12, 12, "KACW (Morse, Ear or Machine text, any USB radio hears it)"},
 };
 inline constexpr ModeEntry kDataModes[] = {

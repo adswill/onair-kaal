@@ -210,6 +210,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kacwmode") return apiChoiceName(kApiKacwModes, k.kacwMode);
             if (n == "kacwwpm") return std::to_string(k.kacwWpm);
             if (n == "kacwpitch") return std::to_string(k.kacwPitch);
+            if (n == "voicemic") return flag(k.voiceMic);
             if (n == "kacwrepeat") return flag(k.kacwRepeat);
             if (n == "kapscall") return k.kapsCall;
             if (n == "kapslat") return number(k.kapsLat);
@@ -431,6 +432,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kacwmode") k.kacwMode = apiChoice(kApiKacwModes, v);
     else if (n == "kacwwpm") k.kacwWpm = (int)std::lround(std::atof(v.c_str()));
     else if (n == "kacwpitch") k.kacwPitch = (int)std::lround(std::atof(v.c_str()));
+    else if (n == "voicemic") k.voiceMic = on;
     else if (n == "kacwrepeat") k.kacwRepeat = on;
     else if (n == "kapscall") k.kapsCall = v;
     else if (n == "kapslat") k.kapsLat = atof(v.c_str());
@@ -700,8 +702,7 @@ std::string settingsJson(AppState& s, Panel& P, int i) {
             if (std::string(t.name) == "password") one += jsonFlag("secret", true); else one += jsonText("value", shownValue(s, P, t, i));
             if (t.type == ApiType::Whole || t.type == ApiType::Number) one += jsonNumber("min", t.lo) + jsonNumber("max", t.hi);
             if (t.type == ApiType::Text) one += jsonNumber("limit", t.hi);
-            std::vector<std::string> choices;
-            for (int n = 0; !apiChoiceName(t.choices, n).empty(); n++) choices.push_back(apiChoiceName(t.choices, n));
+            const std::vector<std::string> choices = apiChoiceList(t.choices);
             if (!choices.empty()) one += jsonTexts("choices", choices);
             if (t.restarts) one += jsonFlag("restarts", true);
             list += (list.empty() ? "" : ",") + object(one + jsonText("about", t.what));

@@ -148,7 +148,7 @@ static void everySettingReadsBack() {
         std::vector<std::string> values;
         if (const auto it = special.find(name); it != special.end()) values = it->second;
         else if (t.type == ApiType::OnOff) values = {"1", "0"};
-        else if (t.type == ApiType::Choice) for (int i = 0; !apiChoiceName(t.choices, i).empty(); i++) values.insert(values.begin(), apiChoiceName(t.choices, i));
+        else if (t.type == ApiType::Choice) for (const std::string& c : apiChoiceList(t.choices)) values.insert(values.begin(), c);
         else if (name == "level") values = {"0.05", "1", "0.8"};
         else if (t.type == ApiType::Text) values = {std::string("a \"b\" & c").substr(0, (size_t)t.hi), "", "Zz"};
         else values = {std::to_string((int)std::ceil(t.lo)), std::to_string((int)t.hi), std::to_string((int)std::ceil(t.lo + (t.hi - t.lo) / 2))};
@@ -215,6 +215,19 @@ static void commands(kaaltest::LoopbackSimTx& sim, int simPort, const std::strin
     CHECK(is(ask("/api/set?tvprofile=2"), 200), "kaantv profile 2");   // 117.5 kHz: the signal runs at 128 kS/s
     r = ask("/api/state");
     CHECK(has(r, "\"neededRateHz\":192000") && has(r, "\"tvprofile\":\"2\""), "%s", r.c_str());
+    // KAAN-Voice (2.8): its kind, the microphone setting and Listen mode 16; the hidden place of a build without KAHY-TV never shows
+    r = ask("/api/set?kind=kaanvoice&voicemic=on");
+    CHECK(is(r, 200) && has(r, "\"kind\":\"kaanvoice\"") && has(r, "\"voicemic\":\"1\""), "%s", r.c_str());
+    r = ask("/api/state");
+    CHECK(has(r, "\"kind\":\"kaanvoice\"") && has(r, "\"voicemic\":\"1\""), "%s", r.c_str());
+    CHECK(is(ask("/api/set?voicemic=off"), 200) && has(ask("/api/state"), "\"voicemic\":\"0\""), "voicemic off");
+    r = ask("/api/listen/set?mode=kaanvoice");
+    CHECK(is(r, 200) && has(r, "\"mode\":\"kaanvoice\""), "%s", r.c_str());
+    CHECK(has(ask("/api/listen"), "\"mode\":\"kaanvoice\""), "listen mode kaanvoice");
+    CHECK(is(ask("/api/listen/set?mode=kahy_not_built"), 400) && is(ask("/api/listen/set?mode=~kahy"), 400), "the hidden place takes no value");
+    r = ask("/api/settings");
+    CHECK(!has(r, "not_built") && !has(r, "~kahy") && has(r, "kaanvoice"), "the settings list shows a hidden place");
+    CHECK(is(ask("/api/listen/set?mode=auto"), 200), "listen mode auto again");
     CHECK(is(ask("/api/set?kind=kaalm&match=on"), 200), "back to KAAL-M");
     r = ask("/api/listen/set?frequency=99&myposition=nowhere");
     CHECK(is(r, 400) && !has(ask("/api/listen"), "\"frequency\":99"), "%s", r.c_str());

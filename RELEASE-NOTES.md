@@ -1,9 +1,10 @@
 # OnAir KAAL 2.8
 
-New: KAHY-TV, digital television that keeps a picture on a weak signal.
+New: KAHY-TV, digital television that keeps a picture on a weak signal, and KAAN-Voice, speech that stays clear on bad shortwave.
 
 ## New
 
+- **KAAN-Voice.** Speech in a 2.7 kHz channel, clearer than SSB on bad shortwave. The receiver finds and locks onto the signal by itself and shows Locked, the signal strength and the quality. To send, choose KAAN-Voice on the Broadcast tab (Voice and chat): play a song file (it loops) or use Hold to talk with the microphone. On the Listen tab choose the mode KAAN-Voice. The API has the kind `kaanvoice`, the setting `voicemic` and the listen mode `kaanvoice`. KA Link lists KAAN-Voice and KAHY-TV as modes.
 - **KAHY-TV.** Digital television in a 350 kHz channel (a radio running at 512 kS/s or more is enough). Four picture levels travel in one signal and each listener sees the best one the signal allows: a picture from -4 dB, the best picture from about 16 dB. The sound travels with the picture. On the Broadcast tab choose the Video page, pick a video file; on the Listen tab choose the mode KAHY-TV. The video goes on air within a second and is made while it is sent; the loop has no gap. The option "Prepare first (best picture, takes a moment)" makes the whole video first on all cores ("Preparing the video: N %"). The first two minutes are sent. Mac (Apple silicon) only for now, and it needs the programs ffmpeg and SvtAv1EncApp (for example: brew install ffmpeg svt-av1).
 
 # OnAir KAAL 2.7

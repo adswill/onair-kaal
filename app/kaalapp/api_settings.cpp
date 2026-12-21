@@ -86,6 +86,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"kacwmode", S::Station, T::Choice, 0, 0, kApiKacwModes, true, "tx:kacwMode", "KACW: Morse, Ear (two pitches) or Machine (four tones, for computers); the text is message"},
         {"kacwwpm", S::Station, T::Whole, 5, 40, "", true, "tx:kacwWpm", "KACW: speed in words per minute"},
         {"kacwpitch", S::Station, T::Whole, 300, 2400, "", true, "tx:kacwPitch", "KACW: the (lower) tone in Hz above the dial"},
+        {"voicemic", S::Station, T::OnOff, 0, 0, "", true, "tx:voiceMic", "KAAN-Voice: send the microphone (hold to talk) instead of the songs"},
         {"kacwrepeat", S::Station, T::OnOff, 0, 0, "", true, "tx:kacwRepeat", "KACW: send again and again (off: once)"},
         {"kapscall", S::Station, T::Text, 0, 8, "", true, "tx:kapsCall", "KAPS: the callsign, letters, digits, - and /"},
         {"kapslat", S::Station, T::Number, -90, 90, "", true, "tx:kapsLat", "KAPS: latitude in degrees, north positive"},
@@ -202,7 +203,7 @@ int apiChoice(const char* choices, const std::string& value) {
     int n = 0;
     for (size_t at = 0; at < all.size(); n++) {
         const size_t end = all.find('|', at);
-        if (all.compare(at, end - at, value) == 0) return n;
+        if (all[at] != '~' && all.compare(at, end - at, value) == 0) return n;
         at = end + 1;
     }
     return -1;
@@ -212,10 +213,21 @@ std::string apiChoiceName(const char* choices, int i) {
     const std::string all = std::string(choices) + "|";
     for (size_t at = 0; at < all.size() && i >= 0; i--) {
         const size_t end = all.find('|', at);
-        if (i == 0) return all.substr(at, end - at);
+        if (i == 0) return all[at] == '~' ? "" : all.substr(at, end - at);
         at = end + 1;
     }
     return "";
+}
+
+std::vector<std::string> apiChoiceList(const char* choices) {
+    std::vector<std::string> out;
+    const std::string all = std::string(choices) + "|";
+    for (size_t at = 0; at < all.size();) {
+        const size_t end = all.find('|', at);
+        if (end > at && all[at] != '~') out.push_back(all.substr(at, end - at));
+        at = end + 1;
+    }
+    return out;
 }
 
 namespace {
@@ -265,8 +277,8 @@ bool apiValue(const ApiSetting& s, const std::string& typed, std::string& value,
             if (apiChoice(s.choices, value) >= 0) break;
             value.clear();
             error = name + " must be ";
-            for (int i = 0; !apiChoiceName(s.choices, i).empty(); i++)
-                error += (i == 0 ? "" : apiChoiceName(s.choices, i + 1).empty() ? " or " : ", ") + apiChoiceName(s.choices, i);
+            const std::vector<std::string> names = apiChoiceList(s.choices);
+            for (size_t i = 0; i < names.size(); i++) error += (i == 0 ? "" : i + 1 == names.size() ? " or " : ", ") + names[i];
             break;
         }
         case ApiType::Whole:
