@@ -73,10 +73,25 @@ struct KavlLane::Impl {
         RxEngine::StationView sv;
         if (rx->station(sv) && !sv.info.name.empty()) v.station = sv.info.name;
     }
+    // Playing (a picture lately, or a buffered one still to come): the sound is pulled and the pictures taken every 20 ms. Otherwise the thread blocks until
+    // IQ comes (no signal: no wake-ups at all).
+    bool active() {
+        if (!rx) return false;
+        std::lock_guard<std::mutex> g(mu);
+        return v.pictureRev > 0 && std::chrono::steady_clock::now() - lastPic < std::chrono::seconds(8);
+    }
     void loop() {
         std::unique_lock<std::mutex> l(qm);
+        auto lastPoll = std::chrono::steady_clock::time_point{};
         for (;;) {
-            cv.wait_for(l, std::chrono::milliseconds(20), [&] { return quit || reset || !q.empty(); });
+            const auto ready = [&] { return quit || reset || !q.empty(); };
+            if (q.empty() && !quit && !reset) {
+                l.unlock();
+                const bool act = active();
+                l.lock();
+                if (act) cv.wait_for(l, std::chrono::milliseconds(20), ready);
+                else cv.wait(l, ready);
+            }
             if (quit) { l.unlock(); drop(); return; }
             if (reset) {
                 reset = false;
@@ -94,7 +109,11 @@ struct KavlLane::Impl {
                 if (!rx) { rx = std::make_unique<KavlRx>(fs, -1); if (!rx->start()) { std::lock_guard<std::mutex> g(mu); v.audioError = rx->error(); rx.reset(); } }
                 if (rx) rx->push(x.data(), x.size());
             }
-            if (rx) { pictures(); playAudio(); }
+            if (rx && std::chrono::steady_clock::now() - lastPoll >= std::chrono::milliseconds(15)) {   // (feeds can come much more often than that)
+                lastPoll = std::chrono::steady_clock::now();
+                pictures();
+                playAudio();
+            }
             l.lock();
             busy = false;
             idle.notify_all();
