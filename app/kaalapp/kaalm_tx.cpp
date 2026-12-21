@@ -959,7 +959,7 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 470000.0 : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 350000.0 : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
                 : c.kind == TxKind::Kaps ? dect2::kaps::kChannelHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmEdgeHz : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
@@ -1660,8 +1660,14 @@ void KaalmTxController::produceKahy(KaalmTxConfig c) {
         dect2::RationalResampler rs;
         const double linkRate = rate_.load();
         if (!c.toWav && linkRate != genRate && !rs.configure(genRate, linkRate)) return quit("this sample rate cannot be made");
-        setStatus("starting the encoder");
-        if (!tx.start()) return quit(tx.message().empty() ? std::string("the video could not be encoded") : tx.message());
+        setStatus("Preparing the video: 0 %");
+        std::atomic<bool> started{false}, startOk{false};
+        std::thread starter([&] { startOk = tx.start(); started = true; });
+        while (!started) { setStatus(tx.message()); if (stopReq_) break; std::this_thread::sleep_for(std::chrono::milliseconds(200)); }
+        starter.join();
+        if (stopReq_) return quit("stopped");
+        if (!startOk) return quit(tx.message().empty() ? std::string("the video could not be encoded") : tx.message());
+        setStatus("sending");
         const size_t piece = (size_t)(genRate * 0.1);
         std::vector<std::complex<float>> buf(piece);
         std::vector<dect2::cf32> iq, resampled;

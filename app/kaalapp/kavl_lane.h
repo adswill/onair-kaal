@@ -26,6 +26,7 @@ struct KavlView {
     double soundMs = 0, soundGapMs = 0, soundLagMs = 0;  // KAVA sound put out / the silence in it while playing
     double delaySec = -1;               // from the transmitter's encoder to the screen (clock packets); -1 = not known
     std::string audioError;
+    int kahyLevel = -1;                 // KAHY-TV: the picture level shown, 0 basic .. 3 best (-1: not KAHY-TV)
 };
 
 class KavlLane {

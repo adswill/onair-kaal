@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
 // Copyright (C) 2026 Kristijonas Adomaitis
-// KAHY-TV (KA Hybrid TV) transmit for the app: a video file or the test picture is encoded by ffmpeg as it is sent (AV1 + KAVA sound, the packets of
-// kavl_av.h) -> one KAHY frame (OFDM, 470 kHz, 0.2 s, kaan/kahy_phy.h) per 0.2 s, IQ at 512 kS/s pulled with read().
-// SEAM: the picture path is only LiveFeed (one AV1 stream at the rate the weakest picture class allows). The fill-up coder (a small base plus
-// refinements in codeword classes) replaces pump() in kahy_tx.cpp and the packet parser in kahy_lane.cpp; the PHY above them stays as it is.
+// KAHY-TV (KA Hybrid TV, v6) transmit for the app, on the library's streaming API (kaan/kahy.h): the video is encoded in four picture levels
+// (file mode: prepared first, which takes minutes), KAVA sound at 16 kbit/s goes in the floor layer, IQ at 512 kS/s is pulled with read().
 #pragma once
 #include <atomic>
 #include <complex>
@@ -12,26 +10,24 @@
 #include <thread>
 #include <vector>
 
-namespace kavl { struct Modcod; }
-const kavl::Modcod& kahyContainerModcod();   // the KAHY frame as the container layer (kavl_av.h) sees it: code words of the PHY's size, no erasure protection
-
 class KahyTx {
 public:
     struct Settings {
-        std::string file;      // the video; empty: a test picture with a tone
-        bool loop = true;
-        int width = 640, height = 360, fps = 30;
+        std::string file;      // the video; empty: a test picture with a tone (made with ffmpeg)
+        bool loop = true;      // the video again (prepared again in the background)
+        double maxSec = 120;   // the first seconds of the video that are prepared and sent
     };
     explicit KahyTx(const Settings& s);
     ~KahyTx();
     static constexpr double kRate = 512000;      // IQ rate
-    static constexpr double kChannelHz = 470000;
-    bool start();                                // false: see message()
+    static constexpr double kChannelHz = 350000;
+    bool start();                                // blocks while the video is prepared (message() says how far); false: see message()
     void stop();
     size_t read(std::complex<float>* out, size_t max);   // IQ that is ready now (0: nothing yet)
     bool finished() const;
     std::string message() const;
-    static double payloadKbps();                 // what the signal carries for the pictures and the sound, together
+    static bool toolsPresent(std::string& why);  // ffmpeg and SvtAv1EncApp can be found
+    static double payloadKbps();                 // the picture of the best level, in kbit/s
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

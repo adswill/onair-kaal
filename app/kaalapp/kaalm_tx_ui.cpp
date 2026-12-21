@@ -326,7 +326,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::KaanStereo ? kaan::kStereoChannelHz   // centred, -18.9 .. +18.9 kHz
                    : k.kind == (int)TxKind::KaanTv ? kaan::tvChannelHz(k.tvProfile)   // centred, -235 .. +235 kHz at profile 0
                    : k.kind == (int)TxKind::Kavl ? 1.02 * kavl::videoProfile(k.kavlProfile).symRate   // centred on the carrier
-                   : k.kind == (int)TxKind::Kahy ? 470000.0   // KAHY-TV: 470 kHz, needs 1.024 MS/s
+                   : k.kind == (int)TxKind::Kahy ? 350000.0   // KAHY-TV: 350 kHz, fits 512 kS/s
                    : k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::KaalLite || k.kind == (int)TxKind::Kacw ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::Kaps ? 2 * dect2::kaps::kChannelHz * dect2::kaps::kChannelMax + dect2::kaps::kChannelHz   // centred: the farthest channel
                    : k.kind == (int)TxKind::Kasi ? 2 * std::max((double)kKaalHfHiHz, kasiTopHz(k.kasiSize, k.kasiQuality, k.kasiReach))   // 4k and 8k reach about 4.4 and 8.4 kHz
@@ -690,8 +690,8 @@ void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
 // KAHY-TV: the video (no video: a test picture with a tone)
 void drawKahySettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     (void)s; (void)P;
-    ImGui::TextWrapped("Sends a video with its sound as digital television, 470 kHz wide. It keeps a clear picture on a weak signal, where analog TV turns to snow. "
-                       "This app shows it: listeners pick the mode KAHY-TV and need a radio that runs at 1.024 MS/s.");
+    ImGui::TextWrapped("Sends a video with its sound as digital television, 350 kHz wide. It keeps a picture on a weak signal, where analog TV turns to snow: four picture levels are sent at once and each listener sees the best one the signal allows. "
+                       "This app shows it: listeners pick the mode KAHY-TV and need a radio that runs at 512 kS/s or more. The video is prepared first, which takes a few minutes (about 5 seconds for each second of video), and needs the programs ffmpeg and SvtAv1EncApp."");
     ImGui::BeginDisabled(run);
     if (ImGui::Button("Choose video...##kahy")) { const std::string f = pickVideoFile(); if (!f.empty()) k.kahyFile = f; }
     ImGui::SameLine();
@@ -699,7 +699,7 @@ void drawKahySettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     if (k.kahyFile.empty()) ImGui::TextDisabled("An MP4, MOV or MKV video. Its sound goes with it. Without a video a test picture with a tone is sent.");
     ImGui::Checkbox("Start again when it ends##kahyloop", &k.kahyLoop);
     ImGui::EndDisabled();
-    ImGui::TextDisabled("The picture is 640 x 360 at 30 pictures a second.");
+    ImGui::TextDisabled("The first two minutes of the video are sent, 768 x 432 at 30 pictures a second.");
 }
 void drawKavlSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::TextWrapped("Sends a video with its sound as digital television in a narrow channel, up to 1080p30. This app shows it. "
@@ -1331,7 +1331,7 @@ void drawKaalmTx(AppState& s) {
             ImGui::TextWrapped("Service 1 as FM stereo: any FM radio plays it. Services 2 and 3 are hidden inside the FM signal; only this app plays them. "
                                "Occupies \xC2\xB1%.0f kHz like any FM station.", kKaalFmEdgeHz / 1000);
         } else if (k.kind == (int)TxKind::Kahy)
-            ImGui::TextWrapped("The video on the Video page, with its sound, as digital television 470 kHz wide. Listeners need OnAir KAAL 2.8 or newer and pick the mode KAHY-TV.");
+            ImGui::TextWrapped("The video on the Video page, with its sound, as digital television 350 kHz wide. Listeners need OnAir KAAL 2.8 or newer and pick the mode KAHY-TV.");
         else if (k.kind == (int)TxKind::Kavl)
             ImGui::TextWrapped("The video on the Video page, with its sound, as digital television in a narrow channel (%.0f kHz for the picture size now chosen). "
                                "The station's name goes with it. Listeners need OnAir KAAL 2.7 or newer and pick the mode KAVL.", 1.02 * kavl::videoProfile(k.kavlProfile).symRate / 1000);
