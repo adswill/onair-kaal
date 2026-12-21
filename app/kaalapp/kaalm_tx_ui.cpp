@@ -53,7 +53,9 @@
 #include <vector>
 
 // the highest audio frequency a KASI size uses (2k: 2.5 kHz, 4k: 4.4 kHz, 8k: 8.4 kHz)
-static double kasiTopHz(int size) { const kasi::Mode& m = kasi::kModes[std::max(0, std::min(2, size))]; return (m.kLo + m.nc) * kasi::DF; }
+static double kasiTopHz(int size, int quality = 0, int reach = 0) { const kasi::Mode m = kasi::variantMode(kasi::kModes[std::max(0, std::min(2, size))], quality, reach); return (m.kLo + m.nc) * kasi::DF; }
+static const char* const kKasiQualityNames[3] = {"Normal", "High", "Best"};
+static const char* const kKasiReachNames[3] = {"Normal", "Far", "Very far"};
 
 namespace kaalapp {
 
@@ -325,7 +327,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::Kavl ? 1.02 * kavl::videoProfile(k.kavlProfile).symRate   // centred on the carrier
                    : k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::KaalLite || k.kind == (int)TxKind::Kacw ? 2 * kKaalHfHiHz
                    : k.kind == (int)TxKind::Kaps ? 2 * dect2::kaps::kChannelHz * dect2::kaps::kChannelMax + dect2::kaps::kChannelHz   // centred: the farthest channel
-                   : k.kind == (int)TxKind::Kasi ? 2 * std::max((double)kKaalHfHiHz, kasiTopHz(k.kasiSize))   // 4k and 8k reach about 4.4 and 8.4 kHz
+                   : k.kind == (int)TxKind::Kasi ? 2 * std::max((double)kKaalHfHiHz, kasiTopHz(k.kasiSize, k.kasiQuality, k.kasiReach))   // 4k and 8k reach about 4.4 and 8.4 kHz
                    : k.kind == (int)TxKind::Kams ? 48000.0   // the 48 kHz band the message can sit anywhere in
                    : k.kind == (int)TxKind::Kasa ? kKasaWidthHz
                    : k.kind == (int)TxKind::KaalFm ? 2 * (kKaalFmSideHz + kKaalFmSideWidthHz / 2)   // with both blocks: the link always holds them
@@ -456,10 +458,27 @@ void drawKasiSettings(Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::SeparatorText("Size");
     for (int i = 0; i < 3; i++) {
         char l[64];
-        snprintf(l, sizeof l, "%s, %.1f kHz wide, %d s##kasisize", kasi::kModes[i].name, kasiTopHz(i) / 1000.0, (int)std::lround(kasi::kModes[i].seconds));
+        snprintf(l, sizeof l, "%s, %.1f kHz wide, %d s##kasisize", kasi::kModes[i].name, kasiTopHz(i, k.kasiQuality, k.kasiReach) / 1000.0, (int)std::lround(kasi::variantSeconds(kasi::kModes[i], k.kasiQuality, k.kasiReach)));
         if (i) ImGui::SameLine();
         ImGui::RadioButton(l, &k.kasiSize, i);
     }
+    const kasi::Mode& base = kasi::kModes[std::max(0, std::min(2, k.kasiSize))];
+    ImGui::SeparatorText("Picture quality");
+    for (int i = 0; i < 3; i++) {
+        char l[80];
+        snprintf(l, sizeof l, "%s, %d s, %.1f kHz wide##kasiq", kKasiQualityNames[i], (int)std::lround(kasi::variantSeconds(base, i, k.kasiReach)), kasiTopHz(k.kasiSize, i, k.kasiReach) / 1000.0);
+        if (i) ImGui::SameLine();
+        ImGui::RadioButton(l, &k.kasiQuality, i);
+    }
+    ImGui::TextDisabled("The same picture with more detail; High and Best take 2 and 4 times as long.");
+    ImGui::SeparatorText("Reach");
+    for (int i = 0; i < 3; i++) {
+        char l[80];
+        snprintf(l, sizeof l, "%s, %d s, %.1f kHz wide##kasir", kKasiReachNames[i], (int)std::lround(kasi::variantSeconds(base, k.kasiQuality, i)), kasiTopHz(k.kasiSize, k.kasiQuality, i) / 1000.0);
+        if (i) ImGui::SameLine();
+        ImGui::RadioButton(l, &k.kasiReach, i);
+    }
+    ImGui::TextDisabled("For weak signals: Far works with about 3 dB less signal, Very far with about 6 dB less, in 2 and 4 times the time.");
     ImGui::Checkbox("Send again and again", &k.kasiRepeat);
     if (k.kasiSize > 0 && k.toRig) ImGui::TextColored(ImVec4(1.f, .7f, .3f, 1.f), "A radio's SSB filter passes about 2.7 kHz: use 2k with a radio, or the wider sizes with SimTX or an SDR.");
     ImGui::EndDisabled();
@@ -851,7 +870,7 @@ void startMusic(AppState& s, Panel& P) {
     }
     if (tvKind) { c.tvFile = k.tvFile; c.tvColour = k.tvColour; c.tvShape = k.tvShape; c.tvProfile = k.tvProfile; }
     if (kavlKind) { c.kavlFile = k.kavlFile; c.kavlProfile = k.kavlProfile; c.kavlLoop = k.kavlLoop; c.kavlSource = KavlTx::cameraSupported() ? k.kavlSource : 0; c.kavlCamera = k.kavlCamera; c.kavlMic = k.kavlMic; }
-    if (hfKind || tvKind || kavlKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.liteHf = k.liteSpeed == 2; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; c.kasiFile = k.kasiPicture; c.kasiSize = k.kasiSize; c.kasiRepeat = k.kasiRepeat; }
+    if (hfKind || tvKind || kavlKind || liteKind) { c.slot[0].callsign = s.settings.kaalmSlots[0].callsign; c.slot[0].name = k.stationName.empty() ? s.settings.kaalmSlots[0].serviceName : k.stationName; c.hfSpeed = k.hfSpeed; c.liteFar = k.liteSpeed == 0; c.liteHf = k.liteSpeed == 2; c.kacwMode = k.kacwMode; c.kacwWpm = k.kacwWpm; c.kacwPitch = k.kacwPitch; c.kacwRepeat = k.kacwRepeat; c.kasiFile = k.kasiPicture; c.kasiSize = k.kasiSize; c.kasiRepeat = k.kasiRepeat; c.kasiQuality = k.kasiQuality; c.kasiReach = k.kasiReach; }
     c.slotB = stations > 1;
     if (liteKind && !P.mic) {   // push to talk needs the microphone: open it by itself
         auto mic = std::make_shared<LiveAudioSource>();

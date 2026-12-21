@@ -126,6 +126,8 @@ struct KaalmTxConfig {
     std::string kasiFile;                    // Kasi: the picture file (KA Still Image, one SSB voice channel, no sound)
     int kasiSize = 0;                        // Kasi: 0 2k, 1 4k, 2 8k (kasi::kModes)
     bool kasiRepeat = true;                  // Kasi: again and again; off: once, then the run ends
+    int kasiQuality = 0;                     // Kasi: 0 Normal, 1 High (2x time), 2 Best (4x time): same picture, more detail
+    int kasiReach = 0;                       // Kasi: 0 Normal, 1 Far (2x time, about 3 dB weaker signal), 2 Very far (4x time, about 6 dB)
     int kavlProfile = 7;                     // Kavl: kavl::videoProfile index (7: 720p30, 38 kHz wide); the video is kavlFile, the station is slot 0's name and callsign
     std::string kavlFile;                    // Kavl: the video
     bool kavlLoop = true;                    // Kavl: the video again and again; off: once, then the run ends

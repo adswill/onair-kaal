@@ -373,6 +373,8 @@ These **restart** a running broadcast.
 | `kapsstatus` | text | KAPS: a short text, 60 characters |
 | `kasipicture` | a file path | KASI (`kind` `kasi`): the picture to send (from 2.7) |
 | `kasisize` | `2k`, `4k` or `8k` | KASI: `2k` fits one voice channel and takes 8 s; `4k` and `8k` use a wider sound band (about 4 and 8 kHz) and send a bigger picture in 5 and 4 s |
+| `kasiquality` | `normal`, `high` or `best` | KASI: the same picture with more detail (PSNR about 29.5, 32.2 and 34.2 dB at 2k); `high` takes 2 times and `best` 4 times as long on air (from 2.8) |
+| `kasireach` | `normal`, `far` or `veryfar` | KASI: for weaker signals; `far` (2 times as long) works with about 3 dB less signal, `veryfar` (4 times as long) with about 6 dB less. The receiver finds the choice by itself (from 2.8) |
 | `kasirepeat` | `on` or `off` | KASI: again and again, or once |
 | `kavlprofile` | 0 to 17 | KAVL (`kind` `kavl`): the video profile (size, frame rate and how wide the signal is); the default 7 is 720p30, 38 kHz wide |
 | `kavlfile` | a file name in the music folder | KAVL: the video |

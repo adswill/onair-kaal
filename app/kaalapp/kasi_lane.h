@@ -18,6 +18,7 @@ struct KasiPicture {
     std::vector<uint8_t> rgb;       // w * h * 3
     std::string callsign, mode;     // mode: 2k, 4k or 8k
     double snrDb = 0;
+    int quality = 0, reach = 0;     // the variant the receiver found: 0 Normal, 1 High/Far, 2 Best/Very far
     int rev = 0;                    // grows with every new picture
 };
 struct KasiView {
@@ -41,6 +42,7 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
+std::string kasiVariantText(int quality, int reach);   // "High quality, Far reach"
 bool saveKasiPicture(const KasiPicture& p, const std::string& path);   // PNG
 
 }  // namespace kaalapp

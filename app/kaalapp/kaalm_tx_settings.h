@@ -51,6 +51,8 @@ struct KaalmTxSettings {
     std::string kasiPicture;   // KASI (kind 13): the picture file
     int kasiSize = 0;       // KASI: 0 2k, 1 4k, 2 8k
     bool kasiRepeat = true; // KASI: again and again; off: once
+    int kasiQuality = 0;    // KASI: 0 Normal, 1 High, 2 Best (picture detail, more time)
+    int kasiReach = 0;      // KASI: 0 Normal, 1 Far, 2 Very far (weaker signals, more time)
     int kavlProfile = 7;    // KAVL (kind 14): kavl::videoProfile index, 0 .. 17
     std::string kavlFile;   // KAVL: the video
     bool kavlLoop = true;   // KAVL: again and again; off: once
