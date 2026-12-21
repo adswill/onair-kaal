@@ -10,13 +10,7 @@
 // pre-emphasised, band-limited left and right keep |L| and |R| within 1, so the audio part of the MPX stays within 87.5 %. The FM signal is then
 // band-limited to +-100 kHz. KaalFmDemodulator is the KAAL app's receiver: discriminator, pilot PLL, stereo matrix, de-emphasis, RDS decoder.
 //
-// The KAAL sidebands (KaalFmModulator(us, sides)): services C and D, two more stations only the KAAL app plays, one on EACH side of the FM
-// signal, outside it, like HD Radio's two sidebands:
-//   -134 .. -116 kHz   service C: a KAAL-M signal (kKaalFmSideProfile: 32 kbit/s stereo, the weak-signal variant, 18 kHz wide) centred at -125 kHz
-//   +116 .. +134 kHz   service D: the same profile, its own station, centred at +125 kHz
-// Each block is 22 dB below the FM carrier, its spectrum in three stairs (0, -5, -10 dB) brightest next to the FM signal and stepping down
-// outwards (mirrored on the left), with no imprint letters: on a waterfall, FM in the middle and a stepped block on each side. An FM receiver's channel filter (+-100 kHz) never passes them, so the MPX is the plain FM stereo + RDS.
-// (A service B inside the multiplex may come later: it gets its own flag next to kKaalFmSideC / kKaalFmSideD.)
+// The KAAL services 2 and 3 are digital and hidden in the multiplex above 53 kHz (see kKaalFmBlockHz): the RF spectrum is that of plain FM stereo.
 #pragma once
 #include <complex>
 #include <cstddef>
@@ -35,15 +29,19 @@ constexpr int kKaalFmAudioRate = 48000;      // audio in and out
 constexpr double kKaalFmDeviationHz = 75000; // MPX 1.0
 constexpr double kKaalFmAudioHz = 15000;
 constexpr double kKaalFmPilotHz = 19000, kKaalFmPilotLevel = 0.09;
-constexpr double kKaalFmAudioLevel = 0.875;  // the most of the deviation L and R take
+constexpr double kKaalFmAudioLevel = 0.775;  // the most of the deviation L and R take
 constexpr double kKaalFmRdsHz = 57000, kKaalFmRdsBaud = 1187.5, kKaalFmRdsLevel = 0.035;
-constexpr double kKaalFmSideHz = 125000;        // each sideband block's centre, from the FM carrier (C at -, D at +)
-constexpr double kKaalFmSideWidthHz = 18023;      // its occupied band (the profile's width)
-constexpr double kKaalFmSideDb = -22;             // each block's power to the FM carrier's
-constexpr double kKaalFmStairHz = 3000;           // the stairs: 0 dB inside -3 kHz (towards the FM signal), -5 dB to +3 kHz, -10 dB outside
-constexpr double kKaalFmStairDb = 5;              // each step down
-constexpr int kKaalFmSideProfile = 15;            // dect2::kaalm::ProfileId: 32 kbit/s stereo, weak signal (48 kHz baseband)
-enum : unsigned { kKaalFmSideC = 1, kKaalFmSideD = 2 };   // the sideband services (flags)
+// The digital services 2 and 3 sit INSIDE the multiplex (MPX), above the RDS: two KAAL-M blocks of kKaalFmSideProfile (one 16 kbit/s stereo station each,
+// the weak-signal variant), centred at kKaalFmBlockHz[0] and [1] in the MPX (multiples of 4 kHz: the carrier repeats every 57 samples at 228 kHz),
+// each as a real passband signal added to the MPX. kKaalFmDigGain: the KAAL-M baseband (RMS 0.283) to the MPX, both blocks peaking near
+// kKaalFmDigPeak of the deviation (about 7.5 kHz); the audio's own share is lowered by that (0.875 -> 0.775, 1.05 dB). The RF signal is a plain FM
+// signal: no sideband, no extra carrier.
+constexpr double kKaalFmBlockHz[2] = {72000, 88000};
+constexpr double kKaalFmSideWidthHz = 9400;       // one block's occupied band (set from the profile's width in the tests)
+constexpr double kKaalFmDigPeak = 0.10;
+constexpr double kKaalFmDigGain = 0.09;
+constexpr int kKaalFmSideProfile = 19;            // dect2::kaalm::ProfileId: 16 kbit/s stereo, weak signal (48 kHz baseband), one station
+enum : unsigned { kKaalFmSideC = 1, kKaalFmSideD = 2 };   // the digital services 2 and 3 (flags)
 constexpr double kKaalFmEdgeHz = 100000;     // what the FM part occupies on each side of the carrier
 constexpr double kKaalFmOutScale = 0.7;      // complex output level: the band-limited FM stays inside +-1
 
