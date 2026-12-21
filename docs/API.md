@@ -330,7 +330,7 @@ These **restart** a running broadcast.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kaps`, `kasa`, `kaallite`, `kacw`, `kasi` or `kavl` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, `kaps`, position beacons, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7; `kasi`, a picture in one voice channel, from 2.7; `kavl`, video in a narrow channel, from 2.7) |
+| `kind` | `kaalm`, `kaalam`, `usb`, `kaalfm`, `kaan`, `kaalhf`, `kaanstereo`, `kaantv`, `kams`, `kaps`, `kasa`, `kaallite`, `kacw`, `kasi`, `kavl` or `kahy` | The kind of signal (`kaantv` from 2.6; `kams`, text chat, `kaps`, position beacons, and `kasa`, satellite pictures and telemetry, from 2.7; `kaallite`, push-to-talk voice, from 2.7; `kacw`, Morse, Ear and Machine text, from 2.7; `kasi`, a picture in one voice channel, from 2.7; `kavl`, video in a narrow channel, from 2.7) |
 | `tvfile` | a video file in the music folder (MP4, MOV, M4V) | KAAN-TV: the video to send, with its sound (from 2.6) |
 | `tvcolour` | on / off | KAAN-TV: colour (on) or black and white (off) (from 2.6) |
 | `tvprofile` | 0 to 5 | KAAN-TV: how wide the signal is and the picture size: 0 is 470 kHz, 768 x 432; 1 is 235 kHz, 576 x 324; 2 is 117.5 kHz, 384 x 216 (mono sound); 3 is 58 kHz, 288 x 162 (mono sound); 4 is 30 kHz, 192 x 108, 20 pictures a second (mono sound to 2.5 kHz); 5 is 440 kHz, 576 x 324, stereo sound, the picture quality of 2.7 in a little less width. Listeners find the profile by themselves (from 2.8). Over KA Link (OnAir) each profile is its own mode: `kaantv` is profile 0, `kaantv1` to `kaantv5` the others, each with its own rate and width; the app sets this setting itself when OnAir opens one to transmit |
@@ -381,6 +381,8 @@ These **restart** a running broadcast.
 | `kavlsource` | `file` or `camera` | KAVL: send the video file (encoded as it is sent, the signal starts within a second or two) or the camera (macOS only; the camera and microphone are chosen in the program) |
 | `kavlcamera` | a number, -1 to 99 | KAVL: the camera's number in the program's list (0 is the first; -1 sends a test picture) |
 | `kavlmic` | a number, -1 to 99 | KAVL: the microphone's number in the program's list (-1 none) |
+| `kahyfile` | a file name in the music folder | KAHY-TV (`kind` `kahy`, macOS only for now): the video to send; empty sends a test picture with a tone |
+| `kahyloop` | `on` or `off` | KAHY-TV: the video again and again, or once |
 | `kavlloop` | `on` or `off` | KAVL: the video again and again, or once |
 | `hfspeed` | `veryweak`, `weak`, `normal` or `fast` | KAAL-HF: how fast, from very weak signals to strong ones |
 | `kasaspeed` | `balanced` or `fast` | KASA: balanced works down to about -10 dB |
@@ -558,7 +560,7 @@ The numbers in `rates` depend on the number of services and may change between v
 | `status` | The same in words |
 | `kind`, `seconds` | The kind of signal, and how long it has been on air |
 | `widthHz`, `linkRateHz` | Width of the signal, and the sample rate of the link |
-| `neededRateHz` | The sample rate to set SimTX to for the chosen kind of signal (KAAN-TV: 768000); from 2.7 |
+| `neededRateHz` | The sample rate to set SimTX to for the chosen kind of signal (KAAN-TV: 768000; KAHY-TV: 1024000); from 2.7 |
 | `peak`, `clipping` | The highest level (1 is full), and whether it goes over |
 | `load` | How busy the computer is with the signal: 1 is all the time there is |
 | `gaps`, `slowLink` | Interruptions so far, and whether the link is too slow |

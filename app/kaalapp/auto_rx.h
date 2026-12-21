@@ -116,7 +116,7 @@ public:
     void setVolume(float v) override;
     void setMuted(bool m) override;
     void setSilent(bool s) override;
-    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS, 9 KAPS, 10 KASA, 11 KAAL-Lite, 12 KACW, 13 KASI, 14 KAVL: only that kind is looked for
+    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS, 9 KAPS, 10 KASA, 11 KAAL-Lite, 12 KACW, 13 KASI, 14 KAVL, 15 KAHY-TV: only that kind is looked for
     void setMode(int mode);
     int mode() const;
     int musicReceivers() const;   // how many KAAL-M receivers exist now (built when Auto or KAAL-M listens, released for any other mode)

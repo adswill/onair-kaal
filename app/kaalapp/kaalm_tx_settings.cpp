@@ -100,7 +100,7 @@ std::string KaalmTxSettings::text() const {
       << "\nkapsChannel=" << kapsChannel << "\nkapsInterval=" << kapsInterval << "\nkapsMotion=" << (kapsMotion ? 1 : 0) << "\nkapsTelemetry=" << (kapsTelemetry ? 1 : 0)
       << "\nkapsAlt=" << kapsAlt << "\nkapsSpeed=" << kapsSpeed << "\nkapsHeading=" << kapsHeading << "\nkapsBattery=" << kapsBattery << "\nkapsTemp=" << kapsTemp
       << "\nkapsUser1=" << kapsUser[0] << "\nkapsUser2=" << kapsUser[1] << "\nkapsUser3=" << kapsUser[2] << "\nkapsStatus=" << kapsStatus << "\n";
-    o << "kavlProfile=" << kavlProfile << "\nkavlFile=" << kavlFile << "\nkavlLoop=" << (kavlLoop ? 1 : 0) << "\nkavlSource=" << kavlSource << "\nkavlCamera=" << kavlCamera << "\nkavlMic=" << kavlMic << "\n";
+    o << "kavlProfile=" << kavlProfile << "\nkavlFile=" << kavlFile << "\nkavlLoop=" << (kavlLoop ? 1 : 0) << "\nkavlSource=" << kavlSource << "\nkavlCamera=" << kavlCamera << "\nkavlMic=" << kavlMic << "\nkahyFile=" << kahyFile << "\nkahyLoop=" << (kahyLoop ? 1 : 0) << "\n";
     o << "broadcastSound=" << (broadcastSound ? 1 : 0) << "\n";
     o << "usbClean=" << (usbClean ? 1 : 0) << "\n";
     o << "amSides=" << (amSides ? 1 : 0) << "\n";
@@ -160,7 +160,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "spotifyToken") s.spotifyToken = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
-        else if (k == "kind") s.kind = std::max(0, std::min(14, std::atoi(v.c_str())));
+        else if (k == "kind") s.kind = std::max(0, std::min(15, std::atoi(v.c_str())));
         else if (k == "kamsProfile") s.kamsProfile = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kamsOffsetHz") s.kamsOffsetHz = std::isfinite(std::atof(v.c_str())) ? std::max(-20000.0, std::min(20000.0, std::atof(v.c_str()))) : 0.0;
         else if (k == "kamsCall") s.kamsCall = v.substr(0, 12);
@@ -208,6 +208,8 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "kavlSource") s.kavlSource = std::max(0, std::min(1, std::atoi(v.c_str())));
         else if (k == "kavlCamera") s.kavlCamera = std::atoi(v.c_str());
         else if (k == "kavlMic") s.kavlMic = std::atoi(v.c_str());
+        else if (k == "kahyFile") s.kahyFile = v;
+        else if (k == "kahyLoop") { if (num(v, d)) s.kahyLoop = d != 0; }
         else if (k == "hfText") { s.hfText = v; for (char& ch : s.hfText) if (ch == '\t') ch = '\n'; }
         else if (k == "broadcastSound") s.broadcastSound = v == "1";
         else if (k == "usbClean") s.usbClean = v == "1";
