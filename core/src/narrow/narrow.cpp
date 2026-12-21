@@ -385,7 +385,7 @@ struct Prx {
         {   // the grid is (i - a) bins of an N-point DFT of a block (N = 8 block, bins fStep apart): one FFT of the block scores every rotation
             const int N = 8 * P->block;
             const double a = P->searchHz / fStep;
-            if (nF > 16 && (N & (N - 1)) == 0 && kSps * P->block * 2 <= N && std::fabs(a - std::round(a * 8) / 8) < 1e-9) {   // grid offset a is a multiple of 1/8 bin: exact phase table
+            if (nF > 16 && (N & (N - 1)) == 0 && kSps * P->block * 2 <= N && nF < N && std::fabs(fStep * N - kSps * P->rs) < 1e-6) {   // the grid really is N-point DFT bins (few frequencies: the direct sum is cheaper)
                 fft = std::make_unique<SmallFft>(N);
                 fb.resize((size_t)N);
                 ph.resize((size_t)(kSps * P->block));
