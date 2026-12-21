@@ -519,6 +519,7 @@ struct AutoReceiver::Impl {
     LiteLane lite;   // KAAL-Lite: plays its own voice (not while another lane plays)
     LiteHfLane liteHf;   // KAAL-Lite, Fading HF speed: the same samples, the long-block receiver
     KacwLane kacw; // KACW: only in its own mode
+    KvoiceLane kvoice; // KAAN-Voice: only in its own mode
     KasiLane kasi; // KASI: only in its own mode
 #ifdef KAAL_HAVE_KAHY
     KahyLane kahy; // KAHY-TV: only in its own mode (the same view as KAVL, 512 kS/s and up)
@@ -831,6 +832,7 @@ void AutoReceiver::configure(double r) {
     m.kacw.configure(r);
     m.kaps.configure(r);
     m.kasi.configure(r);
+    m.kvoice.configure(r);
     m.kavl.configure(r);
 #ifdef KAAL_HAVE_KAHY
     m.kahy.configure(r);
@@ -863,6 +865,7 @@ void AutoReceiver::reset() {
     m.kaps.configure(m.inRate);
     m.kaps.clear();
     m.kasi.configure(m.inRate);
+    m.kvoice.configure(m.inRate);
     m.kasi.clear();
     m.kavl.configure(m.inRate);
     m.kavl.clear();
@@ -971,6 +974,12 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         m.liteHf.setPlay(vol, mu, si || liteOn, liteOn ? nullptr : tp);
         m.lite.feed(iq, n);
         m.liteHf.feed(iq, n);
+    }
+    if (mode == 16) {   // KAAN-Voice: only when chosen, the radio tuned as for USB
+        float vol; bool mu, si; std::function<void(const int16_t*, size_t)> tp;
+        { std::lock_guard<std::mutex> lk(m.mu); vol = m.volume; mu = m.muted; si = m.silent; tp = m.tap; }
+        m.kvoice.setPlay(vol, mu, si, tp);
+        m.kvoice.feed(iq, n);
     }
     if (mode == 13) m.kasi.feed(iq, n);   // KASI: only when chosen, no other lane runs then
     if (mode == 12) m.kacw.feed(iq, n);   // KACW: only when chosen, no other lane runs then
@@ -1201,6 +1210,7 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
     v.kacw = m.kacw.view();
     v.kaps = m.kaps.view();
     v.kasi = m.kasi.view();
+    v.kvoice = m.kvoice.view();
     v.kavl = m.kavl.view();
 #ifdef KAAL_HAVE_KAHY
     if (m.mode == 15) v.kavl = m.kahy.view();   // the same picture screen draws both
@@ -1261,8 +1271,8 @@ void AutoReceiver::feed(const dect2::cf32* iq, size_t n) {
         v.searchNote = t;
         bool sync = false;
         for (size_t i = 0; i < m.music.size(); i++) sync = sync || (m.music[i].rx && m.music[i].rx->streamLocked());
-        static const char* const kModeNames[] = {"", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA", "KAAL-Lite", "KACW", "KASI", "KAVL", "KAHY-TV"};
-        v.status = sync ? "Found signal, syncing..." : m.mode > 0 && m.mode <= 15 ? std::string("Searching for ") + kModeNames[m.mode] + " only..." : std::string("Searching...");
+        static const char* const kModeNames[] = {"", "KAAL-M", "KAAL-AM", "KAAL-FM", "KAAN", "KAAN stereo", "KAAN-TV", "KAAL-HF", "KAMS", "KAPS", "KASA", "KAAL-Lite", "KACW", "KASI", "KAVL", "KAHY-TV", "KAAN-Voice"};
+        v.status = sync ? "Found signal, syncing..." : m.mode > 0 && m.mode <= 16 ? std::string("Searching for ") + kModeNames[m.mode] + " only..." : std::string("Searching...");
         if (m.mode == 9) { v.status = v.kaps.count() ? "Hearing KAPS beacons" : "Listening for KAPS beacons..."; v.searchNote.clear(); }   // not a search: the beacons come when their stations send
         const std::string cannot = cannotReadText(m.newerSeen, m.rateSeen);
         if (!cannot.empty()) v.status = cannot;

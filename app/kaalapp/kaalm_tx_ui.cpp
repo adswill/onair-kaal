@@ -617,6 +617,39 @@ void drawLiteSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
     ImGui::EndDisabled();
 }
 
+// KAAN-Voice: speech in a 2.7 kHz channel; the sound is service A's songs (on the Music page, looped) or the microphone
+void drawVoiceSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
+    (void)s;
+    ImGui::TextWrapped("KAAN-Voice: speech in a 2.7 kHz channel, clearer than SSB on bad shortwave. Set an ordinary radio to USB on this frequency; "
+                       "choose KAAN-Voice as the Listen mode in this app to hear it. Use headphones.");
+    ImGui::SeparatorText("Sound");
+    int src = k.voiceMic ? 1 : 0;
+    ImGui::BeginDisabled(run);
+    ImGui::RadioButton("Songs from the Music page (played again and again)##voice", &src, 0);
+    ImGui::RadioButton("The microphone, hold to talk##voice", &src, 1);
+    ImGui::EndDisabled();
+    k.voiceMic = src == 1;
+    if (!k.voiceMic) return;
+    const bool pressed = ImGui::Button("Hold to talk", ImVec2(260, 80));
+    bool held = run && ImGui::IsItemActive();
+    if (!run && (pressed || ImGui::IsItemActivated()) && !P.mic) {   // the first press opens the microphone, so macOS asks for access before going on air
+        auto mic = std::make_shared<LiveAudioSource>();
+        std::string err;
+        if (mic->startCapture(gMicId, err)) { P.mic = mic; P.wantMic = true; P.msg = "Microphone ready. Press Start broadcasting, then hold to talk."; }
+        else P.msg = "Microphone: " + err;
+    }
+    if (run && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput && ImGui::IsKeyDown(ImGuiKey_Space)) held = true;
+    P.talkHeld = held;
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    ImGui::TextUnformatted(!run ? (P.mic ? "Microphone ready. Off air: press Start broadcasting" : "Off air: press Start broadcasting") : P.ctl.liteState() == 1 ? "Talking" : "Idle");
+    ImGui::TextDisabled("Or hold the space bar.");
+    ImGui::ProgressBar(run ? std::min(1.f, P.ctl.liteMicLevel()) : 0.f, ImVec2(220, 14), "");
+    ImGui::TextDisabled("Microphone level");
+    drawMicPicker(P, run);
+    ImGui::EndGroup();
+}
+
 // KAAN-TV: the video, the picture's shape and colour, and the station's name and callsign (its picture is on the Pictures and more page)
 void drawTvSettings(AppState& s, KaalmTxSettings& k, bool run) {
     ImGui::TextWrapped("Sends a video with its sound as analog television: 20 pictures a second in 470 kHz or narrower (see Profile). This app shows it; other radios "
@@ -784,7 +817,7 @@ void drawKavlSettings(AppState& s, Panel& P, KaalmTxSettings& k, bool run) {
 void startMusic(AppState& s, Panel& P) {
     KaalmTxSettings& k = P.set;
     P.msg.clear();
-    const bool liteKind = k.kind == (int)TxKind::KaalLite;   // push to talk: no songs
+    const bool liteKind = k.kind == (int)TxKind::KaalLite || (k.kind == (int)TxKind::KaanVoice && k.voiceMic);   // push to talk: no songs
     const bool hfKind = k.kind == (int)TxKind::KaalHf || k.kind == (int)TxKind::Kasa || k.kind == (int)TxKind::Kacw || k.kind == (int)TxKind::Kaps || k.kind == (int)TxKind::Kasi;   // a message and a file, no songs (KASA: values and a picture)
     const bool tvKind = k.kind == (int)TxKind::KaanTv;   // a video with its own sound
     const bool kavlKind = k.kind == (int)TxKind::Kavl;   // the same, digital
@@ -798,7 +831,7 @@ void startMusic(AppState& s, Panel& P) {
     c.protection = k.protection;
     c.backupSound = k.backupSound;
     c.sharePool = k.sharePool;
-    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa || c.kind == TxKind::Kaps || c.kind == TxKind::Kasi || c.kind == TxKind::Kavl || c.kind == TxKind::Kahy || c.kind == TxKind::KaalLite ? 0 : 1;   // KAAL-Lite: the microphone only, no songs. KAAL-AM and USB carry service A only; KAAL-FM A, C, D
+    const int stations = c.kind == TxKind::KaalM ? k.stations : c.kind == TxKind::KaalFm ? 3 : c.kind == TxKind::KaalHf || c.kind == TxKind::KaanTv || c.kind == TxKind::Kacw || c.kind == TxKind::Kams || c.kind == TxKind::Kasa || c.kind == TxKind::Kaps || c.kind == TxKind::Kasi || c.kind == TxKind::Kavl || c.kind == TxKind::Kahy || c.kind == TxKind::KaalLite || (c.kind == TxKind::KaanVoice && k.voiceMic) ? 0 : 1;   // KAAL-Lite: the microphone only, no songs. KAAL-AM and USB carry service A only; KAAL-FM A, C, D
     for (int i = stations; i < kKaalmStationSlots; i++) { P.pl[i].reset(); P.web[i].reset(); P.dataIn[i].reset(); }   // of a run with more services
     for (int i = 0; i < stations && P.msg.empty(); i++) {
         P.pl[i].reset();
@@ -899,6 +932,7 @@ void startMusic(AppState& s, Panel& P) {
         if (mic->startCapture(gMicId, err)) { P.mic = mic; P.wantMic = true; } else { P.msg = "Microphone: " + err; return; }
     }
     c.mic = P.mic;
+    c.voiceMic = k.kind == (int)TxKind::KaanVoice && k.voiceMic;
     kaalmFitEarlyCopies(c);   // as planNow() shows it: an early copy that does not fit is left out; Start makes room for the others
     for (int i = 0; i < stations; i++) if (!c.slot[i].earlyKbps) c.slot[i].mono = s.settings.kaalmSlots[i].mono;
     c.meta.stationName = c.slot[0].name;   // the station name stays the chosen one; only the service table name follows the song
@@ -1073,8 +1107,10 @@ void drawKaalmTx(AppState& s) {
     if (kahyOnly && tab("Video###tkahy", 0, "The video and the station's name.")) { drawKahySettings(s, P, k, run); endTab(); }
     const bool tvOnly = k.kind == (int)TxKind::KaanTv || kavlOnly || kahyOnly;   // a video with its own sound: no song lists
     if (k.kind == (int)TxKind::KaanTv && tab("Video###ttv", 0, "The video, its picture and the station's name.")) { drawTvSettings(s, k, run); endTab(); }
-    const bool liteOnly = k.kind == (int)TxKind::KaalLite;   // push to talk and a text: no songs, services or pictures
-    if (liteOnly && tab("Talk###tlite", 0, "Hold to talk, the text and the speed.")) { drawLiteSettings(s, P, k, run); endTab(); }
+    const bool voiceKind = k.kind == (int)TxKind::KaanVoice;
+    const bool liteOnly = k.kind == (int)TxKind::KaalLite || (voiceKind && k.voiceMic);   // push to talk: no songs, services or pictures
+    if (voiceKind && tab("Voice###tvoice", 0, "KAAN-Voice: the sound and Hold to talk.")) { drawVoiceSettings(s, P, k, run); endTab(); }
+    if (k.kind == (int)TxKind::KaalLite && tab("Talk###tlite", 0, "Hold to talk, the text and the speed.")) { drawLiteSettings(s, P, k, run); endTab(); }
     if (!hfOnly && !tvOnly && !liteOnly && !kapsOnly && tab(musicLabel, 0, "What each service plays: songs, a live input, a web stream or data.")) {
             ImGui::BeginDisabled(run);
         ImGui::SetNextItemWidth(120);

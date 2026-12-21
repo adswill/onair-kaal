@@ -86,6 +86,7 @@ const std::vector<ApiSetting>& apiSettings() {
         {"kacwmode", S::Station, T::Choice, 0, 0, kApiKacwModes, true, "tx:kacwMode", "KACW: Morse, Ear (two pitches) or Machine (four tones, for computers); the text is message"},
         {"kacwwpm", S::Station, T::Whole, 5, 40, "", true, "tx:kacwWpm", "KACW: speed in words per minute"},
         {"kacwpitch", S::Station, T::Whole, 300, 2400, "", true, "tx:kacwPitch", "KACW: the (lower) tone in Hz above the dial"},
+        {"voicemic", S::Station, T::OnOff, 0, 0, "", true, "tx:voiceMic", "KAAN-Voice: send the microphone (hold to talk) instead of the songs"},
         {"kacwrepeat", S::Station, T::OnOff, 0, 0, "", true, "tx:kacwRepeat", "KACW: send again and again (off: once)"},
         {"kapscall", S::Station, T::Text, 0, 8, "", true, "tx:kapsCall", "KAPS: the callsign, letters, digits, - and /"},
         {"kapslat", S::Station, T::Number, -90, 90, "", true, "tx:kapsLat", "KAPS: latitude in degrees, north positive"},

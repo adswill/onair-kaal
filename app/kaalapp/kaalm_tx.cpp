@@ -33,6 +33,7 @@
 #include "kaalm_tx_settings.h"
 #include <sstream>
 #include "lite_tx.h"
+#include "kaan/voice.h"
 #include "lite_hf_tx.h"
 #include "kacw_lane.h"
 #include "kaan/kasi.h"
@@ -909,7 +910,7 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     for (int i = 0; i < p.slots && i < 8; i++) any = any || ((c.slot[i].source || c.slot[i].data) && (i == 0 || c.slotB));
     if (analog) any = c.slot[0].source != nullptr;   // KAAL-FM: A is needed, C and D may be off
     const bool tv = c.kind == TxKind::KaanTv;
-    if (c.kind == TxKind::KaalLite) any = true;   // push to talk: silence until the microphone is opened
+    if (c.kind == TxKind::KaalLite || (c.kind == TxKind::KaanVoice && c.voiceMic)) any = true;   // push to talk: silence until the microphone is opened
     if (tv) any = c.tvVideo || !c.tvFile.empty();   // the video brings its own sound
     if (c.kind == TxKind::Kams) { std::lock_guard<std::mutex> l(mu_); kamsQ_.clear(); kamsSent_.clear(); kamsOn_ = true; any = true; }
     if (c.kind == TxKind::Kaps) {
@@ -954,17 +955,17 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     const bool fm = c.kind == TxKind::KaalFm;
     const double genRate = c.kind == TxKind::Kasi ? (double)kasi::sampleRate(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))]) : c.kind == TxKind::Kavl ? kavl::kSps * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 512000.0 : tv ? kaan::tvFs(c.tvProfile) : fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : c.kind == TxKind::Kasa ? std::string("KASA") : c.kind == TxKind::Kaps ? std::string("KAPS") : c.kind == TxKind::Kasi ? std::string("KASI") : c.kind == TxKind::Kavl ? std::string("KAVL") : c.kind == TxKind::Kahy ? std::string("KAHY-TV") : c.kind == TxKind::KaalLite ? std::string("KAAL-Lite") : c.kind == TxKind::Kacw ? std::string("KACW") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : c.kind == TxKind::Kasa ? std::string("KASA") : c.kind == TxKind::Kaps ? std::string("KAPS") : c.kind == TxKind::Kasi ? std::string("KASI") : c.kind == TxKind::Kavl ? std::string("KAVL") : c.kind == TxKind::Kahy ? std::string("KAHY-TV") : c.kind == TxKind::KaalLite ? std::string("KAAL-Lite") : c.kind == TxKind::Kacw ? std::string("KACW") : c.kind == TxKind::KaanVoice ? std::string("KAAN-Voice") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 350000.0 : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 350000.0 : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite || c.kind == TxKind::KaanVoice ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
                 : c.kind == TxKind::Kaps ? dect2::kaps::kChannelHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmEdgeHz : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
     { std::lock_guard<std::mutex> l(mu_); queue_.clear(); err_.clear(); status_ = c.toWav ? "preparing" : "connecting"; haveText_ = false; }
-    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::Kams) produceKams(c); else if (c.kind == TxKind::Kaps) produceKaps(c); else if (c.kind == TxKind::Kasa) produceKasa(c); else if (c.kind == TxKind::KaalLite) produceLite(c); else if (c.kind == TxKind::Kacw) produceKacw(c); else if (c.kind == TxKind::Kasi) produceKasi(c); else if (c.kind == TxKind::Kavl) produceKavl(c); else if (c.kind == TxKind::Kahy) produceKahy(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
+    prod_ = std::thread([this, c] { if (c.kind == TxKind::KaalM) produce(c); else if (c.kind == TxKind::KaalFm) produceFm(c); else if (c.kind == TxKind::KaalHf) produceHf(c); else if (c.kind == TxKind::Kams) produceKams(c); else if (c.kind == TxKind::Kaps) produceKaps(c); else if (c.kind == TxKind::Kasa) produceKasa(c); else if (c.kind == TxKind::KaalLite) produceLite(c); else if (c.kind == TxKind::Kacw) produceKacw(c); else if (c.kind == TxKind::KaanVoice) produceKaanVoice(c); else if (c.kind == TxKind::Kasi) produceKasi(c); else if (c.kind == TxKind::Kavl) produceKavl(c); else if (c.kind == TxKind::Kahy) produceKahy(c); else if (c.kind == TxKind::KaanTv) produceTv(c); else produceAnalog(c); });
     cons_ = std::thread([this, c] { consume(c); });
     return true;
 }
@@ -1785,6 +1786,90 @@ void KaalmTxController::produceKacw(KaalmTxConfig c) {
     } catch (const std::exception& e) {
         fail(std::string("the KACW encoder stopped: ") + e.what());
     }
+    prodDone_ = true;
+    prodAlive_ = false;
+    cv_.notify_all();
+}
+
+// KAAN-Voice (kaan/voice.h): service A's sound, or the microphone while Hold to talk is pressed, as a 2.7 kHz voice channel at 48 kHz (analytic, USB).
+// Pieces of 0.25 s. The sound is mono (L+R)/2; the sender sends its own silence frames while nothing is pushed.
+void KaalmTxController::produceKaanVoice(KaalmTxConfig c) {
+    raiseThreadPriority();
+    try {
+        dect2::RationalResampler rs;
+        const double linkRate = rate_.load();
+        if (!c.toWav && linkRate != 48000.0 && !rs.configure(48000.0, linkRate)) {
+            fail("this sample rate cannot be made");
+            prodDone_ = true; prodAlive_ = false; cv_.notify_all();
+            return;
+        }
+        kaan::VoiceTx tx;
+        const size_t frames = 12000;   // 0.25 s
+        const double want = (double)frames / 48000.0;
+        std::shared_ptr<IAudioSource> mic = c.voiceMic ? c.mic : nullptr;
+        std::shared_ptr<IAudioSource> src = c.voiceMic ? nullptr : c.slot[0].source;
+        if (mic) { mic->setLowLatency(true); mic->beginLive(); }
+        if (src && src->isLive()) src->beginLive();
+        std::vector<float> mono(frames);
+        std::vector<std::complex<float>> air(frames);
+        std::vector<dect2::cf32> iq, resampled;
+        float held = 0;
+        double elapsed = 0;
+        while (!stopReq_ && (c.seconds <= 0 || elapsed < c.seconds)) {
+            {
+                std::unique_lock<std::mutex> l(mu_);
+                cv_.wait(l, [&] { return stopReq_.load() || queue_.size() < 2; });
+                if (stopReq_) break;
+            }
+            if (mic) {   // the next 0.25 s of the microphone; a device that stopped delivering is given 2 s extra, then silence goes out
+                const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(want + 2);
+                while (!stopReq_ && mic->readySeconds() < want && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                if (stopReq_) break;
+            }
+            if (c.beforeSegment) c.beforeSegment(elapsed);
+            const auto t0 = std::chrono::steady_clock::now();
+            std::fill(mono.begin(), mono.end(), 0.f);
+            bool talk = true;
+            if (mic) {
+                const std::vector<float> v = pull(*mic, frames, 1);   // read every step: the meter moves and an over starts with fresh sound
+                talk = talking_.load();
+                float pk = 0;
+                for (float x : v) pk = std::max(pk, std::fabs(x));
+                held = std::max(pk, held * 0.8f);
+                liteMic_ = held;
+                if (talk) std::copy(v.begin(), v.begin() + (long)std::min(v.size(), frames), mono.begin());
+                liteState_ = talk ? 1 : 0;
+            } else if (src) {
+                const std::vector<float> st = pull(*src, frames, 2);
+                for (size_t i = 0; i < frames && 2 * i + 1 < st.size(); i++) mono[i] = 0.5f * (st[2 * i] + st[2 * i + 1]);
+            }
+            if (talk) tx.push(mono.data(), frames);
+            tx.pullBaseband(air.data(), frames);
+            iq.assign(air.begin(), air.end());
+            const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / want;
+            cpu_ = cpu_.load() > 0 ? 0.9 * cpu_.load() + 0.1 * wall : wall;
+            Segment seg;
+            if (c.toWav) {
+                seg.real.resize(2 * iq.size());
+                for (size_t i = 0; i < iq.size(); i++) { seg.real[2 * i] = iq[i].real(); seg.real[2 * i + 1] = iq[i].imag(); }
+            } else {
+                if (!rs.passthrough()) { resampled.clear(); rs.process(iq.data(), iq.size(), resampled); seg.iq.swap(resampled); }
+                else seg.iq.swap(iq);
+                for (auto& x : seg.iq) {
+                    x *= c.level;
+                    x = dect2::cf32(std::max(-1.f, std::min(1.f, x.real())), std::max(-1.f, std::min(1.f, x.imag())));
+                }
+            }
+            elapsed += want;
+            produced_ = elapsed;
+            { std::lock_guard<std::mutex> l(mu_); queue_.push_back(std::move(seg)); }
+            cv_.notify_all();
+        }
+    } catch (const std::exception& e) {
+        fail(std::string("the KAAN-Voice sender stopped: ") + e.what());
+    }
+    if (c.mic && c.voiceMic) { c.mic->endLive(); c.mic->setLowLatency(false); }
+    if (c.slot[0].source) c.slot[0].source->endLive();
     prodDone_ = true;
     prodAlive_ = false;
     cv_.notify_all();

@@ -210,6 +210,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kacwmode") return apiChoiceName(kApiKacwModes, k.kacwMode);
             if (n == "kacwwpm") return std::to_string(k.kacwWpm);
             if (n == "kacwpitch") return std::to_string(k.kacwPitch);
+            if (n == "voicemic") return flag(k.voiceMic);
             if (n == "kacwrepeat") return flag(k.kacwRepeat);
             if (n == "kapscall") return k.kapsCall;
             if (n == "kapslat") return number(k.kapsLat);
@@ -431,6 +432,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kacwmode") k.kacwMode = apiChoice(kApiKacwModes, v);
     else if (n == "kacwwpm") k.kacwWpm = (int)std::lround(std::atof(v.c_str()));
     else if (n == "kacwpitch") k.kacwPitch = (int)std::lround(std::atof(v.c_str()));
+    else if (n == "voicemic") k.voiceMic = on;
     else if (n == "kacwrepeat") k.kacwRepeat = on;
     else if (n == "kapscall") k.kapsCall = v;
     else if (n == "kapslat") k.kapsLat = atof(v.c_str());

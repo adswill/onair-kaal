@@ -95,6 +95,7 @@ std::string KaalmTxSettings::text() const {
     o << "liteSpeed=" << liteSpeed << "\n";
     o << "hfSpeed=" << hfSpeed << "\nhfText=" << msg << "\n";
     o << "kasiPicture=" << kasiPicture << "\nkasiSize=" << kasiSize << "\nkasiRepeat=" << (kasiRepeat ? 1 : 0) << "\nkasiQuality=" << kasiQuality << "\nkasiReach=" << kasiReach << "\n";
+    o << "voiceMic=" << (voiceMic ? 1 : 0) << "\n";
     o << "kacwMode=" << kacwMode << "\nkacwWpm=" << kacwWpm << "\nkacwPitch=" << kacwPitch << "\nkacwRepeat=" << (kacwRepeat ? 1 : 0) << "\n";
     o << "kapsCall=" << kapsCall << "\nkapsLat=" << kapsLat << "\nkapsLon=" << kapsLon << "\nkapsIcon=" << kapsIcon << "\nkapsProfile=" << kapsProfile
       << "\nkapsChannel=" << kapsChannel << "\nkapsInterval=" << kapsInterval << "\nkapsMotion=" << (kapsMotion ? 1 : 0) << "\nkapsTelemetry=" << (kapsTelemetry ? 1 : 0)
@@ -160,7 +161,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "spotifyToken") s.spotifyToken = v;
         else if (k == "imprint") s.imprint = v;
         else if (k == "stationName") s.stationName = v;
-        else if (k == "kind") s.kind = std::max(0, std::min(15, std::atoi(v.c_str())));
+        else if (k == "kind") s.kind = std::max(0, std::min(16, std::atoi(v.c_str())));
         else if (k == "kamsProfile") s.kamsProfile = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kamsOffsetHz") s.kamsOffsetHz = std::isfinite(std::atof(v.c_str())) ? std::max(-20000.0, std::min(20000.0, std::atof(v.c_str()))) : 0.0;
         else if (k == "kamsCall") s.kamsCall = v.substr(0, 12);
@@ -198,6 +199,7 @@ KaalmTxSettings KaalmTxSettings::parse(const std::string& text) {
         else if (k == "kasiQuality") s.kasiQuality = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kasiReach") s.kasiReach = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kasiRepeat") { if (num(v, d)) s.kasiRepeat = d != 0; }
+        else if (k == "voiceMic") s.voiceMic = v == "1";
         else if (k == "kacwMode") s.kacwMode = std::max(0, std::min(2, std::atoi(v.c_str())));
         else if (k == "kacwWpm") s.kacwWpm = std::max(5, std::min(40, std::atoi(v.c_str())));
         else if (k == "kacwPitch") s.kacwPitch = std::max(300, std::min(2400, std::atoi(v.c_str())));

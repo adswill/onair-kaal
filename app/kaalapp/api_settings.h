@@ -34,7 +34,7 @@ bool apiValue(const ApiSetting& s, const std::string& typed, std::string& value,
 int apiChoice(const char* choices, const std::string& value);   // its place in "a|b|c", -1
 std::string apiChoiceName(const char* choices, int i);          // "" outside the list
 
-constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf|kaanstereo|kaantv|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy";   // in the order of TxKind
+constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf|kaanstereo|kaantv|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy|kaanvoice";   // in the order of TxKind
 constexpr const char* kApiRepeats = "list|one|once";
 constexpr const char* kApiSources = "songs|live|web|data";
 constexpr const char* kApiThemes = "none|christmas";
@@ -52,9 +52,9 @@ constexpr const char* kRigKindWords = "vox|rigctld|flrig|rts|dtr";   // the orde
 constexpr const char* kApiFits = "crop|whole";
 constexpr const char* kApiSamplings = "off|i|q";
 #ifdef KAAL_HAVE_KAHY
-constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy";
+constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy|kaanvoice";
 #else
-constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl";
+constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy_not_built|kaanvoice";   // keeps the number of kaanvoice (16) the same where KAHY-TV is not built
 #endif
 constexpr const char* kApiThemeLooks = "on|still|off";
 
