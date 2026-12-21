@@ -3,6 +3,7 @@
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
 #include "dect2/kaalm/imprint.h"
+#include "mode_groups.h"
 #include "dect2/narrow/kaps.h"
 #include "kaan/kasi.h"
 #include "kaal_am.h"
@@ -1284,21 +1285,21 @@ void drawKaalmTx(AppState& s) {
     ImGui::SeparatorText("Signal");
     {
         ImGui::BeginDisabled(run);
-        ImGui::RadioButton("KAAL-M (digital, best quality, this app receives it)", &k.kind, (int)TxKind::KaalM);
-        ImGui::RadioButton("KAAL-AM (any AM radio plays it, stereo, text and pictures in this app)", &k.kind, (int)TxKind::KaalAm);
-        ImGui::RadioButton("USB (any USB radio plays it, to 11.75 kHz)", &k.kind, (int)TxKind::Usb);
-        ImGui::RadioButton("KAAL-FM (any FM radio plays service 1, this app all three)", &k.kind, (int)TxKind::KaalFm);
-        ImGui::RadioButton("KAAN (analog, sounds like noise on other radios, this app plays it)", &k.kind, (int)TxKind::Kaan);
-        ImGui::RadioButton("KAAN stereo (analog stereo to 15 kHz, the music shows on the waterfall, this app plays it)", &k.kind, (int)TxKind::KaanStereo);
-        ImGui::RadioButton("KAAN-TV (analog television with sound, 470 kHz wide, this app shows it)", &k.kind, (int)TxKind::KaanTv);
-        ImGui::RadioButton("KAVL (digital video with sound, up to 1080p30 in a narrow channel, this app shows it)", &k.kind, (int)TxKind::Kavl);
-        ImGui::RadioButton("KAAL-HF (messages and files over short wave, no sound)", &k.kind, (int)TxKind::KaalHf);
-        ImGui::RadioButton("KAMS (text chat, 2.5 kHz wide, no sound)", &k.kind, (int)TxKind::Kams);
-        ImGui::RadioButton("KAPS (your position and a short text, a tiny signal that travels far)", &k.kind, (int)TxKind::Kaps);
-        ImGui::RadioButton("KASA (values and a picture from a satellite or balloon, no sound)", &k.kind, (int)TxKind::Kasa);
-        ImGui::RadioButton("KAAL-Lite (voice and text in one SSB channel)", &k.kind, (int)TxKind::KaalLite);
-        ImGui::RadioButton("KACW (Morse, Ear or Machine text, any USB radio hears it)", &k.kind, (int)TxKind::Kacw);
-        ImGui::RadioButton("KASI (a picture in one voice channel, 2.7 kHz, no sound)", &k.kind, (int)TxKind::Kasi);
+        // one collapsible group per family of modes (mode_groups.h); the group holding the chosen kind opens when the choice changes
+        static int shownKind = -1;
+        const bool kindChanged = shownKind != k.kind;
+        shownKind = k.kind;
+        for (int gi = 0; gi < kModeGroupCount; gi++) {
+            const ModeGroup& g = kModeGroups[gi];
+            const ModeEntry* chosen = nullptr;
+            for (int i = 0; i < g.count; i++) if (g.modes[i].txKind == k.kind) chosen = &g.modes[i];
+            char head[96];
+            if (chosen) snprintf(head, sizeof head, "%s - %s selected###modegroup%d", g.title, chosen->name, gi);
+            else snprintf(head, sizeof head, "%s###modegroup%d", g.title, gi);
+            if (s.expandAll || (kindChanged && chosen)) ImGui::SetNextItemOpen(true);
+            if (ImGui::CollapsingHeader(head))
+                for (int i = 0; i < g.count; i++) ImGui::RadioButton(g.modes[i].txText, &k.kind, g.modes[i].txKind);
+        }
         ImGui::EndDisabled();
     }
     const bool analogKind = k.kind != (int)TxKind::KaalM;
