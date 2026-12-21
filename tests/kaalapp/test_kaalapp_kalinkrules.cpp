@@ -4,7 +4,7 @@
 #include "kaal_link.h"
 #include "kalink/kalink.h"
 #include "kaan/tv.h"
-#include "net/tcp_client.h"
+#include "kalink_raw.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -16,48 +16,7 @@ static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); fails++; } } while (0)
 using namespace kaalapp;
 using Clock = std::chrono::steady_clock;
-
-struct Raw {   // one connection, frames by hand
-    dect2::sock_t s = dect2::kBadSock;
-    std::string buf;
-    bool open(int port) { std::string e; s = dect2::tcpConnect("127.0.0.1", port, 2000, e); return s != dect2::kBadSock; }
-    void send(int kind, uint32_t ch, const std::string& p) {
-        std::string f(9, 0);
-        uint32_t len = (uint32_t)(5 + p.size());
-        std::memcpy(&f[0], &len, 4); f[4] = (char)kind; std::memcpy(&f[5], &ch, 4);   // little endian hosts
-        f += p;
-        dect2::sockSend(s, f.data(), f.size());
-    }
-    void json(const std::string& j, uint32_t ch = 0) { send(0, ch, j); }
-    // next JSON frame within ms ("" none; "CLOSED" when the peer closed)
-    std::string next(int ms) {
-        auto t0 = Clock::now();
-        for (;;) {
-            if (buf.size() >= 4) {
-                uint32_t len; std::memcpy(&len, buf.data(), 4);
-                if (buf.size() >= 4u + len) { const int kind = (unsigned char)buf[4]; std::string p = buf.substr(9, len - 5); buf.erase(0, 4 + len); if (kind == 0) return p; continue; }
-            }
-            const int left = ms - (int)std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
-            if (left <= 0) return "";
-            if (dect2::sockWait(s, false, std::min(left, 100)) > 0) {
-                char b[4096];
-                const long r = dect2::sockRecv(s, b, sizeof b);
-                if (r <= 0) return "CLOSED";
-                buf.append(b, (size_t)r);
-            }
-        }
-    }
-    bool until(const std::string& needle, int ms, std::string* got = nullptr) {   // a JSON frame containing needle
-        auto t0 = Clock::now();
-        while (std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count() < ms) {
-            std::string m = next(100);
-            if (m == "CLOSED") return false;
-            if (m.find(needle) != std::string::npos) { if (got) *got = m; return true; }
-        }
-        return false;
-    }
-    ~Raw() { if (s != dect2::kBadSock) dect2::sockClose(s); }
-};
+using kalinkraw::Raw;
 
 int main() {
     namespace fs = std::filesystem;

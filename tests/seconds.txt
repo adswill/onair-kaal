@@ -183,3 +183,4 @@ kaalapp_kamstx 16
 kaalapp_kasa_tx 8
 kaalapp_kaps 16
 kaalapp_kalink_interop 7
+kaalapp_kalinkframes 4
