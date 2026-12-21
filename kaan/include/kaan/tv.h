@@ -1,7 +1,7 @@
 // KAAN-TV: analog television in 470 kHz, or narrower. 20 frames a second, colour or black and white, sound and a little data (station name,
 // pictures). Five profiles, all with 250 Hz carriers and the same 0.2 s groups (so the receiver finds the profile by itself from the signal):
-//   0: 470 kHz, 512 x 288, stereo sound 15 kHz, 64 data bytes per group      2: 117.5 kHz, 256 x 144, mono sound 7.7 kHz, 16 bytes
-//   1: 235 kHz, 384 x 216, stereo sound 7.7 kHz, 32 bytes                    3: 58 kHz, 192 x 108, mono sound 3.8 kHz, 8 bytes
+//   0: 470 kHz, 768 x 432, stereo sound 15 kHz, 64 data bytes per group      2: 117.5 kHz, 384 x 216, mono sound 7.7 kHz, 16 bytes
+//   1: 235 kHz, 576 x 324, stereo sound 7.7 kHz, 32 bytes                    3: 58 kHz, 288 x 162, mono sound 3.8 kHz, 8 bytes
 //   4: 30 kHz, 192 x 108, mono sound 2.5 kHz, 4 bytes (shorter note)
 // (landscape; portrait is width and height swapped). The picture and the sound are analog values; only a short note per 0.2 s (how
 // strongly each part was sent) and the data are digital.
@@ -52,7 +52,11 @@ inline double tvSoundFs(int p) { static const double c[kTvProfiles] = {30720, 15
 inline int tvSoundPerGroup(int p) { return (int)(tvSoundFs(p) * 0.2 + 0.5); }   // stereo pairs per group, in and out (mono profiles: the same in both)
 inline int tvSoundChannels(int p) { return tvClamp(p) < 2 ? 2 : 1; }            // channels really sent
 inline int tvDataBytes(int p) { return kTvDataBytes >> tvClamp(p); }
-inline int tvWidth(TvShape s, int p = 0) { static const int w[kTvProfiles] = {512, 384, 256, 192, KT4_W}, h[kTvProfiles] = {288, 216, 144, 108, KT4_H}; return s == TvShape::Landscape ? w[tvClamp(p)] : h[tvClamp(p)]; }
+#ifndef KT_W
+#define KT_W {768, 576, 384, 288, KT4_W}
+#define KT_H {432, 324, 216, 162, KT4_H}
+#endif
+inline int tvWidth(TvShape s, int p = 0) { static const int w[kTvProfiles] = KT_W, h[kTvProfiles] = KT_H; return s == TvShape::Landscape ? w[tvClamp(p)] : h[tvClamp(p)]; }
 inline int tvHeight(TvShape s, int p = 0) { return tvWidth(s == TvShape::Landscape ? TvShape::Portrait : TvShape::Landscape, p); }
 inline size_t tvFrameBytes(TvShape s, int p = 0) { return (size_t)tvWidth(s, p) * (size_t)tvHeight(s, p) * 3 / 2; }   // 8-bit YUV 4:2:0, the same size either way
 
