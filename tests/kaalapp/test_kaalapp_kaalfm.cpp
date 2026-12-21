@@ -510,7 +510,36 @@ static int widthOnly() {
     (void)c; return 0;
 }
 
+// KAALFM threshold sweep (--thresh [SECONDS=40]): what FM carrier-to-noise each hidden block needs, and where service 1 stops being stereo.
+// CNR as in G9 (36.6 dB at sigma 0.7 * 0.02). Per step: both blocks' superframes decoded / lost, receiver SNR; service 1: stereo flag and SNR of two tones.
+static int threshOnly(double secs, double top, double bottom) {
+    const Station sc = station("KAAL C", "Song C", 700, 1300, 11, secs), sd = station("KAAL D", "Song D", 500, 1700, 12, secs);
+    const size_t frames = std::min(sc.bb.size(), sd.bb.size());
+    const double s = (double)frames / kKaalFmAudioRate;
+    std::vector<dect2::cf32> zs, zt;
+    air(programme(s, false), frames, &sc, &sd, zs);
+    air(tonesOnly(s), frames, &sc, &sd, zt);
+    std::printf("THRESH %.0f s, blocks at %.0f / %.0f kHz\n", s, kKaalFmBlockHz[0] / 1000, kKaalFmBlockHz[1] / 1000);
+    for (double cnr = top; cnr >= bottom - 0.1; cnr -= 1.5) {
+        const float sigma = (float)(0.7 * 0.02 * std::pow(10.0, (36.6 - cnr) / 20));
+        const Decoded d = cnr >= 17 ? decode(withNoise(zs, 0, sigma, 9)) : Decoded();
+        const Decoded a = decode(withNoise(zt, 0, sigma, 9));
+        const size_t m = 2 * 48000, s0 = a.lr.size() / 2 - m - 2000;
+        std::vector<double> l(m);
+        for (size_t i = 0; i < m; i++) l[i] = a.lr[2 * (s0 + i)];
+        std::printf("CNR %.1f:", cnr);
+        for (int i = 0; i < 2; i++) {
+            const unsigned long long n = d.full[i] + d.failed[i];
+            std::printf("  %c locked %d full %llu failed %llu loss %.1f%% snr %.1f |", "CD"[i], d.locked[i], (unsigned long long)d.full[i], (unsigned long long)d.failed[i], n ? 100.0 * (double)d.failed[i] / (double)n : 100.0, d.snr[i]);
+        }
+        std::printf("  service 1: stereo %d, L tones %.1f dB\n", a.stereo, toneFitDb(l, {400, 1000}, 48000));
+        std::fflush(stdout);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::string(argv[1]) == "--thresh") return threshOnly(argc > 2 ? atof(argv[2]) : 40, argc > 3 ? atof(argv[3]) : 42, argc > 4 ? atof(argv[4]) : 6);
     if (argc == 2 && std::string(argv[1]) == "--width") return widthOnly();
     if (argc == 3 && std::string(argv[1]) == "--wav") return wavOnly(argv[2]);
     sideGates();
