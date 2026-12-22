@@ -187,10 +187,10 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
     // the crackles of each schedule inside the window: depends on M only, and M is the same on nearly every call
     // (one table for all threads; a per-thread one with vectors in it is freed too late on Windows when the thread ends)
     struct Counts { int M = -1; std::vector<int> count[4]; std::vector<float> invRoot[4]; };   // invRoot: 1 / sqrt(n), 0 where fewer than kMinCrackles crackles are heard
-    static std::mutex& mu = *new std::mutex;
+    static std::mutex& tableMu = *new std::mutex;
     static auto& last = *new std::shared_ptr<const Counts>;
     std::shared_ptr<const Counts> table;
-    { std::lock_guard<std::mutex> lk(mu); table = last; }
+    { std::lock_guard<std::mutex> lk(tableMu); table = last; }
     if (!table || table->M != M) {
         auto made = std::make_shared<Counts>();
         auto& countCache = made->count;
@@ -204,7 +204,7 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
         }
         made->M = M;
         table = made;
-        std::lock_guard<std::mutex> lk(mu);
+        std::lock_guard<std::mutex> lk(tableMu);
         last = table;
     }
     const std::vector<int>* count = table->count;
