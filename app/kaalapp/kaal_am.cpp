@@ -3,6 +3,7 @@
 // KAAL-AM and plain USB: the broadcast processing, the modulator and the KAAL receiver's demodulator (layout in kaal_am.h).
 #include "kaal_am.h"
 #include "dect2/dsp/fftutil.h"
+#include "kavl/kavl_common.h"
 #include <algorithm>
 #include <atomic>
 #include <bitset>
@@ -400,7 +401,12 @@ struct KaalAmModulator::Impl {
     double phBlock = 0;   // the lower sideband's oscillator; the upper one is its mirror
     // the block's split: the lower half through hSplit (its slope centred on 0 Hz), the upper half the block less that
     std::vector<std::complex<double>> hSplit = complexBand(-kKaalAmBlockHalfHz - 900, 0);
-    Line<std::complex<double>> lineBlk;
+    // the two band-edge filters of the digital mode, by FFT over a whole piece (sample by sample they took half of real time on a busy machine)
+    static kavl::CorrPlan plan(const std::vector<std::complex<double>>& h) { return kavl::CorrPlan(std::vector<kavl::cf>(h.rbegin(), h.rend())); }
+    std::unique_ptr<kavl::CorrPlan> planM, planB;
+    std::vector<kavl::cf> inM, inB, outM, outB;   // in*: the last kTaps - 1 samples of the piece before, then this piece
+    std::vector<double> inS;
+    size_t blockTail = 0;                          // samples of the block still inside its filter
     // the station text: bits waiting, the differential symbol history, the pulse
     std::mutex textMu;
     KaalAmText text;
@@ -448,6 +454,10 @@ struct KaalAmModulator::Impl {
         hExt = complexBand(kKaalAmExtLoHz, kKaalAmExtHiHz);
         hSide = complexBand(kKaalAmSideLoHz, kKaalAmSideHiHz);
         if (mode == KaalAmMode::Usb) usb = std::make_unique<UsbChain>();
+        if (mode == KaalAmMode::Digital) {
+            planM = std::make_unique<kavl::CorrPlan>(plan(std::vector<std::complex<double>>(hM.begin(), hM.end())));
+            planB = std::make_unique<kavl::CorrPlan>(plan(hSplit));
+        }
         reset();
     }
     void reset() {
@@ -474,7 +484,8 @@ struct KaalAmModulator::Impl {
         std::fill(delL.begin(), delL.end(), 0.f); std::fill(delR.begin(), delR.end(), 0.f); delPos = 0;
         std::fill(bandDel.begin(), bandDel.end(), 0.0); bandPos = 0;
         t = 0; lineM.clear(); lineS.clear(); phSide = 0;
-        lead.assign(mode == KaalAmMode::Digital ? 2 * (size_t)std::llround(kKaalAmLeadSec * kFs) : 0, 0.f); leadPos = 0; phBlock = 0; lineBlk.clear();
+        lead.assign(mode == KaalAmMode::Digital ? 2 * (size_t)std::llround(kKaalAmLeadSec * kFs) : 0, 0.f); leadPos = 0; phBlock = 0;
+        inM.assign(kTaps - 1, kavl::cf(0)); inB = inM; inS.assign(kTaps - 1, 0.0); blockTail = 0;
         bits.clear(); bitPos = 0; rot = 0; for (double& v : sym) v = 0; dstate = 1; symPhase = 0; phData = 0;
     }
 
@@ -552,47 +563,68 @@ struct KaalAmModulator::Impl {
         const double wSide = 2 * kPi * kKaalAmSideCarrierHz / kFs, wData = 2 * kPi * kKaalAmDataHz / kFs, wBlock = 2 * kPi * kKaalAmSideShiftHz / kFs;
         // the block's level: Generator::renderBaseband has an RMS of about 0.283
         const double gBlock = std::pow(10.0, kKaalAmBlockDb / 20) / 0.283;
+        if (mode == KaalAmMode::Digital) {
+            constexpr size_t H = kTaps - 1, mid = H / 2;
+            inM.resize(H + frames); inS.resize(H + frames);
+            for (size_t i = 0; i < frames; i++) {
+                double M, S;
+                float inL = lr[2 * i], inR = lr[2 * i + 1];
+                if (!lead.empty()) {
+                    std::swap(inL, lead[leadPos]); std::swap(inR, lead[leadPos + 1]);
+                    leadPos = (leadPos + 2) % lead.size();
+                }
+                processFrame(inL, inR, M, S);
+                inM[H + i] = kavl::cf((float)M, 0.f); inS[H + i] = S;
+            }
+            outM.resize(frames);
+            planM->run(inM.data(), (long)frames, outM.data());
+            if (block) blockTail = H + frames;
+            const bool blk = blockTail > 0;
+            if (blk) {
+                inB.resize(H + frames);
+                if (block) std::copy(block, block + frames, inB.begin() + (std::ptrdiff_t)H);
+                else std::fill(inB.begin() + (std::ptrdiff_t)H, inB.end(), kavl::cf(0));
+                outB.resize(frames);
+                planB->run(inB.data(), (long)frames, outB.data());
+            }
+            for (size_t i = 0; i < frames; i++) {
+                lastM[i] = inM[mid + i].real();
+                lastS[i] = (float)inS[mid + i];
+                std::complex<double> z = 1.0 + std::max(-0.96, std::min(1.30, (double)outM[i].real()));
+                if (blk) {   // the lower half below the carrier, the rest (the block as late as the filter's output, less its lower half) above it
+                    const std::complex<double> lo(outB[i]), up = std::complex<double>(inB[mid + i]) - lo, p = std::polar(1.0, phBlock);
+                    z += gBlock * (lo * std::conj(p) + up * p);
+                }
+                phBlock = std::remainder(phBlock + wBlock, 2 * kPi);
+                out.emplace_back((float)(z.real() * kKaalAmOutScale), (float)(z.imag() * kKaalAmOutScale));
+            }
+            inM.erase(inM.begin(), inM.begin() + (std::ptrdiff_t)frames);
+            inS.erase(inS.begin(), inS.begin() + (std::ptrdiff_t)frames);
+            if (blk) { inB.erase(inB.begin(), inB.begin() + (std::ptrdiff_t)frames); blockTail -= std::min(blockTail, frames); }
+            return;
+        }
         for (size_t i = 0; i < frames; i++) {
             double M, S;
-            float inL = lr[2 * i], inR = lr[2 * i + 1];
-            if (!lead.empty()) {
-                std::swap(inL, lead[leadPos]); std::swap(inR, lead[leadPos + 1]);
-                leadPos = (leadPos + 2) % lead.size();
-            }
+            const float inL = lr[2 * i], inR = lr[2 * i + 1];
             processFrame(inL, inR, M, S);
             const double* wm = lineM.push(M);
             const double* ws = lineS.push(S);
             lastM[i] = (float)wm[(kTaps - 1) / 2];
             lastS[i] = (float)ws[(kTaps - 1) / 2];
             std::complex<double> z;
-            if (mode == KaalAmMode::Digital) {
-                double m = 0;
-                for (int k = 0; k < kTaps; k++) m += hM[(size_t)(kTaps - 1 - k)] * wm[k];
-                m = std::max(-0.96, std::min(1.30, m));
-                z = 1.0 + m;
-                if (block) {   // the lower half below the carrier, the rest above it
-                    const std::complex<double>* wb = lineBlk.push(std::complex<double>(block[i].real(), block[i].imag()));
-                    std::complex<double> lo = 0;
-                    for (int k = 0; k < kTaps; k++) lo += hSplit[(size_t)(kTaps - 1 - k)] * wb[k];
-                    const std::complex<double> up = wb[(kTaps - 1) / 2] - lo;   // the block as late as the filter's output, less its lower half
-                    z += gBlock * (lo * std::polar(1.0, -phBlock) + up * std::polar(1.0, phBlock));
-                }
-                phBlock = std::remainder(phBlock + wBlock, 2 * kPi);
-            } else {
-                double m = 0;
-                std::complex<double> e = 0, s = 0;
-                for (int k = 0; k < kTaps; k++) {
-                    const size_t j = (size_t)(kTaps - 1 - k);
-                    m += hM[j] * wm[k];
-                    e += hExt[j] * wm[k];
-                    s += hSide[j] * ws[k];
-                }
-                m = std::max(-0.96, std::min(1.30, m));
-                z = 1.0 + m + e + (std::conj(s) + kKaalAmPilotLevel) * std::polar(1.0, phSide)   // the pilot is the side's carrier
-                    + kKaalAmDataLevel * dataSample() * std::polar(1.0, phData);
-                phSide = std::remainder(phSide + wSide, 2 * kPi);
-                phData = std::remainder(phData + wData, 2 * kPi);
+            double m = 0;
+            std::complex<double> e = 0, s = 0;
+            for (int k = 0; k < kTaps; k++) {
+                const size_t j = (size_t)(kTaps - 1 - k);
+                m += hM[j] * wm[k];
+                e += hExt[j] * wm[k];
+                s += hSide[j] * ws[k];
             }
+            m = std::max(-0.96, std::min(1.30, m));
+            z = 1.0 + m + e + (std::conj(s) + kKaalAmPilotLevel) * std::polar(1.0, phSide)   // the pilot is the side's carrier
+                + kKaalAmDataLevel * dataSample() * std::polar(1.0, phData);
+            phSide = std::remainder(phSide + wSide, 2 * kPi);
+            phData = std::remainder(phData + wData, 2 * kPi);
             out.emplace_back((float)(z.real() * kKaalAmOutScale), (float)(z.imag() * kKaalAmOutScale));
         }
     }

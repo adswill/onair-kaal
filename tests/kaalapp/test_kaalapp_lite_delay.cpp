@@ -6,6 +6,7 @@
 // + decoded voice) minus the moment it was said is the delay. Median over several overs; CHECK <= 450 ms.
 #include "kaalm_tx.h"
 #include "lite_lane.h"
+#include "dect2/narrow/lite.h"
 #include "live_audio_source.h"
 #include "dect2/source/source.h"
 #include <algorithm>
@@ -71,6 +72,7 @@ int main() {
     LiteLane lane;
     lane.configure(48000);
     lane.keepVoice(true);
+    dect2::narrow::lite::Receiver::warm();   // the receiver's shared matrices take a second or more of the program's first seconds (built beside everything else): timed is an over after that
     struct Play { double at, arrived; size_t n; bool first; };
     std::vector<Play> plays;
     std::mutex pm;
