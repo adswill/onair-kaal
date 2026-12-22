@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       windows_tests:   # for example: test_kaalapp_kasi_lane; test_kaalapp_gapfree tv
-        description: 'Test programs to run on Windows, separated by ";" (empty: the quick tests on Linux)'
+        description: 'Test programs to run on Windows, separated by ";", or "ctest <test name>" (empty: the quick tests on Linux)'
         default: ''
       seconds: { description: 'Stop each one after this many seconds and show where it hangs', default: '150' }
 
@@ -112,5 +112,5 @@ jobs:
           export PATH="$PWD/build-ffmpeg/install/bin:$PATH" KAAL_TX_DEBUG=1
           tools/ci_software_gl.sh build-kaal
           bad=0; IFS=';' read -ra L <<< "$WANTED"
-          for t in "${L[@]}"; do read -ra A <<< "$t"; A[0]="build-kaal/${A[0]}.exe"; echo "::group::$t"; tools/ci_stuck.sh "$SECONDS_EACH" "${A[@]}" || { bad=1; echo "FAILED: $t"; }; echo "::endgroup::"; done
+          for t in "${L[@]}"; do read -ra A <<< "$t"; if [ "${A[0]}" = ctest ]; then A=(ctest --test-dir build-kaal -R "^${A[1]}$" --output-on-failure); else A[0]="build-kaal/${A[0]}.exe"; fi; echo "::group::$t"; tools/ci_stuck.sh "$SECONDS_EACH" "${A[@]}" || { bad=1; echo "FAILED: $t"; }; echo "::endgroup::"; done
           exit $bad
