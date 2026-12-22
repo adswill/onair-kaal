@@ -74,7 +74,8 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/platform.yml
     with:
-      runner: ubuntu-22.04
+      runner: ubuntu-22.04        # built on the older system so that the package runs there too
+      testrunner: ubuntu-24.04    # KAHY-TV needs a newer ffmpeg (5.1) than Ubuntu 22.04 has
       shell: bash
       shards: '[1, 2, 3, 4, 5, 6, 7]'
       count: 7

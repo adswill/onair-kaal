@@ -293,8 +293,10 @@ add_executable(kaal_tx_bench ${KL}/tests/kaalapp/kaal_tx_bench.cpp)
 target_link_libraries(kaal_tx_bench PRIVATE kaal_lean)
 
 # developer tool: the KAVL send path stage by stage (tests/kaalapp/kavl_tx_bench.cpp)
-add_executable(kavl_tx_bench ${KL}/tests/kaalapp/kavl_tx_bench.cpp)
-target_link_libraries(kavl_tx_bench PRIVATE kaal_lean)
+if(NOT WIN32)   # it reads the processor time with getrusage
+  add_executable(kavl_tx_bench ${KL}/tests/kaalapp/kavl_tx_bench.cpp)
+  target_link_libraries(kavl_tx_bench PRIVATE kaal_lean)
+endif()
 
 # developer tool: a KAVL transmission as an I/Q WAV, to play through kaalm_fake_rtl (tests/kaalapp/kavl_make_wav.cpp)
 add_executable(kavl_make_wav ${KL}/tests/kaalapp/kavl_make_wav.cpp)

@@ -4,6 +4,7 @@
 // and the manifest is gone when the app has closed. With the setting off, no manifest is written.
 #include "kalink/kalink.h"
 #include "kaan/tv.h"
+#include "kaal_link.h"
 #include "net/tcp_client.h"
 #include <algorithm>
 #include <atomic>
@@ -228,7 +229,7 @@ int main(int argc, char** argv) {
     startWatchdog(part == "all" ? 240000 : 120000);
     const int port = 20000 + (int)(std::chrono::steady_clock::now().time_since_epoch().count() % 20000);
     const std::string base = (std::filesystem::temp_directory_path() / ("kalink_app_" + std::to_string((long)std::chrono::steady_clock::now().time_since_epoch().count()))).string();
-    if (part == "on" || part == "all") run(base + "_cfg_on", base + "_links_on", true, 7 + (kaan::kTvProfiles - 1), port);   // 7 kinds, plus one mode per KAAN-TV profile above 0
+    if (part == "on" || part == "all") run(base + "_cfg_on", base + "_links_on", true, kaalapp::linkKinds().size() + (kaan::kTvProfiles - 1), port);   // every kind, plus one mode per KAAN-TV profile above 0
     if (part == "off" || part == "all") run(base + "_cfg_off", base + "_links_off", false, 0, port + 1);
     if (part == "tx" || part == "all") transmit(base + "_cfg_tx", base + "_links_tx", port + 2);
     if (fails) return 1;

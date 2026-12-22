@@ -8,6 +8,7 @@ on:
   workflow_call:
     inputs:
       runner: { type: string, required: true }
+      testrunner: { type: string, default: '' }  # another image for the test machines (empty: the same)
       shell: { type: string, required: true }
       shards: { type: string, required: true }   # JSON list 1..N
       count: { type: number, required: true }    # N
@@ -125,7 +126,7 @@ jobs:
     name: Tests ${{ matrix.shard }}
     needs: build
     if: inputs.tests
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.testrunner || inputs.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

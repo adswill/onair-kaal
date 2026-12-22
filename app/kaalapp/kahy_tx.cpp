@@ -78,6 +78,12 @@ std::string installHint() {
     return "Install them with:  sudo apt install ffmpeg svt-av1  (other systems: your package manager's ffmpeg and SvtAv1EncApp)";
 #endif
 }
+// The levels are encoded by ffmpeg's SVT-AV1 encoder, with options that came in ffmpeg 5.1.
+bool ffmpegCanEncode(const std::string& exe) {
+    std::string out; char b[512];
+    if (FILE* p = popen(winWrap(q(exe) + " -hide_banner -h encoder=libsvtav1 2>&1").c_str(), "r")) { while (fgets(b, sizeof b, p)) out += b; pclose(p); }
+    return out.find("svtav1-params") != std::string::npos;
+}
 }  // namespace
 
 struct KahyTx::Impl {
@@ -150,6 +156,7 @@ double KahyTx::payloadKbps() { return kk::levelInfo(3).videoKbps; }
 
 bool KahyTx::toolsPresent(std::string& why) {
     if (kahyFindTool("ffmpeg").empty() || kahyFindTool("SvtAv1EncApp").empty()) { why = "KAHY-TV needs the programs ffmpeg and SvtAv1EncApp. " + installHint() + " Then start again."; return false; }
+    if (!ffmpegCanEncode(kahyFindTool("ffmpeg"))) { why = "The ffmpeg on this computer is too old for KAHY-TV or has no SVT-AV1 encoder. It needs ffmpeg 5.1 or newer (Ubuntu 22.04 has 4.4; Ubuntu 24.04 is new enough). Install a newer ffmpeg, then start again."; return false; }
     return true;
 }
 
