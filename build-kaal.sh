@@ -37,6 +37,14 @@ if [ -n "${KAAL_FFMPEG_PREFIX:-}" ]; then
   export LD_LIBRARY_PATH="$KAAL_FFMPEG_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"      # Linux: tests run from the build folder
   export PATH="$KAAL_FFMPEG_PREFIX/bin:$PATH"                                                # Windows: the DLLs sit in bin
 fi
+# KAAL_DEPS_PREFIX: dav1d/opus/glfw built for an older macOS (tools/macdeps), found before Homebrew's, so the app and its package run on that macOS
+EXTRA_CMAKE=()
+if [ -n "${KAAL_DEPS_PREFIX:-}" ]; then
+  KAAL_DEPS_PREFIX="$(cd "$KAAL_DEPS_PREFIX" && pwd)"; export KAAL_DEPS_PREFIX
+  export PKG_CONFIG_PATH="$KAAL_DEPS_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  EXTRA_CMAKE+=("-DCMAKE_PREFIX_PATH=$KAAL_DEPS_PREFIX")
+  [ "$OS" = mac ] && EXTRA_CMAKE+=("-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-15.0}")
+fi
 [ "$PACKAGE" = 1 ] && [ -z "${KAAL_FFMPEG_PREFIX:-}" ] && { echo "--package needs KAAL_FFMPEG_PREFIX (run tools/ffmpeg-audio-only.sh first): a package never ships the system FFmpeg"; exit 1; }
 
 # ---- 1. check what is installed, and say exactly what to install -------------------------------------------------
@@ -55,7 +63,7 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   case "$OS" in
     mac)
       echo "  xcode-select --install          # the compiler (skip if already installed)"
-      echo "  brew install cmake ninja pkg-config ffmpeg glfw   # Homebrew: https://brew.sh (any FFmpeg builds the program, release packages use tools/ffmpeg-audio-only.sh)" ;;
+      echo "  brew install cmake ninja pkg-config ffmpeg glfw dav1d opus   # Homebrew: https://brew.sh (any FFmpeg builds the program, release packages use tools/ffmpeg-audio-only.sh)" ;;
     linux)
       echo "  Debian/Ubuntu: sudo apt install -y build-essential git cmake ninja-build pkg-config libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libglfw3-dev libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libasound2-dev"
       echo "  Fedora:        sudo dnf install -y gcc-c++ git cmake ninja-build pkgconf-pkg-config ffmpeg-free-devel glfw-devel mesa-libGL-devel libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel wayland-devel libxkbcommon-devel alsa-lib-devel"
@@ -73,7 +81,7 @@ JOBS="${KAAL_JOBS:-}"; if [ -z "$JOBS" ]; then if [ "$OS" = mac ]; then JOBS=$(s
 mkdir -p "$BUILD"
 T0=$(date +%s)
 echo "== configure ($OS, $JOBS jobs)"
-cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; echo "configure failed, full log: $BUILD/configure.log"; exit 1; }
+cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release ${EXTRA_CMAKE[@]+"${EXTRA_CMAKE[@]}"} > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; echo "configure failed, full log: $BUILD/configure.log"; exit 1; }
 echo "== build"
 TARGETS=()
 if [ "$QUICK" = 1 ]; then   # the program and every logic test that ctest -R ^kaalapp_ will run (a target that is not built would count as a failed test)

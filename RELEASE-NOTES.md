@@ -1,11 +1,57 @@
 # OnAir KAAL 2.8
 
-New: KAHY-TV, digital television that keeps a picture on a weak signal, and KAAN-Voice, speech that stays clear on bad shortwave.
+New: KAHY-TV, digital television that keeps a picture on a weak signal, and KAAN-Voice, speech that stays clear on bad shortwave. KAAL-FM hides two extra services inside an ordinary FM signal, and the video modes need much less of your processor.
+
+Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
-- **KAAN-Voice.** Speech in a 2.7 kHz channel, clearer than SSB on bad shortwave. The receiver finds and locks onto the signal by itself and shows Locked, the signal strength and the quality. To send, choose KAAN-Voice on the Broadcast tab (Voice and chat): play a song file (it loops) or use Hold to talk with the microphone. On the Listen tab choose the mode KAAN-Voice. The API has the kind `kaanvoice`, the setting `voicemic` and the listen mode `kaanvoice`. KA Link lists KAAN-Voice and KAHY-TV as modes.
 - **KAHY-TV.** Digital television in a 350 kHz channel (a radio running at 512 kS/s or more is enough). Four picture levels travel in one signal and each listener sees the best one the signal allows: a picture from -4 dB, the best picture from about 16 dB. The sound travels with the picture. On the Broadcast tab choose the Video page, pick a video file; on the Listen tab choose the mode KAHY-TV. The video goes on air within a second and is made while it is sent; the loop has no gap. The option "Prepare first (best picture, takes a moment)" makes the whole video first on all cores ("Preparing the video: N %"). The first two minutes are sent. Works on Mac (Apple silicon), Windows and Linux. It needs the programs ffmpeg and SvtAv1EncApp; if they are missing the program says how to install them (Mac: brew install ffmpeg svt-av1; Linux: sudo apt install ffmpeg svt-av1; Windows: MSYS2 pacman -S mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-svt-av1, or winget install Gyan.FFmpeg plus SvtAv1EncApp on the PATH).
+- **KAAN-Voice.** Speech in a 2.7 kHz channel, clearer than SSB on bad shortwave. The receiver finds and locks onto the signal by itself and shows Locked, the signal strength and the quality. To send, choose KAAN-Voice on the Broadcast tab (Voice and chat): play a song file (it loops) or use Hold to talk with the microphone. On the Listen tab choose the mode KAAN-Voice. The API has the kind `kaanvoice`, the setting `voicemic` and the listen mode `kaanvoice`. KA Link lists KAAN-Voice and KAHY-TV as modes.
+- **KAAL-FM with two hidden services.** Two extra digital services at 16 kbit/s now travel inside the FM signal itself. The sidebands are gone: on a spectrum it looks like ordinary FM, and an ordinary FM radio plays the main service.
+- **KAAN-TV profiles.** Six sizes from 30 kHz to 470 kHz wide, with bigger pictures than before in each. The receiver finds the profile by itself.
+- **KASI options.** Picture quality (Normal, High, Best), reach (Normal, Far, Very far) and three wider sizes (16k, 32k and 48k). Sending a picture again makes it sharper at the receiver, and the picture shows while it arrives.
+- **Modes in groups.** Broadcast and Listen sort the modes into Music and radio, Video, Voice and chat, and Messages, pictures and data.
+- **KAVL full screen.** Full screen and Pop out for received video.
+
+## Better
+
+- **KAAN-TV on the move.** The receiver follows a moving antenna far better, and the picture is cleaner on a weak signal.
+- **KAVL.** A clearly better picture at the same bit rate in the narrow live profiles, and about half the processor time to receive. A new listener waits up to 4 seconds for the first picture.
+- **KAAL-Lite on SimTX** starts within tens of milliseconds after you press Hold to talk.
+- **Less processor time and memory** in the receivers of most modes.
+- **KA Link** lists every KAAN-TV profile, KAHY-TV and KAAN-Voice.
+
+## Fixed
+
+- KAAL-Lite and KAVL no longer stutter on SimTX.
+- The 235 kHz KAAN-TV profile no longer spills outside its channel.
+- The last moments of sound in a KAVL file are no longer cut.
+
+## Good to know
+
+- KAAN-TV and KAAL-FM signals changed: use 2.8 on both ends.
+- KAHY-TV and KAVL need ffmpeg to send; KAHY-TV also needs SvtAv1EncApp. The program says how to install them when they are missing.
+
+## Packages
+
+| File | System |
+|---|---|
+| `onair-kaal-2.8-macos-arm64.zip` | macOS 15 or later, Apple silicon |
+| `onair-kaal-2.8-linux-x86_64.tar.gz` | Linux, 64-bit Intel/AMD |
+| `onair-kaal-2.8-windows-x86_64.zip` | Windows 10 or later, 64-bit |
+
+`SHA256SUMS` has the checksum of each file.
+
+The macOS app is not notarised: the first time, right-click it, choose Open, then Open. On Windows, SmartScreen may ask: choose More info, then Run anyway.
+
+## Licence
+
+KAAL Source Licence 1.0 (LICENSE), from version 2.7: source-available, not open source. Versions up to 2.6 stay under GPL v3 or later. The packages include the FFmpeg libraries as an audio-only, LGPL-2.1-or-later build as shared libraries; the exact build recipe is `tools/ffmpeg-audio-only.sh`, and the FFmpeg source is on https://ffmpeg.org/releases/. Credits: THIRD_PARTY.md and the About screen.
+
+The KAVA audio codec library and the KAAN analog mode library are closed-source and not covered by the KAAL Source Licence (LICENSE-KAVA, LICENSE-KAAN).
+
+Based on OnAir by Kristijonas Adomaitis - https://on-air.dev
 
 # OnAir KAAL 2.7
 

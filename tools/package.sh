@@ -13,6 +13,7 @@ BUILD="${KAAL_BUILD:-$HERE/build-kaal}"; DIST="$HERE/dist-kaal"
 FF="${KAAL_FFMPEG_PREFIX:-}"
 [ -n "$FF" ] && [ -d "$FF/lib" ] || { echo "KAAL_FFMPEG_PREFIX is not set: run tools/ffmpeg-audio-only.sh and build with it first"; exit 1; }
 FF="$(cd "$FF" && pwd)"
+DEPS="${KAAL_DEPS_PREFIX:-/nonexistent-deps}"; [ -d "$DEPS" ] && DEPS="$(cd "$DEPS" && pwd)"   # dav1d/opus/glfw built for an older macOS (see build-kaal.sh)
 VER=$(sed -n 's/.*project(onair-kaal VERSION \([0-9.]*\).*/\1/p' "$HERE/CMakeLists.txt" | head -1)
 case "$(uname -s)" in Darwin) OS=macos ;; Linux) OS=linux ;; MINGW*|MSYS*|CYGWIN*) OS=windows ;; *) echo "unsupported system"; exit 2 ;; esac
 ARCH=$(uname -m); [ "$ARCH" = aarch64 ] && ARCH=arm64; [ "$OS" = linux ] && [ "$ARCH" = arm64 ] && ARCH=aarch64; [ "$OS" = windows ] && ARCH=x86_64
@@ -25,7 +26,7 @@ rm -rf "$DIST"; mkdir -p "$DIST"
 # the shared libraries FILE needs that are not part of the system: our FFmpeg, GLFW, and on Windows the MSYS2 runtime DLLs
 libs_of() {
   case "$OS" in
-    macos) otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -E "^($FF|/opt/homebrew|/usr/local)" || true ;;
+    macos) otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -E "^($FF|$DEPS|/opt/homebrew|/usr/local)" || true ;;
     linux) ldd "$1" | awk '/=> \// {print $3}' | grep -E "^($FF/lib/|.*/(libglfw|libdav1d|libopus))" || true ;;
     windows) ldd "$1" | awk '/=> \// {print $3}' | grep -iE "^($FF/bin/|/ucrt64/bin/|/mingw64/bin/)" || true ;;
   esac
@@ -76,7 +77,7 @@ PL
     [ "$f" = "$BIN" ] || install_name_tool -id "@loader_path/$(basename "$f")" "$f"
   done
   # nothing may still point at Homebrew or the build machine
-  for f in "$FW"/*.dylib "$BIN"; do if otool -L "$f" | tail -n +2 | grep -qE "$FF|/opt/homebrew|/usr/local"; then echo "package: $f still points outside the bundle"; otool -L "$f"; exit 1; fi; done
+  for f in "$FW"/*.dylib "$BIN"; do if otool -L "$f" | tail -n +2 | grep -qE "$FF|$DEPS|/opt/homebrew|/usr/local"; then echo "package: $f still points outside the bundle"; otool -L "$f"; exit 1; fi; done
   ls "$FW" | grep -q '^libavcodec' || { echo "package: libavcodec was not bundled"; exit 1; }
   for k in libdav1d libopus; do ls "$FW" | grep -q "^$k" || { echo "package: $k was not bundled"; exit 1; }; done
   # the app runs on the oldest macOS that every bundled library supports
