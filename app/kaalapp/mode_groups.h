@@ -13,6 +13,7 @@ constexpr int kRxModeAutomatic = 0;
 inline constexpr ModeEntry kMusicModes[] = {
     {"KAAL-M", 1, 0, "KAAL-M (digital, best quality, this app receives it)"},
     {"KAAL-AM", 2, 1, "KAAL-AM (any AM radio plays it, stereo, text and pictures in this app)"},
+    {"KAAN-AM stereo", 17, 17, "KAAN-AM stereo (any AM radio plays it in mono, this app in stereo)"},
     {"USB", -1, 2, "USB (any USB radio plays it, to 11.75 kHz)"},
     {"KAAL-FM", 3, 3, "KAAL-FM (any FM radio plays service 1, this app all three)"},
     {"KAAN", 4, 4, "KAAN (analog, sounds like noise on other radios, this app plays it)"},

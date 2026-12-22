@@ -30,8 +30,8 @@ for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kava/lib/$p/libkava.a
 # KAAN the same way: prebuilt only, its source (modulator, demodulator, spread, dsp) never in this repository
 ksrc=$( { find kaan -name '*.cpp'; grep -rlE 'kaanwide|kSpreadSec' app core tests kaan --include='*.cpp' --include='*.h'; } 2>/dev/null)
 [ -z "$ksrc" ] || bad "KAAN source is present, remove it: $(echo $ksrc)"
-for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kaan/lib/$p/libkaan.a" ] || bad "missing kaan/lib/$p/libkaan.a"; [ -s "kaan/lib/$p/libkaanstereo.a" ] || bad "missing kaan/lib/$p/libkaanstereo.a"; [ -s "kaan/lib/$p/libkaantv.a" ] || bad "missing kaan/lib/$p/libkaantv.a"; [ -s "kaan/lib/$p/libkasi.a" ] || bad "missing kaan/lib/$p/libkasi.a"; [ -s "kaan/lib/$p/libkaanvoice.a" ] || bad "missing kaan/lib/$p/libkaanvoice.a"; done
-[ -s kaan/include/kaan/kaan.h ] || bad "missing kaan/include/kaan/kaan.h"; [ -s kaan/include/kaan/voice.h ] || bad "missing kaan/include/kaan/voice.h"
+for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kaan/lib/$p/libkaan.a" ] || bad "missing kaan/lib/$p/libkaan.a"; [ -s "kaan/lib/$p/libkaanstereo.a" ] || bad "missing kaan/lib/$p/libkaanstereo.a"; [ -s "kaan/lib/$p/libkaantv.a" ] || bad "missing kaan/lib/$p/libkaantv.a"; [ -s "kaan/lib/$p/libkasi.a" ] || bad "missing kaan/lib/$p/libkasi.a"; [ -s "kaan/lib/$p/libkaanvoice.a" ] || bad "missing kaan/lib/$p/libkaanvoice.a"; [ -s "kaan/lib/$p/libkaanamst.a" ] || bad "missing kaan/lib/$p/libkaanamst.a"; done
+[ -s kaan/include/kaan/kaan.h ] || bad "missing kaan/include/kaan/kaan.h"; [ -s kaan/include/kaan/voice.h ] || bad "missing kaan/include/kaan/voice.h"; [ -s kaan/include/kaan/amst_stream.h ] || bad "missing kaan/include/kaan/amst_stream.h"
 # The closed-source library is named on the About screen, and the licence texts travel with every package.
 grep -q 'KAVA audio codec library: closed-source.*LICENSE-KAVA' app/release/about.h || bad "the About text does not say that KAVA is closed-source (LICENSE-KAVA)"
 grep -q 'KAAL Source Licence' app/release/about.h || bad "the About text does not name the KAAL Source Licence"

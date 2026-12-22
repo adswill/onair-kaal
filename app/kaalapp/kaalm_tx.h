@@ -68,7 +68,7 @@ struct KaalmSlotConfig {
 
 // What the broadcast is: KAAL-M (digital, this app receives it), an analog signal any radio plays (kaal_am.h), KAAL-FM (kaal_fm.h): FM stereo
 // with RDS any FM radio plays, and two small KAAL-M stations beside it, or KAAN (kaan/kaan.h): analog mono that sounds like noise on other radios
-enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kaps = 9, Kasa = 10, KaalLite = 11, Kacw = 12, Kasi = 13, Kavl = 14, Kahy = 15, KaanVoice = 16 };   // Kahy: KAHY-TV, a video with its sound as a digital signal 470 kHz wide (kahy_tx.h; macOS arm64 builds only for now)   // Kaps: a KAPS position beacon every kapsIntervalSec (dect2/narrow/kaps.h), 48 kHz wide link; Kacw: Morse, Ear or Machine text (dect2/kacw/kacw.h), sends setHfText()
+enum class TxKind { KaalM = 0, KaalAm = 1, Usb = 2, KaalFm = 3, Kaan = 4, KaalHf = 5, KaanStereo = 6, KaanTv = 7, Kams = 8, Kaps = 9, Kasa = 10, KaalLite = 11, Kacw = 12, Kasi = 13, Kavl = 14, Kahy = 15, KaanVoice = 16, KaanAm = 17 };   // KaanAm: KAAN-AM stereo, service A as AM any AM radio plays in mono (kaan/amst_stream.h)   // Kahy: KAHY-TV, a video with its sound as a digital signal 470 kHz wide (kahy_tx.h; macOS arm64 builds only for now)   // Kaps: a KAPS position beacon every kapsIntervalSec (dect2/narrow/kaps.h), 48 kHz wide link; Kacw: Morse, Ear or Machine text (dect2/kacw/kacw.h), sends setHfText()
 //   // Kams: text chat, KA-NARROW bursts (kams_lane.h), 48 kHz wide link
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
 //   // KaanStereo: service A in stereo to 15 kHz, 38 kHz wide (kaan/stereo.h); KaanTv: a video with its sound, 470 kHz wide (kaan/tv.h)
@@ -120,6 +120,7 @@ struct KaalmTxConfig {
     double kapsIntervalSec = 60;             // Kaps: seconds from one beacon to the next
     int hfSpeed = 1;                         // KaalHf: 0 very weak .. 3 fast (dect2::kaalhf::Speed). It sends setHfText() and setFile(), no sound
     bool voiceMic = false;                   // KaanVoice: the microphone (hold to talk) instead of service A's sound
+    int kaanAmWidth = 9;                     // KaanAm: channel width in kHz: 9, 10, 12, 16 or 20
     int kacwMode = 0;                        // Kacw: 0 Morse, 1 Ear, 2 Machine
     int kacwWpm = 20;                        // Kacw: 5 .. 40
     int kacwPitch = 700;                     // Kacw: the (lower) tone in Hz, 300 .. 2400

@@ -17,6 +17,7 @@
 #include "kaps_lane.h"
 #include "kasi_lane.h"
 #include "kvoice_lane.h"
+#include "kaanam_lane.h"
 #include "kavl_lane.h"
 #include "dect2/kaal/kaal_decoder.h"
 #include "kaalm_rx.h"
@@ -75,6 +76,7 @@ struct AutoView {
     KaalHfView hf;                  // KAAL-HF: what was received stays here after the signal is gone
     KasaView kasa;                  // KASA: telemetry and the picture so far, also after the signal is gone
     KvoiceView kvoice;              // KAAN-Voice (Listen mode KAAN-Voice only): locked, signal, quality
+    KaanAmView kaanam;              // KAAN-AM stereo (Listen mode KAAN-AM stereo only): locked, stereo, signal
     KasiView kasi;                  // KASI (Listen mode KASI only): the pictures heard
     KavlView kavl;                  // KAVL (Listen mode KAVL only): the newest picture and the station
     KacwView kacw;                  // KACW (Listen mode KACW only): the text heard in each way
@@ -118,10 +120,11 @@ public:
     void setVolume(float v) override;
     void setMuted(bool m) override;
     void setSilent(bool s) override;
-    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS, 9 KAPS, 10 KASA, 11 KAAL-Lite, 12 KACW, 13 KASI, 14 KAVL, 15 KAHY-TV, 16 KAAN-Voice: only that kind is looked for
+    // 0 finds the kind of signal by itself; 1 KAAL-M, 2 KAAL-AM, 3 KAAL-FM, 4 KAAN, 5 KAAN stereo, 6 KAAN-TV, 7 KAAL-HF, 8 KAMS, 9 KAPS, 10 KASA, 11 KAAL-Lite, 12 KACW, 13 KASI, 14 KAVL, 15 KAHY-TV, 16 KAAN-Voice, 17 KAAN-AM stereo: only that kind is looked for
     void setMode(int mode);
     int mode() const;
     int musicReceivers() const;   // how many KAAL-M receivers exist now (built when Auto or KAAL-M listens, released for any other mode)
+    void setKaanAmWidth(int kHz);    // KAAN-AM stereo: 9, 10, 12, 16 or 20 kHz, as the sender
     void setKamsCentre(double hz);   // KAMS: the middle of the search, Hz from the middle of the input band (0 default)
     void setAudioTap(std::function<void(const int16_t*, size_t)> cb) override;
     // The audio of the picked receiver with its sample rate (48000); the receivers that are not picked deliver nothing.

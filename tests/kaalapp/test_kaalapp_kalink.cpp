@@ -139,7 +139,7 @@ int main() {
 #ifdef KAAL_HAVE_KAHY
              TxKind::Kahy,
 #endif
-             TxKind::KaanVoice }) {
+             TxKind::KaanVoice, TxKind::KaanAm }) {
         int n = 0;
         for (const LinkKind& l : linkKinds()) n += l.tx == k;
         CHECK(n == 1, "kind %d has %d entries in the link table", (int)k, n);

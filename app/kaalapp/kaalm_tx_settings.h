@@ -45,6 +45,7 @@ struct KaalmTxSettings {
     std::string kapsStatus; // up to 60 characters
     int hfSpeed = 1;        // KAAL-HF: 0 very weak .. 3 fast
     bool voiceMic = false;  // KAAN-Voice (kind 16): the microphone, hold to talk (off: the songs of service A)
+    int kaanAmWidth = 9;    // KAAN-AM stereo (kind 17): channel width in kHz: 9, 10, 12, 16 or 20
     int kacwMode = 0;       // KACW (kind 12): 0 Morse, 1 Ear, 2 Machine; the text is hfText
     int kacwWpm = 20;       // KACW: 5 .. 40
     int kacwPitch = 700;    // KACW: the (lower) tone in Hz, 300 .. 2400

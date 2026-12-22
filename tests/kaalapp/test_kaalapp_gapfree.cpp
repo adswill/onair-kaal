@@ -82,7 +82,7 @@ kaaltest::SimTxResult runKind(const std::string& kind, double seconds, int loadT
         c.slot[0].source = std::make_shared<SineSource>();
     } else {   // every other kind, as the app sends it: the SimTX rate of its mode
         static const struct { const char* name; TxKind k; } kinds[] = {{"am", TxKind::KaalAm}, {"fm", TxKind::KaalFm}, {"hf", TxKind::KaalHf}, {"kaan", TxKind::Kaan}, {"kaanst", TxKind::KaanStereo}, {"tv", TxKind::KaanTv},
-            {"cw", TxKind::Kacw}, {"kams", TxKind::Kams}, {"kaps", TxKind::Kaps}, {"kasa", TxKind::Kasa}, {"kasi", TxKind::Kasi}};
+            {"cw", TxKind::Kacw}, {"kams", TxKind::Kams}, {"kaps", TxKind::Kaps}, {"kasa", TxKind::Kasa}, {"kasi", TxKind::Kasi}, {"kaanam", TxKind::KaanAm}};
         for (const auto& e : kinds) if (kind == e.name) c.kind = e.k;
         link = linkKindRateHz(c.kind);
         c.slot[0].source = std::make_shared<SineSource>();

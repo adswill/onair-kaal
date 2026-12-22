@@ -115,6 +115,7 @@ std::string startKey(AppState& s, Panel& P) {
     if (k.toWav) { add(k.wavPath); num(k.wavSeconds); }
     else { add(l.host); num(l.port); num(l.matchSignal); num(l.matchSignal ? 0 : l.sampleRateHz); num(k.reconnect); }
     if ((TxKind)k.kind == TxKind::KaalM) { num(k.stations); num(k.profile); num(k.oldSignal); num(k.protection); num(k.backupSound); }
+    if ((TxKind)k.kind == TxKind::KaanAm) num(k.kaanAmWidth);
     if ((TxKind)k.kind == TxKind::KaalHf) num(k.hfSpeed);
     if ((TxKind)k.kind == TxKind::Kams) { num(k.kamsProfile); num(k.kamsOffsetHz); add(k.kamsCall); }
     if ((TxKind)k.kind == TxKind::Kasa) num(k.kasaSpeed);
@@ -211,6 +212,7 @@ std::string settingValue(AppState& s, Panel& P, const ApiSetting& t, int i) {
             if (n == "kacwwpm") return std::to_string(k.kacwWpm);
             if (n == "kacwpitch") return std::to_string(k.kacwPitch);
             if (n == "voicemic") return flag(k.voiceMic);
+            if (n == "kaanamwidth") return std::to_string(k.kaanAmWidth);
             if (n == "kacwrepeat") return flag(k.kacwRepeat);
             if (n == "kapscall") return k.kapsCall;
             if (n == "kapslat") return number(k.kapsLat);
@@ -433,6 +435,7 @@ bool setStation(AppState& s, Panel& P, const RemoteCommand& c, int i, ApiOutcome
     else if (n == "kacwwpm") k.kacwWpm = (int)std::lround(std::atof(v.c_str()));
     else if (n == "kacwpitch") k.kacwPitch = (int)std::lround(std::atof(v.c_str()));
     else if (n == "voicemic") k.voiceMic = on;
+    else if (n == "kaanamwidth") k.kaanAmWidth = std::atoi(v.c_str());
     else if (n == "kacwrepeat") k.kacwRepeat = on;
     else if (n == "kapscall") k.kapsCall = v;
     else if (n == "kapslat") k.kapsLat = atof(v.c_str());
