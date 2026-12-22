@@ -67,8 +67,10 @@ int main() {
         KaalmTxSettings t; t.kind = 8; t.kamsProfile = 2; t.kamsOffsetHz = 1500; t.kamsCall = "LY1KA";
         const KaalmTxSettings tb = KaalmTxSettings::parse(t.text());
         CHECK(tb.kind == 8 && tb.kamsProfile == 2 && tb.kamsOffsetHz == 1500 && tb.kamsCall == "LY1KA");
-        t.kind = 99; t.kamsProfile = 9; CHECK(KaalmTxSettings::parse("kind=99\nkamsProfile=9\nkamsOffsetHz=-9e9\n").kind == 16);   // the highest kind is KAAN-Voice
-        CHECK(Settings::parse("rxmode=16\n").rx.mode == 16 && Settings::parse("rxmode=99\n").rx.mode == 16);   // KAAN-Voice is the highest listen mode
+        t.kind = 99; t.kamsProfile = 9; CHECK(KaalmTxSettings::parse("kind=99\nkamsProfile=9\nkamsOffsetHz=-9e9\n").kind == 17);   // the highest kind is KAAN-AM stereo
+        t.kaanAmWidth = 16; CHECK(KaalmTxSettings::parse(t.text()).kaanAmWidth == 16 && KaalmTxSettings::parse("kaanAmWidth=11\n").kaanAmWidth == 9);
+        k.rx.kaanAmWidth = 20; CHECK(Settings::parse(k.text()).rx.kaanAmWidth == 20 && Settings::parse("rxkaanam=11\n").rx.kaanAmWidth == 9);
+        CHECK(Settings::parse("rxmode=16\n").rx.mode == 16 && Settings::parse("rxmode=99\n").rx.mode == 17);   // KAAN-AM stereo is the highest listen mode
         CHECK(KaalmTxSettings::parse("kind=10\n").kind == 10 && Settings::parse("rxmode=10\n").rx.mode == 10);   // KASA
         CHECK(KaalmTxSettings::parse("kind=11\n").kind == 11 && Settings::parse("rxmode=11\n").rx.mode == 11);   // KAAL-Lite
         CHECK(KaalmTxSettings::parse("kind=12\n").kind == 12 && Settings::parse("rxmode=12\n").rx.mode == 12);   // KACW

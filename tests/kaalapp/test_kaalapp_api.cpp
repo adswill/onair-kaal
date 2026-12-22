@@ -227,6 +227,12 @@ static void commands(kaaltest::LoopbackSimTx& sim, int simPort, const std::strin
     CHECK(is(ask("/api/listen/set?mode=kahy_not_built"), 400) && is(ask("/api/listen/set?mode=~kahy"), 400), "the hidden place takes no value");
     r = ask("/api/settings");
     CHECK(!has(r, "not_built") && !has(r, "~kahy") && has(r, "kaanvoice"), "the settings list shows a hidden place");
+    // KAAN-AM stereo (2.8): its kind, Listen mode 17 and the width on each side
+    r = ask("/api/set?kind=kaanam&kaanamwidth=16");
+    CHECK(is(r, 200) && has(r, "\"kind\":\"kaanam\"") && has(r, "\"kaanamwidth\":\"16\""), "%s", r.c_str());
+    CHECK(is(ask("/api/set?kaanamwidth=11"), 400), "a width that does not exist");
+    r = ask("/api/listen/set?mode=kaanam&kaanamlisten=16");
+    CHECK(is(r, 200) && has(r, "\"mode\":\"kaanam\"") && has(r, "\"kaanamlisten\":\"16\""), "%s", r.c_str());
     CHECK(is(ask("/api/listen/set?mode=auto"), 200), "listen mode auto again");
     CHECK(is(ask("/api/set?kind=kaalm&match=on"), 200), "back to KAAL-M");
     r = ask("/api/listen/set?frequency=99&myposition=nowhere");

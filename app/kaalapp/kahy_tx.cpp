@@ -154,9 +154,16 @@ KahyTx::KahyTx(const Settings& s) : p_(new Impl) { p_->s = s; }
 KahyTx::~KahyTx() { stop(); }
 double KahyTx::payloadKbps() { return kk::levelInfo(3).videoKbps; }
 
+static bool toolsFound(std::string& why) {
+    if (!kahyFindTool("ffmpeg").empty() && !kahyFindTool("SvtAv1EncApp").empty()) return true;
+    why = "KAHY-TV needs the programs ffmpeg and SvtAv1EncApp. " + installHint() + " Then start again.";
+    return false;
+}
+static std::string tooOld() { return "The ffmpeg on this computer is too old for KAHY-TV or has no SVT-AV1 encoder. It needs ffmpeg 5.1 or newer (Ubuntu 22.04 has 4.4; Ubuntu 24.04 is new enough). Install a newer ffmpeg, then start again."; }
+
 bool KahyTx::toolsPresent(std::string& why) {
-    if (kahyFindTool("ffmpeg").empty() || kahyFindTool("SvtAv1EncApp").empty()) { why = "KAHY-TV needs the programs ffmpeg and SvtAv1EncApp. " + installHint() + " Then start again."; return false; }
-    if (!ffmpegCanEncode(kahyFindTool("ffmpeg"))) { why = "The ffmpeg on this computer is too old for KAHY-TV or has no SVT-AV1 encoder. It needs ffmpeg 5.1 or newer (Ubuntu 22.04 has 4.4; Ubuntu 24.04 is new enough). Install a newer ffmpeg, then start again."; return false; }
+    if (!toolsFound(why)) return false;
+    if (!ffmpegCanEncode(kahyFindTool("ffmpeg"))) { why = tooOld(); return false; }
     return true;
 }
 
@@ -165,7 +172,7 @@ bool KahyTx::start() {
     stop();
     m.quit = false; m.ended = false;
     std::string why;
-    if (!toolsPresent(why)) { m.setMsg(why); return false; }
+    if (!toolsFound(why)) { m.setMsg(why); return false; }
     m.ff = kahyFindTool("ffmpeg"); m.svt = kahyFindTool("SvtAv1EncApp");
     m.tmp = tempDir();
     m.clip = m.s.file;
@@ -176,9 +183,11 @@ bool KahyTx::start() {
         if (std::system(winWrap(c).c_str()) != 0) { m.setMsg("ffmpeg could not make the test picture"); return false; }
     }
     m.setMsg(m.s.prepareFirst ? "Preparing the video: 0 %" : "Starting the video");
+    auto can = std::async(std::launch::async, [&m] { return ffmpegCanEncode(m.ff); });   // beside the start, not before it: starting a program takes a while on Windows
     auto snd = std::async(std::launch::async, [&m] { m.decodePcm(); });
     const bool ok = m.prepare(m.next, true);
     snd.wait();
+    if (!can.get()) { m.next.reset(); m.setMsg(tooOld()); return false; }
     if (!ok) { m.setMsg("the video could not be prepared (is it a video file ffmpeg can read?)"); return false; }
     m.setMsg("sending four picture levels");
     m.th = std::thread([&m] { m.pump(); });

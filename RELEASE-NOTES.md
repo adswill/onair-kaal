@@ -1,12 +1,13 @@
 # OnAir KAAL 2.8
 
-New: KAHY-TV, digital television that keeps a picture on a weak signal, and KAAN-Voice, speech that stays clear on bad shortwave. KAAL-FM hides two extra services inside an ordinary FM signal, and the video modes need much less of your processor.
+New: KAHY-TV, digital television that keeps a picture on a weak signal, KAAN-Voice, speech that stays clear on bad shortwave, and KAAN-AM stereo, AM that ordinary radios play too. KAAL-FM hides two extra services inside an ordinary FM signal, and the video modes need much less of your processor.
 
 Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 
 ## New
 
 - **KAHY-TV.** Digital television in a 350 kHz channel (a radio running at 512 kS/s or more is enough). Four picture levels travel in one signal and each listener sees the best one the signal allows: a picture from -4 dB, the best picture from about 16 dB. The sound travels with the picture. On the Broadcast tab choose the Video page, pick a video file; on the Listen tab choose the mode KAHY-TV. The video goes on air within a second and is made while it is sent; the loop has no gap. The option "Prepare first (best picture, takes a moment)" makes the whole video first on all cores ("Preparing the video: N %"). The first two minutes are sent. Works on Mac (Apple silicon), Windows and Linux. It needs the programs ffmpeg and SvtAv1EncApp; if they are missing the program says how to install them (Mac: brew install ffmpeg svt-av1; Linux: sudo apt install ffmpeg svt-av1, with ffmpeg 5.1 or newer, for example on Ubuntu 24.04; Windows: MSYS2 pacman -S mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-svt-av1, or winget install Gyan.FFmpeg plus SvtAv1EncApp on the PATH).
+- **KAAN-AM stereo.** AM for short wave and medium wave: ordinary AM radios play clean mono, this app plays stereo. Choose KAAN-AM stereo on the Broadcast tab (Music and radio) and a width of 9, 10, 12, 16 or 20 kHz; the songs of service 1 are sent. On the Listen tab choose the mode KAAN-AM stereo with the same width: it shows Locked, stereo or mono, and the signal strength. The API has the kind and listen mode `kaanam` and the settings `kaanamwidth` and `kaanamlisten`.
 - **KAAN-Voice.** Speech in a 2.7 kHz channel, clearer than SSB on bad shortwave. The receiver finds and locks onto the signal by itself and shows Locked, the signal strength and the quality. To send, choose KAAN-Voice on the Broadcast tab (Voice and chat): play a song file (it loops) or use Hold to talk with the microphone. On the Listen tab choose the mode KAAN-Voice. The API has the kind `kaanvoice`, the setting `voicemic` and the listen mode `kaanvoice`. KA Link lists KAAN-Voice and KAHY-TV as modes.
 - **KAAL-FM with two hidden services.** Two extra digital services at 16 kbit/s now travel inside the FM signal itself. The sidebands are gone: on a spectrum it looks like ordinary FM, and an ordinary FM radio plays the main service.
 - **KAAN-TV profiles.** Six sizes from 30 kHz to 470 kHz wide, with bigger pictures than before in each. The receiver finds the profile by itself.
@@ -20,11 +21,14 @@ Guides and tutorials: https://github.com/adswill/onair-kaal/wiki
 - **KAVL.** A clearly better picture at the same bit rate in the narrow live profiles, and about half the processor time to receive. A new listener waits up to 4 seconds for the first picture.
 - **KAAL-Lite on SimTX** starts within tens of milliseconds after you press Hold to talk.
 - **Less processor time and memory** in the receivers of most modes.
-- **KA Link** lists every KAAN-TV profile, KAHY-TV and KAAN-Voice.
+- **KA Link** lists every KAAN-TV profile, KAHY-TV, KAAN-Voice and KAAN-AM stereo.
+- **KAAL-AM** is on the air about a second after Start; it took up to five.
+- **KAAN** needs a tenth of the processor time to send.
 
 ## Fixed
 
 - KAAL-Lite and KAVL no longer stutter on SimTX.
+- KASI no longer crashes on Windows while it receives the wide sizes.
 - The 235 kHz KAAN-TV profile no longer spills outside its channel.
 - The last moments of sound in a KAVL file are no longer cut.
 

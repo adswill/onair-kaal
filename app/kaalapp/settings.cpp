@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis
 
 #include "settings.h"
+#include "kaanam_lane.h"
 #include "dect2/kaalm/framing.h"
 #include "dect2/kaal/kaal_txgen.h"
 #include <algorithm>
@@ -66,7 +67,8 @@ void Settings::sanitize() {
     rig.sanitize();
     rx.directSampling = clampv(rx.directSampling, 0, 2);
     rx.port = clampv(rx.port, 1, 65535);
-    rx.mode = clampv(rx.mode, 0, 16);
+    rx.mode = clampv(rx.mode, 0, 17);
+    rx.kaanAmWidth = kaanAmWidth(rx.kaanAmWidth);
     rx.kamsOffsetHz = clampv(std::isfinite(rx.kamsOffsetHz) ? rx.kamsOffsetHz : 0.0, -20000.0, 20000.0);
     if (rx.host.size() > 127) rx.host.resize(127);
     rx.sampleRateHz = clampv(std::isfinite(rx.sampleRateHz) ? rx.sampleRateHz : 250000.0, 48000.0, 20e6);
@@ -88,7 +90,7 @@ std::string Settings::text() const {
       << "\nv4voice=" << t.v4Voice << "\nv4robust=" << (int)t.v4Robust << "\nsweepmode=" << t.sweepMode << "\naudiosrc=" << t.audioSrc << "\naudiodevice=" << flat(t.audioDevice)
       << "\naudiofile=" << flat(t.audioFile) << "\ntone=" << t.toneHz << "\nmicgain=" << t.micGain << "\nlevel=" << t.level
       << "\nhost=" << flat(link.host) << "\nport=" << link.port << "\nrate=" << link.sampleRateHz << "\nmatchrate=" << (int)link.matchSignal <<"\nuiscale=" << uiScalePercent << "\nservicethemes=" << serviceThemes << "\nupdates=" << (int)checkUpdates << "\nkalink=" << (int)kaLink << "\nremote=" << (int)remoteOn << "\nremoteport=" << remotePort << "\nremotekey=" << flat(remoteKey) << "\nremotefolder=" << flat(remoteFolder)
-      << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\nrxrate=" << (long long)rx.sampleRateHz << "\nrxhost=" << flat(rx.host) << "\nrxport=" << rx.port << "\nrxmode=" << rx.mode << "\nrxkamsoff=" << rx.kamsOffsetHz << "\n";
+      << "\nrxds=" << rx.directSampling << "\nrxupconv=" << rx.upconverterMhz << "\nrxrate=" << (long long)rx.sampleRateHz << "\nrxhost=" << flat(rx.host) << "\nrxport=" << rx.port << "\nrxmode=" << rx.mode << "\nrxkaanam=" << rx.kaanAmWidth << "\nrxkamsoff=" << rx.kamsOffsetHz << "\n";
     for (int g = 0; g < 2; g++) for (int i = 0; i < (g ? kKaalmStationSlots : kSlotCount); i++) {
         const SlotConfig& sc = (g ? kaalmSlots : slots)[i];
         const std::string p = std::string(g ? "kaalm" : "slot") + (char)('a' + i) + ".";
@@ -135,7 +137,7 @@ Settings Settings::parse(const std::string& src) {
     flag("remote", s.remoteOn); whole("remoteport", s.remotePort); str("remotekey", s.remoteKey); str("remotefolder", s.remoteFolder);
     s.link.matchSignal = kv.find("rate") == kv.end();   // a file that names a rate keeps it (SimTX is set to that number) until 'Match to signal' is ticked
     flag("matchrate", s.link.matchSignal);
-    whole("rxds", s.rx.directSampling); num("rxupconv", s.rx.upconverterMhz); num("rxrate", s.rx.sampleRateHz); str("rxhost", s.rx.host); whole("rxport", s.rx.port); whole("rxmode", s.rx.mode); num("rxkamsoff", s.rx.kamsOffsetHz);
+    whole("rxds", s.rx.directSampling); num("rxupconv", s.rx.upconverterMhz); num("rxrate", s.rx.sampleRateHz); str("rxhost", s.rx.host); whole("rxport", s.rx.port); whole("rxmode", s.rx.mode); whole("rxkaanam", s.rx.kaanAmWidth); num("rxkamsoff", s.rx.kamsOffsetHz);
     for (int g = 0; g < 2; g++) for (int i = 0; i < (g ? kKaalmStationSlots : kSlotCount); i++) {
         SlotConfig& sc = (g ? s.kaalmSlots : s.slots)[i];
         const std::string p = std::string(g ? "kaalm" : "slot") + (char)('a' + i) + ".";

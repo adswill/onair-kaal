@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-KAAL-Source-1.0
 // Copyright (C) 2026 Kristijonas Adomaitis
 
+#include "kaanam_ui.h"
 #include "api_run.h"
 #include "api_settings.h"
 #include "data_link.h"
@@ -81,6 +82,7 @@ bool startRx(Rx& r, kaalapp::AppState& a, std::string& e) {
     d->setAsync(true);
     d->setMode(a.settings.rx.mode);
     d->setKamsCentre(a.settings.rx.kamsOffsetHz);
+    d->setKaanAmWidth(a.settings.rx.kaanAmWidth);
     r.data->clear();
     d->setDataSink([out = r.data](int service, const std::vector<uint8_t>& bytes) { out->deliver(service, bytes); });
     r.autoRx = d.get();
@@ -427,6 +429,17 @@ void drawRxPanel(kaalapp::AppState& a) {
                     if (ImGui::SmallButton("Use 1.024 MS/s")) newSampleRate(r, a, 1.024e6);
                 }
                 if (on && rs.mode == 16) { ImGui::SeparatorText("Received over KAAN-Voice"); const auto& kv = r.view.kvoice; ImGui::Text(kv.on ? "Locked" : "Searching..."); ImGui::Text("Signal: %s", kv.snrDb > -90 ? (std::to_string((int)std::lround(kv.snrDb)) + " dB").c_str() : "none"); ImGui::ProgressBar(kv.on ? kv.quality : 0.f, ImVec2(220, 14), ""); ImGui::TextDisabled("Quality"); ImGui::Separator(); }
+                if (rs.mode == 17) {
+                    ImGui::SeparatorText("KAAN-AM stereo");
+                    if (kaalapp::drawKaanAmWidth(rs.kaanAmWidth) && r.autoRx) r.autoRx->setKaanAmWidth(rs.kaanAmWidth);
+                    ImGui::TextDisabled("The same width as the sender.");
+                    if (on) {
+                        const auto& ka = r.view.kaanam;
+                        ImGui::Text("%s", !ka.on ? "Searching..." : ka.stereo ? "Locked, stereo" : "Locked, mono");
+                        if (ka.on) ImGui::Text("Signal: %.0f dB", ka.snrDb); else ImGui::TextUnformatted("Signal: none");
+                    }
+                    ImGui::Separator();
+                }
                 if (on && rs.mode == 13) { ImGui::SeparatorText("Received over KASI"); kaalapp::drawKasiReceived(r.view.kasi); ImGui::Separator(); }
                 if (on && rs.mode == 15 && a.settings.rx.sampleRateHz < 511e3) { ImGui::SeparatorText("KAHY-TV"); ImGui::TextWrapped("KAHY-TV is 350 kHz wide: it needs 512 kS/s or more to be found and shown (now %.0f kS/s).", a.settings.rx.sampleRateHz / 1e3); ImGui::Separator(); }
                 if (on && rs.mode == 15) { ImGui::SeparatorText("Received over KAHY-TV"); kaalapp::drawKavlReceived(r.view.kavl, r.backend, a.window); ImGui::Separator(); }
@@ -588,6 +601,7 @@ struct Draft {
     double mhz = 0, stepKhz = 0, gain = 0, ppm = 0, rate = 0, converter = 0, volume = 0;
     int sampling = 0, service = -1, mode = 0;
     double kamsOffset = 0;
+    int kaanAm = 9;
     bool muted = false, record = false;
     bool hasPosition = false;
     std::string position;
@@ -600,7 +614,7 @@ void loadDraft(const Rx& r, const Settings& g) {
     d = Draft();
     d.on = true;
     d.host = r.host; d.port = r.port; d.mhz = r.mhz; d.stepKhz = r.stepKhz; d.gain = r.gain; d.ppm = r.ppm; d.volume = r.volume; d.muted = r.muted; d.record = r.record;
-    d.rate = g.rx.sampleRateHz; d.converter = g.rx.upconverterMhz; d.sampling = g.rx.directSampling; d.mode = g.rx.mode; d.kamsOffset = g.rx.kamsOffsetHz;
+    d.rate = g.rx.sampleRateHz; d.converter = g.rx.upconverterMhz; d.sampling = g.rx.directSampling; d.mode = g.rx.mode; d.kamsOffset = g.rx.kamsOffsetHz; d.kaanAm = g.rx.kaanAmWidth;
 }
 
 void applyDraft(AppState& a) {
@@ -622,6 +636,7 @@ void applyDraft(AppState& a) {
     if (d.sampling != rs.directSampling || d.converter != rs.upconverterMhz) { rs.directSampling = d.sampling; rs.upconverterMhz = d.converter; newBand(r, a); }
     const bool still = r.in.connected();
     if (d.kamsOffset != rs.kamsOffsetHz) { rs.kamsOffsetHz = d.kamsOffset; if (r.autoRx) r.autoRx->setKamsCentre(rs.kamsOffsetHz); }
+    if (d.kaanAm != rs.kaanAmWidth) { rs.kaanAmWidth = d.kaanAm; if (r.autoRx) r.autoRx->setKaanAmWidth(rs.kaanAmWidth); }
     if (d.mode != rs.mode) { rs.mode = d.mode; if (r.autoRx) r.autoRx->setMode(rs.mode); }
     if (d.mhz != r.mhz) { r.mhz = d.mhz; tune(r); }
     if ((float)d.gain != r.gain) { r.gain = (float)d.gain; if (still) r.in.setGain(r.gain, e); }
@@ -659,6 +674,7 @@ bool setListen(Rx& r, const Settings& g, const RemoteCommand& c, ApiOutcome& o) 
     else if (n == "samplerate") d.rate = num;
     else if (n == "directsampling") d.sampling = apiChoice(kApiSamplings, v);
     else if (n == "mode") d.mode = apiChoice(kApiRxModes, v);
+    else if (n == "kaanamlisten") d.kaanAm = std::atoi(v.c_str());
     else if (n == "kamslisten") d.kamsOffset = num;
     else if (n == "converter") d.converter = num;
     else if (n == "volume") d.volume = num / 100;
@@ -721,6 +737,7 @@ std::string rxSetting(AppState& a, const std::string& n) {
     if (n == "samplerate") return shortNumber(rs.sampleRateHz);
     if (n == "directsampling") return apiChoiceName(kApiSamplings, rs.directSampling);
     if (n == "mode") return apiChoiceName(kApiRxModes, rs.mode);
+    if (n == "kaanamlisten") return std::to_string(rs.kaanAmWidth);
     if (n == "kamslisten") return shortNumber(rs.kamsOffsetHz);
     if (n == "converter") return shortNumber(rs.upconverterMhz);
     if (n == "volume") return shortNumber(std::round((double)r.volume * 1000) / 10);

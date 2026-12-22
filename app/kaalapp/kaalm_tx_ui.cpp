@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis
 
 // onair-kaal: the Transmit tab (drawKaalmTx): a flat list of every profile, Start / Stop, the stations and the options, all visible. Plain English texts.
+#include "kaanam_ui.h"
 #include "dect2/kaalm/imprint.h"
 #include "mode_groups.h"
 #include "dect2/narrow/kaps.h"
@@ -332,6 +333,7 @@ double linkWidthFor(const AppState& s, Panel& P) {
                    : k.kind == (int)TxKind::Kasi ? 2 * std::max((double)kKaalHfHiHz, kasiTopHz(k.kasiSize, k.kasiQuality, k.kasiReach))   // 4k and 8k reach about 4.4 and 8.4 kHz
                    : k.kind == (int)TxKind::Kams ? 48000.0   // the 48 kHz band the message can sit anywhere in
                    : k.kind == (int)TxKind::Kasa ? kKasaWidthHz
+                   : k.kind == (int)TxKind::KaanAm ? 1000.0 * k.kaanAmWidth   // centred on the carrier
                    : k.kind == (int)TxKind::KaalFm ? 2 * kKaalFmEdgeHz   // with both blocks: the link always holds them
                    : signalSent(s, P).widthHz();
     return w;
@@ -932,6 +934,7 @@ void startMusic(AppState& s, Panel& P) {
         if (mic->startCapture(gMicId, err)) { P.mic = mic; P.wantMic = true; } else { P.msg = "Microphone: " + err; return; }
     }
     c.mic = P.mic;
+    c.kaanAmWidth = k.kaanAmWidth;
     c.voiceMic = k.kind == (int)TxKind::KaanVoice && k.voiceMic;
     kaalmFitEarlyCopies(c);   // as planNow() shows it: an early copy that does not fit is left out; Start makes room for the others
     for (int i = 0; i < stations; i++) if (!c.slot[i].earlyKbps) c.slot[i].mono = s.settings.kaalmSlots[i].mono;
@@ -1089,7 +1092,7 @@ void drawKaalmTx(AppState& s) {
     {
         const int n = k.kind == (int)TxKind::KaalFm ? 3 : k.kind == (int)TxKind::KaalM ? k.stations : 1;
         snprintf(musicLabel, sizeof musicLabel, n > 1 ? "Music (%d services)###tmusic" : "Music###tmusic", n);
-        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::Kavl ? "KAVL" : k.kind == (int)TxKind::Kahy ? "KAHY-TV" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::Kasa ? "KASA" : k.kind == (int)TxKind::KaalLite ? "KAAL-Lite" : k.kind == (int)TxKind::Kacw ? "KACW" : k.kind == (int)TxKind::Kasi ? "KASI" : k.kind == (int)TxKind::KaanVoice ? "KAAN-Voice" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
+        const char* kind = k.kind == (int)TxKind::KaalAm ? "KAAL-AM" : k.kind == (int)TxKind::Usb ? "USB" : k.kind == (int)TxKind::Kaan ? "KAAN" : k.kind == (int)TxKind::KaanStereo ? "KAAN stereo" : k.kind == (int)TxKind::KaanTv ? "KAAN-TV" : k.kind == (int)TxKind::Kavl ? "KAVL" : k.kind == (int)TxKind::Kahy ? "KAHY-TV" : k.kind == (int)TxKind::KaalHf ? "KAAL-HF" : k.kind == (int)TxKind::Kasa ? "KASA" : k.kind == (int)TxKind::KaalLite ? "KAAL-Lite" : k.kind == (int)TxKind::Kacw ? "KACW" : k.kind == (int)TxKind::Kasi ? "KASI" : k.kind == (int)TxKind::KaanVoice ? "KAAN-Voice" : k.kind == (int)TxKind::KaanAm ? "KAAN-AM stereo" : k.kind == (int)TxKind::KaalFm ? "KAAL-FM" : "KAAL-M";
         snprintf(signalLabel, sizeof signalLabel, "Signal: %s%s###tsignal", kind, linkOk ? "" : " (!)");
     }
     ImGui::BeginTabBar("##txtabs");
@@ -1378,6 +1381,14 @@ void drawKaalmTx(AppState& s) {
                                "or portrait, colour or black and white. The station's name and picture go with it. On a waterfall it is a flat block. "
                                "Listeners need OnAir KAAL 2.6 or newer (2.8 for the narrower profiles), and SimTX's Bandwidth must be %.0f kHz or more.",
                                kaan::tvSoundChannels(k.tvProfile) == 2 ? " in stereo" : " in mono", kaan::tvChannelHz(k.tvProfile) / 1000, kaan::tvFs(k.tvProfile) / 1000);
+        else if (k.kind == (int)TxKind::KaanAm) {
+            ImGui::TextWrapped("Service 1 as AM for short wave and medium wave: ordinary AM radios play it in clean mono, this app plays it in stereo. "
+                               "Listeners need OnAir KAAL 2.8 or newer and pick the mode KAAN-AM stereo with the same width. No names or pictures are sent.");
+            ImGui::BeginDisabled(run);
+            drawKaanAmWidth(k.kaanAmWidth);
+            ImGui::EndDisabled();
+            ImGui::TextDisabled("9 or 10 kHz fits a normal broadcast channel. Wider carries more treble.");
+        }
         else if (k.kind == (int)TxKind::KaanStereo)
             ImGui::TextWrapped("Service 1 in stereo with sound to 15 kHz, %.1f kHz wide around the frequency. Every beat shows as a wave across the signal on "
                                "a waterfall, but other radios do not turn it into music. Listeners need OnAir KAAL 2.3 or newer. The signal follows the "

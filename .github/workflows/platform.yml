@@ -157,7 +157,7 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg svt-av1 > /dev/null
       - name: Install ffmpeg and SvtAv1EncApp (MSYS2)
         if: runner.os == 'Windows'
-        run: pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-svt-av1 mingw-w64-ucrt-x86_64-mesa
+        run: pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-svt-av1 mingw-w64-ucrt-x86_64-mesa mingw-w64-ucrt-x86_64-gdb
       - name: The KAHY-TV tools are there
         run: |
           PATH="$PWD/testlibs:$PATH"
@@ -172,6 +172,7 @@ jobs:
           [ "${{ runner.os }}" = Windows ] && { export PATH="$PATH:/c/Program Files/CMake/bin"; tools/ci_software_gl.sh build-kaal; }
           N="$([ "${{ runner.os }}" = macOS ] && sysctl -n hw.ncpu || nproc)"
           S="$(cat build-kaal/share_${{ matrix.shard }}.txt)"
+          [ "${{ runner.os }}" = Windows ] && { ( sleep 420 > /dev/null 2>&1; echo "=== still running after 7 minutes:"; tools/ci_stuck.sh what ) & W=$!; trap 'kill $W 2> /dev/null || true' EXIT; }   # a hang shows where it is
           # one try each: a test that fails now and then is a fault to look at, in the test or in the program
           X=""; [ "${{ runner.os }}" = Linux ] && X="xvfb-run -a"   # the app itself needs a window system, even hidden
           $X ctest --test-dir build-kaal -R "$S" -LE 'soak|sweep' --no-tests=ignore --timeout 600 --output-on-failure -j "$N"

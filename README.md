@@ -8,6 +8,7 @@ OnAir KAAL sends and receives music, speech, television, pictures and messages o
 - **KAAL-FM.** Any FM radio plays the main service; this app also plays two digital services hidden inside the same FM signal.
 - **KAAL-AM.** Any AM radio plays it; this app adds stereo, text and pictures.
 - **KAAN and KAAN stereo.** Analog music for this app.
+- **KAAN-AM stereo.** AM for medium wave and shortwave, 9 to 20 kHz wide: ordinary AM radios play it in mono, this app in stereo.
 
 **Video**
 

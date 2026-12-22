@@ -34,6 +34,8 @@
 #include <sstream>
 #include "lite_tx.h"
 #include "kaan/voice.h"
+#include "kaan/amst_stream.h"
+#include "kaanam_lane.h"
 #include "lite_hf_tx.h"
 #include "kacw_lane.h"
 #include "kaan/kasi.h"
@@ -974,12 +976,12 @@ bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
     const bool fm = c.kind == TxKind::KaalFm;
     const double genRate = c.kind == TxKind::Kasi ? (double)kasi::sampleRate(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))]) : c.kind == TxKind::Kavl ? kavl::kSps * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 512000.0 : tv ? kaan::tvFs(c.tvProfile) : fm ? (double)kKaalFmRate : analog ? (double)kKaalAmRate : (double)p.sampleRate;
     const double linkRate = c.toWav ? genRate : (c.sinkFactory ? c.sampleRateHz : dect2::txListenerRate(c.sampleRateHz, genRate));
-    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : c.kind == TxKind::Kasa ? std::string("KASA") : c.kind == TxKind::Kaps ? std::string("KAPS") : c.kind == TxKind::Kasi ? std::string("KASI") : c.kind == TxKind::Kavl ? std::string("KAVL") : c.kind == TxKind::Kahy ? std::string("KAHY-TV") : c.kind == TxKind::KaalLite ? std::string("KAAL-Lite") : c.kind == TxKind::Kacw ? std::string("KACW") : c.kind == TxKind::KaanVoice ? std::string("KAAN-Voice") : fm ? std::string("KAAL-FM") : std::string(p.name);
+    const std::string what = c.kind == TxKind::KaalAm ? std::string("KAAL-AM") : c.kind == TxKind::Usb ? std::string("USB") : c.kind == TxKind::Kaan ? std::string("KAAN") : c.kind == TxKind::KaanStereo ? std::string("KAAN stereo") : tv ? std::string("KAAN-TV") : c.kind == TxKind::KaalHf ? std::string("KAAL-HF") : c.kind == TxKind::Kams ? std::string("KAMS") : c.kind == TxKind::Kasa ? std::string("KASA") : c.kind == TxKind::Kaps ? std::string("KAPS") : c.kind == TxKind::Kasi ? std::string("KASI") : c.kind == TxKind::Kavl ? std::string("KAVL") : c.kind == TxKind::Kahy ? std::string("KAHY-TV") : c.kind == TxKind::KaalLite ? std::string("KAAL-Lite") : c.kind == TxKind::Kacw ? std::string("KACW") : c.kind == TxKind::KaanVoice ? std::string("KAAN-Voice") : c.kind == TxKind::KaanAm ? std::string("KAAN-AM stereo") : fm ? std::string("KAAL-FM") : std::string(p.name);
     logLine("broadcast: start, " + what + (c.toWav ? ", to a WAV file" : ", link " + std::to_string((long)linkRate) + " Hz"));
     stopReq_ = false; prodDone_ = false; running_ = true; prodAlive_ = true; maxGapMs_ = 0;
     carouselSf_ = startSf_.load(); underruns_ = 0; sentSamples_ = 0; cpu_ = 0; produced_ = 0; peak_ = 0; musicGivenUp_ = 0; onAir_ = false;
     for (auto& l : lag_) l = 0;
-    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 350000.0 : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite || c.kind == TxKind::KaanVoice ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
+    occupiedHz_ = c.kind == TxKind::KaalAm ? (amSides_ ? kKaalAmDigitalWidthHz : kKaalAmPlainWidthHz) : c.kind == TxKind::Usb ? kKaalUsbHiHz - kKaalUsbLoHz : c.kind == TxKind::Kaan ? kaan::kChannelHz : c.kind == TxKind::KaanStereo ? kaan::kStereoChannelHz : tv ? kaan::tvChannelHz(c.tvProfile) : c.kind == TxKind::KaalHf || c.kind == TxKind::Kacw ? kKaalHfHiHz - kKaalHfLoHz : c.kind == TxKind::Kavl ? 1.02 * kavl::videoProfile(c.kavlProfile).symRate : c.kind == TxKind::Kahy ? 350000.0 : c.kind == TxKind::Kasi ? kasi::variantMode(kasi::kModes[std::max(0, std::min(kasi::kSizes - 1, c.kasiSize))], std::max(0, std::min(2, c.kasiQuality)), std::max(0, std::min(2, c.kasiReach))).nc * kasi::DF : c.kind == TxKind::KaanAm ? 1000.0 * kaanAmWidth(c.kaanAmWidth) : c.kind == TxKind::Kasa ? kKasaWidthHz : c.kind == TxKind::KaalLite || c.kind == TxKind::KaanVoice ? 2400.0 : c.kind == TxKind::Kams ? dect2::narrow::widthHz((dect2::narrow::Profile)std::max(0, std::min(2, c.kamsProfile)))
                 : c.kind == TxKind::Kaps ? dect2::kaps::kChannelHz
                 : fm ? 2 * (c.slot[1].source || c.slot[2].source ? kKaalFmEdgeHz : kKaalFmEdgeHz) : p.widthHz();
     rate_ = linkRate;
@@ -1274,6 +1276,12 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                 return;
             }
         }
+        // KAAN-AM stereo: the library's sender at 48 kHz in and out. Its carrier is 1 and the sound swings it up to about 1.8: halved, it fits
+        std::unique_ptr<kaan::AmstTx> amstTx;
+        std::vector<float> amstL, amstR;
+        std::vector<kaan::cd> amstOut;
+        bool amstPrimed = false;
+        if (c.kind == TxKind::KaanAm) amstTx = std::make_unique<kaan::AmstTx>(kaan::AmstConfig{.widthKHz = kaanAmWidth(c.kaanAmWidth)}, (double)kKaalAmRate, (double)kKaalAmRate);
         std::vector<dect2::cf32> kaanAudio, kaanBb;
         std::vector<float> kaanMono;
         IAudioSource& src = *c.slot[0].source;
@@ -1390,6 +1398,16 @@ void KaalmTxController::produceAnalog(KaalmTxConfig c) {
                     stereoQueue.erase(stereoQueue.begin(), stereoQueue.begin() + (long)take);
                 }
                 stereoOut.process(stereoSig.data(), stereoSig.size(), iq);
+            } else if (amstTx) {
+                amstL.resize(frames); amstR.resize(frames);
+                for (size_t i = 0; i < frames; i++) { amstL[i] = std::max(-1.f, std::min(1.f, pcm[2 * i])); amstR[i] = std::max(-1.f, std::min(1.f, pcm[2 * i + 1])); }
+                amstTx->push(amstL.data(), amstR.data(), frames);
+                const size_t have = amstTx->available(), lead = amstPrimed || have + 16 >= frames + 32 ? 0 : frames + 32 - have;   // the plain carrier until the sound comes, and 32 samples in hand
+                amstPrimed = true;
+                iq.assign(frames, dect2::cf32(0.5f));
+                amstOut.resize(frames - std::min(frames, lead));
+                const size_t got = amstTx->pull(amstOut.data(), amstOut.size());
+                for (size_t i = 0; i < got; i++) iq[frames - amstOut.size() + i] = dect2::cf32(0.5f * (float)amstOut[i].real(), 0.5f * (float)amstOut[i].imag());
             } else if (kaanKind) {   // mono (L+R)/2 -> 24 kHz -> KAAN baseband -> 48 kHz
                 std::vector<dect2::cf32> mono(frames);
                 for (size_t i = 0; i < frames; i++) mono[i] = dect2::cf32(0.5f * (pcm[2 * i] + pcm[2 * i + 1]), 0.f);

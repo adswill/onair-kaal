@@ -36,6 +36,8 @@ void linkSync(AppState& s) {
         const double w = signalNow(panel(s).set).widthHz();
         static int kp = -1;
         if (kp != panel(s).set.kavlProfile) { kp = panel(s).set.kavlProfile; setLinkKavlProfile(kp); if (gWidth == w) kaLinkRefreshModes(*gLink); }
+        static int kaw = 0;
+        if (kaw != panel(s).set.kaanAmWidth) { kaw = panel(s).set.kaanAmWidth; setLinkKaanAmWidth(kaw); if (gWidth == w) kaLinkRefreshModes(*gLink); }
         if (w != gWidth) { gWidth = w; setLinkKaalmWidth(w); kaLinkRefreshModes(*gLink); }
     }
 }

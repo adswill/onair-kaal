@@ -35,7 +35,8 @@ int apiChoice(const char* choices, const std::string& value);   // its place in 
 std::string apiChoiceName(const char* choices, int i);          // "" outside the list and for a hidden place (a name that starts with "~" keeps the numbers of the later ones stable)
 std::vector<std::string> apiChoiceList(const char* choices);   // the names to show, without the hidden places
 
-constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf|kaanstereo|kaantv|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy|kaanvoice";   // in the order of TxKind
+constexpr const char* kApiKinds = "kaalm|kaalam|usb|kaalfm|kaan|kaalhf|kaanstereo|kaantv|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy|kaanvoice|kaanam";   // in the order of TxKind
+constexpr const char* kApiKaanAmWidths = "9|10|12|16|20";   // kHz, kKaanAmWidths
 constexpr const char* kApiRepeats = "list|one|once";
 constexpr const char* kApiSources = "songs|live|web|data";
 constexpr const char* kApiThemes = "none|christmas";
@@ -53,9 +54,9 @@ constexpr const char* kRigKindWords = "vox|rigctld|flrig|rts|dtr";   // the orde
 constexpr const char* kApiFits = "crop|whole";
 constexpr const char* kApiSamplings = "off|i|q";
 #ifdef KAAL_HAVE_KAHY
-constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy|kaanvoice";
+constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl|kahy|kaanvoice|kaanam";
 #else
-constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl|~kahy|kaanvoice";   // "~kahy" is a hidden place: it keeps the number of kaanvoice (16) the same where KAHY-TV is not built
+constexpr const char* kApiRxModes = "auto|kaalm|kaalam|kaalfm|kaan|kaanstereo|kaantv|kaalhf|kams|kaps|kasa|kaallite|kacw|kasi|kavl|~kahy|kaanvoice|kaanam";   // "~kahy" is a hidden place: it keeps the number of kaanvoice (16) the same where KAHY-TV is not built
 #endif
 constexpr const char* kApiThemeLooks = "on|still|off";
 

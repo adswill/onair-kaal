@@ -17,6 +17,6 @@ if(NOT TARGET kaan)
   set_target_properties(kaan PROPERTIES
     IMPORTED_LOCATION ${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaan.a
     INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_LIST_DIR}/../kaan/include
-    INTERFACE_LINK_LIBRARIES "${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaanstereo.a;${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaantv.a;${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkasi.a;${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaanvoice.a"
+    INTERFACE_LINK_LIBRARIES "${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaanstereo.a;${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaantv.a;${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkasi.a;${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaanvoice.a;${CMAKE_CURRENT_LIST_DIR}/../kaan/lib/${KAAN_PLATFORM}/libkaanamst.a"
     IMPORTED_LINK_INTERFACE_LANGUAGES CXX)
 endif()
