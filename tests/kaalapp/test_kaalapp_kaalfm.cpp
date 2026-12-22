@@ -221,7 +221,7 @@ static bool writeWav(const char* path, const std::vector<dect2::cf32>& z) {
 
 // the -26 dB occupied bandwidth of a 456 kHz signal: the span between the outermost frequencies whose power (Welch, smoothed over 8 bins = 0.9 kHz)
 // is within 26 dB of the strongest
-static double occBw(const std::vector<dect2::cf32>& z) {
+static double occBw(const std::vector<dect2::cf32>& z, double db = -26) {
     const int n = 4096;
     dect2::Fft fft(n);
     std::vector<double> acc(n, 0.0), sm(n, 0.0);
@@ -234,7 +234,7 @@ static double occBw(const std::vector<dect2::cf32>& z) {
     double peak = 0;
     for (int k = 0; k < n; k++) { double s = 0; for (int j = -4; j < 4; j++) s += acc[(k + j + n) % n]; sm[k] = s; peak = std::max(peak, s); }
     double lo = 1e9, hi = -1e9;
-    for (int k = 0; k < n; k++) if (sm[k] >= peak * 0.00251) { const double hz = (k < n / 2 ? k : k - n) * (double)kKaalFmRate / n; lo = std::min(lo, hz); hi = std::max(hi, hz); }
+    for (int k = 0; k < n; k++) if (sm[k] >= peak * std::pow(10.0, db / 10)) { const double hz = (k < n / 2 ? k : k - n) * (double)kKaalFmRate / n; lo = std::min(lo, hz); hi = std::max(hi, hz); }
     return hi - lo;
 }
 static std::vector<dect2::cf32> withNoise(const std::vector<dect2::cf32>& z, double off, float sigma, unsigned seed) {
@@ -331,7 +331,9 @@ static void sideGates() {
     for (float v : mpx) pk = std::max(pk, std::fabs(v));
     std::printf("G12: occupied -26 dB %.1f kHz with the blocks, %.1f kHz without; density at +-125 kHz %.1f vs %.1f dB; outside +-100 kHz %.1f dB; peak deviation %.2f kHz\n",
                 bwS / 1000, bwP / 1000, e125s, e125p, outDb, pk * 75.0);
-    CHECK(std::fabs(bwS - bwP) <= 1000, "G12: the occupied band differs from plain FM");
+    // The edge is a row of single FM sidebands: 0.2 dB of level moves the -26 dB width of one and the same signal by 2.3 kHz (and the sound coder's
+    // rounding differs between systems), so the band is compared in level: the edge lies where plain FM is within 1 dB of -26 dB.
+    CHECK(bwS >= occBw(zp, -25) && bwS <= occBw(zp, -27), "G12: the occupied band differs from plain FM by more than 1 dB (%.1f kHz, plain FM %.1f to %.1f)", bwS / 1000, occBw(zp, -25) / 1000, occBw(zp, -27) / 1000);
     CHECK(e125s <= e125p + 8.0 && e125s <= -60, "G12: energy at +-125 kHz");   // the blocks add FM sidebands of their own: +7 dB of a floor at -65 dB
     CHECK(outDb < -40 && pk * 75.0 <= 75.75, "G12: band or deviation");
     // P: a plain radio (the demodulator without the blocks): service 1 as clean as when the signal has none

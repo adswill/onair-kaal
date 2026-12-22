@@ -39,10 +39,10 @@ int runWithSoftwareGraphics() {
 #endif
 }
 
-void showStartError(const char* text) {
+void showStartError(const char* text, [[maybe_unused]] bool box) {
     fprintf(stderr, "onair-kaal: %s\n", text);
 #ifdef _WIN32
-    MessageBoxA(nullptr, text, "OnAir KAAL", MB_OK | MB_ICONERROR);
+    if (box) MessageBoxA(nullptr, text, "OnAir KAAL", MB_OK | MB_ICONERROR);
 #endif
 }
 

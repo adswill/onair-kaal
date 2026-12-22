@@ -70,7 +70,12 @@ private:
     void readAudio(int fd);
     void readPcm(int fd, int kavaKbit);   // 48 kHz stereo floats from ffmpeg, made into KAVA packets
     std::atomic<bool> running_{false};
+#ifdef _WIN32
+    void* proc_ = nullptr;    // ffmpeg
+    std::thread wth_;         // waits for its end
+#else
     int pid_ = 0;
+#endif
     std::thread vth_, ath_, eth_;
     std::mutex m_;
     std::deque<kavl::av::Packet> v_, a_;

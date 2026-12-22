@@ -12,20 +12,21 @@
 #include <cstring>
 #include <filesystem>
 #include <regex>
-#ifndef _WIN32
-#include <signal.h>
-#include <fcntl.h>
-#endif
 #include <sstream>
 #include <cmath>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
+#include <signal.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#endif
 
-#ifndef _WIN32
 extern char** environ;
+#endif
 
 namespace {
 
@@ -58,6 +59,41 @@ struct Mode {
     double fps = 0;
 };
 
+#ifdef _WIN32
+std::wstring wide(const std::string& s) {   // UTF-8, or the system's own letters when it is not
+    for (const UINT cp : {(UINT)CP_UTF8, (UINT)CP_ACP}) {
+        const DWORD fl = cp == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+        const int n = MultiByteToWideChar(cp, fl, s.data(), (int)s.size(), nullptr, 0);
+        if (n <= 0) continue;
+        std::wstring w((size_t)n, L'\0');
+        MultiByteToWideChar(cp, fl, s.data(), (int)s.size(), w.data(), n);
+        return w;
+    }
+    return std::wstring();
+}
+// one argument as every Windows program reads it back (backslashes count only before a quote)
+std::wstring winArg(const std::wstring& a) {
+    std::wstring o = L"\"";
+    size_t slashes = 0;
+    for (const wchar_t c : a) {
+        if (c == L'\\') { slashes++; continue; }
+        o.append(c == L'"' ? 2 * slashes + 1 : slashes, L'\\');
+        slashes = 0;
+        o += c;
+    }
+    o.append(2 * slashes, L'\\');
+    return o + L"\"";
+}
+// a pipe with a name: ffmpeg opens it as its output file (a child on Windows has no pipe:3)
+HANDLE namedPipe(const std::string& name) {
+    return CreateNamedPipeA(name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_WAIT, 1, 0, 1 << 20, 0, nullptr);
+}
+void waitForWriter(int fd) { ConnectNamedPipe(reinterpret_cast<HANDLE>(_get_osfhandle(fd)), nullptr); }
+#endif
+
+#ifdef _WIN32
+std::vector<Mode> cameraModes(const std::string&, int) { return {}; }   // no camera capture on Windows (KavlTx::cameraSupported)
+#else
 // The capture modes a camera offers. AVFoundation refuses a frame rate the camera does not have; asking for an impossible one makes ffmpeg list them.
 std::vector<Mode> cameraModes(const std::string& ff, int camera) {
     std::vector<Mode> modes;
@@ -77,6 +113,7 @@ std::vector<Mode> cameraModes(const std::string& ff, int camera) {
     pclose(p);
     return modes;
 }
+#endif
 
 // the capture mode for a picture of w x h at fps: the highest frame rate up to fps, then the smallest size that covers the picture (else the largest)
 bool pickMode(const std::vector<Mode>& modes, int w, int h, int fps, Mode& out) {
@@ -107,6 +144,7 @@ bool pickMode(const std::vector<Mode>& modes, int w, int h, int fps, Mode& out) 
 void listCaptureDevices(std::vector<CaptureDevice>& cameras, std::vector<CaptureDevice>& microphones) {
     cameras.clear();
     microphones.clear();
+#ifndef _WIN32
     const std::string ff = ffmpegPath();
     if (ff.empty()) return;
     const std::string cmd = "'" + ff + "' -hide_banner -f avfoundation -list_devices true -i '' 2>&1";
@@ -132,6 +170,7 @@ void listCaptureDevices(std::vector<CaptureDevice>& cameras, std::vector<Capture
         }
     }
     pclose(p);
+#endif
 }
 
 bool LiveFeed::start(int camera, int mic, int width, int height, int fps, int videoKbps, const LiveEncode& enc, const std::string& overlay) {
@@ -147,12 +186,12 @@ namespace {
 bool fileHasSound(const std::string& file) {
     const std::string probe = findTool("ffprobe");
     if (probe.empty()) return true;
-    const std::string cmd = "'" + probe + "' -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 '" + file + "' 2>/dev/null";
-    FILE* p = popen(cmd.c_str(), "r");
+    const std::string cmd = shellQuote(probe) + " -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 " + shellQuote(file) + " 2>" + nullDevice();
+    FILE* p = processOpen(cmd);
     if (!p) return true;
     char b[64] = {};
     const bool any = std::fgets(b, sizeof(b), p) != nullptr && b[0] >= '0' && b[0] <= '9';
-    pclose(p);
+    processClose(p);
     return any;
 }
 }  // namespace
@@ -178,7 +217,8 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         err_ = ffmpegMissingMessage();
         return false;
     }
-    int vp[2], ap[2], ep[2];
+    int vp[2] = {-1, -1}, ap[2] = {-1, -1}, ep[2] = {-1, -1};
+#ifndef _WIN32
     if (pipe(vp) != 0 || pipe(ap) != 0 || pipe(ep) != 0) return false;
     // move every end above fd 10, so the child's dup2 onto 2, 3 and 4 cannot collide with an end it still has to close
     for (int* p : {&vp[0], &vp[1], &ap[0], &ap[1], &ep[0], &ep[1]}) {
@@ -186,10 +226,11 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         close(*p);
         *p = hi;
     }
+#endif
     Mode cam;
     if (camera >= 0) {
         if (!pickMode(cameraModes(ff, camera), width, height, fps, cam)) {
-            close(vp[0]), close(vp[1]), close(ap[0]), close(ap[1]), close(ep[0]), close(ep[1]);
+            for (const int f : {vp[0], vp[1], ap[0], ap[1], ep[0], ep[1]}) if (f >= 0) close(f);
             std::lock_guard<std::mutex> lk(m_);
             err_ = "The camera did not answer (is it in use, or has KAVL no camera access? System Settings, Privacy & Security, Camera)";
             return false;
@@ -263,6 +304,62 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
                                  std::to_string(enc.soundFrameMs), "-page_duration", std::to_string(enc.soundFrameMs * 1000), "-flush_packets", "1", "-f",
                                  "ogg", "pipe:4"});
     }
+#ifdef _WIN32
+    static std::atomic<int> count{0};
+    const std::string base = "\\\\.\\pipe\\onair-kaal-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(count++);
+    const std::string vName = base + "-v", aName = base + "-a";
+    args.insert(args.begin() + 1, "-y");   // the pipe is there already: write to it
+    for (auto& a : args) a = a == "pipe:3" ? vName : a == "pipe:4" ? aName : a;
+    const HANDLE vh = namedPipe(vName), ah = sound ? namedPipe(aName) : INVALID_HANDLE_VALUE;
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE er = nullptr, ew = nullptr;
+    const HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    bool ok = vh != INVALID_HANDLE_VALUE && (!sound || ah != INVALID_HANDLE_VALUE) && CreatePipe(&er, &ew, &sa, 0) && SetHandleInformation(er, HANDLE_FLAG_INHERIT, 0);
+    PROCESS_INFORMATION pi{};
+    if (ok) {
+        std::wstring line;
+        for (const auto& a : args) line += (line.empty() ? L"" : L" ") + winArg(wide(a));
+        // only these two handles go to ffmpeg (another program started at the same moment keeps its own)
+        HANDLE give[2] = {nul, ew};
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        std::vector<char> mem(size);
+        STARTUPINFOEXW si{};
+        si.StartupInfo.cb = sizeof(si);
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        si.StartupInfo.hStdInput = si.StartupInfo.hStdOutput = nul;
+        si.StartupInfo.hStdError = ew;
+        si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(mem.data());
+        ok = InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size) &&
+             UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, give, sizeof(give), nullptr, nullptr) &&
+             CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si.StartupInfo, &pi);
+        DeleteProcThreadAttributeList(si.lpAttributeList);
+    }
+    if (ew) CloseHandle(ew);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    if (!ok) {
+        for (const HANDLE h : {vh, ah}) if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        if (er) CloseHandle(er);
+        std::lock_guard<std::mutex> lk(m_);
+        err_ = "ffmpeg did not start";
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    proc_ = pi.hProcess;
+    const auto toFd = [](HANDLE h) { return _open_osfhandle(reinterpret_cast<intptr_t>(h), _O_RDONLY | _O_BINARY); };
+    vp[0] = toFd(vh);
+    if (sound) ap[0] = toFd(ah);
+    ep[0] = toFd(er);
+    // when ffmpeg ends before it opened a pipe, its reader still waits for a writer: this comes in its place and leaves
+    wth_ = std::thread([h = pi.hProcess, vName, aName, sound] {
+        WaitForSingleObject(h, INFINITE);
+        for (const std::string& n : {vName, sound ? aName : std::string()}) {
+            if (n.empty()) continue;
+            const HANDLE c = CreateFileA(n.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (c != INVALID_HANDLE_VALUE) CloseHandle(c);
+        }
+    });
+#else
     std::vector<char*> argv;
     for (auto& a : args) argv.push_back(a.data());
     argv.push_back(nullptr);
@@ -286,8 +383,14 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         return false;
     }
     pid_ = pid;
+#endif
     running_ = true;
-    vth_ = std::thread([this, fd = vp[0]] { readVideo(fd); });
+    vth_ = std::thread([this, fd = vp[0]] {
+#ifdef _WIN32
+        waitForWriter(fd);
+#endif
+        readVideo(fd);
+    });
     eth_ = std::thread([this, fd = ep[0]] {   // keep the last error line
         std::string acc;
         char b[512];
@@ -311,15 +414,24 @@ bool LiveFeed::startAny(int camera, int mic, const std::string& file, bool loop,
         head_ = kavasound::config(enc.kavaKbit);
     }
     ath_ = std::thread([this, fd = ap[0], sound, kava = enc.kavaKbit] {
+#ifdef _WIN32
+        if (sound) waitForWriter(fd);
+#endif
         if (sound && kava > 0) readPcm(fd, kava);
         else if (sound) readAudio(fd);
-        close(fd);
+        if (fd >= 0) close(fd);
         readersLeft_--;
     });
     return true;
 }
 
 void LiveFeed::stop() {
+#ifdef _WIN32
+    if (proc_) TerminateProcess(proc_, 1);
+    if (wth_.joinable()) wth_.join();
+    if (proc_) CloseHandle(proc_);
+    proc_ = nullptr;
+#else
     if (pid_ > 0) {
         kill(pid_, SIGTERM);
         for (int i = 0; i < 40 && waitpid(pid_, nullptr, WNOHANG) == 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -329,6 +441,7 @@ void LiveFeed::stop() {
         }
         pid_ = 0;
     }
+#endif
     if (vth_.joinable()) vth_.join();
     if (ath_.joinable()) ath_.join();
     if (eth_.joinable()) eth_.join();
@@ -540,27 +653,3 @@ void LiveFeed::readAudio(int fd) {
         buf.erase(buf.begin(), buf.begin() + static_cast<long>(pos));
     }
 }
-
-#else   // Windows: live capture is not supported (the camera and microphone need AVFoundation here); the file encode works through ffmpeg
-void listCaptureDevices(std::vector<CaptureDevice>& cameras, std::vector<CaptureDevice>& microphones) {
-    cameras.clear();
-    microphones.clear();
-}
-bool LiveFeed::start(int, int, int, int, int, int, const LiveEncode&, const std::string&) {
-    std::lock_guard<std::mutex> lk(m_);
-    err_ = "Live capture is not supported on Windows yet";
-    return false;
-}
-bool LiveFeed::startFile(const std::string&, bool, bool, int, int, int, int, const LiveEncode&, const std::string&) {
-    std::lock_guard<std::mutex> lk(m_);
-    err_ = "Live file encoding is not supported on Windows yet";
-    return false;
-}
-void LiveFeed::stop() { running_ = false; }
-std::string LiveFeed::error() {
-    std::lock_guard<std::mutex> lk(m_);
-    return err_;
-}
-void LiveFeed::take(std::vector<kavl::av::Packet>&, std::vector<kavl::av::Packet>&, std::vector<uint8_t>&, std::vector<int64_t>*) {}
-LiveFeed::Status LiveFeed::status() { return Status(); }
-#endif

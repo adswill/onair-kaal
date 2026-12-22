@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
         warm.join();
         const int code = kaalapp::runWithSoftwareGraphics();
         if (code >= 0) return code;
-        kaalapp::showStartError("Cannot open a window: this computer's graphics driver does not provide OpenGL 3.0. Update the graphics driver.");
+        kaalapp::showStartError("Cannot open a window: this computer's graphics driver does not provide OpenGL 3.0. Update the graphics driver.", !hidden);
         return 1;
     }
     IMGUI_CHECKVERSION();

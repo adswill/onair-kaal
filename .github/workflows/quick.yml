@@ -10,17 +10,23 @@ on:
   push:
     branches: ['**']
   workflow_dispatch:
+    inputs:
+      windows_tests:   # for example: test_kaalapp_kasi_lane; test_kaalapp_gapfree tv
+        description: 'Test programs to run on Windows, separated by ";" (empty: the quick tests on Linux)'
+        default: ''
+      seconds: { description: 'Stop each one after this many seconds and show where it hangs', default: '150' }
 
 permissions:
   contents: read
 
 concurrency:
-  group: quick-${{ github.ref }}
+  group: quick-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true   # a newer push makes the older run pointless
 
 jobs:
   quick:
     name: Build and quick tests (Linux)
+    if: ${{ !inputs.windows_tests }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -64,3 +70,47 @@ jobs:
         with:
           path: .ccache
           key: ccache-quick-${{ github.sha }}
+
+  windows:
+    name: Named tests (Windows)
+    if: ${{ inputs.windows_tests }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: 'C:\msys64\usr\bin\bash.exe -e -l -o pipefail {0}'
+    env:
+      MSYSTEM: UCRT64
+      CHERE_INVOKING: '1'
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 400M
+      CCACHE_COMPILERCHECK: '%compiler% --version'
+      WANTED: ${{ inputs.windows_tests }}
+      SECONDS_EACH: ${{ inputs.seconds }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install tools (MSYS2)
+        run: |
+          P=mingw-w64-ucrt-x86_64; pacman -S --needed --noconfirm git make diffutils $P-gcc $P-cmake $P-ninja $P-pkgconf $P-glfw $P-ccache $P-mesa $P-dav1d $P-opus $P-gdb $P-ffmpeg $P-svt-av1 > /dev/null
+      - uses: actions/cache/restore@v4
+        with:
+          path: build-ffmpeg/install
+          key: ffmpeg-Windows-X64-${{ hashFiles('tools/ffmpeg-audio-only.sh', 'tools/curl-shim.c') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-Windows-X64-none
+          restore-keys: ccache-Windows-X64-
+      - name: Build
+        run: |
+          export KAAL_FFMPEG_PREFIX="$PWD/build-ffmpeg/install" CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ./build-kaal.sh --clean --no-test
+      - name: Run
+        run: |
+          export PATH="$PWD/build-ffmpeg/install/bin:$PATH" KAAL_TX_DEBUG=1
+          tools/ci_software_gl.sh build-kaal
+          bad=0; IFS=';' read -ra L <<< "$WANTED"
+          for t in "${L[@]}"; do read -ra A <<< "$t"; A[0]="build-kaal/${A[0]}.exe"; echo "::group::$t"; tools/ci_stuck.sh "$SECONDS_EACH" "${A[@]}" || { bad=1; echo "FAILED: $t"; }; echo "::endgroup::"; done
+          exit $bad

@@ -93,11 +93,7 @@ std::string KavlTx::cameraWhyNot() {
 }
 
 bool KavlTx::usesPrepare() const {
-#ifdef _WIN32
-    return s_.source == 0;
-#else
-    return false;
-#endif
+    return false;   // every system encodes while it sends
 }
 
 void KavlTx::prepare() { if (usesPrepare()) eng_.prepare(s_.file, s_.profile, s_.fec); }

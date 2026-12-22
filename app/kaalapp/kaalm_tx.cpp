@@ -52,6 +52,15 @@
 
 #ifdef __APPLE__
 #include <pthread.h>
+#elif defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <timeapi.h>
 #endif
 namespace kaalapp {
 namespace {
@@ -59,6 +68,8 @@ namespace {
 void raiseThreadPriority() {
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#elif defined(_WIN32)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 #endif
 }
 // The bitrate of the new KAVA sound for a service with this audio rate in this signal; 0: it goes out with the old sound.
@@ -898,7 +909,15 @@ KaalmEarlyFit kaalmFitEarlyCopies(KaalmTxConfig& c) {
     return f;
 }
 
+#ifdef _WIN32
+// Windows wakes a sleeping thread only every 15.6 ms unless a program asks for more: the sender keeps time with 1 ms
+static void fineTimer() { static const bool once = timeBeginPeriod(1) == TIMERR_NOERROR; (void)once; }
+#else
+static void fineTimer() {}
+#endif
+
 bool KaalmTxController::start(const KaalmTxConfig& asked, std::string& err) {
+    fineTimer();
     if (running_) { err = "already sending"; return false; }
     if (prodAlive_) { err = "the last broadcast is still ending, try again in a moment"; return false; }
     stop();

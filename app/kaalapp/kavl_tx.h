@@ -28,7 +28,7 @@ public:
     ~KavlTx();
     static bool cameraSupported();        // false: the camera choice is shown disabled
     static std::string cameraWhyNot();    // the plain reason when it is not supported ("" when it is)
-    bool usesPrepare() const;             // Windows, a file: encode it first
+    bool usesPrepare() const;             // encode the whole file first (no system needs it now)
     void prepare();                       // encode in the background (only when usesPrepare())
     bool preparing() const { return eng_.preparing(); }
     bool ready() const { return usesPrepare() ? eng_.ready() : true; }
