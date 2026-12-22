@@ -208,8 +208,7 @@ CorrPlan::CorrPlan(const std::vector<cf>& taps) : nt(static_cast<int>(taps.size(
 void CorrPlan::run(const cf* in, long nOut, cf* out) const {
     if (nOut <= 0 || nt == 0) return;
     const int step = n - (nt - 1);
-    thread_local std::vector<cf> b;
-    b.resize(static_cast<size_t>(n));
+    std::vector<cf> b(static_cast<size_t>(n));
     const float inv = 1.f / static_cast<float>(n);
     for (long o0 = 0; o0 < nOut; o0 += step) {
         const long cnt = std::min<long>(step, nOut - o0), avail = std::min<long>(cnt + nt - 1, n);

@@ -4,6 +4,8 @@
 // KAAL-HF receiver front: V start detection, speed from the buzz, crackle tracking.
 #include "dect2/kaalhf/kaalhf.h"
 #include <algorithm>
+#include <mutex>
+#include <memory>
 #include <cmath>
 
 namespace dect2::kaalhf {
@@ -183,10 +185,16 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
     std::vector<float> back(M);   // the scores of one place, last slot first
     std::vector<float> sum;       // sum[P + M - 1]: what the schedule collects when the window starts at its slot P
     // the crackles of each schedule inside the window: depends on M only, and M is the same on nearly every call
-    static thread_local int countM = -1;
-    static thread_local std::vector<int> countCache[4];
-    static thread_local std::vector<float> invRoot[4];   // 1 / sqrt(n), 0 where fewer than kMinCrackles crackles are heard
-    if (countM != M) {
+    // (one table for all threads; a per-thread one with vectors in it is freed too late on Windows when the thread ends)
+    struct Counts { int M = -1; std::vector<int> count[4]; std::vector<float> invRoot[4]; };   // invRoot: 1 / sqrt(n), 0 where fewer than kMinCrackles crackles are heard
+    static std::mutex& mu = *new std::mutex;
+    static auto& last = *new std::shared_ptr<const Counts>;
+    std::shared_ptr<const Counts> table;
+    { std::lock_guard<std::mutex> lk(mu); table = last; }
+    if (!table || table->M != M) {
+        auto made = std::make_shared<Counts>();
+        auto& countCache = made->count;
+        auto& invRoot = made->invRoot;
         for (int si = 0; si < 4; si++) {
             countCache[si].assign((size_t)kMaxSlot + 2 * M, 0);
             for (int s : sched[si]) for (int P = s - M + 1; P <= s; P++) countCache[si][(size_t)(P + M - 1)]++;
@@ -194,9 +202,13 @@ std::optional<KaalHfSync::Join> KaalHfSync::findCrackles(const std::vector<cf>& 
             for (size_t k = 0; k < countCache[si].size(); k++)
                 if (countCache[si][k] >= kMinCrackles) invRoot[si][k] = (float)(1.0 / std::sqrt((double)countCache[si][k]));
         }
-        countM = M;
+        made->M = M;
+        table = made;
+        std::lock_guard<std::mutex> lk(mu);
+        last = table;
     }
-    const std::vector<int>* count = countCache;
+    const std::vector<int>* count = table->count;
+    const std::vector<float>* invRoot = table->invRoot;
     // A score under minJoin - minJoinLead can neither be the answer nor the rival that vetoes it: leave those out before the exact arithmetic.
     const float floorScore = (minJoin - minJoinLead) * 0.99f;
     const float invSd = (float)(1.0 / sd);

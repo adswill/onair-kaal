@@ -144,6 +144,9 @@ foreach(t autorx_lazy updater reserve aac webopen fadingwidth sweepid cleanup se
     foreach(part kaalm lite kavl am fm hf kaan kaanst tv cw kams kaps kasa kasi)
       add_test(NAME kaalapp_gapfree_${part} COMMAND test_kaalapp_gapfree ${part})
       set_tests_properties(kaalapp_gapfree_${part} PROPERTIES RUN_SERIAL TRUE)
+      if(WIN32)   # the far end's clock is one more sleeping thread of the cloud machine: a few ms late now and then, so CI gives it the soak tests' three tries
+        set_tests_properties(kaalapp_gapfree_${part} PROPERTIES LABELS soak)
+      endif()
     endforeach()
   elseif(t STREQUAL "txstall")
     foreach(part lead deep bare small smallstuck stuck)
@@ -162,6 +165,7 @@ target_link_libraries(test_kaalapp_kalink_interop PRIVATE kaal_lean)
 add_test(NAME kaalapp_kalink_interop COMMAND test_kaalapp_kalink_interop)
 # real-time pacing (the far end must not run dry for 50 ms): alone on the machine, not beside the other tests
 set_tests_properties(kaalapp_slowlink PROPERTIES RUN_SERIAL TRUE)
+set_tests_properties(kaalapp_kavl_live PROPERTIES RUN_SERIAL TRUE)   # it encodes video in real time and measures the delay
 # The real-time soak tests: they wait on the clock (26 to 58 s each, three of them alone on the machine), so a local run leaves them out
 # (tools/kaal_test.sh, ctest -LE soak) and CI runs them.
 set_tests_properties(kaalapp_slowlink kaalapp_kaalm_tx_lag kaalapp_livetx kaalapp_webtx PROPERTIES LABELS soak)

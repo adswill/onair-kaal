@@ -25,6 +25,15 @@ using Clock = std::chrono::steady_clock;
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { std::printf("FAIL: "); std::printf(__VA_ARGS__); std::printf("\n"); fails++; } } while (0)
 
+// The delay figures are those of SVT-AV1's real-time mode. An older SVT-AV1 (1.7 in Ubuntu 24.04) does not know it: the programme still goes out, later.
+static bool haveRealTimeMode() {
+    FILE* p = processOpen(shellQuote(findTool("ffmpeg")) + " -hide_banner -loglevel warning -f lavfi -i testsrc=duration=0.2:size=320x240:rate=15 -pix_fmt yuv420p -c:v libsvtav1 -preset 10 -svtav1-params rtc=1 -f null - 2>&1");
+    if (!p) return false;
+    std::string all;
+    char b[512];
+    while (std::fgets(b, sizeof(b), p)) all += b;
+    return processClose(p) == 0 && all.find("Error parsing option rtc") == std::string::npos;
+}
 static bool haveEncoders() {
     const std::string ff = findTool("ffmpeg");
     if (ff.empty()) return false;
@@ -146,7 +155,8 @@ int main() {
         CHECK(r.firstIq >= 0 && r.firstIq < 3.0, "the first IQ comes within 3 s of Start (%.2f s)", r.firstIq);
         CHECK(r.picAt.size() >= 3, "pictures decoded from a file sent as it is encoded (%zu)", r.picAt.size());
     }
-    {   // (b) the test-pattern live source, 20 s on profiles 0, 1, 2 and the app's default (one after the other: each encodes in real time, and four at once would load the machine and distort the figures)
+    if (!haveRealTimeMode()) std::printf("SKIP the live delays: this ffmpeg's SVT-AV1 has no real-time mode\n");
+    else {   // (b) the test-pattern live source, 20 s on profiles 0, 1, 2 and the app's default (one after the other: each encodes in real time, and four at once would load the machine and distort the figures)
         const int profiles[4] = {0, 1, 2, KaalmTxConfig().kavlProfile};
         Run res[4];
         const char* only = std::getenv("KAVL_LIVE_ONLY");   // a profile index of the table: one run only (for tuning)
