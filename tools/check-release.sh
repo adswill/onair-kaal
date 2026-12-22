@@ -25,7 +25,7 @@ src=$(find app core tests tools cmake kava \( -name kaalvoice -o -name 'music_co
   -o -name 'kaal_codec*' -o -name 'kaal_voice*' -o -name 'kv_*.cpp' -o -name 'kv_*.h' \) -print 2>/dev/null)
 [ -z "$src" ] || bad "KAVA codec source is present, remove it: $(echo $src)"
 for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kava/lib/$p/libkava.a" ] || bad "missing kava/lib/$p/libkava.a"; done
-[ -s "kaan/lib/macos-arm64/libkahy.a" ] || bad "missing kaan/lib/macos-arm64/libkahy.a"   # KAHY-TV: the other platforms are owed, the mode is hidden there
+for p in macos-arm64 linux-x86_64 windows-ucrt64; do [ -s "kaan/lib/$p/libkahy.a" ] || bad "missing kaan/lib/$p/libkahy.a"; done   # KAHY-TV
 [ -s kava/include/kava.h ] || bad "missing kava/include/kava.h"
 # KAAN the same way: prebuilt only, its source (modulator, demodulator, spread, dsp) never in this repository
 ksrc=$( { find kaan -name '*.cpp'; grep -rlE 'kaanwide|kSpreadSec' app core tests kaan --include='*.cpp' --include='*.h'; } 2>/dev/null)
